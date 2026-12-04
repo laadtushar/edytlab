@@ -2083,11 +2083,7 @@ mod tests {
             recorder(&model_reads, "model", Ok(None)),
         );
 
-        assert!(
-            model_reads.borrow().is_empty(),
-            "{:?}",
-            model_reads.borrow()
-        );
+        assert!(model_reads.borrow().is_empty());
         assert_eq!(
             state.agent_settings.keychain_read_error().as_deref(),
             Some("prompt dismissed")

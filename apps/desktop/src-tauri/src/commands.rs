@@ -6977,6 +6977,18 @@ mod tests {
 
     use super::*;
     use ai::keychain::KeychainError;
+
+    /// A keychain read for an MCP server's slot, noted in `asked`: nothing
+    /// is stored.
+    fn asking(asked: &RefCell<Vec<String>>, slot: &str) -> Option<String> {
+        asked.borrow_mut().push(slot.to_string());
+        None
+    }
+
+    /// A keychain read that finds nothing stored.
+    fn nothing_stored(_: &str) -> Result<Option<String>, KeychainError> {
+        Ok(None)
+    }
     use session::SessionState;
     use tempfile::tempdir;
 
@@ -8599,22 +8611,16 @@ mod tests {
         crate::agent_settings::load_startup_settings(
             &state,
             || Err(KeychainError::access_denied("locked")),
-            |_| Ok(None),
-            |_| Ok(None),
+            nothing_stored,
+            nothing_stored,
         );
         assert!(state.agent_settings.keychain_refused(), "precondition");
 
         let asked = RefCell::new(Vec::new());
-        start_enabled_mcp_servers_with(&state, |slot| {
-            asked.borrow_mut().push(slot.to_string());
-            None
-        });
+        start_enabled_mcp_servers_with(&state, |slot| asking(&asked, slot));
 
-        assert!(
-            asked.borrow().is_empty(),
-            "the keychain was not asked for {:?}",
-            asked.borrow()
-        );
+        let asked = asked.into_inner();
+        assert!(asked.is_empty(), "the keychain was asked for {asked:?}");
         let skipped = registry_view(&state, "github");
         assert_eq!(skipped.status, mcp::McpServerStatus::Error);
         let reason = skipped.last_error.expect("the reason is on the registry");
@@ -8646,16 +8652,13 @@ mod tests {
         crate::agent_settings::load_startup_settings(
             &state,
             || Ok(None),
-            |_| Ok(None),
-            |_| Ok(None),
+            nothing_stored,
+            nothing_stored,
         );
         assert!(!state.agent_settings.keychain_refused());
 
         let asked = RefCell::new(Vec::new());
-        start_enabled_mcp_servers_with(&state, |slot| {
-            asked.borrow_mut().push(slot.to_string());
-            None
-        });
+        start_enabled_mcp_servers_with(&state, |slot| asking(&asked, slot));
 
         assert_eq!(*asked.borrow(), vec!["github_token".to_string()]);
         let reason = registry_view(&state, "github").last_error.unwrap();
@@ -8670,8 +8673,8 @@ mod tests {
         crate::agent_settings::load_startup_settings(
             &failed,
             || Err(KeychainError::new("no secret service")),
-            |_| Ok(None),
-            |_| Ok(None),
+            nothing_stored,
+            nothing_stored,
         );
         assert!(
             failed.agent_settings.keychain_read_error().is_some(),
@@ -8687,7 +8690,7 @@ mod tests {
             &key_refused,
             || Ok(None),
             |_| Err(KeychainError::access_denied("dismissed")),
-            |_| Ok(None),
+            nothing_stored,
         );
         assert!(key_refused.agent_settings.keychain_refused());
 
@@ -8697,7 +8700,7 @@ mod tests {
         crate::agent_settings::load_startup_settings(
             &models_refused,
             || Ok(None),
-            |_| Ok(None),
+            nothing_stored,
             |_| Err(KeychainError::access_denied("dismissed")),
         );
         assert_eq!(models_refused.agent_settings.keychain_read_error(), None);
@@ -8712,8 +8715,8 @@ mod tests {
         crate::agent_settings::load_startup_settings(
             &state,
             || Err(KeychainError::access_denied("locked")),
-            |_| Ok(None),
-            |_| Ok(None),
+            nothing_stored,
+            nothing_stored,
         );
         assert!(state.agent_settings.keychain_refused());
 
