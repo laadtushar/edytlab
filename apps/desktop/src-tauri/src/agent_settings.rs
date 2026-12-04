@@ -46,7 +46,9 @@ use crate::state::AppState;
 /// of the machine. `reason` is why, as the keyring library words it.
 #[derive(Debug, Clone, Serialize)]
 pub struct KeychainPersistenceDto {
+    /// Whether what was saved survives a reboot.
     pub persistent: bool,
+    /// Why not, in the keyring library's words; `None` when it does.
     pub reason: Option<String>,
 }
 
@@ -462,10 +464,16 @@ impl Drop for StartupReadsGuard {
 /// emptied field. Saving settings for a provider also makes it the active one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsChange {
+    /// The provider the settings are for, which becomes the active one.
     pub provider: String,
+    /// Its API key. Empty for a provider that needs none; never for the
+    /// ChatGPT plan.
     pub key: Option<String>,
+    /// The model chosen for it.
     pub model: Option<String>,
+    /// Its base-URL override; empty restores its own address.
     pub base_url: Option<String>,
+    /// Its reasoning effort's wire name; empty restores the model's default.
     pub effort: Option<String>,
 }
 
@@ -639,7 +647,7 @@ pub async fn save(state: &AppState, change: SettingsChange) -> CmdResult<Keychai
     if write.applied {
         // Once, for the whole save, and also for one that stopped part way:
         // the writes before the failure are in force.
-        rebuild_agent(state).await?;
+        rebuild_agent(state).await;
     }
     written?;
     match write.key_read_failure {
@@ -772,7 +780,7 @@ pub async fn clear_key(state: &AppState, provider: &str) -> CmdResult<()> {
         .map_err(CommandError::from)?;
     if state.agent_settings.active_provider_id() == provider {
         state.agent_settings.set_api_key_cache(None);
-        rebuild_agent(state).await?;
+        rebuild_agent(state).await;
     }
     Ok(())
 }
@@ -1205,7 +1213,8 @@ pub(crate) fn restore_models(
 /// agent's turn to end, as [`rebuild_agent`] does, so a command in the
 /// session's line must use [`reapply_soon`].
 pub async fn reapply(state: &AppState) -> Result<(), CommandError> {
-    rebuild_agent(state).await
+    rebuild_agent(state).await;
+    Ok(())
 }
 
 /// [`reapply`] without waiting for a turn to end (#498): see
@@ -1226,11 +1235,25 @@ pub fn reapply_if_missing(state: &AppState) {
     }
 }
 
-/// The ChatGPT sign-in finished: the token was written to the keychain when
-/// `token_in_keychain`, so the keychain can be used again whatever it was at
-/// launch, as after a save. An agent is built if there is none, and the
-/// account's models are read.
-pub fn chatgpt_signed_in(state: &AppState, token_in_keychain: bool) {
+/// A ChatGPT sign-in answered with `status`. Signed in, the token written
+/// to the keychain means the keychain can be used again whatever it was at
+/// launch, as after a save; a person who had the plan as the active provider
+/// and no agent (signed out, then in) gets one, a running agent keeps its
+/// history, and the account's models are read. Anything else changes nothing.
+pub fn after_chatgpt_sign_in(state: &AppState, status: &crate::chatgpt::ChatGptStatusDto) {
+    if status.state != "signed_in" {
+        return;
+    }
+    let in_keychain = status
+        .token_storage
+        .as_ref()
+        .is_some_and(|s| s.kind == "keychain");
+    chatgpt_signed_in(state, in_keychain);
+}
+
+/// [`after_chatgpt_sign_in`] once it is known to be signed in: `token_in_keychain`
+/// says whether the token went to the keychain.
+fn chatgpt_signed_in(state: &AppState, token_in_keychain: bool) {
     if token_in_keychain {
         keychain_readable_again(state);
     }
@@ -1250,7 +1273,8 @@ pub fn chatgpt_session_ended(state: &AppState) {
 /// is in place by now, and the key may not be.
 pub async fn build_after_startup(state: &AppState) -> Result<(), CommandError> {
     state.agent_settings.startup_reads_settled().await;
-    rebuild_agent(state).await
+    rebuild_agent(state).await;
+    Ok(())
 }
 
 /// Resolve the `(provider_id, api_key, model)` triple the agent should be
@@ -1296,13 +1320,12 @@ fn resolve_effective_llm(
 /// What the agent is built from is read *after* the mutex is held, not
 /// before: a caller that waited behind a turn builds from the state of the
 /// moment it runs, not of the moment it was asked.
-async fn rebuild_agent(state: &AppState) -> Result<(), CommandError> {
+async fn rebuild_agent(state: &AppState) {
     {
         let mut slot = state.agent.lock().await;
         rebuild_agent_into(state, &mut slot);
     }
     refresh_chatgpt_models_soon(state);
-    Ok(())
 }
 
 /// Reads the signed-in ChatGPT account's model list in the background when an
@@ -1339,18 +1362,19 @@ fn refresh_chatgpt_models_soon(state: &AppState) {
 ///   open cannot be applied after a newer one. The turn itself carries on
 ///   with the agent and the store it started with (#501).
 fn rebuild_agent_soon(state: &AppState) {
-    if let Ok(mut slot) = state.agent.try_lock() {
-        rebuild_agent_into(state, &mut slot);
-        drop(slot);
+    let built_now = match state.agent.try_lock() {
+        Ok(mut slot) => {
+            rebuild_agent_into(state, &mut slot);
+            true
+        }
+        Err(_) => false,
+    };
+    if built_now {
         refresh_chatgpt_models_soon(state);
         return;
     }
     let state = state.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = rebuild_agent(&state).await {
-            tracing::warn!(error = %e, "could not rebuild the agent after a turn");
-        }
-    });
+    tauri::async_runtime::spawn(async move { rebuild_agent(&state).await });
 }
 
 /// Build the agent from the state as it is now and put it in `slot`, which is
@@ -3073,6 +3097,8 @@ mod tests {
         failing: Vec<&'static str>,
         wrote: Mutex<Vec<String>>,
         keys: Mutex<HashMap<String, String>>,
+        base_urls: Mutex<HashMap<String, String>>,
+        efforts: Mutex<HashMap<String, ai::Effort>>,
         key_read_failure: Option<&'static str>,
     }
 
@@ -3135,16 +3161,22 @@ mod tests {
         fn save_active_provider(&self, _: &str) -> Result<Persistence, keyring::Error> {
             self.save("active_provider")
         }
-        fn save_base_url(&self, _: &str, _: &str) -> Result<Persistence, keyring::Error> {
-            self.save("base_url")
+        fn save_base_url(&self, p: &str, url: &str) -> Result<Persistence, keyring::Error> {
+            let at = self.save("base_url")?;
+            self.base_urls.lock().unwrap().insert(p.into(), url.into());
+            Ok(at)
         }
-        fn delete_base_url(&self, _: &str) -> Result<(), keyring::Error> {
+        fn delete_base_url(&self, p: &str) -> Result<(), keyring::Error> {
+            self.base_urls.lock().unwrap().remove(p);
             self.clear("base_url")
         }
-        fn save_effort(&self, _: &str, _: ai::Effort) -> Result<Persistence, keyring::Error> {
-            self.save("effort")
+        fn save_effort(&self, p: &str, level: ai::Effort) -> Result<Persistence, keyring::Error> {
+            let at = self.save("effort")?;
+            self.efforts.lock().unwrap().insert(p.into(), level);
+            Ok(at)
         }
-        fn delete_effort(&self, _: &str) -> Result<(), keyring::Error> {
+        fn delete_effort(&self, p: &str) -> Result<(), keyring::Error> {
+            self.efforts.lock().unwrap().remove(p);
             self.clear("effort")
         }
         fn save_model(&self, _: &str, _: &str) -> Result<Persistence, keyring::Error> {
@@ -3153,11 +3185,11 @@ mod tests {
         fn load_api_key(&self, p: &str) -> Option<String> {
             self.keys.lock().unwrap().get(p).cloned()
         }
-        fn load_base_url(&self, _: &str) -> Option<String> {
-            None
+        fn load_base_url(&self, p: &str) -> Option<String> {
+            self.base_urls.lock().unwrap().get(p).cloned()
         }
-        fn load_effort(&self, _: &str) -> Option<ai::Effort> {
-            None
+        fn load_effort(&self, p: &str) -> Option<ai::Effort> {
+            self.efforts.lock().unwrap().get(p).copied()
         }
         fn try_load_active_provider(&self) -> Result<Option<String>, KeychainError> {
             Ok(None)
@@ -3171,11 +3203,11 @@ mod tests {
         fn try_load_model(&self, _: &str) -> Result<Option<String>, KeychainError> {
             Ok(None)
         }
-        fn try_load_base_url(&self, _: &str) -> Result<Option<String>, KeychainError> {
-            Ok(None)
+        fn try_load_base_url(&self, p: &str) -> Result<Option<String>, KeychainError> {
+            Ok(self.load_base_url(p))
         }
-        fn try_load_effort(&self, _: &str) -> Result<Option<ai::Effort>, KeychainError> {
-            Ok(None)
+        fn try_load_effort(&self, p: &str) -> Result<Option<ai::Effort>, KeychainError> {
+            Ok(self.load_effort(p))
         }
     }
 
@@ -3931,5 +3963,72 @@ mod tests {
         assert!(os.try_load_model("openai").is_err());
         assert!(os.try_load_base_url("openai").is_err());
         assert!(os.try_load_effort("anthropic").is_err());
+    }
+
+    /// Everything an agent is built from comes through the seam: a profile
+    /// that pins another provider reads that provider's key, address and
+    /// level, and the memory and the profile's tool list go on the agent.
+    #[test]
+    fn an_agent_is_built_from_what_the_keychain_holds_for_the_provider_a_profile_pins() {
+        let dir = tempdir().unwrap();
+        let agents = tempdir().unwrap();
+        let keychain = Arc::new(FakeKeychain::holding_key("anthropic", "sk-pinned"));
+        keychain
+            .save_base_url("anthropic", "https://gateway.example/v1")
+            .unwrap();
+        keychain.save_effort("anthropic", ai::Effort::High).unwrap();
+        let state = AppState {
+            agent_settings: AgentSettings::with_keychain(keychain.clone()),
+            ..state_with_a_store(dir.path())
+        };
+        state.install_memory_store(agents.path().join("memory.md"));
+        std::fs::write(
+            agents.path().join("pinned.md"),
+            "---\ndescription: pins anthropic\nmodel:\n  provider: anthropic\n  id: claude-opus-5\ntools: [gain, normalize]\n---\nbody\n",
+        )
+        .unwrap();
+        state.install_agent_profile_library(agents.path().to_path_buf());
+        state
+            .set_active_agent_profile(Some("pinned".to_string()))
+            .unwrap();
+        run(
+            &state,
+            SettingsChange {
+                key: Some("sk-openai".into()),
+                ..change("openai")
+            },
+        )
+        .expect("saved");
+        assert!(
+            tauri::async_runtime::block_on(state.agent.lock()).is_some(),
+            "built for the pinned provider with its own key"
+        );
+        // A save after a refusal; the read the effort setting answers.
+        assert_eq!(
+            tauri::async_runtime::block_on(effort(&state, "anthropic")),
+            Ok(Some("high".to_string()))
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(base_url(&state, "anthropic")),
+            Ok(Some("https://gateway.example/v1".to_string()))
+        );
+    }
+
+    /// A sign-in that did not end signed in changes nothing; one that did
+    /// builds the plan's agent when there is none.
+    #[test]
+    fn only_a_sign_in_that_ended_signed_in_builds_the_plans_agent() {
+        let out = state_with_chatgpt(tempdir().unwrap().path(), false);
+        out.agent_settings
+            .set_active_provider("chatgpt".to_string());
+        after_chatgpt_sign_in(&out, &out.chatgpt.status());
+        assert_eq!(out.agent_settings.rebuilds(), 0);
+
+        let rig = state_with_chatgpt(tempdir().unwrap().path(), true);
+        rig.agent_settings
+            .set_active_provider("chatgpt".to_string());
+        after_chatgpt_sign_in(&rig, &rig.chatgpt.status());
+        assert_eq!(rig.agent_settings.rebuilds(), 1);
+        assert!(rig.chatgpt.has_agent());
     }
 }

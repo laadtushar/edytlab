@@ -1058,17 +1058,7 @@ async fn chatgpt_sign_in_with(
 ) -> CmdResult<ChatGptStatusDto> {
     state.agent_settings.startup_reads_settled().await;
     let status = state.chatgpt.sign_in(intent.into(), open).await?;
-    if status.state == "signed_in" {
-        // The token written to the keychain can be used again whatever it was
-        // at launch, as after a save; a person who had the plan as the active
-        // provider and no agent (signed out, then in) gets one, and a running
-        // agent keeps its history.
-        let in_keychain = status
-            .token_storage
-            .as_ref()
-            .is_some_and(|s| s.kind == "keychain");
-        crate::agent_settings::chatgpt_signed_in(state, in_keychain);
-    }
+    crate::agent_settings::after_chatgpt_sign_in(state, &status);
     Ok(status)
 }
 

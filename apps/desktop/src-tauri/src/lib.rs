@@ -5,6 +5,8 @@
 //! Anthropic API key or to open a project. The agent is constructed
 //! lazily once both have been provided.
 
+/// What the agent is built from: the provider settings, their one save and
+/// the one producer of the agent (ADR 0005).
 pub mod agent_settings;
 pub mod bundled_skills;
 pub mod chatgpt;
