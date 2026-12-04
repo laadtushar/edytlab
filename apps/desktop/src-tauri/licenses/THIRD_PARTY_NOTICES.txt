@@ -2055,7 +2055,7 @@ the copyright.
 
 Licences in use
 ---------------
-464 x MIT License (MIT)
+465 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Unicode License v3 (Unicode-3.0)
 17 x Mozilla Public License 2.0 (MPL-2.0)
@@ -5444,6 +5444,7 @@ Used by:
   * windows-result 0.4.1 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-strings 0.5.1 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.52.0 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+  * windows-sys 0.59.0 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.60.2 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.61.2 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-targets 0.52.6 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
@@ -5968,7 +5969,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * form_urlencoded 1.2.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * form_urlencoded 1.2.3 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -6004,7 +6005,7 @@ MIT License (MIT)
 Used by:
   * idna 1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
   * percent-encoding 2.3.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
-  * url 2.5.8 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * url 2.5.9 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -7702,7 +7703,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * cookie 0.18.1 - declared: MIT OR Apache-2.0 - https://github.com/SergioBenitez/cookie-rs
+  * cookie 0.18.3 - declared: MIT OR Apache-2.0 - https://github.com/SergioBenitez/cookie-rs
 
 Copyright (c) 2017 Sergio Benitez
 Copyright (c) 2014 Alex Crichton
