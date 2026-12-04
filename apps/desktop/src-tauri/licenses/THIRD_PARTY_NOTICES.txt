@@ -908,7 +908,7 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tauri-apps/api 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * @tauri-apps/api 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -9919,7 +9919,7 @@ MIT License (MIT)
 Used by:
   * tauri-plugin-dialog 2.8.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
   * tauri-plugin-fs 2.7.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
-  * tauri-plugin-opener 2.7.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+  * tauri-plugin-opener 2.7.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 
 MIT License
 
@@ -9948,12 +9948,12 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tauri-codegen 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-macros 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime-wry 2.12.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime 2.12.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-utils 2.10.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-codegen 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-macros 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime-wry 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-utils 2.10.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri 2.12.7 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 
 MIT License
 
@@ -10639,8 +10639,8 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * jsonschema 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
-  * referencing 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema 0.61.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * referencing 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
 
 MIT License
 
@@ -11086,9 +11086,9 @@ Used by:
       (no licence file in the crate; copyright: Szymon Wieloch, OpenByte)
   * eventsource-stream 0.2.3 - declared: MIT OR Apache-2.0 - https://github.com/jpopesculian/eventsource-stream
       (no licence file in the crate; copyright: Julian Popescu)
-  * jsonschema-regex 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-regex 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
-  * jsonschema-value 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-value 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
   * linux-keyutils 0.2.5 - declared: Apache-2.0 OR MIT - https://github.com/landhb/linux-keyutils
       (no licence file in the crate; copyright: landhb)
@@ -11626,7 +11626,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * fancy-regex 0.19.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
+  * fancy-regex 0.20.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
 
 The MIT License
 
