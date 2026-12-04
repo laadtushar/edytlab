@@ -14,14 +14,14 @@ runs:
     # downloads the same files from the same URLs with retries, checks each
     # against a pinned hash (the bundler's own where it has one) and puts them
     # where the bundler looks. The cache holds the verified downloads, keyed on
-    # the OS, the bundler version (tauri-cli 2.12.4 pins tauri-bundler =2.10.4)
+    # the OS, the bundler version (tauri-cli 2.12.6 pins tauri-bundler =2.10.6)
     # and the script, which holds the pins; the script checks them again on a
     # hit. `release_bundler_tools.rs` pins all of this.
     - name: Cache the bundler's tool downloads
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/bundler-tool-downloads
-        key: bundler-tools-${{ runner.os }}-tauri-bundler-2.10.4-${{ hashFiles('scripts/fetch-bundler-tools.py') }}
+        key: bundler-tools-${{ runner.os }}-tauri-bundler-2.10.6-${{ hashFiles('scripts/fetch-bundler-tools.py') }}
 
     - name: Fetch the bundler's tools
       shell: bash
