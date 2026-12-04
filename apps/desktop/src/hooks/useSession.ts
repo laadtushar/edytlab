@@ -257,6 +257,7 @@ export interface UseSessionResult {
   sentValue: (index: number, control: ControlName) => ControlValue | undefined;
 }
 
+/** The session module: see the comment at the top of this file. */
 export function useSession(options: UseSessionOptions = {}): UseSessionResult {
   const client = useQueryClient();
   const sessionHead = useSessionHead();
@@ -697,6 +698,7 @@ function sentHoldsOf(pending: readonly (Turn | Confirm | undefined)[], epoch: nu
  * landed, confirms nothing: the control stays the user's until one does.
  */
 function nextTrackRead(client: QueryClient, after: number): Promise<void> {
+  /** A successful track read newer than `after` is in the cache. */
   const landed = () => {
     const state = client.getQueryState(READS.tracks);
     return state?.status === "success" && state.dataUpdateCount > after;

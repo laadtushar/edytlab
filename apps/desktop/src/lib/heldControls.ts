@@ -68,6 +68,7 @@ export function trackKey(tracks: readonly TrackSummary[], index: number): string
 export const holdKey = (hold: Pick<Hold, "track" | "control">): string =>
   `${hold.track}\u0000${hold.control}`;
 
+/** Whether the session already holds `b` (sliders within `isSessionValue`'s tolerance). */
 function sameValue(a: ControlValue | undefined, b: ControlValue): boolean {
   return typeof b === "number" ? typeof a === "number" && isSessionValue(a, b) : a === b;
 }

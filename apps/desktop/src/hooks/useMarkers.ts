@@ -21,6 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 import { EMPTY_MARKERS, READS, readMarkers } from "../lib/sessionReads";
 import type { Marker } from "../lib/tauri-bridge";
 
+/** The session's labels query, or none before it is read. */
 export function useMarkers(): Marker[] {
   const { data } = useQuery({ queryKey: READS.markers, queryFn: readMarkers });
   return data ?? EMPTY_MARKERS;

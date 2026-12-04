@@ -15,6 +15,7 @@ import { READS, readTranscript } from "../lib/sessionReads";
 import { NO_TRANSCRIPT } from "../lib/transcriptSource";
 import type { Transcript } from "../lib/tauri-bridge";
 
+/** The session's transcript query, or no transcript before it is read. */
 export function useTranscript(): Transcript {
   const { data } = useQuery({ queryKey: READS.transcript, queryFn: readTranscript });
   return data ?? NO_TRANSCRIPT;

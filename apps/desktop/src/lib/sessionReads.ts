@@ -56,6 +56,7 @@ export const EMPTY_TRACKS: TrackSummary[] = [];
 export const EMPTY_MARKERS: Marker[] = [];
 export const NO_WARNINGS: readonly RenderWarning[] = [];
 
+/** The track list; `NoSession` is an empty project, not a failure. */
 export async function readTracks(): Promise<TrackSummary[]> {
   try {
     return await listTracks();
