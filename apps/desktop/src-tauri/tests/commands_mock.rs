@@ -112,6 +112,34 @@ fn get_session_head_returns_error_when_no_project_open() {
     );
 }
 
+/// `save_provider_settings` over IPC (ADR 0005): the arguments arrive under
+/// the names the bridge sends, a call without a provider is refused before
+/// the command runs, and a provider that does not exist is refused by it,
+/// with nothing written.
+#[test]
+fn save_provider_settings_takes_the_bridges_arguments() {
+    let (_app, webview) = mock_window!(
+        AppState::new();
+        commands::save_provider_settings,
+    );
+    let call = |args| {
+        tauri::test::get_ipc_response(&webview, make_request("save_provider_settings", args))
+            .map(|r| r.deserialize::<serde_json::Value>().expect("json"))
+            .map_err(|e| e.as_str().unwrap_or_default().to_string())
+    };
+    let err = call(json!({ "key": null })).expect_err("no provider");
+    assert!(err.contains("provider"), "{err}");
+    let err = call(json!({
+        "provider": "nonsense",
+        "key": "k",
+        "model": null,
+        "baseUrl": "http://localhost:1/v1",
+        "effort": "",
+    }))
+    .expect_err("no such provider");
+    assert!(err.contains("unsupported provider id"), "{err}");
+}
+
 /// The active provider as the frontend asks for it, with `stash` as what
 /// startup found wrong with the keychain (`None` for a clean start).
 fn active_provider_over_ipc(stash: Option<&str>) -> Result<String, String> {
