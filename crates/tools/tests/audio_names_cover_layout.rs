@@ -480,7 +480,7 @@ const MAY_DELETE: &[(&str, usize, &str)] = &[
         "the preview cache's own entries and staging files",
     ),
     (
-        "tools/src/tool/render_preview.rs",
+        "tools/src/render.rs",
         1,
         "a cached preview that does not decode",
     ),
