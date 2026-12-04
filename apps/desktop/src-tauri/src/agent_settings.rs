@@ -1313,7 +1313,7 @@ fn resolve_effective_llm(
 ///
 /// The mutex is held by `send_message` for a whole turn, which can be minutes
 /// (a plan card waits up to five), so this waits that long too. A command that
-/// is in the session's line (`sessionQueue.ts`) must not call it: everything
+/// is in the session's line (`useSession`) must not call it: everything
 /// queued after that command would wait for the turn. [`rebuild_agent_soon`]
 /// is the one for those.
 ///

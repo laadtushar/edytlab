@@ -908,7 +908,7 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tauri-apps/api 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * @tauri-apps/api 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -2055,7 +2055,7 @@ the copyright.
 
 Licences in use
 ---------------
-464 x MIT License (MIT)
+465 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Unicode License v3 (Unicode-3.0)
 17 x Mozilla Public License 2.0 (MPL-2.0)
@@ -5444,6 +5444,7 @@ Used by:
   * windows-result 0.4.1 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-strings 0.5.1 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.52.0 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+  * windows-sys 0.59.0 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.60.2 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-sys 0.61.2 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
   * windows-targets 0.52.6 - declared: MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
@@ -5968,7 +5969,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * form_urlencoded 1.2.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * form_urlencoded 1.2.3 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -6004,7 +6005,7 @@ MIT License (MIT)
 Used by:
   * idna 1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
   * percent-encoding 2.3.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
-  * url 2.5.8 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * url 2.5.9 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -7702,7 +7703,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * cookie 0.18.1 - declared: MIT OR Apache-2.0 - https://github.com/SergioBenitez/cookie-rs
+  * cookie 0.18.3 - declared: MIT OR Apache-2.0 - https://github.com/SergioBenitez/cookie-rs
 
 Copyright (c) 2017 Sergio Benitez
 Copyright (c) 2014 Alex Crichton
@@ -9918,7 +9919,7 @@ MIT License (MIT)
 Used by:
   * tauri-plugin-dialog 2.8.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
   * tauri-plugin-fs 2.7.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
-  * tauri-plugin-opener 2.7.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+  * tauri-plugin-opener 2.7.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 
 MIT License
 
@@ -9947,12 +9948,12 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tauri-codegen 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-macros 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime-wry 2.12.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime 2.12.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-utils 2.10.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-codegen 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-macros 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime-wry 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-utils 2.10.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri 2.12.7 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 
 MIT License
 
@@ -10638,8 +10639,8 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * jsonschema 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
-  * referencing 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema 0.61.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * referencing 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
 
 MIT License
 
@@ -11085,9 +11086,9 @@ Used by:
       (no licence file in the crate; copyright: Szymon Wieloch, OpenByte)
   * eventsource-stream 0.2.3 - declared: MIT OR Apache-2.0 - https://github.com/jpopesculian/eventsource-stream
       (no licence file in the crate; copyright: Julian Popescu)
-  * jsonschema-regex 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-regex 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
-  * jsonschema-value 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-value 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
   * linux-keyutils 0.2.5 - declared: Apache-2.0 OR MIT - https://github.com/landhb/linux-keyutils
       (no licence file in the crate; copyright: landhb)
@@ -11625,7 +11626,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * fancy-regex 0.19.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
+  * fancy-regex 0.20.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
 
 The MIT License
 
