@@ -359,19 +359,19 @@ Each stage is one PR that leaves `main` working.
 
 ## Sources
 
-- MCP specification, 2026-07-28: <https://modelcontextprotocol.io/specification/2026-07-28>
-  (security and trust and safety), tools: <https://modelcontextprotocol.io/specification/2026-07-28/server/tools>,
-  stdio: <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio>,
-  versioning and the dual-era matrix: <https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning>.
+- MCP specification, 2026-07-28: [https://modelcontextprotocol.io/specification/2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+  (security and trust and safety), tools: [https://modelcontextprotocol.io/specification/2026-07-28/server/tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools),
+  stdio: [https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio),
+  versioning and the dual-era matrix: [https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning).
   Read 2026-11-15.
-- Claude Code, MCP: <https://code.claude.com/docs/en/mcp>; permissions:
-  <https://code.claude.com/docs/en/permissions>. Read 2026-11-15.
-- Claude Desktop, local servers: <https://modelcontextprotocol.io/docs/develop/connect-local-servers>.
+- Claude Code, MCP: [https://code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp); permissions:
+  [https://code.claude.com/docs/en/permissions](https://code.claude.com/docs/en/permissions). Read 2026-11-15.
+- Claude Desktop, local servers: [https://modelcontextprotocol.io/docs/develop/connect-local-servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
   Read 2026-11-15.
-- Cursor, MCP: <https://cursor.com/docs/context/mcp>. Read 2026-11-15.
-- `rmcp` on crates.io: <https://crates.io/crates/rmcp> (3.10.0, Apache-2.0, 2026-11-12); repository:
-  <https://github.com/modelcontextprotocol/rust-sdk>. Read 2026-11-15.
-- `File::try_lock`, stable since 1.89: <https://doc.rust-lang.org/std/fs/struct.File.html>.
+- Cursor, MCP: [https://cursor.com/docs/context/mcp](https://cursor.com/docs/context/mcp). Read 2026-11-15.
+- `rmcp` on crates.io: [https://crates.io/crates/rmcp](https://crates.io/crates/rmcp) (3.10.0, Apache-2.0, 2026-11-12); repository:
+  [https://github.com/modelcontextprotocol/rust-sdk](https://github.com/modelcontextprotocol/rust-sdk). Read 2026-11-15.
+- `File::try_lock`, stable since 1.89: [https://doc.rust-lang.org/std/fs/struct.File.html](https://doc.rust-lang.org/std/fs/struct.File.html).
   Read 2026-11-15.
 - In this repository: #762, #753, #501, #534, #566, #653, #238, #618; ADR 0002, 0006, 0008;
   `docs/saas-evaluation.md` (concurrent writers, path escape).
