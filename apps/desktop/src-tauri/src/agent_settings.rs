@@ -1333,6 +1333,16 @@ async fn rebuild_agent(state: &AppState) {
 /// are known ([`crate::chatgpt::ChatGptHandle::refresh_models_with`]). Nothing
 /// is waited for, and a state that does not read it (tests) makes no request.
 fn refresh_chatgpt_models_soon(state: &AppState) {
+    refresh_chatgpt_models_soon_with(state, crate::chatgpt::read_models);
+}
+
+/// [`refresh_chatgpt_models_soon`] with the read of the list passed in, so a
+/// test can see it happen without a request.
+fn refresh_chatgpt_models_soon_with<F, Fut>(state: &AppState, read_catalogue: F)
+where
+    F: FnOnce(ai::LlmConfig) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<ai::Catalogue, String>> + Send,
+{
     if !state.chatgpt.refreshes_models() || !state.chatgpt.has_agent() {
         return;
     }
@@ -1341,12 +1351,7 @@ fn refresh_chatgpt_models_soon(state: &AppState) {
     // call as the reclaimer's, which takes the locks, and would take this for
     // a command that waits on them.
     let in_background = tauri::async_runtime::spawn;
-    in_background(async move {
-        state
-            .chatgpt
-            .refresh_models_with(crate::chatgpt::read_models)
-            .await;
-    });
+    in_background(async move { state.chatgpt.refresh_models_with(read_catalogue).await });
 }
 
 /// Rebuild the agent without waiting for a turn to end (#498).
@@ -1551,6 +1556,20 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use tempfile::tempdir;
 
+    /// A keychain read a test can count: each call notes `what:<id>` in
+    /// `log` and answers `answer`. A test that expects no read passes one
+    /// and checks the log stays empty.
+    fn recorder<'a, T: Clone + 'a>(
+        log: &'a RefCell<Vec<String>>,
+        what: &'static str,
+        answer: T,
+    ) -> impl Fn(&str) -> T + 'a {
+        move |id| {
+            log.borrow_mut().push(format!("{what}:{id}"));
+            answer.clone()
+        }
+    }
+
     // -----------------------------------------------------------------
     // resolve_effective_llm — provider / key / model pairing
     // -----------------------------------------------------------------
@@ -1579,12 +1598,17 @@ mod tests {
     /// correct, so no keychain round-trip is needed.
     #[test]
     fn profile_on_same_provider_keeps_cached_key() {
+        let asked = RefCell::new(Vec::new());
         let (provider, key, model) = super::resolve_effective_llm(
             "anthropic".into(),
             Some("anthropic-key".into()),
             Some("claude-sonnet-5-5".into()),
             Some(("anthropic".into(), "claude-opus-4-7".into())),
-            |_| panic!("must not hit the keychain for the active provider"),
+            recorder(&asked, "key", None),
+        );
+        assert!(
+            asked.borrow().is_empty(),
+            "the keychain was asked for the active provider"
         );
         assert_eq!(provider, "anthropic");
         assert_eq!(key.as_deref(), Some("anthropic-key"));
@@ -1595,12 +1619,17 @@ mod tests {
     /// model all pass through untouched.
     #[test]
     fn no_profile_uses_global_picker() {
+        let asked = RefCell::new(Vec::new());
         let (provider, key, model) = super::resolve_effective_llm(
             "openrouter".into(),
             Some("or-key".into()),
             Some("anthropic/claude-sonnet-5.5".into()),
             None,
-            |_| panic!("must not hit the keychain when no profile is active"),
+            recorder(&asked, "key", None),
+        );
+        assert!(
+            asked.borrow().is_empty(),
+            "the keychain was asked with no profile"
         );
         assert_eq!(provider, "openrouter");
         assert_eq!(key.as_deref(), Some("or-key"));
@@ -1880,13 +1909,7 @@ mod tests {
         let state = AppState::default();
         state.agent_settings.set_keychain_refused(true);
         let asked = RefCell::new(Vec::new());
-        let load = |what: &'static str| {
-            let asked = &asked;
-            move |provider: &str| {
-                asked.borrow_mut().push(format!("{what}:{provider}"));
-                Some(what.to_string())
-            }
-        };
+        let load = |what: &'static str| recorder(&asked, what, Some(what.to_string()));
 
         for typed in [None, Some("sk-typed".to_string())] {
             let err = catalogue_inputs_from(&state, "anthropic", typed, load("key"), load("base"))
@@ -1902,13 +1925,7 @@ mod tests {
     fn the_model_list_reads_its_inputs_when_startup_was_not_refused() {
         let state = AppState::default();
         let asked = RefCell::new(Vec::new());
-        let load = |what: &'static str| {
-            let asked = &asked;
-            move |provider: &str| {
-                asked.borrow_mut().push(format!("{what}:{provider}"));
-                Some(format!("stored-{what}"))
-            }
-        };
+        let load = |what: &'static str| recorder(&asked, what, Some(format!("stored-{what}")));
 
         assert_eq!(
             catalogue_inputs_from(&state, "groq", None, load("key"), load("base")),
@@ -2029,25 +2046,24 @@ mod tests {
     #[test]
     fn a_refused_active_provider_read_ends_startup_there() {
         let state = AppState::default();
-        let reads = Cell::new(0u32);
-        let counted = || reads.set(reads.get() + 1);
+        let reads = RefCell::new(Vec::new());
+        let refused = recorder(
+            &reads,
+            "active",
+            Err(KeychainError::access_denied("prompt dismissed")),
+        );
         load_startup_settings(
             &state,
-            || {
-                counted();
-                Err(KeychainError::access_denied("prompt dismissed"))
-            },
-            |_| {
-                counted();
-                Ok(Some("sk-x".to_string()))
-            },
-            |_| {
-                counted();
-                Ok(Some("a-model".to_string()))
-            },
+            || refused(""),
+            recorder(&reads, "key", Ok(Some("sk-x".to_string()))),
+            recorder(&reads, "model", Ok(Some("a-model".to_string()))),
         );
 
-        assert_eq!(reads.get(), 1, "nothing was read after the refusal");
+        assert_eq!(
+            *reads.borrow(),
+            ["active:"],
+            "nothing was read after the refusal"
+        );
         assert_eq!(
             state.agent_settings.keychain_read_error().as_deref(),
             Some("prompt dismissed")
@@ -2059,18 +2075,19 @@ mod tests {
     #[test]
     fn a_refused_key_read_skips_the_model_reads() {
         let state = AppState::default();
-        let model_reads = Cell::new(0u32);
+        let model_reads = RefCell::new(Vec::new());
         load_startup_settings(
             &state,
             || Ok(None),
             |_| Err(KeychainError::access_denied("prompt dismissed")),
-            |_| {
-                model_reads.set(model_reads.get() + 1);
-                Ok(None)
-            },
+            recorder(&model_reads, "model", Ok(None)),
         );
 
-        assert_eq!(model_reads.get(), 0);
+        assert!(
+            model_reads.borrow().is_empty(),
+            "{:?}",
+            model_reads.borrow()
+        );
         assert_eq!(
             state.agent_settings.keychain_read_error().as_deref(),
             Some("prompt dismissed")
@@ -2163,12 +2180,14 @@ mod tests {
     #[test]
     fn a_save_after_a_refused_startup_restores_the_models_startup_skipped() {
         let state = AppState::default();
+        let skipped = RefCell::new(Vec::new());
         load_startup_settings(
             &state,
             || Err(KeychainError::access_denied("prompt dismissed")),
-            |_| Ok(None),
-            |_| Ok(Some("never read".to_string())),
+            recorder(&skipped, "key", Ok(None)),
+            recorder(&skipped, "model", Ok(Some("never read".to_string()))),
         );
+        assert!(skipped.borrow().is_empty(), "{:?}", skipped.borrow());
         assert_eq!(
             state.agent_settings.model_for("anthropic"),
             None,
@@ -2221,12 +2240,9 @@ mod tests {
     #[test]
     fn a_save_with_no_failure_kept_reads_no_models() {
         let state = AppState::default();
-        let reads = Cell::new(0u32);
-        keychain_readable_again_with(&state, |_| {
-            reads.set(reads.get() + 1);
-            Ok(None)
-        });
-        assert_eq!(reads.get(), 0);
+        let reads = RefCell::new(Vec::new());
+        keychain_readable_again_with(&state, recorder(&reads, "model", Ok(None)));
+        assert!(reads.borrow().is_empty(), "{:?}", reads.borrow());
         assert_eq!(state.agent_settings.keychain_read_error(), None);
     }
 
@@ -2237,13 +2253,13 @@ mod tests {
     /// reported over a provider that works with nothing stored.
     #[test]
     fn switching_to_a_keyless_provider_does_not_read_the_keychain() {
-        let reads = Cell::new(0u32);
-        let got = key_for_switch("ollama", |_| {
-            reads.set(reads.get() + 1);
-            Err(KeychainError::access_denied("locked"))
-        });
+        let reads = RefCell::new(Vec::new());
+        let got = key_for_switch(
+            "ollama",
+            recorder(&reads, "key", Err(KeychainError::access_denied("locked"))),
+        );
         assert_eq!(got, Ok(None));
-        assert_eq!(reads.get(), 0);
+        assert!(reads.borrow().is_empty(), "{:?}", reads.borrow());
     }
 
     #[test]
@@ -2339,12 +2355,15 @@ mod tests {
             Some("saved"),
             "a blank field is no key"
         );
+        let asked = RefCell::new(Vec::new());
         assert_eq!(
-            super::catalogue_key("anthropic", Some("t".into()), |_| {
-                panic!("a typed key must not read the keychain")
-            })
-            .as_deref(),
+            super::catalogue_key("anthropic", Some("t".into()), recorder(&asked, "key", None))
+                .as_deref(),
             Some("t")
+        );
+        assert!(
+            asked.borrow().is_empty(),
+            "a typed key must not read the keychain"
         );
         assert_eq!(
             super::catalogue_key("anthropic", Some(" t ".into()), |_| None).as_deref(),
@@ -2612,11 +2631,8 @@ mod tests {
                 .set_active_provider("anthropic".to_string());
             let err = run(&state, change("chatgpt")).expect_err("refused");
             assert!(err.contains("sign in with ChatGPT"), "{what}: {err}");
-            assert!(
-                keychain.wrote().is_empty(),
-                "{what}: wrote {:?}",
-                keychain.wrote()
-            );
+            let wrote = keychain.wrote();
+            assert!(wrote.is_empty(), "{what}: wrote {wrote:?}");
             assert_eq!(
                 state.agent_settings.active_provider_id(),
                 "anthropic",
@@ -4030,5 +4046,50 @@ mod tests {
         after_chatgpt_sign_in(&rig, &rig.chatgpt.status());
         assert_eq!(rig.agent_settings.rebuilds(), 1);
         assert!(rig.chatgpt.has_agent());
+    }
+
+    /// An agent built on the plan reads the account's model list in the
+    /// background, through the read it is given.
+    #[test]
+    fn an_agent_built_on_the_plan_reads_the_accounts_models() {
+        let dir = tempdir().unwrap();
+        let config = tempdir().unwrap();
+        let session = crate::chatgpt::test_support::open_session(
+            config.path(),
+            Arc::new(crate::chatgpt::test_support::MemoryStore::default()),
+            true,
+        );
+        tauri::async_runtime::block_on(session.restore()).unwrap();
+        let handle = crate::chatgpt::ChatGptHandle::default();
+        handle.install(
+            session,
+            crate::chatgpt::Hooking {
+                persistence: Arc::new(|| None),
+                refusal: Arc::new(|| None),
+                refresh_models: true,
+                private_dir: None,
+            },
+        );
+        let state = AppState {
+            chatgpt: handle,
+            agent_settings: AgentSettings::with_keychain(Arc::new(FakeKeychain::default())),
+            ..state_with_a_store(dir.path())
+        };
+        state
+            .agent_settings
+            .set_active_provider("chatgpt".to_string());
+        if let Ok(mut slot) = state.agent.try_lock() {
+            rebuild_agent_into(&state, &mut slot);
+        }
+        assert!(state.chatgpt.has_agent(), "precondition");
+
+        let (read, was_read) = std::sync::mpsc::channel();
+        refresh_chatgpt_models_soon_with(&state, move |_cfg| async move {
+            read.send(()).unwrap();
+            Err("no request in a test".to_string())
+        });
+        was_read
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the list was read");
     }
 }

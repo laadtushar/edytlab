@@ -1057,9 +1057,11 @@ async fn chatgpt_sign_in_with(
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> CmdResult<ChatGptStatusDto> {
     state.agent_settings.startup_reads_settled().await;
-    let status = state.chatgpt.sign_in(intent.into(), open).await?;
-    crate::agent_settings::after_chatgpt_sign_in(state, &status);
-    Ok(status)
+    let signed = state.chatgpt.sign_in(intent.into(), open).await;
+    let _ = signed
+        .as_ref()
+        .inspect(|s| crate::agent_settings::after_chatgpt_sign_in(state, s));
+    signed
 }
 
 /// Ends the sign-in in progress, if there is one: at once if it is waiting for
