@@ -880,8 +880,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tanstack/query-core 5.105.1 - declared: MIT - https://github.com/TanStack/query
-  * @tanstack/react-query 5.105.1 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/query-core 5.108.4 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/react-query 5.108.4 - declared: MIT - https://github.com/TanStack/query
 --------------------------------------------------------------------------------
 
 MIT License
@@ -1862,7 +1862,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * tailwindcss 4.3.3 - declared: MIT - https://github.com/tailwindlabs/tailwindcss
+  * tailwindcss 4.3.5 - declared: MIT - https://github.com/tailwindlabs/tailwindcss
 --------------------------------------------------------------------------------
 
 MIT License
