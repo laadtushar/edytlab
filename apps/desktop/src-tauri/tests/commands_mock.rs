@@ -45,7 +45,7 @@ fn open_project_via_ipc_returns_project_info() {
         AppState::new();
         commands::open_project,
         commands::send_message,
-        commands::set_api_key,
+        commands::save_provider_settings,
         commands::get_session_head,
         commands::get_node,
         commands::render_preview,
@@ -93,7 +93,7 @@ fn get_session_head_returns_error_when_no_project_open() {
         AppState::new();
         commands::open_project,
         commands::send_message,
-        commands::set_api_key,
+        commands::save_provider_settings,
         commands::get_session_head,
         commands::get_node,
         commands::render_preview,
@@ -112,11 +112,41 @@ fn get_session_head_returns_error_when_no_project_open() {
     );
 }
 
+/// `save_provider_settings` over IPC (ADR 0005): the arguments arrive under
+/// the names the bridge sends, a call without a provider is refused before
+/// the command runs, and a provider that does not exist is refused by it,
+/// with nothing written.
+#[test]
+fn save_provider_settings_takes_the_bridges_arguments() {
+    let (_app, webview) = mock_window!(
+        AppState::new();
+        commands::save_provider_settings,
+    );
+    let call = |args| {
+        tauri::test::get_ipc_response(&webview, make_request("save_provider_settings", args))
+            .map(|r| r.deserialize::<serde_json::Value>().expect("json"))
+            .map_err(|e| e.as_str().unwrap_or_default().to_string())
+    };
+    let err = call(json!({ "key": null })).expect_err("no provider");
+    assert!(err.contains("provider"), "{err}");
+    let err = call(json!({
+        "provider": "nonsense",
+        "key": "k",
+        "model": null,
+        "baseUrl": "http://localhost:1/v1",
+        "effort": "",
+    }))
+    .expect_err("no such provider");
+    assert!(err.contains("unsupported provider id"), "{err}");
+}
+
 /// The active provider as the frontend asks for it, with `stash` as what
 /// startup found wrong with the keychain (`None` for a clean start).
 fn active_provider_over_ipc(stash: Option<&str>) -> Result<String, String> {
     let state = AppState::new();
-    state.set_keychain_read_error(stash.map(str::to_string));
+    state
+        .agent_settings
+        .set_keychain_read_error(stash.map(str::to_string));
     let (_app, webview) = mock_window!(
         state;
         commands::get_active_provider,
@@ -167,8 +197,10 @@ fn ipc(state: AppState, cmd: &str, body: serde_json::Value) -> Result<serde_json
 /// models alone leaves no stash.
 fn refused_state(stash: Option<&str>) -> AppState {
     let state = AppState::new();
-    state.set_keychain_refused(true);
-    state.set_keychain_read_error(stash.map(str::to_string));
+    state.agent_settings.set_keychain_refused(true);
+    state
+        .agent_settings
+        .set_keychain_read_error(stash.map(str::to_string));
     state
 }
 
@@ -197,7 +229,9 @@ fn the_active_model_is_not_answered_as_none_chosen_after_a_refused_startup() {
 #[test]
 fn a_model_that_is_known_is_answered_after_a_refused_startup() {
     let state = refused_state(Some("locked"));
-    state.set_model_for("anthropic".into(), "claude-opus-5".into());
+    state
+        .agent_settings
+        .set_model_for("anthropic".into(), "claude-opus-5".into());
     assert_eq!(
         ipc(
             state,
@@ -288,9 +322,11 @@ fn call_while_startup_reads_are_pending(
     body: serde_json::Value,
 ) -> (std::time::Duration, Result<serde_json::Value, String>) {
     let state = AppState::new();
-    state.set_keychain_read_error(Some("locked".into()));
-    state.begin_startup_reads();
-    let reads = state.startup_reads_guard();
+    state
+        .agent_settings
+        .set_keychain_read_error(Some("locked".into()));
+    state.agent_settings.begin_startup_reads();
+    let reads = state.agent_settings.startup_reads_guard();
     let (_app, webview) = mock_window!(
         state;
         commands::has_api_key,
@@ -371,8 +407,10 @@ fn restarting_a_keychain_server_after_a_refused_startup_is_refused_with_a_reason
             enabled: true,
         },
     );
-    state.set_keychain_refused(true);
-    state.set_keychain_read_error(Some("locked".into()));
+    state.agent_settings.set_keychain_refused(true);
+    state
+        .agent_settings
+        .set_keychain_read_error(Some("locked".into()));
     let (_app, webview) = mock_window!(
         state;
         commands::restart_mcp_server,
