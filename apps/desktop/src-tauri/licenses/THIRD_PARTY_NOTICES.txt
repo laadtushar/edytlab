@@ -10639,8 +10639,8 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * jsonschema 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
-  * referencing 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema 0.61.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * referencing 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
 
 MIT License
 
@@ -11086,9 +11086,9 @@ Used by:
       (no licence file in the crate; copyright: Szymon Wieloch, OpenByte)
   * eventsource-stream 0.2.3 - declared: MIT OR Apache-2.0 - https://github.com/jpopesculian/eventsource-stream
       (no licence file in the crate; copyright: Julian Popescu)
-  * jsonschema-regex 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-regex 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
-  * jsonschema-value 0.60.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-value 0.61.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
   * linux-keyutils 0.2.5 - declared: Apache-2.0 OR MIT - https://github.com/landhb/linux-keyutils
       (no licence file in the crate; copyright: landhb)
@@ -11626,7 +11626,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * fancy-regex 0.19.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
+  * fancy-regex 0.20.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
 
 The MIT License
 
