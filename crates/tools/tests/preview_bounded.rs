@@ -394,3 +394,25 @@ fn an_audition_that_fails_leaves_no_file_behind() {
         "a failed audition left something in its cache"
     );
 }
+
+/// A range that is empty or backwards is refused before anything renders,
+/// and the refusal names both ends.
+#[test]
+fn an_empty_or_reversed_range_is_refused_and_renders_nothing() {
+    let mut s = Sandbox::new();
+    for range in [[5_000, 5_000], [5_000, 100]] {
+        let message = err(s.preview(Some(range)));
+        assert_eq!(
+            message,
+            format!(
+                "invalid range: start ({}) must be < end ({})",
+                range[0], range[1]
+            )
+        );
+    }
+    assert_eq!(
+        names_in(&s.cache("previews")),
+        Vec::<String>::new(),
+        "a refused range left a file in the preview cache"
+    );
+}
