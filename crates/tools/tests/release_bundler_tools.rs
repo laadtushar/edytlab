@@ -168,7 +168,7 @@ fn tuple_literals(script: &str, name: &str) -> Vec<String> {
 
 /// Each tool's name, URL, algorithm and digest together, so swapping two
 /// digests, or pointing a name at another tool's URL, fails. The URLs and
-/// hashes are the constants of tauri-bundler 2.10.4: `windows/msi/mod.rs`
+/// hashes are the constants of tauri-bundler 2.10.6: `windows/msi/mod.rs`
 /// (WIX_URL, WIX_SHA256), `windows/nsis/mod.rs` (NSIS_URL, NSIS_SHA1,
 /// NSIS_TAURI_UTILS_URL, NSIS_TAURI_UTILS_SHA1; the bundler writes the SHA-1s
 /// in capitals) and `linux/appimage/linuxdeploy.rs` (the URLs; AppRun and
@@ -176,7 +176,7 @@ fn tuple_literals(script: &str, name: &str) -> Vec<String> {
 #[test]
 fn each_tool_is_pinned_to_its_own_url_and_digest() {
     let script = repo_file(SCRIPT);
-    assert_eq!(script_constant(&script, "TAURI_BUNDLER_VERSION"), "2.10.4");
+    assert_eq!(script_constant(&script, "TAURI_BUNDLER_VERSION"), "2.10.6");
     let gh = "https://github.com/";
     let tauri = format!("{gh}tauri-apps/binary-releases/releases/download/");
     let expected: [(&str, Vec<String>); 6] = [

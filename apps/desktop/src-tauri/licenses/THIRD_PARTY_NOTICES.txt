@@ -908,7 +908,7 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tauri-apps/api 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * @tauri-apps/api 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 --------------------------------------------------------------------------------
 
                                  Apache License

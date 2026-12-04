@@ -50,9 +50,9 @@ import urllib.request
 import zipfile
 
 # `@tauri-apps/cli` in apps/desktop/package.json and pnpm-lock.yaml. tauri-cli
-# 2.12.4 depends on `tauri-bundler = "=2.10.4"`.
-TAURI_CLI_VERSION = "2.12.4"
-TAURI_BUNDLER_VERSION = "2.10.4"
+# 2.12.6 depends on `tauri-bundler = "=2.10.6"`.
+TAURI_CLI_VERSION = "2.12.6"
+TAURI_BUNDLER_VERSION = "2.10.6"
 
 # name, url, (algorithm, hex digest)
 LINUX_APPRUN = (
