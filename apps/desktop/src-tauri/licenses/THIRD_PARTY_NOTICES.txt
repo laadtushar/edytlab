@@ -5969,7 +5969,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * form_urlencoded 1.2.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * form_urlencoded 1.2.3 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -6005,7 +6005,7 @@ MIT License (MIT)
 Used by:
   * idna 1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
   * percent-encoding 2.3.2 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url/
-  * url 2.5.8 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
+  * url 2.5.9 - declared: MIT OR Apache-2.0 - https://github.com/servo/rust-url
 
 Copyright (c) 2013-2025 The rust-url developers
 
