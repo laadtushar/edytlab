@@ -9919,7 +9919,7 @@ MIT License (MIT)
 Used by:
   * tauri-plugin-dialog 2.8.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
   * tauri-plugin-fs 2.7.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
-  * tauri-plugin-opener 2.7.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+  * tauri-plugin-opener 2.7.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 
 MIT License
 
@@ -9948,12 +9948,12 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tauri-codegen 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-macros 2.7.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime-wry 2.12.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime 2.12.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-utils 2.10.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-codegen 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-macros 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime-wry 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-utils 2.10.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri 2.12.7 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 
 MIT License
 
