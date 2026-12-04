@@ -4122,7 +4122,7 @@ mod tests {
                 "baseUrl": "",
                 "effort": "high",
             })),
-            headers: Default::default(),
+            headers: tauri::http::HeaderMap::default(),
             invoke_key: INVOKE_KEY.to_string(),
         };
         let answer = tauri::test::get_ipc_response(&webview, request)
