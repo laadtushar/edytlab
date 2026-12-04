@@ -4088,4 +4088,60 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the list was read");
     }
+
+    /// The command itself, over Tauri's mock IPC with the in-memory keychain:
+    /// a save that goes through answers `{ persistent, reason }` once, under
+    /// the bridge's argument names.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn save_provider_settings_answers_once_over_ipc() {
+        use tauri::ipc::{CallbackFn, InvokeBody};
+        use tauri::test::INVOKE_KEY;
+        use tauri::webview::InvokeRequest;
+
+        let keychain = Arc::new(FakeKeychain::saving_session_only(&["effort"]));
+        let app = tauri::test::mock_builder()
+            .manage(state_over(&keychain))
+            .invoke_handler(tauri::generate_handler![
+                crate::commands::save_provider_settings
+            ])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("webview");
+        let request = InvokeRequest {
+            cmd: "save_provider_settings".into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(serde_json::json!({
+                "provider": "anthropic",
+                "key": "sk-test",
+                "model": "claude-opus-5",
+                "baseUrl": "",
+                "effort": "high",
+            })),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+        let answer = tauri::test::get_ipc_response(&webview, request)
+            .expect("saved")
+            .deserialize::<serde_json::Value>()
+            .expect("json");
+        assert_eq!(
+            answer,
+            serde_json::json!({ "persistent": false, "reason": "no secret service for effort" })
+        );
+        assert_eq!(
+            keychain.wrote(),
+            [
+                "save api_key",
+                "clear base_url",
+                "save effort",
+                "save active_provider",
+                "save model"
+            ]
+        );
+    }
 }
