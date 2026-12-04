@@ -3750,13 +3750,7 @@ mod tests {
                 let state = state.clone();
                 tauri::async_runtime::spawn(async move { save(&state, change("ollama")).await })
             };
-            for _ in 0..50 {
-                if !keychain.wrote().is_empty() {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             assert_eq!(
                 keychain.wrote(),
                 ["save active_provider"],
@@ -4110,25 +4104,40 @@ mod tests {
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
             .build()
             .expect("webview");
-        let request = InvokeRequest {
+        let request = |body: serde_json::Value| InvokeRequest {
             cmd: "save_provider_settings".into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url: "tauri://localhost".parse().unwrap(),
-            body: InvokeBody::Json(serde_json::json!({
+            body: InvokeBody::Json(body),
+            headers: tauri::http::HeaderMap::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+        let err =
+            tauri::test::get_ipc_response(&webview, request(serde_json::json!({ "key": "k" })))
+                .expect_err("no provider");
+        let text = err.as_str().unwrap_or_default().to_string();
+        assert!(text.contains("provider"), "{text}");
+        let err = tauri::test::get_ipc_response(
+            &webview,
+            request(serde_json::json!({ "provider": "nonsense" })),
+        )
+        .expect_err("no such provider");
+        let text = err.as_str().unwrap_or_default().to_string();
+        assert!(text.contains("unsupported"), "{text}");
+        let answer = tauri::test::get_ipc_response(
+            &webview,
+            request(serde_json::json!({
                 "provider": "anthropic",
                 "key": "sk-test",
                 "model": "claude-opus-5",
                 "baseUrl": "",
                 "effort": "high",
             })),
-            headers: tauri::http::HeaderMap::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        };
-        let answer = tauri::test::get_ipc_response(&webview, request)
-            .expect("saved")
-            .deserialize::<serde_json::Value>()
-            .expect("json");
+        )
+        .expect("saved")
+        .deserialize::<serde_json::Value>()
+        .expect("json");
         assert_eq!(
             answer,
             serde_json::json!({ "persistent": false, "reason": "no secret service for effort" })
