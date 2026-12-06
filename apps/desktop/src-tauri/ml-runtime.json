@@ -1,36 +1,48 @@
 {
-  "_about": "The ONNX Runtime the app is built and tested against (#383): one pin, read by scripts/fetch-ml-runtime.sh, scripts/installer-ml-runtime.py and CI, and shape-checked by crates/ml-pipeline/tests/runtime_manifest.rs. `member` is the library's path inside the archive; `install_as` is the name runtime::ensure looks for; `library_sha256` is that file's own digest once unpacked, which the fetch script and the per-installer check compare against. `notices` are copied from the archive's top directory (the first part of `member`) next to the library. `vc_runtime` lists the Visual C++ runtime DLLs the Windows library imports, which the installers put beside it, and the oldest version of them it runs on. A new version needs its own `min_macos`, digests, and a minor no lower than the `api-NN` feature on `ort`.",
+  "_about": "The ONNX Runtime the app is built and tested against (#383): one pin, read by scripts/fetch-ml-runtime.sh, scripts/installer-ml-runtime.py and CI, and shape-checked by crates/ml-pipeline/tests/runtime_manifest.rs. Every platform comes from Microsoft's official NuGet package Microsoft.ML.OnnxRuntime (`url`, `sha256`, `size`): Microsoft made the microsoft/onnxruntime GitHub repository private in November 2026, which took its release archives offline, while the package feeds kept serving the same build (the Linux and Windows libraries are byte-identical to the GitHub archives'). `member` is the library's path inside the package, or `members` the thin macOS libraries the fetch script joins into one universal library; `install_as` is the name runtime::ensure looks for; `library_sha256` is the installed library's own digest, which the fetch script and the per-installer check compare against. `notices` are copied from `notices_dir` of the package (\"\" for its root) next to the library. `vc_runtime` lists the Visual C++ runtime DLLs the Windows library imports, which the installers put beside it, and the oldest version of them it runs on. A new version needs its own `min_macos`, digests, and a minor no lower than the `api-NN` feature on `ort`.",
   "version": "1.23.2",
   "min_macos": "13.4",
-  "notices": ["LICENSE", "ThirdPartyNotices.txt"],
+  "notices": [
+    "LICENSE",
+    "ThirdPartyNotices.txt"
+  ],
+  "notices_dir": "",
   "platforms": {
     "linux-x64": {
-      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-linux-x64-1.23.2.tgz",
-      "sha256": "1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b",
-      "size": 8309231,
-      "member": "onnxruntime-linux-x64-1.23.2/lib/libonnxruntime.so.1.23.2",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg",
+      "sha256": "25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a",
+      "size": 123371574,
+      "member": "runtimes/linux-x64/native/libonnxruntime.so",
       "install_as": "libonnxruntime.so",
       "library_sha256": "13ab8084954fa4a47c777880180b90810d6020f021441395712b48a75b74c68b"
     },
     "win-x64": {
-      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip",
-      "sha256": "0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd",
-      "size": 78127794,
-      "member": "onnxruntime-win-x64-1.23.2/lib/onnxruntime.dll",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg",
+      "sha256": "25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a",
+      "size": 123371574,
+      "member": "runtimes/win-x64/native/onnxruntime.dll",
       "install_as": "onnxruntime.dll",
       "library_sha256": "dec964ab1ee36cc9b0ae247d13b376627992fc57dec0454354017ab8fd84f1ea",
       "vc_runtime": {
         "min_version": "14.40",
-        "files": ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
+        "files": [
+          "msvcp140.dll",
+          "msvcp140_1.dll",
+          "vcruntime140.dll",
+          "vcruntime140_1.dll"
+        ]
       }
     },
     "osx-universal2": {
-      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-universal2-1.23.2.tgz",
-      "sha256": "49ae8e3a66ccb18d98ad3fe7f5906b6d7887df8a5edd40f49eb2b14e20885809",
-      "size": 42818339,
-      "member": "./onnxruntime-osx-universal2-1.23.2/lib/libonnxruntime.1.23.2.dylib",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg",
+      "sha256": "25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a",
+      "size": 123371574,
+      "members": [
+        "runtimes/osx-x64/native/libonnxruntime.dylib",
+        "runtimes/osx-arm64/native/libonnxruntime.dylib"
+      ],
       "install_as": "libonnxruntime.dylib",
-      "library_sha256": "6fee21a0dbcaa98fe082cb4f7ed07ec5def439df36198f47b61dc205e7d2a1fa"
+      "library_sha256": "ddd60d7e01f119388f51152aa34c3d0a9963246689dbcfb63c2a09f1324e6242"
     }
   }
 }
