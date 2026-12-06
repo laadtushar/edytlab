@@ -484,10 +484,12 @@ impl LlmProvider for ChatGptProvider {
             } => {
                 // The status and code only, so a failure the card words
                 // vaguely can still be told apart from the log (#737).
+                // Worked out before the macro, which evaluates its
+                // arguments only when a subscriber is listening.
+                let code = super::errors::logged_error_code(body);
+                let id = request_id.unwrap_or("none");
                 tracing::warn!(
-                    "chatgpt: the route answered HTTP {status} (code: {}, request ID: {})",
-                    super::errors::logged_error_code(body),
-                    request_id.unwrap_or("none")
+                    "chatgpt: the route answered HTTP {status} (code: {code}, request ID: {id})"
                 );
                 PlanUsageError::from_http(*status, body, *request_id)
             }
