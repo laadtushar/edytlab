@@ -318,6 +318,18 @@ pub fn renews_on_401(body: &str) -> bool {
     !of_the_route || code == "subscription_sharing_invalid_user"
 }
 
+/// The `error.code` of a response body (or `error` when it is a bare
+/// string), cut short and cleaned, for the log. Only the code: never the
+/// rest of the body, so a body that echoes something private is not logged.
+pub fn logged_error_code(body: &str) -> String {
+    let json: Option<Value> = serde_json::from_str(body).ok();
+    let error = json.as_ref().and_then(|j| j.get("error"));
+    let code = error
+        .and_then(|e| e.get("code").and_then(Value::as_str).or_else(|| e.as_str()))
+        .unwrap_or("none");
+    cleaned(code)
+}
+
 /// OpenAI's own words, cut short and with control characters replaced, so a
 /// long or odd body cannot flood the chat. A diagnostic: nothing reads it.
 fn cleaned(message: &str) -> String {
@@ -456,6 +468,21 @@ impl From<BearerError> for PlanUsageError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logged_code_is_the_code_and_nothing_else() {
+        let code = |b: &str| logged_error_code(b);
+        assert_eq!(
+            code(
+                r#"{"error":{"code":"subscription_sharing_invalid_user","message":"secret-ish"}}"#
+            ),
+            "subscription_sharing_invalid_user"
+        );
+        assert_eq!(code(r#"{"error":"invalid_grant"}"#), "invalid_grant");
+        assert_eq!(code(r#"{"detail":"Unauthorized"}"#), "none");
+        assert_eq!(code("not json"), "none");
+        assert!(code(&format!(r#"{{"error":{{"code":"{}"}}}}"#, "x".repeat(500))).len() <= 210);
+    }
 
     fn http(status: u16, body: Value) -> Option<PlanUsageError> {
         PlanUsageError::from_http(status, &body.to_string(), None)

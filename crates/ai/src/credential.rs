@@ -120,10 +120,19 @@ impl LlmConfig {
                 // intact if it is not renewed for.
                 let (status, headers) = (resp.status(), resp.headers().clone());
                 let bytes = resp.bytes().await.map_err(Error::Http)?;
-                if !self
+                let renews = self
                     .provider
-                    .renews_on_401(&String::from_utf8_lossy(&bytes))
-                {
+                    .renews_on_401(&String::from_utf8_lossy(&bytes));
+                tracing::warn!(
+                    "chatgpt: the route answered HTTP 401 (code: {}); {}",
+                    crate::chatgpt::errors::logged_error_code(&String::from_utf8_lossy(&bytes)),
+                    if renews {
+                        "renewing the session"
+                    } else {
+                        "not renewing"
+                    }
+                );
+                if !renews {
                     let mut rebuilt = http::Response::new(bytes);
                     *rebuilt.status_mut() = status;
                     *rebuilt.headers_mut() = headers;

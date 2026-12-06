@@ -1026,6 +1026,12 @@ impl Core {
                     // token, so nothing is sent: the caller is told to try
                     // again, and the token stays as it is.
                     if now < t.expires_at && t.earliest_refresh_at.is_some_and(|at| now < at) {
+                        // The only path where a 401 ends as "unavailable"
+                        // without a request to the token endpoint (#737):
+                        // say so, so a revoked app that lands here is seen.
+                        tracing::warn!(
+                            "chatgpt: the route rejected an access token that may not be renewed yet; no refresh sent"
+                        );
                         return Err(BearerError::Unavailable {
                             reason: "OpenAI refused the access token before it can be renewed"
                                 .to_string(),
