@@ -46,10 +46,29 @@ window.__E2E_CALLS__ = [];
 window.__E2E_UNHANDLED__ = [];
 window.__E2E_DEFERRED__ = {};
 
+// The app has mounted once its startup effects have run, and the two
+// reads they make first have reached the backend: `list_tracks` (the
+// timeline) and `get_session_head` (`useSessionHead`, whose effect
+// registers its `agent://node-created` listener just before the read).
+// Importing `main.tsx` only schedules React's first render, so a spec
+// that raised an event or swapped the backend's answers right after the
+// import could do it before the app listened or had asked anything (#1040).
+// The listener itself needs no wait of its own: Tauri's `listen` records
+// it in the same synchronous call that starts it, ahead of the read.
+const BOOT_READS = ["list_tracks", "get_session_head"];
+const pendingBootReads = new Set(BOOT_READS);
+let bootReadsDone: () => void;
+const bootReads = new Promise<void>((resolve) => {
+  bootReadsDone = resolve;
+});
+
 mockWindows("main");
 mockIPC(
   (cmd, args) => {
     window.__E2E_CALLS__.push({ cmd, args });
+    // Resolved after this handler returns, so a deferred answer for the
+    // call is already registered when a spec sees the app as ready.
+    if (pendingBootReads.delete(cmd) && pendingBootReads.size === 0) bootReadsDone();
     if (Object.prototype.hasOwnProperty.call(config.backend, cmd)) {
       let answer = config.backend[cmd];
       // An answer that depends on one argument: the one for its value, and
@@ -107,4 +126,5 @@ mockIPC(
 window.__E2E_EMIT__ = (event, payload) => emit(event, payload);
 
 await import("../src/main.tsx");
+await bootReads;
 window.__E2E_READY__ = true;
