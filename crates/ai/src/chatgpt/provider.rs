@@ -481,7 +481,16 @@ impl LlmProvider for ChatGptProvider {
                 status,
                 body,
                 request_id,
-            } => PlanUsageError::from_http(*status, body, *request_id),
+            } => {
+                // The status and code only, so a failure the card words
+                // vaguely can still be told apart from the log (#737).
+                tracing::warn!(
+                    "chatgpt: the route answered HTTP {status} (code: {}, request ID: {})",
+                    super::errors::logged_error_code(body),
+                    request_id.unwrap_or("none")
+                );
+                PlanUsageError::from_http(*status, body, *request_id)
+            }
             ProviderFailure::Stream {
                 kind,
                 message,
