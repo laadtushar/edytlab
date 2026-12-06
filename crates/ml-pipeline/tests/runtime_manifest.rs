@@ -10,8 +10,10 @@
 //! it would only show when something downloads from a mangled URL or
 //! compares against a digest that cannot match, so this checks its shape
 //! on every `cargo test`, with no network: the URLs point at Microsoft's
-//! release for the pinned version, the digests are SHA-256, and the
-//! installed names are the ones `runtime::ensure` looks for.
+//! official NuGet package for the pinned version (its GitHub release went
+//! offline when Microsoft made the repository private), the digests are
+//! SHA-256, and the installed names are the ones `runtime::ensure` looks
+//! for.
 //!
 //! It cannot check that a digest is *right*. The fetch script does that,
 //! against the real archive, and the Linux CI job and every release leg
@@ -53,12 +55,17 @@ fn text<'a>(value: &'a Value, key: &str, what: &str) -> &'a str {
 }
 
 /// The platforms the manifest must pin, with the file name the app looks
-/// for on each (`runtime::library_file_name`) and the archive extension
-/// Microsoft publishes for it.
-const PLATFORMS: [(&str, &str, &str); 3] = [
-    ("linux-x64", "libonnxruntime.so", ".tgz"),
-    ("win-x64", "onnxruntime.dll", ".zip"),
-    ("osx-universal2", "libonnxruntime.dylib", ".tgz"),
+/// for on each (`runtime::library_file_name`) and the NuGet runtime
+/// identifiers its library comes from: one, or the thin macOS libraries the
+/// fetch script joins into one universal library.
+const PLATFORMS: [(&str, &str, &[&str]); 3] = [
+    ("linux-x64", "libonnxruntime.so", &["linux-x64"]),
+    ("win-x64", "onnxruntime.dll", &["win-x64"]),
+    (
+        "osx-universal2",
+        "libonnxruntime.dylib",
+        &["osx-x64", "osx-arm64"],
+    ),
 ];
 
 #[test]
@@ -106,10 +113,13 @@ fn pinned_runtime_is_new_enough_for_the_ort_binding() {
 }
 
 #[test]
-fn every_platform_is_pinned_to_the_release_download_for_the_version() {
+fn every_platform_is_pinned_to_the_nuget_package_for_the_version() {
     let m = manifest();
     let version = text(&m, "version", "the manifest");
-    let base = format!("https://github.com/microsoft/onnxruntime/releases/download/v{version}/");
+    let package = format!(
+        "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/{version}/\
+         microsoft.ml.onnxruntime.{version}.nupkg"
+    );
     let platforms = m
         .get("platforms")
         .and_then(Value::as_object)
@@ -124,28 +134,15 @@ fn every_platform_is_pinned_to_the_release_download_for_the_version() {
         "the manifest must pin exactly these platforms"
     );
 
-    for (name, install_as, extension) in PLATFORMS {
+    for (name, install_as, rids) in PLATFORMS {
         let p = &platforms[name];
         let what = format!("platform {name}");
 
-        let url = text(p, "url", &what);
-        assert!(
-            url.starts_with(&base),
-            "{name}: `url` must start with {base} (https, Microsoft's release for {version}), \
-             got {url}"
-        );
-        let file = &url[base.len()..];
-        assert!(
-            !file.is_empty() && !file.contains(['/', '?', '#']),
-            "{name}: `url` must name one release asset, got {url}"
-        );
-        assert!(
-            file.contains(version),
-            "{name}: the asset name {file} does not contain the version {version}"
-        );
-        assert!(
-            file.ends_with(extension),
-            "{name}: the asset {file} should be a {extension} archive"
+        assert_eq!(
+            text(p, "url", &what),
+            package,
+            "{name}: `url` must be Microsoft's NuGet package Microsoft.ML.OnnxRuntime {version} \
+             (https, the official feed)"
         );
 
         // The archive's digest, and the unpacked library's own: the fetch
@@ -170,20 +167,34 @@ fn every_platform_is_pinned_to_the_release_download_for_the_version() {
             .unwrap_or_else(|| panic!("{name}: `size` must be a whole number of bytes"));
         assert!(size > 0, "{name}: `size` must be positive");
 
-        // The library inside the archive: a plain relative path whose first
-        // part is the one directory Microsoft puts everything in, named for
-        // the version. (Some archives write every name as "./dir/...".)
-        let member = text(p, "member", &what);
-        let member = member.strip_prefix("./").unwrap_or(member);
-        let parts: Vec<&str> = member.split('/').collect();
-        assert!(
-            parts.len() >= 2 && parts.iter().all(|part| !part.is_empty() && *part != ".."),
-            "{name}: `member` {member:?} must be a relative path below the archive's top directory"
+        // The library inside the package: `runtimes/<rid>/native/<file>`,
+        // one `member`, or for a universal library the `members` it joins.
+        let members: Vec<&str> = match (p.get("member"), p.get("members")) {
+            (Some(one), None) => vec![one.as_str().expect("`member` must be a string")],
+            (None, Some(many)) => many
+                .as_array()
+                .expect("`members` must be an array")
+                .iter()
+                .map(|m| m.as_str().expect("`members` must be strings"))
+                .collect(),
+            _ => panic!("{name}: give exactly one of `member` or `members`"),
+        };
+        assert_eq!(
+            members.len(),
+            rids.len(),
+            "{name}: one library per runtime identifier {rids:?}"
         );
-        assert!(
-            parts[0].contains(version),
-            "{name}: `member` {member:?} should sit in a top directory named for {version}"
-        );
+        for (member, rid) in members.iter().zip(rids) {
+            let library = install_as.trim_start_matches("lib");
+            assert!(
+                member.starts_with(&format!("runtimes/{rid}/native/"))
+                    && member.ends_with(library)
+                    && !member
+                        .split('/')
+                        .any(|part| part.is_empty() || part == ".."),
+                "{name}: `{member}` must be runtimes/{rid}/native/<the {install_as} library>"
+            );
+        }
 
         assert_eq!(
             text(p, "install_as", &what),
@@ -195,9 +206,15 @@ fn every_platform_is_pinned_to_the_release_download_for_the_version() {
 
 #[test]
 fn notices_are_plain_file_names() {
-    // They are copied from the archive's top directory next to the
-    // library, so each must be a bare name.
+    // They are copied from `notices_dir` of the package (its root, where
+    // NuGet puts LICENSE and ThirdPartyNotices.txt) next to the library, so
+    // each must be a bare name.
     let m = manifest();
+    assert_eq!(
+        m.get("notices_dir").and_then(Value::as_str),
+        Some(""),
+        "the NuGet package keeps its notices at its root: `notices_dir` must be \"\""
+    );
     let notices = m
         .get("notices")
         .and_then(Value::as_array)
