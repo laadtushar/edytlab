@@ -5203,9 +5203,9 @@ dependencies = [
 
 [[package]]
 name = "shine-rs"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e2645933a5b5c439139f836098c7ad9ad6e934f84e713c4b144b25793100eff"
+checksum = "bb48b27da337e3ff1210f568c9e2b5a7c274a66fdfa724eff02c8bbc633d5337"
 dependencies = [
  "hound",
  "lazy_static",
