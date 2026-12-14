@@ -229,7 +229,7 @@ jobs:
         # which would just duplicate the pin in two places.
         # Pinned to a master commit with `toolchain:` given: the action's per-toolchain
         # branches (`stable`, ...) are regenerated, so a commit pinned there can vanish.
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
           components: rustfmt, clippy
@@ -283,7 +283,7 @@ jobs:
       # tool to a version older than that.
       - name: Install cargo-nextest
         if: env.RUN_NATIVE == 'true'
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-nextest@0.9.146
 
