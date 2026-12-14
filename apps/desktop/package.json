@@ -17,10 +17,10 @@
     "typecheck:e2e": "tsc --noEmit -p e2e"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-query": "5.108.6",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@xyflow/react": "^12.12.0",
@@ -37,7 +37,7 @@
     "@tauri-apps/cli": "^2.12.6",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.13",
+    "@testing-library/user-event": "^14.6.14",
     "@types/dagre": "^0.7.54",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
