@@ -848,3 +848,53 @@ mod tests {
     assert!(!by_name("later").body.contains("free_one"));
     assert!(!by_name("free_one").body.contains("mod tests"));
 }
+
+/// The commands that have been moved into `open_project` (ADR 0006): their
+/// bodies reach the project only through that module, so none names a lock of
+/// the window's state or takes one itself. Stage 4 added the renders and the
+/// two commands that read a node for the window; the list only grows.
+const THROUGH_OPEN_PROJECT: [&str; 6] = [
+    "render_preview",
+    "prepare_compare",
+    "end_compare",
+    "render_range",
+    "get_render_warnings",
+    "accept_b",
+];
+
+/// What a command that goes through `open_project` must not do itself: reach
+/// a slot or a lock of `AppState` by name.
+const OWNED_BY_OPEN_PROJECT: [&str; 9] = [
+    "store_handle()",
+    "lock_std(",
+    "state.store",
+    "state.project_dir",
+    "state.engine",
+    "state.dispatcher",
+    "state.window_mix",
+    "state.compare",
+    "release_window_mix",
+];
+
+#[test]
+fn the_commands_moved_into_open_project_use_only_that_module() {
+    let sources = sources();
+    let all = commands_in(&sources);
+    for name in THROUGH_OPEN_PROJECT {
+        let (_, _, _, _, body) = all
+            .iter()
+            .find(|(_, n, ..)| n == name)
+            .unwrap_or_else(|| panic!("the command `{name}` is gone; rename it in this list"));
+        assert!(
+            body.contains("open_project::"),
+            "`{name}` no longer calls `open_project`:\n{body}"
+        );
+        for owned in OWNED_BY_OPEN_PROJECT {
+            assert!(
+                !body.contains(owned),
+                "`{name}` reaches `{owned}` itself; the lock belongs to \
+                 `open_project`, which orders it (its module doc):\n{body}"
+            );
+        }
+    }
+}
