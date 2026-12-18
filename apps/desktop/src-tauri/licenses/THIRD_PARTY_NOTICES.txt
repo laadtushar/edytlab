@@ -682,7 +682,7 @@ line with them, which follows.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @fontsource-variable/geist 5.3.0 - declared: OFL-1.1 - https://github.com/fontsource/font-files
+  * @fontsource-variable/geist 5.3.1 - declared: OFL-1.1 - https://github.com/fontsource/font-files
 --------------------------------------------------------------------------------
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
@@ -781,7 +781,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @fontsource-variable/geist-mono 5.3.0 - declared: OFL-1.1 - https://github.com/fontsource/font-files
+  * @fontsource-variable/geist-mono 5.3.1 - declared: OFL-1.1 - https://github.com/fontsource/font-files
 --------------------------------------------------------------------------------
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) GeistMono-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
@@ -880,8 +880,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tanstack/query-core 5.108.4 - declared: MIT - https://github.com/TanStack/query
-  * @tanstack/react-query 5.108.4 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/query-core 5.108.6 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/react-query 5.108.6 - declared: MIT - https://github.com/TanStack/query
 --------------------------------------------------------------------------------
 
 MIT License
