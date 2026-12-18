@@ -27,7 +27,8 @@ use serde_json::Value;
 use tools::{DispatchError, Shared, ToolDispatcher, ToolResult};
 
 use crate::paths::Roots;
-use crate::tier::Mode;
+use crate::progress;
+use crate::tier::{Mode, FULL};
 
 /// What the host is told about the server, once, per mode.
 const READ_INSTRUCTIONS: &str = "Read-only access to one edytlab project: its tracks, buses and \
@@ -36,6 +37,14 @@ const EDIT_INSTRUCTIONS: &str = "Edit one edytlab project. Every edit appends a 
 so it can be undone in the edytlab window after the project is reopened there. The window and \
 this server cannot have the project open at once. The clipboard (copy_region, paste_region) \
 lives as long as this server process and is lost when it exits.";
+const FULL_INSTRUCTIONS: &str = "Edit one edytlab project, including exports. Every edit \
+appends a session node, so it can be undone in the edytlab window after the project is reopened \
+there. Files the tools write (render_final, export_*) go only under the project's exports/ \
+folder or a folder the server was started with --export-dir; any other destination is refused. \
+revert_to moves the head and compact_session removes unreachable history. The window and this \
+server cannot have the project open at once. The clipboard (copy_region, paste_region) lives \
+as long as this server process and is lost when it exits. A long tool reports progress when the \
+call carries a progressToken, and stops at its next checkpoint on notifications/cancelled.";
 
 /// A server for one project in one mode. Cheap to clone; the tool list is
 /// fixed for the life of the process, which the protocol requires ("MUST NOT
@@ -70,20 +79,43 @@ impl EdytlabServer {
         import_dirs: &[PathBuf],
         export_dirs: &[PathBuf],
     ) -> Result<Self, String> {
+        Self::with_dispatcher(
+            mode,
+            project,
+            import_dirs,
+            export_dirs,
+            ToolDispatcher::default_dispatcher(),
+            &[],
+        )
+    }
+
+    /// [`Self::new`] over a given registry, serving `extra` besides the
+    /// tier's tools. A seam for tests, which add a tool that runs long enough
+    /// to be cancelled; the binary never calls it.
+    #[doc(hidden)]
+    pub fn with_dispatcher(
+        mode: Mode,
+        project: PathBuf,
+        import_dirs: &[PathBuf],
+        export_dirs: &[PathBuf],
+        dispatcher: ToolDispatcher,
+        extra: &[&str],
+    ) -> Result<Self, String> {
         let roots = Roots::new(&project, import_dirs, export_dirs)?;
-        let live = match mode {
-            Mode::Read => None,
-            Mode::Edit => Some(session::Store::open_shared_strict(roots.project()).map_err(
-                |e| {
-                    format!(
-                        "the project could not be opened for editing: {e}. Nothing was changed."
-                    )
-                },
-            )?),
-        };
-        let dispatcher = ToolDispatcher::default_dispatcher();
-        let allowed: HashSet<String> = mode.tools().iter().map(|s| (*s).to_string()).collect();
-        let listed = list(&dispatcher, mode)?;
+        let live =
+            if mode.writes() {
+                Some(session::Store::open_shared_strict(roots.project()).map_err(|e| {
+                format!("the project could not be opened for editing: {e}. Nothing was changed.")
+            })?)
+            } else {
+                None
+            };
+        let mut names = mode.tools();
+        names.extend(extra.iter().copied());
+        let allowed: HashSet<String> = names.iter().map(|s| (*s).to_string()).collect();
+        let listed = list(&dispatcher, names, mode)?;
+        // Long tools report through one process-wide sink; see `progress`.
+        progress::install();
         Ok(Self {
             inner: Arc::new(Inner {
                 mode,
@@ -163,11 +195,14 @@ impl EdytlabServer {
     }
 }
 
-/// The registry's tools in `mode`, as MCP tools. A tier name the registry
+/// The registry's tools in `names`, as MCP tools. A tier name the registry
 /// does not hold is an error: the lists are pinned and a rename must reach
 /// both.
-fn list(dispatcher: &ToolDispatcher, mode: Mode) -> Result<Vec<Tool>, String> {
-    let mut names: Vec<&str> = mode.tools();
+fn list(
+    dispatcher: &ToolDispatcher,
+    mut names: Vec<&str>,
+    mode: Mode,
+) -> Result<Vec<Tool>, String> {
     names.sort_unstable();
     names
         .into_iter()
@@ -186,10 +221,18 @@ fn list(dispatcher: &ToolDispatcher, mode: Mode) -> Result<Vec<Tool>, String> {
                 .and_then(Value::as_object)
                 .cloned()
                 .ok_or_else(|| format!("`{name}` has no input_schema object"))?;
-            // From `mutates()`, never from the tier, so a host can show it.
-            // Hosts treat annotations as untrusted and so does the server:
-            // nothing here relies on them (ADR 0010, section 1).
-            let annotations = ToolAnnotations::new().read_only(!tool.mutates());
+            // `readOnlyHint` from `mutates()`, never from the tier;
+            // `destructiveHint` for what only `full` serves (exports a file
+            // the caller names, history moves). A host can show them. Hosts
+            // treat annotations as untrusted and so does the server: nothing
+            // here relies on them (ADR 0010, section 1).
+            let annotations = if tool.mutates() {
+                ToolAnnotations::new()
+                    .read_only(false)
+                    .destructive(FULL.contains(&name))
+            } else {
+                ToolAnnotations::new().read_only(true)
+            };
             Ok(Tool::new(name.to_string(), description, Arc::new(input)).annotate(annotations))
         })
         .collect()
@@ -202,6 +245,7 @@ impl ServerHandler for EdytlabServer {
             .with_instructions(match self.inner.mode {
                 Mode::Read => READ_INSTRUCTIONS,
                 Mode::Edit => EDIT_INSTRUCTIONS,
+                Mode::Full => FULL_INSTRUCTIONS,
             })
     }
 
@@ -219,15 +263,48 @@ impl ServerHandler for EdytlabServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.to_string();
         let args = Value::Object(request.arguments.unwrap_or_default());
         let server = self.clone();
+        // Progress goes only to a client that asked for it with a token.
+        let token = context.meta.get_progress_token();
+        let mut subscription = token.is_some().then(progress::subscribe);
+        let mut last_progress = 0.0;
         // Dispatch is synchronous and may wait on a lock for seconds, as a
         // Tauri command does: it runs on the blocking pool.
-        let result = tokio::task::spawn_blocking(move || server.dispatch_blocking(&name, args))
-            .await
+        let mut task = tokio::task::spawn_blocking(move || server.dispatch_blocking(&name, args));
+        let mut cancel_sent = false;
+        let joined = loop {
+            tokio::select! {
+                joined = &mut task => break joined,
+                // `notifications/cancelled` for this request: rmcp cancels
+                // its token. The cancel switch is process-wide (ADR 0010,
+                // "Dispatch"), set only while this call is still running; the
+                // tool stops at its next checkpoint, appends no node, and the
+                // call still answers (the client has stopped listening).
+                _ = context.ct.cancelled(), if !cancel_sent => {
+                    cancel_sent = true;
+                    tools::progress::request_cancel();
+                }
+                Some(event) = recv(&mut subscription) => {
+                    if let Some(token) = &token {
+                        let param = progress::notification(token, &mut last_progress, &event);
+                        let _ = context.peer.notify_progress(param).await;
+                    }
+                }
+            }
+        };
+        // What was reported before the tool returned still goes out first.
+        if let (Some(sub), Some(token)) = (subscription.as_mut(), &token) {
+            while let Ok(event) = sub.events.try_recv() {
+                let param = progress::notification(token, &mut last_progress, &event);
+                let _ = context.peer.notify_progress(param).await;
+            }
+        }
+        drop(subscription);
+        let result = joined
             .map_err(|e| ErrorData::internal_error(format!("the tool panicked: {e}"), None))??;
         Ok(match result {
             ToolResult::Ok(value) => {
@@ -242,5 +319,13 @@ impl ServerHandler for EdytlabServer {
             ToolResult::Error(message) => CallToolResult::error(vec![ContentBlock::text(message)]),
         }
         .into())
+    }
+}
+
+/// The next progress event of a call, or never when it asked for none.
+async fn recv(subscription: &mut Option<progress::Subscription>) -> Option<Value> {
+    match subscription {
+        Some(sub) => sub.events.recv().await,
+        None => std::future::pending().await,
     }
 }

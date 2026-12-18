@@ -7,7 +7,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-/// What a launch lets the outside agent do. `Full` arrives with stage 3.
+/// What a launch lets the outside agent do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
     /// The tools that do not mutate, served over a read-only store.
@@ -18,6 +18,11 @@ pub enum Mode {
     /// the project's cross-process lock for the life of the server.
     #[default]
     Edit,
+    /// `Edit` plus the tools that write a file the caller names (only inside
+    /// the project's `exports/` and any `--export-dir`) and the two that
+    /// rewrite or move history. Never the default. Holds the project's lock
+    /// like `edit`.
+    Full,
 }
 
 /// The `read` tier, alphabetical. `crates/tools/tests/read_only_tools.rs`
@@ -47,7 +52,7 @@ pub const READ: [&str; 13] = [
 /// is registered and mutating, and that each tool left out is one the ADR
 /// puts in `full` or in no tier.
 ///
-/// Left out on purpose, with the tier the ADR gives them (stage 3 or later):
+/// Left out on purpose, with the tier the ADR gives them (`full` is `FULL`):
 /// - writes to a file the caller names (`full`): `export_multiple`,
 ///   `export_recipe`, `export_transcript`, `render_final`;
 /// - rewrites or drops history (`full`): `compact_session`, `revert_to`;
@@ -154,15 +159,48 @@ pub const EDIT: [&str; 93] = [
     "wah_wah",
 ];
 
+/// What `full` adds to `edit`, alphabetical. Pinned by name like the others:
+/// a tool is in no tier until it is listed. `tests/tiers.rs` checks every name
+/// is registered and mutating, and that what is in neither `edit` nor `full`
+/// is the pinned `NOT_IN_FULL` list.
+///
+/// - writes to a file the caller names: `export_multiple`, `export_recipe`,
+///   `export_transcript`, `render_final`. The resolver sends each only to
+///   `<project>/exports/` or an `--export-dir` (`paths::WRITE_PATH_ARGS`,
+///   `WRITE_DIR_ARGS`);
+/// - rewrites or moves history: `compact_session`, `revert_to`.
+///
+/// Still in no tier: `batch_apply` and `apply_recipe` (their paths come from
+/// inside a recipe, which a pre-dispatch check cannot see) and `transcribe`
+/// (it may need a speech model, which the app downloads, and this server
+/// makes no outbound request).
+pub const FULL: [&str; 6] = [
+    "compact_session",
+    "export_multiple",
+    "export_recipe",
+    "export_transcript",
+    "render_final",
+    "revert_to",
+];
+
 impl Mode {
     /// The names this mode serves: the `read` tier, then for `edit` the
-    /// `edit` additions.
+    /// `edit` additions, then for `full` the `full` additions.
     pub fn tools(self) -> Vec<&'static str> {
         let mut names = READ.to_vec();
-        if self == Mode::Edit {
+        if matches!(self, Mode::Edit | Mode::Full) {
             names.extend(EDIT);
         }
+        if self == Mode::Full {
+            names.extend(FULL);
+        }
         names
+    }
+
+    /// Whether this mode holds the project's cross-process lock (it can
+    /// write); `read` opens per call and holds nothing.
+    pub fn writes(self) -> bool {
+        self != Mode::Read
     }
 }
 
@@ -171,6 +209,7 @@ impl fmt::Display for Mode {
         match self {
             Mode::Read => f.write_str("read"),
             Mode::Edit => f.write_str("edit"),
+            Mode::Full => f.write_str("full"),
         }
     }
 }
@@ -182,14 +221,9 @@ impl FromStr for Mode {
         match s {
             "read" => Ok(Mode::Read),
             "edit" => Ok(Mode::Edit),
-            "full" => Err(
-                "--mode full is not available yet: it adds exports to a file the caller names and \
-                 tools that rewrite history, and arrives in ADR 0010 stage 3. Use --mode edit or \
-                 --mode read."
-                    .to_string(),
-            ),
+            "full" => Ok(Mode::Full),
             other => Err(format!(
-                "unknown mode `{other}`: expected read or edit (full arrives in a later stage)"
+                "unknown mode `{other}`: expected read, edit or full"
             )),
         }
     }

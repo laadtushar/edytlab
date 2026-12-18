@@ -24,13 +24,19 @@ pub const READ_PATH_ARGS: [(&str, &str); 5] = [
 ];
 
 /// `(tool, argument)` pairs that name a file the tool writes. No tool in the
-/// `read` or `edit` tiers writes a caller's file; these are the `full` tier's
-/// (stage 3), kept here so the resolver and its tests exist before it does.
+/// `read` or `edit` tiers writes a caller's file; these are the `full` tier's.
 pub const WRITE_PATH_ARGS: [(&str, &str); 3] = [
     ("render_final", "out_path"),
     ("export_transcript", "out_path"),
     ("export_recipe", "out_path"),
 ];
+
+/// `(tool, argument)` pairs that name a folder the tool writes files in.
+/// `export_multiple` joins its `output_dir` to the project folder itself and
+/// refuses an absolute path or a `..`, so the resolved folder is handed back
+/// relative to the project, and one outside the project (an `--export-dir`
+/// elsewhere) is refused for it.
+pub const WRITE_DIR_ARGS: [(&str, &str); 1] = [("export_multiple", "output_dir")];
 
 /// Folders of the project that belong to the audio store (ADR 0008) and the
 /// history: never a place to write a caller's file.
@@ -155,23 +161,36 @@ impl Roots {
     }
 
     /// Rewrite every path argument of `tool` in `args` to its resolved
-    /// absolute path, or refuse with the reason for the model to read.
+    /// absolute path, or refuse with the reason for the model to read. A
+    /// write's folder is created (it is inside an allowed root by then), as
+    /// the tools expect it to exist.
     pub fn resolve_args(&self, tool: &str, args: &mut Value) -> Result<(), String> {
-        let table = [(&READ_PATH_ARGS[..], false), (&WRITE_PATH_ARGS[..], true)];
-        for (pairs, write) in table {
-            for (_, arg) in pairs.iter().filter(|(t, _)| *t == tool) {
-                let Some(value) = args.get_mut(*arg) else {
-                    continue;
-                };
-                let Some(text) = value.as_str() else {
-                    continue;
-                };
-                let resolved = if write {
-                    self.resolve_write(text)?
-                } else {
-                    self.resolve_read(text)?
-                };
-                *value = Value::String(resolved.to_string_lossy().into_owned());
+        for (_, arg) in READ_PATH_ARGS.iter().filter(|(t, _)| *t == tool) {
+            if let Some(text) = args.get(*arg).and_then(Value::as_str) {
+                let resolved = self.resolve_read(text)?;
+                args[*arg] = Value::String(resolved.to_string_lossy().into_owned());
+            }
+        }
+        for (_, arg) in WRITE_PATH_ARGS.iter().filter(|(t, _)| *t == tool) {
+            if let Some(text) = args.get(*arg).and_then(Value::as_str) {
+                let resolved = self.resolve_write(text)?;
+                if let Some(parent) = resolved.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("{text}: its folder could not be created ({e})"))?;
+                }
+                args[*arg] = Value::String(resolved.to_string_lossy().into_owned());
+            }
+        }
+        for (_, arg) in WRITE_DIR_ARGS.iter().filter(|(t, _)| *t == tool) {
+            if let Some(text) = args.get(*arg).and_then(Value::as_str) {
+                let resolved = self.resolve_write(text)?;
+                let relative = resolved.strip_prefix(&self.project).map_err(|_| {
+                    format!(
+                        "{text}: {tool} writes only inside the project folder, so use a folder \
+                         under exports/"
+                    )
+                })?;
+                args[*arg] = Value::String(relative.to_string_lossy().into_owned());
             }
         }
         Ok(())
