@@ -3,7 +3,7 @@ title: "0010. MCP server mode: an outside agent drives one project, edits by def
 sidebarTitle: "0010 MCP server mode"
 ---
 
-Status: Accepted, 2026-11-16, with six questions still open (Questions). The owner decided the
+Status: Accepted, 2026-11-16, with three questions still open (Questions). The owner decided the
 default mode, distribution, the SDK and live editing; nothing here is built yet.
 
 ## Context
@@ -303,9 +303,8 @@ Each stage is one PR that leaves `main` working.
   list half).
 - **Stage 2, the lock and edit mode (built).** Two deviations, both on the conservative side:
   the holder's name is in `.audiograph/open.holder`, not in the lock file, because a Windows
-  `LockFileEx` lock stops the refused process reading the file it covers; and `fork_node`,
-  `name_node`, `separate_stems` (open in Questions) and `transcribe` (it may fetch a model) are
-  not in `edit` until the owner decides. The ADR's `--export-dir` and write resolver exist and are
+  `LockFileEx` lock stops the refused process reading the file it covers; and `transcribe` (it
+  may fetch a model) is not in `edit`. The ADR's `--export-dir` and write resolver exist and are
   tested, and no served tool uses them yet. `.audiograph/open.lock` in `session::live`, taken by
   `open_shared` and `open_private`, `Error::OpenElsewhere`, the window's message. `--mode edit`,
   the pinned tier lists, the write resolver, tests: the second process is refused in both
@@ -343,15 +342,18 @@ Each stage is one PR that leaves `main` working.
 ## Questions for the owner
 
 1. ~~**The default.**~~ Decided 2026-11-16: `edit` (section 1).
-2. **The tiers.** Which tools belong in `edit` and which in `full` is a product call. This record
-   puts `revert_to` and `compact_session` in `full`, and `fork_node`, `name_node` and
-   `separate_stems` (hundreds of MB, held by Plan first today) are open.
+2. ~~**The tiers.**~~ Decided 2026-12-18: `fork_node`, `name_node` and `separate_stems` are in
+   `edit`. `separate_stems` never downloads its model in the server: without the one the user
+   downloaded in edytlab it answers with a tool error that says so. `revert_to` and
+   `compact_session` stay in `full`.
 3. **Reads outside the project.** Is "only the project plus `--import-dir`" too strict for the
    people who will use this? The window's agent can load any path.
-4. **A folder that cannot be locked** (a network share): refuse, or allow with a flag and a
-   warning that two writers are possible?
-5. **Older windows.** Is it acceptable that `edit` mode is only safe against a window from the
-   release that adds the lock? The server can say so when it starts.
+4. ~~**A folder that cannot be locked**~~ (a network share). Decided 2026-12-18: the window opens
+   it anyway and logs one warning that the cross-process lock is unavailable; `edytlab-mcp` in
+   `edit` mode refuses it (`Store::open_shared_strict`). A lock another process really holds
+   refuses both.
+5. ~~**Older windows.**~~ Decided 2026-12-18: acceptable, and the server says so once on stderr
+   when it starts in `edit` mode: the lock only protects against windows from v0.9.6 or later.
 6. ~~**Distribution.**~~ Decided 2026-11-16: both, bundled and a standalone asset (stage 5).
 7. **Skills as prompts.** Serve only the bundled skills, or the user's own skills too (the folder
    is shared)?

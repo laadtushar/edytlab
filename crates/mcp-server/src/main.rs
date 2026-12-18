@@ -10,6 +10,11 @@ use clap::Parser;
 use mcp_server::{EdytlabServer, Mode};
 use rmcp::{transport::stdio, ServiceExt};
 
+/// Printed once to stderr when an `edit` server starts.
+const OLDER_WINDOWS_NOTE: &str = "edytlab-mcp: edit mode: the project lock only protects \
+against edytlab windows from the release that adds it (v0.9.6 or later); close any older \
+edytlab window that has this project open.";
+
 /// Serve an edytlab project to an MCP client over stdio.
 #[derive(Parser)]
 #[command(name = "edytlab-mcp", version)]
@@ -51,6 +56,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if mode == Mode::Edit {
+        // ADR 0010, question 5 (decided 2026-12-18): say once what the lock
+        // does not cover. Stderr only; stdout is MCP's.
+        eprintln!("{OLDER_WINDOWS_NOTE}");
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

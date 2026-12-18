@@ -242,3 +242,89 @@ fn a_load_in_edit_mode_is_confined_like_a_read() {
     assert_eq!(refused["isError"], json!(true), "{refused}");
     assert!(text_of(&refused).contains("--import-dir"), "{refused}");
 }
+
+/// ADR 0010, question 5: an edit server says once, on stderr, what the lock
+/// does not cover; a read server has nothing to say.
+#[test]
+fn an_edit_server_warns_about_older_windows_on_start_and_a_read_server_does_not() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let dir = project();
+    for (mode, warns) in [(Some("edit"), true), (None, true), (Some("read"), false)] {
+        let mut child = Command::new(BIN)
+            .args(args(dir.path(), mode))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        let stdin = child.stdin.take().expect("stdin");
+        let mut stderr = String::new();
+        if warns {
+            BufReader::new(child.stderr.take().expect("stderr"))
+                .read_line(&mut stderr)
+                .expect("a line of stderr");
+        }
+        // Closing stdin ends the server; what is left on stderr is read after.
+        drop(stdin);
+        let out = child.wait_with_output().expect("exit");
+        let rest = String::from_utf8_lossy(&out.stderr);
+        let all = format!("{stderr}{rest}");
+        assert!(out.stdout.is_empty(), "nothing but MCP on stdout");
+        if warns {
+            assert!(
+                all.contains("v0.9.6 or later") && all.contains("older edytlab window"),
+                "{mode:?}: {all}"
+            );
+            assert_eq!(all.matches("v0.9.6").count(), 1, "once: {all}");
+        } else {
+            assert!(!all.contains("v0.9.6"), "{all}");
+        }
+    }
+}
+
+/// `separate_stems` is served in `edit`, and the server never fetches its
+/// model: with none downloaded in edytlab (and no runtime) the call is a tool
+/// error that tells the user where the model comes from. Nothing is written
+/// to the project's audio folders.
+#[test]
+fn separate_stems_without_a_model_is_a_tool_error_and_downloads_nothing() {
+    let dir = project();
+    let mut client = server(dir.path(), None);
+    assert!(client
+        .list_tools()
+        .expect("tools/list")
+        .iter()
+        .any(|t| t.name == "separate_stems"));
+    let before = std::fs::read_to_string(dir.path().join(".audiograph/head")).ok();
+    let out = client
+        .call_tool("separate_stems", json!({ "track": 0 }))
+        .expect("answered");
+    assert_eq!(out["isError"], json!(true), "{out}");
+    let text = text_of(&out);
+    assert!(
+        text.contains("Settings → Account") || text.contains("ONNX Runtime"),
+        "the error says where the model and runtime come from: {text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".audiograph/head")).ok(),
+        before,
+        "a failed call appends no node"
+    );
+}
+
+#[test]
+fn fork_node_and_name_node_are_edit_tools() {
+    let dir = project();
+    let mut client = server(dir.path(), None);
+    let names: Vec<String> = client
+        .list_tools()
+        .expect("tools/list")
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    for want in ["fork_node", "name_node"] {
+        assert!(names.iter().any(|n| n == want), "{want}");
+    }
+}

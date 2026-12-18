@@ -52,11 +52,13 @@ pub const READ: [&str; 13] = [
 ///   `export_recipe`, `export_transcript`, `render_final`;
 /// - rewrites or drops history (`full`): `compact_session`, `revert_to`;
 /// - `batch_apply`, `apply_recipe`: no tier in v1 (paths inside a recipe);
-/// - the ADR's open questions, kept out until the owner decides (the
-///   conservative side): `fork_node`, `name_node`, `separate_stems`;
 /// - `transcribe`: it may need a speech model, which the app downloads, and
 ///   this server makes no outbound request.
-pub const EDIT: [&str; 90] = [
+///
+/// `fork_node`, `name_node` and `separate_stems` are in (owner, 2026-12-18).
+/// `separate_stems` never downloads its model: without the one the user
+/// downloaded in edytlab it answers with a tool error that says so.
+pub const EDIT: [&str; 93] = [
     "add_effect",
     "add_markers",
     "add_track",
@@ -82,6 +84,7 @@ pub const EDIT: [&str; 90] = [
     "edit_markers",
     "eq",
     "fade",
+    "fork_node",
     "gain",
     "generate_chirp",
     "generate_click_track",
@@ -103,6 +106,7 @@ pub const EDIT: [&str; 90] = [
     "move_clip",
     "mute_all_tracks",
     "mute_track",
+    "name_node",
     "noise_gate",
     "noise_reduction",
     "normalize",
@@ -126,6 +130,7 @@ pub const EDIT: [&str; 90] = [
     "resample_track",
     "reverb",
     "reverse",
+    "separate_stems",
     "set_clip_envelope",
     "set_effect_bypassed",
     "set_effect_params",

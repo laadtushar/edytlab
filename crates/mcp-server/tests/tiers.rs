@@ -94,18 +94,15 @@ fn every_path_like_argument_of_a_served_tool_is_classified() {
 }
 
 /// What the ADR keeps out of `edit` (see the doc comment on `EDIT`).
-const NOT_IN_EDIT: [&str; 12] = [
+const NOT_IN_EDIT: [&str; 9] = [
     "apply_recipe",
     "batch_apply",
     "compact_session",
     "export_multiple",
     "export_recipe",
     "export_transcript",
-    "fork_node",
-    "name_node",
     "render_final",
     "revert_to",
-    "separate_stems",
     "transcribe",
 ];
 

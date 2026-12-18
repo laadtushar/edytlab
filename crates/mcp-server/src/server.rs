@@ -73,9 +73,13 @@ impl EdytlabServer {
         let roots = Roots::new(&project, import_dirs, export_dirs)?;
         let live = match mode {
             Mode::Read => None,
-            Mode::Edit => Some(session::Store::open_shared(roots.project()).map_err(|e| {
-                format!("the project could not be opened for editing: {e}. Nothing was changed.")
-            })?),
+            Mode::Edit => Some(session::Store::open_shared_strict(roots.project()).map_err(
+                |e| {
+                    format!(
+                        "the project could not be opened for editing: {e}. Nothing was changed."
+                    )
+                },
+            )?),
         };
         let dispatcher = ToolDispatcher::default_dispatcher();
         let allowed: HashSet<String> = mode.tools().iter().map(|s| (*s).to_string()).collect();

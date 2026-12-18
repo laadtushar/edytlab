@@ -184,6 +184,15 @@ impl Store {
         Registry::global().open_shared(project_dir)
     }
 
+    /// [`Store::open_shared`] that refuses a folder it cannot lock
+    /// ([`Error::CannotLock`]) where `open_shared` opens it anyway with a
+    /// warning. For a process that writes unattended (`edytlab-mcp`); the
+    /// window uses `open_shared`. A lock another process holds refuses both
+    /// ([`Error::OpenElsewhere`]).
+    pub fn open_shared_strict(project_dir: &Path) -> Result<LiveStore> {
+        Registry::global().open_shared_strict(project_dir)
+    }
+
     /// [`Store::open_shared`], saying whether the store is new or one that
     /// was already alive.
     pub fn open_shared_status(project_dir: &Path) -> Result<Opened> {

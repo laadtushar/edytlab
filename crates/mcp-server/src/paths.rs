@@ -15,11 +15,12 @@ use serde_json::Value;
 /// scan of argument names at run time; `tests/tiers.rs` walks the schemas of
 /// the served tools and fails when a string argument that looks like a path is
 /// missing from here.
-pub const READ_PATH_ARGS: [(&str, &str); 4] = [
+pub const READ_PATH_ARGS: [(&str, &str); 5] = [
     ("analyze_track", "path"),
     ("diarize", "path"),
     ("load", "path"),
     ("punch_in", "take_path"),
+    ("separate_stems", "path"),
 ];
 
 /// `(tool, argument)` pairs that name a file the tool writes. No tool in the

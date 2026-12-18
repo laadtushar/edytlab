@@ -282,14 +282,46 @@ impl Folder {
     /// Take the folder's cross-process lock if this process does not hold it
     /// yet. A leaf: nothing else is taken, and it is not called under the
     /// registry's lock (it touches the disk).
-    fn lock_for_writing(&self, dir: &Path) -> Result<()> {
+    ///
+    /// A folder that cannot be locked ([`Error::CannotLock`]) is refused
+    /// under [`Locking::Strict`], and under [`Locking::Lenient`] opened
+    /// anyway with one warning, as it was before the lock existed. A lock
+    /// another process really holds ([`Error::OpenElsewhere`]) refuses both.
+    fn lock_for_writing(&self, dir: &Path, locker: Locker, policy: Locking) -> Result<()> {
         let mut held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         if held.is_none() {
-            *held = Some(ProcessLock::take(dir)?);
+            match locker(dir) {
+                Ok(lock) => *held = Some(lock),
+                Err(Error::CannotLock { path, reason }) if policy == Locking::Lenient => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        %reason,
+                        "the cross-process lock is unavailable on this folder; another \
+                         process could open the project at the same time"
+                    );
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }
 }
+
+/// What a write open does with a folder that cannot be locked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Locking {
+    /// Open it, with a warning: the window's choice (a project on a network
+    /// share still opens, as it did before the lock).
+    Lenient,
+    /// Refuse it ([`Error::CannotLock`]): the MCP server's choice, since an
+    /// unattended writer on a folder it cannot protect is the bug the lock
+    /// exists to prevent.
+    Strict,
+}
+
+/// How a registry takes a folder's lock. A function pointer so a test can
+/// make a folder unlockable (see `Registry::with_locker`).
+pub(crate) type Locker = fn(&Path) -> Result<ProcessLock>;
 
 /// The name of the lock file under `.audiograph/`.
 const LOCK_FILE: &str = "open.lock";
@@ -301,12 +333,12 @@ const HOLDER_FILE: &str = "open.holder";
 /// An exclusive advisory lock on a project folder's `.audiograph/open.lock`.
 /// The operating system drops it when the process dies, so there is no stale
 /// lock to clear.
-struct ProcessLock {
+pub(crate) struct ProcessLock {
     file: fs::File,
 }
 
 impl ProcessLock {
-    fn take(dir: &Path) -> Result<Self> {
+    pub(crate) fn take(dir: &Path) -> Result<Self> {
         let store_dir = dir.join(crate::store::STORE_DIR);
         fs::create_dir_all(&store_dir)?;
         let file = fs::OpenOptions::new()
@@ -599,6 +631,7 @@ fn taken(dir: &Path, live: Live) -> Result<Opened> {
 /// `Registry::with_identity` to choose which paths are one folder.
 pub struct Registry {
     identify: Identify,
+    locker: Locker,
     maps: Mutex<Maps>,
 }
 
@@ -612,7 +645,18 @@ impl Registry {
     fn new(identify: Identify) -> Self {
         Self {
             identify,
+            locker: ProcessLock::take,
             maps: Mutex::new(Maps::default()),
+        }
+    }
+
+    /// [`Registry::with_identity`] with a stand-in for taking the folder's
+    /// lock, so a test can make a folder that cannot be locked.
+    #[cfg(test)]
+    fn with_locker(identify: Identify, locker: Locker) -> Self {
+        Self {
+            locker,
+            ..Self::new(identify)
         }
     }
 
@@ -683,13 +727,27 @@ impl Registry {
 
     /// [`Registry::open_shared`], saying whether the store is new.
     pub fn open_shared_status(&self, dir: &Path) -> Result<Opened> {
-        self.open_shared_between(dir, || {})
+        self.open_shared_between(dir, Locking::Lenient, || {})
+    }
+
+    /// [`Registry::open_shared`] that refuses a folder it cannot lock
+    /// ([`Error::CannotLock`]) instead of opening it unprotected; see
+    /// [`Store::open_shared_strict`].
+    pub fn open_shared_strict(&self, dir: &Path) -> Result<LiveStore> {
+        Ok(self
+            .open_shared_between(dir, Locking::Strict, || {})?
+            .into_store())
     }
 
     /// [`Registry::open_shared_status`] with `between` run after the registry
     /// has said "none" and the store is built, and before it is registered:
     /// the moment a competing open can get in.
-    fn open_shared_between(&self, dir: &Path, between: impl FnOnce()) -> Result<Opened> {
+    fn open_shared_between(
+        &self,
+        dir: &Path,
+        policy: Locking,
+        between: impl FnOnce(),
+    ) -> Result<Opened> {
         fs::create_dir_all(dir)?;
         let folder = self.folder(dir, Scope::Writer)?;
         let mut keep = Keep::new();
@@ -697,7 +755,7 @@ impl Registry {
         if let Some(live) = existing {
             return taken(dir, live);
         }
-        folder.lock_for_writing(dir)?;
+        folder.lock_for_writing(dir, self.locker, policy)?;
         let built = Store::assemble(dir, Arc::clone(&folder), None, false)?;
         between();
         let built = Arc::new(Mutex::new(built));
@@ -729,7 +787,7 @@ impl Registry {
     pub fn open_private(&self, dir: &Path) -> Result<Store> {
         fs::create_dir_all(dir)?;
         let folder = self.folder(dir, Scope::Writer)?;
-        folder.lock_for_writing(dir)?;
+        folder.lock_for_writing(dir, self.locker, Locking::Lenient)?;
         let claim = Arc::new(Claim);
         let mut keep = Keep::new();
         let refused = {
@@ -839,7 +897,7 @@ mod tests {
         let mut competitor = None;
 
         let got = registry
-            .open_shared_between(tmp.path(), || {
+            .open_shared_between(tmp.path(), Locking::Lenient, || {
                 let won = registry.open_shared_status(tmp.path()).unwrap();
                 assert!(won.is_new(), "the competitor registers first");
                 competitor = Some(won.into_store());
@@ -949,6 +1007,42 @@ mod tests {
 
         drop(held);
         second.open_shared(tmp.path()).unwrap();
+    }
+
+    fn unlockable(dir: &Path) -> Result<ProcessLock> {
+        Err(Error::CannotLock {
+            path: dir.to_path_buf(),
+            reason: "no locks on this file system".into(),
+        })
+    }
+
+    /// A folder that cannot be locked: the window's open proceeds (with a
+    /// warning), the server's refuses, and neither weakens a lock that is
+    /// really held.
+    #[test]
+    fn an_unlockable_folder_opens_for_the_window_and_is_refused_for_the_server() {
+        let tmp = tempdir().unwrap();
+        let registry = Registry::with_locker(identify, unlockable);
+        assert!(matches!(
+            registry.open_shared_strict(tmp.path()),
+            Err(Error::CannotLock { .. })
+        ));
+        let private = registry.open_private(tmp.path()).expect("lenient open");
+        drop(private);
+        let window = registry.open_shared(tmp.path()).expect("lenient open");
+        drop(window);
+    }
+
+    #[test]
+    fn a_held_lock_refuses_the_strict_open_too() {
+        let tmp = tempdir().unwrap();
+        let first = Registry::with_identity(identify);
+        let second = Registry::with_identity(identify);
+        let _held = first.open_shared(tmp.path()).unwrap();
+        assert!(matches!(
+            second.open_shared_strict(tmp.path()),
+            Err(Error::OpenElsewhere { .. })
+        ));
     }
 
     #[test]
