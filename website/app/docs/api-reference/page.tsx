@@ -35,11 +35,11 @@ export default function ApiReferencePage() {
       <blockquote>
         The public API the frontend uses. The Rust implementation is in{" "}
         <a
-          href={`${siteConfig.github}/blob/main/apps/desktop/src-tauri/src/commands.rs`}
+          href={`${siteConfig.github}/tree/main/apps/desktop/src-tauri/src/commands`}
           target="_blank"
           rel="noopener noreferrer"
         >
-          commands.rs
+          commands/
         </a>{" "}
         and{" "}
         <a

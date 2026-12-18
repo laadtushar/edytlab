@@ -178,7 +178,7 @@ cargo fmt --all
 
 **Tauri IPC:**
 - All Tauri calls go through `tauri-bridge.ts` — never call `invoke` directly from components
-- The bridge is the type boundary; it must stay in sync with `commands.rs`
+- The bridge is the type boundary; it must stay in sync with `commands/`
 
 ### CSS / Tailwind
 

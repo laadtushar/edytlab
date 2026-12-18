@@ -248,7 +248,7 @@ test.describe("at three times the pixels", () => {
   test("Settings: Ollama needs no key", async ({ app }) => {
     const page = await openSettings(app);
     // What the backend answers once Ollama is picked. `has_api_key_for`
-    // is `provider_is_configured` (`commands.rs`): `true` for a provider
+    // is `provider_is_configured` (`agent_settings.rs`): `true` for a provider
     // that `requires_api_key()` is false for, with no keychain read.
     // `save_provider_settings` answers where the choice landed
     // (`DURABLE_SAVE`). `default_base_url_for` is Ollama's
