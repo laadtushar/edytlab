@@ -13,7 +13,11 @@ chrono = { version = "0.4", features = ["serde"] }
 blake3 = "1"
 thiserror = "2"
 tempfile = "3"
+tracing = "0.1"
 uuid = { version = "1", features = ["serde", "v4"] }
+# The per-user folder the cross-process project locks live in (`live.rs`). 7.0.0
+# is already in the lock, through tauri.
+dirs = "7"
 
 # Windows: a folder's volume serial number and 128-bit file id
 # (`GetFileInformationByHandleEx` with `FileIdInfo`), which std only offers behind

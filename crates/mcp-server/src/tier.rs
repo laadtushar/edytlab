@@ -7,12 +7,17 @@
 use std::fmt;
 use std::str::FromStr;
 
-/// What a launch lets the outside agent do. Stage 1 serves `Read` only; the
-/// `edit` and `full` tiers arrive with the cross-process lock (stage 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a launch lets the outside agent do. `Full` arrives with stage 3.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
     /// The tools that do not mutate, served over a read-only store.
     Read,
+    /// `Read` plus the mutating tools that stay inside the project: each
+    /// appends a session node and writes only the project's own audio
+    /// folders and caches, so every edit is undoable. The default. It holds
+    /// the project's cross-process lock for the life of the server.
+    #[default]
+    Edit,
 }
 
 /// The `read` tier, alphabetical. `crates/tools/tests/read_only_tools.rs`
@@ -35,12 +40,129 @@ pub const READ: [&str; 13] = [
     "storage_report",
 ];
 
+/// What `edit` adds to `read`, alphabetical: mutating tools that append a
+/// node and write nothing outside the project's own folders. Pinned by name;
+/// a tool is in no tier until someone lists it here, so a new tool cannot
+/// reach `edit` by being forgotten. `tests/tiers.rs` checks that every name
+/// is registered and mutating, and that each tool left out is one the ADR
+/// puts in `full` or in no tier.
+///
+/// Left out on purpose, with the tier the ADR gives them (stage 3 or later):
+/// - writes to a file the caller names (`full`): `export_multiple`,
+///   `export_recipe`, `export_transcript`, `render_final`;
+/// - rewrites or drops history (`full`): `compact_session`, `revert_to`;
+/// - `batch_apply`, `apply_recipe`: no tier in v1 (paths inside a recipe);
+/// - `transcribe`: it may need a speech model, which the app downloads, and
+///   this server makes no outbound request.
+///
+/// `fork_node`, `name_node` and `separate_stems` are in (owner, 2026-12-18).
+/// `separate_stems` never downloads its model: without the one the user
+/// downloaded in edytlab it answers with a tool error that says so.
+pub const EDIT: [&str; 93] = [
+    "add_effect",
+    "add_markers",
+    "add_track",
+    "align_end_to_end",
+    "align_to_beat",
+    "apply_diff",
+    "change_speed",
+    "click_removal",
+    "compressor",
+    "copy_region",
+    "create_bus",
+    "crossfade",
+    "cut_range",
+    "cut_words",
+    "de_esser",
+    "declip",
+    "delete_markers",
+    "distortion",
+    "duck_under_speech",
+    "duplicate_track",
+    "echo",
+    "edit_at_markers",
+    "edit_markers",
+    "eq",
+    "fade",
+    "fork_node",
+    "gain",
+    "generate_chirp",
+    "generate_click_track",
+    "generate_dtmf",
+    "generate_noise",
+    "generate_tone",
+    "high_pass_filter",
+    "import_labels",
+    "insert_silence",
+    "invert",
+    "join_clips",
+    "label",
+    "leveler",
+    "limiter",
+    "load",
+    "low_pass_filter",
+    "mix_to_new_track",
+    "mono_to_stereo",
+    "move_clip",
+    "mute_all_tracks",
+    "mute_track",
+    "name_node",
+    "noise_gate",
+    "noise_reduction",
+    "normalize",
+    "normalize_loudness",
+    "notch_filter",
+    "paste_region",
+    "paulstretch",
+    "phaser",
+    "pitch_shift",
+    "punch_in",
+    "remove_clip",
+    "remove_effect",
+    "remove_fillers",
+    "remove_send",
+    "remove_track",
+    "rename_track",
+    "reorder_effects",
+    "reorder_tracks",
+    "repair_span",
+    "repeat_selection",
+    "resample_track",
+    "reverb",
+    "reverse",
+    "separate_stems",
+    "set_clip_envelope",
+    "set_effect_bypassed",
+    "set_effect_params",
+    "set_pan",
+    "set_send",
+    "set_sync_lock",
+    "set_track_gain",
+    "silence_region",
+    "solo_track",
+    "split_by_speaker",
+    "split_clip",
+    "stereo_to_mono",
+    "stereo_widener",
+    "time_shift",
+    "time_stretch",
+    "transcript_to_markers",
+    "tremolo",
+    "trim",
+    "truncate_silence",
+    "vocal_reduction",
+    "wah_wah",
+];
+
 impl Mode {
-    /// The names this mode serves.
-    pub fn tools(self) -> &'static [&'static str] {
-        match self {
-            Mode::Read => &READ,
+    /// The names this mode serves: the `read` tier, then for `edit` the
+    /// `edit` additions.
+    pub fn tools(self) -> Vec<&'static str> {
+        let mut names = READ.to_vec();
+        if self == Mode::Edit {
+            names.extend(EDIT);
         }
+        names
     }
 }
 
@@ -48,6 +170,7 @@ impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Mode::Read => f.write_str("read"),
+            Mode::Edit => f.write_str("edit"),
         }
     }
 }
@@ -58,13 +181,15 @@ impl FromStr for Mode {
     fn from_str(s: &str) -> Result<Self, String> {
         match s {
             "read" => Ok(Mode::Read),
-            "edit" | "full" => Err(format!(
-                "--mode {s} is not available yet: it needs the lock that keeps the window and \
-                 this server from writing one project at once (ADR 0010, stage 2). Use \
+            "edit" => Ok(Mode::Edit),
+            "full" => Err(
+                "--mode full is not available yet: it adds exports to a file the caller names and \
+                 tools that rewrite history, and arrives in ADR 0010 stage 3. Use --mode edit or \
                  --mode read."
-            )),
+                    .to_string(),
+            ),
             other => Err(format!(
-                "unknown mode `{other}`: expected read (edit and full arrive in a later stage)"
+                "unknown mode `{other}`: expected read or edit (full arrives in a later stage)"
             )),
         }
     }

@@ -3,7 +3,7 @@ title: "0010. MCP server mode: an outside agent drives one project, edits by def
 sidebarTitle: "0010 MCP server mode"
 ---
 
-Status: Accepted, 2026-11-16, with six questions still open (Questions). The owner decided the
+Status: Accepted, 2026-11-16, with three questions still open (Questions). The owner decided the
 default mode, distribution, the SDK and live editing; nothing here is built yet.
 
 ## Context
@@ -301,7 +301,17 @@ Each stage is one PR that leaves `main` working.
   against a read-only store is found here; one that writes a cache the store refuses is served
   with the cache path outside the store or left out, and the stage says which. Acceptance 1 (the
   list half).
-- **Stage 2, the lock and edit mode.** `.audiograph/open.lock` in `session::live`, taken by
+- **Stage 2, the lock and edit mode (built).** Three deviations. The lock file is not
+  `.audiograph/open.lock`: it is `<volume>-<index>.lock`, named by the folder's `FolderId`, in the
+  user's `edytlab/locks/` folder under the per-user local data folder (`dirs::data_local_dir`),
+  because a file held open inside the project stops Windows renaming, moving or copying the
+  folder while it is open (CI's Windows leg failed every folder-rename test). The cost, accepted
+  by the owner on 2026-12-18: the lock excludes only processes of the same user on the same
+  machine, not a window on another machine or account opening the folder over a share. The
+  holder's name is in a `.holder` note beside it, not in the lock file, because a Windows
+  `LockFileEx` lock stops the refused process reading the file it covers. And `transcribe` (it
+  may fetch a model) is not in `edit`. The ADR's `--export-dir` and write resolver exist and are
+  tested, and no served tool uses them yet. The lock in `session::live`, taken by
   `open_shared` and `open_private`, `Error::OpenElsewhere`, the window's message. `--mode edit`,
   the pinned tier lists, the write resolver, tests: the second process is refused in both
   orders; a `read` server and the window coexist; an `edit` call appends a node a reopened store
@@ -338,15 +348,18 @@ Each stage is one PR that leaves `main` working.
 ## Questions for the owner
 
 1. ~~**The default.**~~ Decided 2026-11-16: `edit` (section 1).
-2. **The tiers.** Which tools belong in `edit` and which in `full` is a product call. This record
-   puts `revert_to` and `compact_session` in `full`, and `fork_node`, `name_node` and
-   `separate_stems` (hundreds of MB, held by Plan first today) are open.
+2. ~~**The tiers.**~~ Decided 2026-12-18: `fork_node`, `name_node` and `separate_stems` are in
+   `edit`. `separate_stems` never downloads its model in the server: without the one the user
+   downloaded in edytlab it answers with a tool error that says so. `revert_to` and
+   `compact_session` stay in `full`.
 3. **Reads outside the project.** Is "only the project plus `--import-dir`" too strict for the
    people who will use this? The window's agent can load any path.
-4. **A folder that cannot be locked** (a network share): refuse, or allow with a flag and a
-   warning that two writers are possible?
-5. **Older windows.** Is it acceptable that `edit` mode is only safe against a window from the
-   release that adds the lock? The server can say so when it starts.
+4. ~~**A folder that cannot be locked**~~ (a network share). Decided 2026-12-18: the window opens
+   it anyway and logs one warning that the cross-process lock is unavailable; `edytlab-mcp` in
+   `edit` mode refuses it (`Store::open_shared_strict`). A lock another process really holds
+   refuses both.
+5. ~~**Older windows.**~~ Decided 2026-12-18: acceptable, and the server says so once on stderr
+   when it starts in `edit` mode: the lock only protects against windows from v0.9.6 or later.
 6. ~~**Distribution.**~~ Decided 2026-11-16: both, bundled and a standalone asset (stage 5).
 7. **Skills as prompts.** Serve only the bundled skills, or the user's own skills too (the folder
    is shared)?
