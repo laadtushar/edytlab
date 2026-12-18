@@ -37,7 +37,10 @@ audio-engine = { path = "../../../crates/audio-engine" }
 mcp = { path = "../../../crates/mcp" }
 # `ml_runtime_status` (commands.rs) reports which ONNX Runtime library the
 # loader found, and `lib.rs` tells the loader where the installer put it.
-ml-pipeline = { path = "../../../crates/ml-pipeline" }
+# `download`: the model downloader and its HTTP client. The desktop app is the
+# one crate that downloads a model (`download_ml_model`); `tools` and
+# `mcp-server` link `ml-pipeline` without it (ADR 0010).
+ml-pipeline = { path = "../../../crates/ml-pipeline", features = ["download"] }
 memory = { path = "../../../crates/memory" }
 session = { path = "../../../crates/session" }
 skills = { path = "../../../crates/skills" }

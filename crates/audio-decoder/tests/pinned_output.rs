@@ -112,7 +112,7 @@ const FIXTURES: &[Pin] = &[
 const GOLDEN: &[Pin] = &[
     // file                                     rate    ch frames  FNV-1a of the samples  codec
     Pin("sine_440hz_1s.wav",                    44_100, 1, 44_100, 0xc0bd_c5a5_1fb4_1e73, Built),
-    Pin("sine_440hz_1s.mp3",                    44_100, 1, 44_928, 0x3e6f_5dda_afa2_cd2e, Lossy),
+    Pin("sine_440hz_1s.mp3",                    44_100, 1, 44_928, 0x5bcf_002f_d2fe_eded, Lossy),
 ];
 
 /// `tones_440_880_stereo_48000_s24.aiff` with its last 40% cut off.

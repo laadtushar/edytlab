@@ -27,6 +27,9 @@ use crate::events::{
     ToolCallEndPayload, ToolCallPayload, DONE, NODE_CREATED, PLAN, PLAN_REJECTED, PLAN_UNAVAILABLE,
     TEXT_DELTA, TOOL_CALL, TOOL_CALL_END,
 };
+use crate::open_project::open_project_with;
+#[cfg(test)]
+use crate::open_project::release_replaced_project;
 use crate::state::AppState;
 
 /// Information about an opened project, returned by `open_project` to
@@ -213,7 +216,7 @@ fn materialize(store: &session::Store, node: NodeId) -> Result<(), CommandError>
 
 /// Convenience: lock a `std::sync::Mutex` and turn poisoning into a
 /// `CommandError` so we never `unwrap()` outside test code.
-fn lock_std<'a, T>(
+pub(crate) fn lock_std<'a, T>(
     mu: &'a Mutex<T>,
     label: &'static str,
 ) -> Result<std::sync::MutexGuard<'a, T>, CommandError> {
@@ -363,15 +366,14 @@ pub async fn open_project<R: Runtime>(
 /// Resolved from the OS home directory rather than from Tauri's path
 /// resolver so these commands stay callable from tests, which have no
 /// `App`. Same location either way.
-fn edytlab_home() -> PathBuf {
+pub(crate) fn edytlab_home() -> PathBuf {
     #[allow(deprecated)]
     std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The project currently open, or an error naming what to do instead.
 fn current_project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
-    let dir = lock_std(&state.project_dir, "project_dir")?;
-    dir.clone().ok_or(CommandError::NoSession)
+    crate::open_project::project_dir(state)
 }
 
 /// Metadata for the open project: its name, when it was created, notes.
@@ -459,11 +461,7 @@ pub fn save_view_state(
 /// hold one of the runtime's few workers for the reads.
 #[tauri::command]
 pub async fn get_head_trail(state: State<'_, AppState>) -> CmdResult<session::trail::HeadTrail> {
-    blocking(&state, |state| {
-        let dir = current_project_dir(state)?;
-        Ok(session::trail::read_trail(&dir))
-    })
-    .await
+    blocking(&state, |state| Ok(crate::open_project::trail(state)?)).await
 }
 
 /// Keep the path the user has taken with the project, replacing the last.
@@ -594,251 +592,6 @@ pub fn forget_recent_project(path: String) -> CmdResult<Vec<crate::project::Rece
 
 fn open_project_inner(state: &AppState, path: PathBuf) -> Result<ProjectInfo, CommandError> {
     open_project_with(state, path, sweep_orphaned_audio_listed)
-}
-
-/// [`open_project_inner`] with the sweep of unreferenced derived audio
-/// handed in, so a test can stop at the moment it would run.
-///
-/// **A project that already has a live store** goes through that store
-/// (#501). The agent holds the store it was built with for the length of a
-/// turn, so a second `Store` for the same folder would leave the agent and
-/// the window as two writers, each with its own idea of the head. That is
-/// so when the project being opened is the one open, and as much when the
-/// user opened another project and came back during the turn: `AppState`
-/// holds the other then, but the turn's store is still alive and the
-/// registry (`session::live`, reached through `Store::open_shared_status`)
-/// hands it out, whichever spelling of the folder the open was given
-/// (#566). The folder is read again, as an open does, into the same
-/// `Arc<Mutex<Store>>` (`Store::reread_into`, in place, under the lock), and
-/// `AppState` is pointed at it; the agent and every command keep one handle
-/// and one lock. A folder that a private writer has open (a `batch_apply` in
-/// progress, say) is refused: `Error::AlreadyOpen`.
-///
-/// **A folder replaced at the same path** (restored from a backup over
-/// itself, or trashed and made again) has a new identity, and the store of the
-/// old one still writes by path into it, so a store for the new one beside it
-/// would be a second writer with nothing in flight
-/// (`session::live`, `Error::FolderReplaced`). When the only holders of the
-/// old store are the window's and the idle agent's (no turn, no staged edit,
-/// no command using it) they are let go and the path opens fresh
-/// ([`release_replaced_project`]); otherwise the open is refused, and says
-/// to wait for the assistant's turn to end and open the project again.
-///
-/// The sweep then runs holding that lock. A tool that runs off the lock
-/// takes it to stage, so with it held no tool can stage between the sweep's
-/// in-flight check and its deletes, which would lose the output it had
-/// written and no node names yet. A project with no live store is swept the
-/// same way, under the lock of the store just registered for it, which
-/// nothing can have staged from yet.
-///
-/// **A copy that has lost audio its original still has** (a copy saved by
-/// 0.6.0, whose open swept its `derived/`, #612) is put right after the
-/// sweep: what to copy in is planned with the lock held, from the nodes
-/// the open listed once for the sweep and for this, at no file system cost
-/// for a project that is not a copy (`tools::repair::plan_repair_listed`);
-/// a staged handle is taken from the live
-/// store, and the files are copied on a thread of their own once the lock
-/// is let go ([`repair_in_background`]). The open does not wait for the
-/// copy, and a copy that fails is logged and skipped. While the handle
-/// lives, the orphan sweep, the reclaimer and compaction wait (rule 0 in
-/// `tools::reclaim`), as they do for Save As's copy.
-///
-/// Lock order: the registry's lock is a leaf, held inside
-/// `session::live::Registry`'s lookups and inserts and nowhere else. The
-/// store's lock is then taken alone, before the sweep and kept until the
-/// store is in place, and nothing in between takes the registry, the engine
-/// or the dispatcher. `AppState::set_open_project` then writes the `store` and `project_dir`
-/// slots together (the `store` slot's lock, then `project_dir`'s), after the
-/// store's is released.
-fn open_project_with(
-    state: &AppState,
-    path: PathBuf,
-    sweep: impl FnOnce(&Store, &[SessionNode]),
-) -> Result<ProjectInfo, CommandError> {
-    if !path.is_absolute() {
-        return Err(CommandError::InvalidPath(format!(
-            "expected absolute path, got `{}`",
-            path.display()
-        )));
-    }
-    let path_str = path
-        .to_str()
-        .ok_or_else(|| CommandError::InvalidPath("project path is not valid UTF-8".into()))?
-        .to_string();
-    let opened = match Store::open_shared_status(&path) {
-        Err(session::Error::FolderReplaced { path: replaced }) => {
-            // The path names another folder than the one a store is open on.
-            // The window's own store of the old folder is let go if nothing
-            // else holds it; a turn's, or a staged edit's, is not, and the
-            // user is told to wait for it.
-            if !release_replaced_project(state, &path) {
-                return Err(session::Error::FolderReplaced { path: replaced }.into());
-            }
-            Store::open_shared_status(&path)?
-        }
-        other => other?,
-    };
-    let is_new = opened.is_new();
-    let live = opened.into_store();
-    let mut held = lock_std(&live, "store")?;
-    // A store built just now has read the folder. A live one is read again,
-    // in place (`Store::reread_into`), under its own spelling of the folder
-    // where that still reaches it: a staged edit refuses to commit into a
-    // store whose `project_dir` differs from the one it was staged from. A
-    // spelling that has stopped reaching the folder (a symlink removed since,
-    // or pointed elsewhere) is not read through: that would make an empty
-    // folder there and hand the project an empty history. The spelling given
-    // is read instead, into the same store, so the turn and the window stay
-    // one writer on the real folder, and an edit staged under the old
-    // spelling is refused at its commit.
-    if !is_new {
-        held.reread_into(&path)?;
-    }
-    let store: &Store = &held;
-    // Listed once, for the sweep and for the repair of a copy. A store whose
-    // nodes cannot be read names nothing, so it is neither swept nor
-    // repaired.
-    let listed = store.list_nodes();
-    if let Ok(nodes) = &listed {
-        sweep(store, nodes);
-    }
-    let head_hex = store.head().map(|id| id.to_hex());
-    let repair = listed
-        .as_deref()
-        .ok()
-        .and_then(|nodes| plan_repair(store, nodes, store));
-
-    // A project is now a thing with a name and a history of being
-    // opened (#156), not just a folder that happens to contain a store.
-    // Neither write is allowed to stop the project opening: a read-only
-    // folder still has readable audio in it.
-    let now = chrono::Utc::now().to_rfc3339();
-    let meta = crate::project::touch_opened(&path, &now);
-    let _ = crate::project::push_recent(
-        &edytlab_home(),
-        crate::project::RecentProject {
-            path: path_str.clone(),
-            name: meta.name,
-            last_opened_at: Some(now),
-        },
-    );
-
-    let dir = held.project_dir().to_path_buf();
-    drop(held);
-    state.set_open_project(live, dir);
-    if let Some((plan, staged)) = repair {
-        repair_in_background(plan, staged);
-    }
-
-    Ok(ProjectInfo {
-        path: path_str,
-        head: head_hex,
-    })
-}
-
-/// The folder at `path` was replaced and the store of the old one is still
-/// alive (`Error::FolderReplaced`): let go of the window's project and the
-/// idle agent's handle on it, so the path can be opened as the new folder it
-/// is. `true` when they were let go, which is when nothing else holds that
-/// store; `false` and nothing changed otherwise (#566).
-///
-/// - A turn holds the agent's lock for its whole length, so a lock that cannot
-///   be taken is a turn running (or a rebuild about to run): not let go.
-/// - A staged edit that runs off the store's lock holds no handle of the
-///   store's, only the folder's in-flight count, so the count is looked at
-///   too, **with the old store's lock held until the window has let go**: a
-///   command cannot lock the store and stage an edit between the check and
-///   the release. (Had the check been done without it, the alternative was to
-///   put the old store back in the slot when the retry fails.)
-/// - The store must be the window's own, and nobody else may hold it. The
-///   count of its handles is taken with the window's slot locked
-///   ([`AppState::release_open_project_if_exclusive`]): the slot's, this
-///   function's and the agent's, if the agent was built on it.
-///
-/// **Lock order** for project replacement: the agent's (`try_lock_owned`,
-/// never waited for) → the registry (`Store::replaced_holder`, a leaf,
-/// released before the next) → the old store's (`try_lock`, never waited for)
-/// → the `store` slot → `project_dir`, and then, with all of them let go,
-/// the window-mix lock, which is taken alone. The punch apply path also takes
-/// store then slot for its identity check, but releases the slot before engine
-/// and dispatcher. Nothing takes a store's lock while holding the slot
-/// (`store_handle()` drops it before its caller locks the store), and the
-/// agent's lock is taken before the slot everywhere.
-fn release_replaced_project(state: &AppState, path: &Path) -> bool {
-    let Ok(mut agent) = Arc::clone(&state.agent).try_lock_owned() else {
-        return false;
-    };
-    let Some(stale) = Store::replaced_holder(path) else {
-        return false;
-    };
-    let idle = match stale.try_lock() {
-        Ok(held) if held.staged_in_flight() == 0 => held,
-        _ => return false,
-    };
-    let agent_holds = agent
-        .as_ref()
-        .is_some_and(|agent| Arc::ptr_eq(agent.store(), stale.as_arc()));
-    let released = state.release_open_project_if_exclusive(&stale, usize::from(agent_holds));
-    drop(idle);
-    if !released {
-        return false;
-    }
-    *agent = None;
-    // Not the plan's agent any more: its rung is kept for the next one.
-    state.chatgpt.agent_replaced_by_another_provider();
-    drop(agent);
-    // The window's mix was of the project just let go, and its hold is
-    // released with no other lock held, as that lock is taken alone (#607).
-    state.release_window_mix();
-    true
-}
-
-/// What to copy into the project `store` reads from the project it was
-/// copied from (`tools::repair`), and a staged handle on `live`, the
-/// project's live store, to keep the deleters away while it is copied.
-/// `None` when there is nothing to copy, or no handle could be taken (then
-/// the copy waits for the next open). Called with the store's lock held.
-fn plan_repair(
-    store: &Store,
-    nodes: &[SessionNode],
-    live: &Store,
-) -> Option<(tools::repair::RepairPlan, Store)> {
-    let plan =
-        tools::repair::plan_repair_listed(store, nodes, tools::reclaim::DEFAULT_DERIVED_CAP_BYTES);
-    if plan.is_empty() {
-        return None;
-    }
-    match live.stage() {
-        Ok(staged) => Some((plan, staged)),
-        Err(e) => {
-            tracing::warn!(error = %e, "could not hold the project to copy its audio in");
-            None
-        }
-    }
-}
-
-/// Copy in what `plan` lists on a thread of its own, holding `staged` (a
-/// handle that writes nothing, and counts as in flight) until it is done.
-/// Takes no lock. If no thread can be started the handle goes with the
-/// closure and nothing is copied until the next open.
-fn repair_in_background(plan: tools::repair::RepairPlan, staged: Store) {
-    let spawned = std::thread::Builder::new()
-        .name("copy-audio-home".into())
-        .spawn(move || {
-            let report = tools::repair::apply_repair(&plan);
-            drop(staged);
-            tracing::info!(
-                copied = report.copied,
-                bytes = report.bytes,
-                already_there = report.already_there,
-                failed = report.failed,
-                left_for_space = report.left_for_space,
-                "copied in the audio this project names from the project it was copied from"
-            );
-        });
-    if let Err(e) = spawned {
-        tracing::warn!(error = %e, "could not start copying the project's audio in");
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2680,13 +2433,7 @@ mod commands_tests {
 
 #[tauri::command]
 pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
-    blocking(&state, |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let store = lock_std(&store_handle, "store")?;
-        let head = store.head().ok_or(CommandError::NoSession)?;
-        Ok(head.to_hex())
-    })
-    .await
+    blocking(&state, |state| Ok(crate::open_project::head_hex(state)?)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -2696,11 +2443,7 @@ pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
 #[tauri::command]
 pub async fn get_node(state: State<'_, AppState>, id: String) -> CmdResult<SessionNode> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let node_id = NodeId::from_hex(&id).map_err(|_| CommandError::InvalidNodeId(id.clone()))?;
-        let store = lock_std(&store_handle, "store")?;
-        let node = store.get(node_id).map_err(CommandError::from)?;
-        Ok(node)
+        Ok(crate::open_project::node(state, &id)?)
     })
     .await
 }
@@ -2744,10 +2487,7 @@ pub struct GraphSummary {
 #[tauri::command]
 pub async fn get_graph(state: State<'_, AppState>) -> CmdResult<GraphSummary> {
     blocking(&state, |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let store = lock_std(&store_handle, "store")?;
-        let nodes = store.list_nodes().map_err(CommandError::from)?;
-        let head = store.head().map(|id| id.to_hex());
+        let (nodes, head) = crate::open_project::head_nodes(state)?;
 
         let graph_nodes = nodes
             .into_iter()
@@ -3800,15 +3540,10 @@ pub async fn get_transcript(state: State<'_, AppState>) -> CmdResult<TranscriptO
 }
 
 fn get_transcript_inner(state: &AppState) -> CmdResult<TranscriptOut> {
-    let Some(store_arc) = state.store_handle() else {
-        return Ok(TranscriptOut::none());
-    };
-    let store = lock_std(&store_arc, "store")?;
-    let Some(head) = store.head() else {
-        return Ok(TranscriptOut::none());
-    };
-    let node = store.get(head).map_err(CommandError::from)?;
-    Ok(transcript_out(&node.state))
+    Ok(match crate::open_project::head_node_if_open(state)? {
+        Some(node) => transcript_out(&node.state),
+        None => TranscriptOut::none(),
+    })
 }
 
 /// [`TranscriptOut`] for `state`'s transcript.
@@ -3881,11 +3616,7 @@ pub async fn list_markers(state: State<'_, AppState>) -> CmdResult<Vec<serde_jso
 }
 
 fn list_markers_inner(state: &AppState) -> CmdResult<Vec<serde_json::Value>> {
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let annotations = store.annotations_for(head).map_err(CommandError::from)?;
-    drop(store);
+    let annotations = crate::open_project::head_annotations(state)?;
     Ok(annotations
         .into_iter()
         .map(|a| serde_json::to_value(a).expect("Annotation always serialises"))
@@ -4011,14 +3742,10 @@ fn list_tracks_inner<R: Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
 ) -> CmdResult<Vec<TrackSummary>> {
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let node = store.get(head).map_err(CommandError::from)?;
-    // Read before the lock drops: flattening a multi-clip track writes
-    // its result into the project's own derived directory (#156).
-    let project_dir_for_flatten = store.project_dir().to_path_buf();
-    drop(store);
+    // The folder is read with the node, under the store's lock: flattening a
+    // multi-clip track writes its result into the project's own derived
+    // directory (#156), after the lock is let go.
+    let (node, project_dir_for_flatten) = crate::open_project::head_node_and_dir(state)?;
     let sr = node.state.sample_rate.max(1) as f64;
     let tracks: Vec<TrackSummary> = node
         .state

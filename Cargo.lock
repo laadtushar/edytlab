@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "agent_profiles"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "skills",
  "tempfile",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "agent_profiles",
  "ai",
@@ -395,7 +395,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audio-analysis"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-decoder",
  "ebur128",
@@ -414,7 +414,7 @@ checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
 
 [[package]]
 name = "audio-decoder"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "hound",
  "objc2-audio-toolbox",
@@ -431,11 +431,11 @@ dependencies = [
 
 [[package]]
 name = "audio-dsp"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "audio-engine"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-decoder",
  "audio-dsp",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "audio-time"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "realfft",
  "thiserror 2.0.21",
@@ -1506,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "edytlab-cli"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "ai",
  "anyhow",
@@ -1525,7 +1525,7 @@ dependencies = [
 
 [[package]]
 name = "edytlab-desktop"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "agent_profiles",
  "ai",
@@ -3102,7 +3102,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "blake3",
  "reqwest 0.12.28",
@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-engine",
  "clap",
@@ -3151,7 +3151,7 @@ dependencies = [
 
 [[package]]
 name = "memory"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -3198,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "ml-demucs"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-decoder",
  "hound",
@@ -3214,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "ml-diarize"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "hound",
  "ml-pipeline",
@@ -3229,11 +3229,12 @@ dependencies = [
 
 [[package]]
 name = "ml-pipeline"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "blake3",
  "libc",
  "libloading 0.9.1",
+ "ml-pipeline",
  "ort",
  "reqwest 0.12.28",
  "serde",
@@ -3243,11 +3244,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
 name = "ml-whisper"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-decoder",
  "hound",
@@ -4441,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "cpal",
  "hound",
@@ -5262,7 +5264,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "assert_cmd",
  "blake3",
@@ -5313,9 +5315,9 @@ dependencies = [
 
 [[package]]
 name = "shine-rs"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e2645933a5b5c439139f836098c7ad9ad6e934f84e713c4b144b25793100eff"
+checksum = "bb48b27da337e3ff1210f568c9e2b5a7c274a66fdfa724eff02c8bbc633d5337"
 dependencies = [
  "hound",
  "lazy_static",
@@ -5369,7 +5371,7 @@ checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
 
 [[package]]
 name = "skills"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "regex",
  "serde",
@@ -5551,9 +5553,11 @@ dependencies = [
  "symphonia-bundle-flac",
  "symphonia-bundle-mp3",
  "symphonia-codec-adpcm",
+ "symphonia-codec-alac",
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
+ "symphonia-format-isomp4",
  "symphonia-format-mkv",
  "symphonia-format-ogg",
  "symphonia-format-riff",
@@ -5590,6 +5594,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "445932ecb0c59362fde9c082dd63a75380650c5077fdb8b80b8cac850442a74c"
 dependencies = [
  "log",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-codec-alac"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "920a78f96f3cf62932d0c497959c0cc2100ef36b03c7ca1417b260f432a482d8"
+dependencies = [
+ "log",
+ "symphonia-common",
  "symphonia-core",
 ]
 
@@ -5637,6 +5652,18 @@ dependencies = [
  "log",
  "num-complex",
  "smallvec",
+]
+
+[[package]]
+name = "symphonia-format-isomp4"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e681a70e1870d34e02abf1dbc51e4267c3f1827801474e8870be8c689fc4dc3"
+dependencies = [
+ "log",
+ "symphonia-common",
+ "symphonia-core",
+ "symphonia-metadata",
 ]
 
 [[package]]
@@ -6389,7 +6416,7 @@ checksum = "756daf9b1013ebe47a8776667b466417e2d4c5679d441c26230efd9ef78692db"
 
 [[package]]
 name = "tools"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "audio-analysis",
  "audio-decoder",

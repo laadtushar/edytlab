@@ -19,6 +19,21 @@ export function ExportAndMemory() {
           <strong>Specific range:</strong>{" "}
           <code>export seconds 30 to 90 to /Users/me/Desktop/chorus.mp3</code>
         </li>
+        <li>
+          <strong>One file per region:</strong>{" "}
+          <code>export each region as its own file into /Users/me/Desktop/parts</code>{" "}
+          writes a WAV of the mix for every region in the label lane, numbered
+          in time order and named after the region.
+        </li>
+        <li>
+          <strong>Chapters:</strong> a FLAC, MP3 or OGG export can carry your
+          point markers as chapters (<code>export to
+          /Users/me/Desktop/show.mp3 with my markers as chapters</code>). It is
+          off unless you ask, because a marker is a working note and not every
+          one is a chapter. Chapters follow the order in time; a region is not
+          one, and with a range only the markers inside it count. WAV and AIFF
+          have no tags, so the export is refused for them.
+        </li>
       </ul>
       <p>
         Exports do not change the session graph, so you can export any node.
