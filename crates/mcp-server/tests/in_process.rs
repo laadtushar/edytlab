@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tools::ToolResult;
 
 fn server(dir: &std::path::Path) -> EdytlabServer {
-    EdytlabServer::new(Mode::Read, dir.to_path_buf(), &[]).expect("server")
+    EdytlabServer::new(Mode::Read, dir.to_path_buf(), &[], &[]).expect("server")
 }
 
 fn fixture() -> tempfile::TempDir {
@@ -26,13 +26,12 @@ fn fixture() -> tempfile::TempDir {
 // ---- tier ----
 
 #[test]
-fn mode_parses_read_and_names_the_stage_for_edit_and_full() {
+fn mode_parses_read_and_edit_and_names_the_stage_for_full() {
     assert_eq!("read".parse::<Mode>(), Ok(Mode::Read));
     assert_eq!(Mode::Read.to_string(), "read");
-    for early in ["edit", "full"] {
-        let why = early.parse::<Mode>().unwrap_err();
-        assert!(why.contains(early) && why.contains("stage 2"), "{why}");
-    }
+    assert_eq!("edit".parse::<Mode>(), Ok(Mode::Edit));
+    let why = "full".parse::<Mode>().unwrap_err();
+    assert!(why.contains("full") && why.contains("stage 3"), "{why}");
     let why = "bogus".parse::<Mode>().unwrap_err();
     assert!(why.contains("unknown mode `bogus`"), "{why}");
     assert_eq!(Mode::Read.tools(), READ.as_slice());
@@ -44,9 +43,9 @@ fn mode_parses_read_and_names_the_stage_for_edit_and_full() {
 fn roots_refuse_a_project_or_import_dir_that_does_not_exist() {
     let dir = tempfile::tempdir().expect("tempdir");
     let missing = dir.path().join("nope");
-    let why = Roots::new(&missing, &[]).unwrap_err();
+    let why = Roots::new(&missing, &[], &[]).unwrap_err();
     assert!(why.starts_with("the project folder"), "{why}");
-    let why = Roots::new(dir.path(), &[missing]).unwrap_err();
+    let why = Roots::new(dir.path(), &[missing], &[]).unwrap_err();
     assert!(why.starts_with("the --import-dir"), "{why}");
 }
 
@@ -56,7 +55,7 @@ fn resolve_read_joins_relative_paths_and_judges_where_they_land() {
     let outside = tempfile::tempdir().expect("outside");
     std::fs::write(dir.path().join("in.wav"), b"x").unwrap();
     std::fs::write(outside.path().join("out.wav"), b"x").unwrap();
-    let roots = Roots::new(dir.path(), &[]).unwrap();
+    let roots = Roots::new(dir.path(), &[], &[]).unwrap();
 
     let real = roots.resolve_read("in.wav").expect("inside");
     assert_eq!(real, roots.project().join("in.wav"));
@@ -69,7 +68,7 @@ fn resolve_read_joins_relative_paths_and_judges_where_they_land() {
     let why = roots.resolve_read("missing.wav").unwrap_err();
     assert!(why.contains("cannot be read"), "{why}");
 
-    let with_import = Roots::new(dir.path(), &[PathBuf::from(outside.path())]).unwrap();
+    let with_import = Roots::new(dir.path(), &[PathBuf::from(outside.path())], &[]).unwrap();
     assert!(with_import
         .resolve_read(&outside.path().join("out.wav").to_string_lossy())
         .is_ok());
@@ -82,7 +81,7 @@ fn a_symlink_out_of_the_project_is_judged_by_its_target() {
     let outside = tempfile::tempdir().expect("outside");
     std::fs::write(outside.path().join("o.wav"), b"x").unwrap();
     std::os::unix::fs::symlink(outside.path().join("o.wav"), dir.path().join("link.wav")).unwrap();
-    let roots = Roots::new(dir.path(), &[]).unwrap();
+    let roots = Roots::new(dir.path(), &[], &[]).unwrap();
     assert!(roots.resolve_read("link.wav").is_err());
 }
 
@@ -90,7 +89,7 @@ fn a_symlink_out_of_the_project_is_judged_by_its_target() {
 fn resolve_args_rewrites_only_the_path_arguments_of_the_named_tool() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("a.wav"), b"x").unwrap();
-    let roots = Roots::new(dir.path(), &[]).unwrap();
+    let roots = Roots::new(dir.path(), &[], &[]).unwrap();
 
     let mut args = json!({ "path": "a.wav", "other": "keep" });
     roots.resolve_args("analyze_track", &mut args).unwrap();
@@ -122,7 +121,7 @@ fn resolve_args_rewrites_only_the_path_arguments_of_the_named_tool() {
 fn a_server_refuses_a_project_folder_that_does_not_exist() {
     let dir = tempfile::tempdir().expect("tempdir");
     let missing = dir.path().join("nope");
-    assert!(EdytlabServer::new(Mode::Read, missing, &[]).is_err());
+    assert!(EdytlabServer::new(Mode::Read, missing, &[], &[]).is_err());
 }
 
 #[test]
