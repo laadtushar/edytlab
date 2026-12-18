@@ -13,7 +13,7 @@
  *
  * The backend is faked at the IPC boundary, so what these pin is the
  * frontend half: what it does with a rejection, and with `persistent:
- * false`. The Rust half is in `commands.rs` and `keychain.rs`.
+ * false`. The Rust half is in `commands/settings.rs` and `keychain.rs`.
  */
 
 import {

@@ -1,7 +1,7 @@
 //! Integration test exercising the Tauri command surface through
 //! `tauri::test::mock_builder`.
 //!
-//! Why a separate file: the unit tests in `src/commands.rs` cover the
+//! Why a separate file: the unit tests in `src/commands/` cover the
 //! pure helpers (state mutation, error mapping, store round-trips). The
 //! goal here is the IPC plumbing — the `#[tauri::command]` attribute,
 //! the handler registration in `generate_handler!`, and the
@@ -19,7 +19,7 @@
 //! export them — the test binary fails to load with
 //! `STATUS_ENTRYPOINT_NOT_FOUND` (`0xc0000139`) before any test code or
 //! `#[ignore]` check runs, so a function-level ignore is too late. The
-//! macOS CI job exercises the same IPC path, and `src/commands.rs` unit
+//! macOS CI job exercises the same IPC path, and `src/commands/` unit
 //! tests cover the command logic itself, so the Windows skip preserves
 //! coverage. To run locally on a Windows host with the matching WebView2
 //! runtime installed, drop the `cfg(...)` gate.
@@ -880,7 +880,7 @@ fn a_plan_first_save_that_fails_says_so_and_still_applies() {
 /// and returns: it loads a library at most (the one `ORT_DYLIB_PATH` names,
 /// if this shell sets it), never panics or hangs on a machine with none.
 /// The mapping of each state to JSON is covered by the unit tests in
-/// `src/commands.rs`; this is the registration and the wire.
+/// `src/commands/ml.rs`; this is the registration and the wire.
 #[test]
 fn ml_runtime_status_over_ipc_answers_with_a_state() {
     let (_app, webview) = mock_window!(
@@ -960,7 +960,7 @@ fn run_over_ipc_approves_the_open_card() {
 }
 
 /// The edited steps reach the turn in the wording `revision_text` gives
-/// them (pinned in `commands.rs`), each line led by its tool.
+/// them (pinned in `commands/agent.rs`), each line led by its tool.
 #[test]
 fn run_with_edited_steps_over_ipc_revises_the_open_card() {
     let steps = json!([

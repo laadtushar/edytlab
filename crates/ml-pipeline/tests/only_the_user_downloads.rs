@@ -13,7 +13,7 @@
 //! - anything outside `ml-pipeline` names the downloader (`ModelStore`,
 //!   `fetched_model_path`, `FetchObserver`): a tool or the agent loop
 //!   would need one of them to fetch a file;
-//! - anything but the desktop `commands.rs` names `ModelDownloads`, the
+//! - anything but the desktop `commands/ml.rs` names `ModelDownloads`, the
 //!   manager the commands drive;
 //! - `start_download`, the one method that begins a transfer, is called
 //!   anywhere but inside the body of `download_ml_model`.
@@ -25,6 +25,12 @@
 //! not match, so a new way to start a transfer has to be named here.
 
 use std::path::{Path, PathBuf};
+
+/// Where the desktop's model commands live (`download_ml_model`, the offered
+/// list, the `ModelDownloads` the commands drive). `commands.rs` was split into
+/// `commands/` (one file per concern); the model commands are in this one, and
+/// no other file may name what it names.
+const ML_COMMANDS: &str = "apps/desktop/src-tauri/src/commands/ml.rs";
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -101,7 +107,8 @@ fn mentions(text: &str, word: &str) -> bool {
 fn the_scan_sees_the_sources_it_is_meant_to_guard() {
     let all = other_sources();
     for expected in [
-        "apps/desktop/src-tauri/src/commands.rs",
+        "apps/desktop/src-tauri/src/commands/mod.rs",
+        ML_COMMANDS,
         "crates/tools/src/lib.rs",
         "crates/ai/src/lib.rs",
     ] {
@@ -130,7 +137,7 @@ fn nothing_outside_ml_pipeline_names_the_downloader() {
 #[test]
 fn only_the_desktop_commands_drive_the_manager() {
     for (path, text) in other_sources() {
-        if path == "apps/desktop/src-tauri/src/commands.rs" {
+        if path == ML_COMMANDS {
             continue;
         }
         assert!(
@@ -177,8 +184,8 @@ fn body_of(src: &str, name: &str) -> Option<(usize, usize)> {
 fn start_download_is_called_in_one_place_and_it_is_the_download_command() {
     let (_, text) = other_sources()
         .into_iter()
-        .find(|(p, _)| p == "apps/desktop/src-tauri/src/commands.rs")
-        .expect("commands.rs");
+        .find(|(p, _)| p == ML_COMMANDS)
+        .expect("commands/ml.rs");
 
     let (open, close) =
         body_of(&text, "download_ml_model").expect("the download_ml_model command exists");
@@ -234,7 +241,7 @@ fn delimited(text: &str, open_at: usize, open: char, close: char) -> (usize, usi
 /// crate could call it (`download_ml_model(state, "whisper-base".into())`
 /// from another command, or `crate::commands::download_ml_model(..)` from
 /// another module) and start a transfer without a click. So the name may
-/// appear in exactly two kinds of place: its own `fn` in `commands.rs`, and
+/// appear in exactly two kinds of place: its own `fn` in `commands/ml.rs`, and
 /// in `lib.rs`, the `use crate::commands::{..}` list and the
 /// `generate_handler![..]` list that registers it. Anywhere else, in any
 /// crate or app, is a path to a download that no click asked for.
@@ -246,7 +253,7 @@ fn the_download_command_is_defined_and_registered_and_never_called() {
     for (path, text) in &sources {
         let hits = mention_offsets(text, COMMAND);
         match path.as_str() {
-            "apps/desktop/src-tauri/src/commands.rs" => {
+            ML_COMMANDS => {
                 assert_eq!(
                     hits.len(),
                     1,
@@ -319,8 +326,8 @@ fn startup_and_the_setup_hook_do_not_download() {
 fn the_offered_list_is_checked_by_the_download_command_before_it_starts() {
     let (_, text) = other_sources()
         .into_iter()
-        .find(|(p, _)| p == "apps/desktop/src-tauri/src/commands.rs")
-        .expect("commands.rs");
+        .find(|(p, _)| p == ML_COMMANDS)
+        .expect("commands/ml.rs");
 
     let (open, close) =
         body_of(&text, "download_ml_model").expect("the download_ml_model command exists");
@@ -350,13 +357,11 @@ fn the_offered_list_is_checked_by_the_download_command_before_it_starts() {
 /// is not downloaded when it is missing. The two ids may be named by the
 /// tools that look for them, but the downloader's types may not (that is
 /// `nothing_outside_ml_pipeline_names_the_downloader`), and no source other
-/// than `commands.rs` may name the allow-list.
+/// than `commands/ml.rs` may name the allow-list.
 #[test]
 fn only_the_desktop_commands_name_the_offered_list() {
     for (path, text) in other_sources() {
-        if path == "apps/desktop/src-tauri/src/commands.rs"
-            || path == "apps/desktop/src-tauri/src/lib.rs"
-        {
+        if path == ML_COMMANDS || path == "apps/desktop/src-tauri/src/lib.rs" {
             continue;
         }
         assert!(

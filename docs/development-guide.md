@@ -320,7 +320,7 @@ Allowed prefixes: `feat`, `fix`, `ci`, `chore`, `docs`, `test`, `refactor`.
 
 ### Adding a New Tauri Command
 
-1. Add the function to `apps/desktop/src-tauri/src/commands.rs`
+1. Add the function to the file in `apps/desktop/src-tauri/src/commands/` for its concern (`project.rs`, `tracks.rs`, `agent.rs`, ...), or a new file there, and re-export it from `commands/mod.rs` with a `pub use` line (`lib.rs` registers it as `commands::name`)
 2. Add the `#[tauri::command]` attribute. If the command takes a lock a running tool can hold, it must not run on the main thread: make it an `async fn` (#421), and do the waiting inside `blocking(&state, |state| ..)` so it happens on Tokio's blocking pool and not on one of the async runtime's few workers (#498). `src-tauri/tests/main_thread_commands.rs` fails a synchronous command when its body, or the body of a function or method it calls (matched by name), does either of these:
    - names the `engine`, `dispatcher` or `clipboard` field of `AppState`, however the lock is then taken: `state.engine.lock()`, `lock_std(&state.engine, ..)`, `let e = &state.engine`
    - reaches the session store with `store_handle()` or `lock_std(&store, ..)`
@@ -389,7 +389,7 @@ src/
 src/
 ├── bundled_skills.rs # Keeps the skills that ship in the app current in ~/.edytlab/skills/ (#574, #631)
 ├── chatgpt.rs     # Sign in with ChatGPT in the desktop: the session, its commands' state, keychain token store, `chatgpt://status` (#474)
-├── commands.rs    # The #[tauri::command] functions (~110 of them)
+├── commands/      # The #[tauri::command] functions (~110 of them), one file per concern; `mod.rs` holds `CommandError`, `CmdResult`, `lock_std` and `blocking`
 ├── compare.rs     # The open A/B compare and the previews it holds (#575)
 ├── crash_reports.rs # Opt-in crash reports: the Sentry client, its scrubber and transport, the panic hook (#958)
 ├── events.rs      # agent://… event names and payloads
@@ -902,7 +902,7 @@ Run `cargo build --workspace` first to ensure all crate artifacts are built. If 
 
 ### TypeScript errors after adding a Tauri command
 
-Ensure the return type in `commands.rs` matches the TypeScript interface in `tauri-bridge.ts`. Rust `u64` maps to TypeScript `number`, `String` maps to `string`, `Option<T>` maps to `T | null`.
+Ensure the return type in `commands/` matches the TypeScript interface in `tauri-bridge.ts`. Rust `u64` maps to TypeScript `number`, `String` maps to `string`, `Option<T>` maps to `T | null`.
 
 ---
 

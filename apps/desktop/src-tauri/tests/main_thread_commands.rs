@@ -23,8 +23,9 @@
 //! calls a function or method that does. What it does not see: a function
 //! reached through a name it does not match (a call through a closure or a
 //! trait object), `AppState` taken apart by a pattern
-//! (`let AppState { engine, .. } = ..`), and any `.rs` file below
-//! `src/` rather than directly in it. Functions are matched by name, not
+//! (`let AppState { engine, .. } = ..`). It reads every `.rs` file under
+//! `src/`, `src/commands/` (the commands, one file per concern) included, so
+//! a command moved into a new file is still found. Functions are matched by name, not
 //! by type, so a lock-taking method and an unrelated method of the same
 //! name are the same to it; that errs towards a false alarm.
 //!
@@ -152,24 +153,35 @@ fn spelt((kind, name): &Callee) -> String {
     }
 }
 
-/// The source of every `.rs` file in `src`, with Windows line endings
-/// normalised: the scans split on "\n".
+/// The source of every `.rs` file under `src`, at any depth (the commands are
+/// in `src/commands/`, one file per concern), with Windows line endings
+/// normalised: the scans split on "\n". Each is named by its path under `src`.
 fn sources() -> Vec<(String, String)> {
+    fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, String)>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .expect("src")
+            .map(|e| e.expect("entry").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                let src = std::fs::read_to_string(&path)
+                    .expect("read")
+                    .replace("\r\n", "\n");
+                let name = path
+                    .strip_prefix(root)
+                    .expect("under src")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push((name, src));
+            }
+        }
+    }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("src") {
-        let path = entry.expect("entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        let src = std::fs::read_to_string(&path)
-            .expect("read")
-            .replace("\r\n", "\n");
-        out.push((
-            path.file_name().unwrap().to_string_lossy().into_owned(),
-            src,
-        ));
-    }
+    walk(&dir, &dir, &mut out);
     out
 }
 
@@ -655,7 +667,7 @@ fn the_blocking_cut_takes_out_the_call_and_nothing_else() {
 
 /// Every way a lock was reached that an earlier version of the scan let
 /// through, as sync commands; the scan has to name each one. The helpers
-/// they go through are written the way `state.rs` and `commands.rs` write
+/// they go through are written the way `state.rs` and `commands/` write
 /// theirs. The last two are fine and must not be named.
 const BYPASSES: &str = r#"
 impl AppState {

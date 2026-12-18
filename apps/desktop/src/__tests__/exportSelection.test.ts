@@ -9,7 +9,7 @@
  * feature it had invented.
  *
  * The real path is `App.tsx` → `renderRange` (`tauri-bridge.ts`) →
- * `render_range` (`commands.rs`). The seam worth pinning in TypeScript
+ * `render_range` (`commands/render.rs`). The seam worth pinning in TypeScript
  * is the bridge call: Tauri matches the object's **keys** to the Rust
  * command's parameter names, so a rename or a reorder there fails at
  * runtime with a bare "invalid args" and no type error anywhere.

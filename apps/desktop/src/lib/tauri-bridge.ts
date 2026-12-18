@@ -1,13 +1,13 @@
 /**
  * Type-safe wrappers around the Tauri command + event surface exposed
- * by the Rust backend in `apps/desktop/src-tauri/src/commands.rs` and
+ * by the Rust backend in `apps/desktop/src-tauri/src/commands/` and
  * `events.rs`.
  *
  * Field names and shapes are HAND-ALIGNED with the Rust types. The
  * Rust integration test in `tests/commands_mock.rs` pins the
  * serialised JSON shape of `ProjectInfo`; if you change the Rust struct
  * without updating this file, that test (or the snapshot tests in
- * `commands.rs`) will fail.
+ * `commands/`) will fail.
  *
  * Phase 1 keeps the surface minimal — the chat panel (M12) and the
  * settings panel (M13) consume this module directly without any
@@ -90,7 +90,7 @@ export type ChatGptProviderId = "chatgpt";
 
 /**
  * A provider's models and which list they are: `ModelCatalogueDto` in
- * `commands.rs`. `source` is "live" for a list the provider answered with, and
+ * `commands/settings.rs`. `source` is "live" for a list the provider answered with, and
  * "fallback" for edytlab's built-in one (Anthropic with no key, or when its
  * list could not be fetched), with `notice` saying why.
  */
@@ -182,7 +182,7 @@ export const hasApiKeyFor = (
 // The ChatGPT plan: Sign in with ChatGPT (#474)
 // ---------------------------------------------------------------------------
 //
-// Mirrors `commands.rs` and `chatgpt.rs`. No command here returns a token or
+// Mirrors `commands/chatgpt.rs` and `chatgpt.rs`. No command here returns a token or
 // a local path, and the window never opens the browser or sees the URL: the
 // backend does, so no opener capability exists and the CSP is unchanged.
 
@@ -753,7 +753,7 @@ export const renderPreview = (node: NodeId): Promise<string> =>
   invoke<string>("render_preview", { node });
 
 /**
- * Where a stored effect sits (`RenderWarningScope`, `commands.rs`). A
+ * Where a stored effect sits (`RenderWarningScope`, `commands/render.rs`). A
  * track's `index` is the one the agent's tools take, counted from 0.
  */
 export type RenderWarningScope =
@@ -763,7 +763,7 @@ export type RenderWarningScope =
 
 /**
  * A switched-on effect in a stored chain that a render leaves out
- * (`RenderWarning`, `commands.rs`; #532). `not_yet_streamable` is an effect
+ * (`RenderWarning`, `commands/render.rs`; #532). `not_yet_streamable` is an effect
  * this build knows but cannot run in a chain yet; `unknown` is a kind it
  * has never heard of. `effect_index` counts the stored chain, bypassed
  * entries included.
@@ -1208,7 +1208,7 @@ export const listTracks = (): Promise<TrackSummary[]> =>
 
 /**
  * What a command fails with when the project has no history yet —
- * `CommandError::NoSession`'s `Display` (`commands.rs`), which is the
+ * `CommandError::NoSession`'s `Display` (`commands/mod.rs`), which is the
  * string the frontend receives. For `list_tracks` it is not a fault: a
  * new project simply has no tracks (#341).
  */

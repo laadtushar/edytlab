@@ -112,7 +112,7 @@ export interface ClipTrack {
  *
  * A clip read straight from a file the user brought is labelled with
  * that file's name, as it always has been (`ClipSummary`'s docs in
- * `commands.rs` say why the chip labels by source).
+ * `commands/tracks.rs` say why the chip labels by source).
  *
  * A clip read from derived audio — the output of a destructive edit —
  * is labelled with its track's name instead, the name the lane header
