@@ -186,7 +186,7 @@ count, a quote or a benchmark.
 
 | Claim on a slide | Source |
 |---|---|
-| "Dozens of tools" and "Deterministic tools"; fade / EQ / time-stretch / loudness / export are among them; they are Rust functions with no model in the audio path. There are 110 (`docs/tools-reference.md`, v0.9.4); the slides give no count, so a new tool changes none of them. `separate_stems`, `transcribe` and `diarize` run only on a model the user downloads; tools an MCP server adds are not counted | `docs/tools-reference.md`, `crates/tools/src/tool/` |
+| "Dozens of tools" and "Deterministic tools"; fade / EQ / time-stretch / loudness / export are among them; they are Rust functions with no model in the audio path. There are 115 (`docs/tools-reference.md`, v0.9.5); the slides give no count, so a new tool changes none of them. `separate_stems`, `transcribe` and `diarize` run only on a model the user downloads; tools an MCP server adds are not counted | `docs/tools-reference.md`, `crates/tools/src/tool/` |
 | 6 API providers, one local, plus the ChatGPT plan (v0.9.0, a preview); 0 bytes of audio uploaded | `website/components/landing/stats-strip.tsx`, `website/app/privacy/page.tsx` |
 | The model reads text (tempo, key, loudness), never receives the audio; the DSP runs in Rust on your machine | marketing `README.md` accuracy table; `docs/architecture.md` |
 | Only the chat leaves; Ollama needs no key and runs on your machine | `website/app/privacy/page.tsx`; the dialog's own text in `shots/ollama.png` |
