@@ -94,7 +94,7 @@ edytlab/
     ├── audio-engine/             # DSP graph + offline render
     ├── audio-time/               # Pitch-shift / time-stretch primitives (Phase 2)
     ├── mcp/                      # MCP client: server lifecycle + JSON-RPC dispatch (edytlab as a client of others)
-    ├── mcp-server/               # edytlab-mcp: the tools served over stdio MCP for one project (ADR 0010; read-only so far)
+    ├── mcp-server/               # edytlab-mcp: the tools served over stdio MCP for one project (ADR 0010)
     ├── memory/                   # Global/project markdown memory fragments
     ├── ml-demucs/                # Stem separation: HT-Demucs v4 on ONNX Runtime, streamed (run by the `separate_stems` tool, #385; the model is downloaded from the Stem model row in Settings → Account)
     ├── ml-diarize/               # Speaker diarization via ONNX pyannote segmentation + WeSpeaker embeddings (run by the `diarize` tool, #831, on the speaker model the user downloads in Settings, #168)
@@ -1263,6 +1263,19 @@ edytlab supports the Model Context Protocol for extending the agent with externa
 Transport types: `stdio` (JSON-RPC over stdin/stdout; `command`/`args`/`env`, as above) and `sse` (HTTP Server-Sent Events; `url` and `headers` instead). The transport is inferred from which fields are present (`McpServerConfig` in `crates/mcp/src/config.rs` is untagged). A `<keychain:slot>` value in `env` is replaced with that secret when the server launches. The secret is an item you make yourself in the operating system's credential store, with the account `<slot>_api_key` under the service `app.edytlab.desktop` (for `<keychain:my_secret>`, the account `my_secret_api_key`). edytlab reads it when the server starts; it is not part of the single `secrets` item that holds the provider keys and the ChatGPT sign-in, and edytlab never writes or deletes it.
 
 The MCP layer starts registered servers at app launch, discovers available tools via `tools/list`, and injects them into the agent's tool list alongside built-in tools. On Ollama the slim selection applies to them like any built-in tool (see [Request size](#request-size-and-small-context-models)): an MCP tool is sent in full when a message names it and otherwise only listed by name, after the built-in tools, and a long MCP tool list ends the names line with "and N more" (the built-in tools are never what it leaves out).
+
+---
+
+### The MCP server (`edytlab-mcp`)
+
+The other direction of MCP: `crates/mcp-server` serves the tool registry to an outside agent (Claude Code, Claude Desktop, Cursor) over stdio. It is a library plus the `edytlab-mcp` binary, depends on `tools`, `session`, `audio-engine` and `skills` and not on `ai`, `mcp`, an HTTP stack or the keychain (`tests/dependency_tree.rs`), and makes no outbound request. The desktop does not depend on it. Design record: [ADR 0010](adr/0010-mcp-server-mode.md); working rules: `docs/agents/mcp-server.md`.
+
+- **One project, stdio.** `--project <dir>` is required; the process serves that folder and nothing else. Every call goes through `tools::Shared::dispatch` with the default registry, so the dispatcher's admission, locking and off-lock rules apply unchanged.
+- **Tiers.** `--mode read|edit|full` picks the tools served, from lists pinned by name in `src/tier.rs` (a tool is in no tier until classified). `read` is the non-mutating tools over a read-only store; `edit` (the default) adds the tools that append a node and write only inside the project; `full` adds file exports and the two history rewrites. `batch_apply`, `apply_recipe` and `transcribe` are in no tier.
+- **Paths.** One resolver canonicalises every path argument: reads must land in the project or an `--import-dir`, writes in `<project>/exports/` or an `--export-dir`, never in the audio store's folders.
+- **One writer across processes.** `edit` and `full` hold an exclusive advisory lock on the folder, taken in `session::live` and named by the folder's identity, in the per-user local data folder. The window takes the same lock, so the window and a writing server exclude each other; `read` takes none and sees the window's last saved head.
+- **Progress and cancel.** Long tools report as `notifications/progress`, and `notifications/cancelled` stops one at its next checkpoint without appending a node.
+- **Resources and prompts.** The project's tracks, buses, markers and history are read-only resources, and the enabled skills in `~/.edytlab/skills/` are prompts.
 
 ---
 

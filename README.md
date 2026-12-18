@@ -83,6 +83,37 @@ The model picker is a combo (free-form input + curated suggestions from the live
 
 Ollama is sent a smaller set of tools than the hosted providers: the common edits plus any tool your message names, with shortened descriptions, so a first request fits a small local context (see [Request size and small-context models](docs/architecture.md#request-size-and-small-context-models)). A tool that is not offered still runs if the model calls it.
 
+## Use edytlab from another agent (MCP server)
+
+`edytlab-mcp` serves edytlab's audio tools over stdio MCP, so Claude Code, Claude Desktop or Cursor can edit a project without the app's own assistant. One process serves one project, named with `--project`. It makes no network request and needs no API key: audio stays on your computer, and the host you connect it to decides what its model sees of the results.
+
+| `--mode` | What the host's agent can do |
+|---|---|
+| `read` | Inspect only: list the session, measure, analyse, preview. Works while the app has the project open, and sees the app's last saved state. |
+| `edit` (default) | Also make edits that stay inside the project. Each is a node in the session graph, so you can undo it in the app. |
+| `full` | Also export files and rewrite history (`render_final`, the exports, `compact_session`, `revert_to`). Exports go only to the project's `exports/` folder or an `--export-dir` you name. |
+
+`--import-dir <folder>` lets `load` and the analysis tools read audio from one more folder (the default is the project only); `--export-dir <folder>` adds a place `full` may write. Both repeat. `edit` and `full` hold the project's lock, so they are refused while the app has that project open (the message names it); close the project there, or use `--mode read`. After a server edit, reopen the project in the app to see it. Only app versions from v0.9.6 take the lock, so close older windows first.
+
+```bash
+# Claude Code: edit mode (the default), one project
+claude mcp add edytlab -- edytlab-mcp --project ~/Music/my-project
+# read-only
+claude mcp add edytlab-read -- edytlab-mcp --project ~/Music/my-project --mode read
+```
+
+The same command, arguments and `--mode` go in the `mcpServers` entry of Claude Desktop's `claude_desktop_config.json` or Cursor's `mcp.json`. Your host's own approval prompt still applies on top of the mode. The server also offers the project's tracks, buses, markers and history as resources, and the skills in `~/.edytlab/skills/` as prompts (they appear as slash commands in Claude Code once the app has run).
+
+**Getting the binary.** It ships with the app and as a standalone release asset from the release after v0.9.5; the install path for each platform is coming with the packaging change. To build it from source:
+
+```bash
+cargo run -p mcp-server --bin edytlab-mcp -- --project <dir> --mode read
+# or build once and point the host at target/release/edytlab-mcp
+cargo build --release -p mcp-server
+```
+
+Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents/mcp-server.md`](docs/agents/mcp-server.md).
+
 ## Architecture
 
 ```
@@ -142,7 +173,7 @@ crates/
   skills/             User skill library, appended to the prompt when a skill matches
   agent_profiles/     Saved model + tool-whitelist + prompt profiles
   mcp/                MCP server config, lifecycle and JSON-RPC (edytlab as an MCP client)
-  mcp-server/         `edytlab-mcp`: serves the tools over stdio MCP for one project, read-only so far (ADR 0010)
+  mcp-server/         `edytlab-mcp`: serves the tools over stdio MCP for one project, in `read`, `edit` or `full` mode (ADR 0010)
   ml-demucs/          Stem separation: HT-Demucs v4 on ONNX Runtime (#385)
   ml-diarize/         Speaker diarization (pyannote-style pipeline on ONNX; the `diarize` tool runs it on the speaker model the user downloads in Settings, #168)
   ml-whisper/         Transcription (run by the `transcribe` tool on the model the user downloaded, #384)

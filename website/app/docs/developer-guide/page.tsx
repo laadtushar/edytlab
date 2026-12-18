@@ -108,7 +108,7 @@ crates/
   skills/             User skill library
   agent_profiles/     Per-session model + tool profiles
   mcp/                MCP client: server lifecycle
-  mcp-server/         edytlab-mcp: the tools over stdio MCP, read-only so far
+  mcp-server/         edytlab-mcp: the tools over stdio MCP for one project
 docs/                 Comprehensive technical documentation
 website/              Next.js marketing site (this site)`}</code>
       </pre>
@@ -161,6 +161,61 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
           architecture.md
         </a>
         .
+      </p>
+
+      <h2>The MCP server</h2>
+      <p>
+        <code>crates/mcp-server</code> builds <code>edytlab-mcp</code>, which
+        serves the same tools over stdio MCP so Claude Code, Claude Desktop or
+        Cursor can drive one project. It depends on the tools, session, audio
+        engine and skills crates, and not on the AI crate, an HTTP stack or the
+        keychain, so it makes no network request. Run it from a checkout:
+      </p>
+      <pre>
+        <code>{`cargo run -p mcp-server --bin edytlab-mcp -- --project <dir> --mode read`}</code>
+      </pre>
+      <ul>
+        <li>
+          <code>--mode read|edit|full</code> picks the tools served (edit is
+          the default). The lists are pinned by name in{" "}
+          <code>src/tier.rs</code>, and a tool is in no tier until it is
+          classified there.
+        </li>
+        <li>
+          A tool with a path argument needs an entry in{" "}
+          <code>src/paths.rs</code>: reads resolve under the project or an{" "}
+          <code>--import-dir</code>, writes under <code>exports/</code> or an{" "}
+          <code>--export-dir</code>. A test fails until it has one.
+        </li>
+        <li>
+          <code>edit</code> and <code>full</code> hold a cross-process lock on
+          the project, so the app and a writing server cannot both have it
+          open; <code>read</code> works beside the app.
+        </li>
+        <li>
+          The project&apos;s tracks, buses, markers and history are resources,
+          and the skills in <code>~/.edytlab/skills/</code> are prompts.
+        </li>
+      </ul>
+      <p>
+        Design record:{" "}
+        <a
+          href={`${siteConfig.github}/blob/main/docs/adr/0010-mcp-server-mode.md`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          ADR 0010
+        </a>
+        ; working rules:{" "}
+        <a
+          href={`${siteConfig.github}/blob/main/docs/agents/mcp-server.md`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          docs/agents/mcp-server.md
+        </a>
+        . The binary ships with the app and as a release asset from the release
+        after v0.9.5.
       </p>
 
       <h2>Adding a new audio tool</h2>

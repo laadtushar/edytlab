@@ -91,6 +91,7 @@ Each guide in `docs/agents/` holds one area's design notes and rules. Read it be
 - Adding or changing an agent tool → `docs/agents/agent-tools.md`
 - Touching a workflow, a release, a dependency's notices, the ML workflow, the Mintlify docs, or whether a feature has shipped → `docs/agents/ci-release.md`
 - Touching `website/`, a demo or a video → `docs/agents/website.md`
+- Touching `edytlab-mcp` (the MCP server) → `docs/agents/mcp-server.md`
 
 ## Acceptance gates
 
