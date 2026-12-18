@@ -1,3 +1,5 @@
+// First, so the cascade layers are named in this order (see layers.css).
+import "./layers.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";

@@ -405,6 +405,10 @@ export function GraphView({
           minZoom={0.2}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
+          // React Flow 13 follows the system colour scheme unless told
+          // otherwise; 12 always drew light, which the styles here
+          // (CONTROLS_STYLE, the node cards) were written against.
+          forceColorMode="light"
         >
           <Background gap={24} color={GRID_COLOUR} />
           <Controls
