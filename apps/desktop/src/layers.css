@@ -1,0 +1,15 @@
+/*
+ * Cascade layer order, declared before any other stylesheet loads.
+ *
+ * React Flow 13 ships its styles in `@layer xyflow`. `App` (and with it
+ * GraphView's `@xyflow/react/dist/style.css`) is imported ahead of
+ * styles.css, so without this the `xyflow` layer was named first, sat
+ * under Tailwind's preflight in `base`, and lost the graph's handle
+ * borders and the zoom controls' panel, margin and button colours to it.
+ *
+ * The first five are Tailwind 4's own layers in its own order. `xyflow`
+ * comes last, so React Flow's rules outrank Tailwind's layers as its
+ * unlayered styles did in React Flow 12; `!` utilities still win over it,
+ * and unlayered rules in styles.css still win over everything.
+ */
+@layer properties, theme, base, components, utilities, xyflow;
