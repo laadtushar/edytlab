@@ -79,7 +79,7 @@ and `CLAUDE.md`.
 | macOS, Windows and Linux; the installers are unsigned | `README.md` ("The installers are unsigned", #386) |
 | Audio is edited on your computer; only the chat goes to the provider you choose | `website/app/privacy/page.tsx` ("Network traffic": chat requests carry prompt text, agent context and tool results, never raw audio) |
 | Ollama runs fully local, with no key | `website/app/privacy/page.tsx` ("Ollama for a local model, which needs no key") |
-| No tool count | no image shows one (theme 6's chips are MIT and the platforms). `render.mjs` can still fill `{{tools}}` from `docs/tools-reference.md` (`toolCount()` in `../linkedin/tokens.mjs`; 110 for v0.9.4), but no template uses it |
+| No tool count | no image shows one (theme 6's chips are MIT and the platforms). `render.mjs` can still fill `{{tools}}` from `docs/tools-reference.md` (`toolCount()` in `../linkedin/tokens.mjs`; 115 for v0.9.5), but no template uses it |
 | Every edit is a node in a history graph; go back to any version | `README.md`, `docs/architecture.md`; the frame is the real History graph |
 | The DJ steps (beatmatch, crossfade with a low-pass filter on the outgoing track; 8 bars become 16, a high-pass holds the low end until the drop) | the demos' captions in `website/lib/demos.ts` and the videos' own moments in `website/lib/videos.ts` |
 | "Real app, real Claude" / "Real app, recorded live" | the videos' own disclosures (`disclosure` in `website/lib/videos.ts`; `marketing/promo-v0.7.0/claims.md`) |

@@ -1,6 +1,6 @@
 # edytlab launch kit
 
-Copy-paste material for launching edytlab v0.9.4. Everything here is written
+Copy-paste material for launching edytlab v0.9.5. Everything here is written
 to be posted as-is, by the owner, from their own accounts. Nothing in this
 folder posts anywhere by itself, and nothing here opens a PR on another repo.
 
@@ -15,7 +15,7 @@ folder posts anywhere by itself, and nothing here opens a PR on another repo.
 | Press kit page | <https://edytlab.com/press> |
 
 Use `releases/latest` for "download" links in posts. It resolves to the newest
-non-prerelease, which is v0.9.4 today. (The website's own buttons point at the
+non-prerelease, which is v0.9.5 today. (The website's own buttons point at the
 full releases list on purpose, so they can also reach dev builds.)
 
 ## What is in the kit
@@ -120,7 +120,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
   claim (other marks: <https://openai.com/brand/>, partnercomms@openai.com).
 - A user count, download count, star count, testimonial, press quote or
   benchmark. None exists in the repo to cite.
-- That the website has no analytics. The desktop app sends no telemetry, but
+- That the website has no analytics. The desktop app sends no telemetry (from 0.9.5 the only thing it can send is a crash report the user turns on, see `press-kit.md`), but
   the website uses Vercel Web Analytics and Speed Insights (anonymous, no
   cookies) and, once `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set in the site's
   build, Google Analytics 4 behind a consent banner (nothing from Google loads
@@ -137,13 +137,13 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 
 | Claim | Where it was checked |
 |---|---|
-| 110 tools | `docs/tools-reference.md` (generated from the tool registry) |
+| 115 tools | `docs/tools-reference.md` (generated from the tool registry) |
 | Six API providers plus your ChatGPT plan: Anthropic, OpenAI, OpenRouter, Groq, Gemini, Ollama, and (from v0.9.0, a preview for Plus and Pro) Continue with ChatGPT | `README.md`, `website/app/docs/getting-started/page.tsx`, `crates/ai/tests/website_provider_claims.rs` |
 | Keys and the ChatGPT sign-in token share one OS-keychain entry, so macOS asks for the login password at most once per launch; provider, model and base URL are in `provider-settings.json`, never a secret | `website/app/privacy/page.tsx`, `docs/adr/0009-settings-and-secrets-storage.md`; counted against fake keychain slots, not yet on a real Mac (see below) |
 | Ollama needs no key and can keep the chat on your machine | `website/app/privacy/page.tsx`, user guide |
 | The ChatGPT plan has no key: its sign-in keeps one refresh token in the keychain and a small registration file; signing out does not disconnect edytlab in ChatGPT (the user does that in ChatGPT settings) | `website/app/privacy/page.tsx` ("Signing in with ChatGPT"), user guide ("Using your ChatGPT plan"); OpenAI's Help Center article 20001542 |
 | Audio is never uploaded; only the chat goes to the provider (Settings also asks it for its model list, with your key and no prompt or audio) | `website/app/privacy/page.tsx` |
-| The desktop app sends no telemetry. The website uses anonymous Vercel analytics, and Google Analytics 4 only after a visitor accepts the cookie banner, in a build that has a measurement ID | `website/app/privacy/page.tsx`; `<Analytics />`, `<SpeedInsights />` and `<GoogleAnalyticsConsent />` in `website/app/layout.tsx` |
+| The desktop app sends no telemetry. From 0.9.5 the only thing it can send is a crash report, and only if the user turns on Send crash reports in Settings → Account: it is off by default, a build with no report address (every build from source) cannot send, and the report is scrubbed of paths, quoted text, keys, emails and host and user names; it never carries audio or chat text. The website uses anonymous Vercel analytics, and Google Analytics 4 only after a visitor accepts the cookie banner, in a build that has a measurement ID | `apps/desktop/src-tauri/src/crash_reports.rs` (module docs list what is sent); `website/app/privacy/page.tsx`; `<Analytics />`, `<SpeedInsights />` and `<GoogleAnalyticsConsent />` in `website/app/layout.tsx` |
 | Branchable session graph, fork, A/B compare, undo | `crates/tools/src/tool/fork_node.rs`, `compare_nodes.rs`, README |
 | Plan first is an optional toggle in the chat box | `apps/desktop/src/components/Chat.tsx` |
 | Export to WAV, AIFF, FLAC, MP3 and OGG (Opus), the whole session or a range of it (AIFF, OGG and the range from v0.9.4) | `crates/tools/src/tool/render_final.rs`, the v0.9.4 changelog entry |
@@ -154,7 +154,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 | AIFF and Opus (mono and stereo, decoded at 48 kHz) import (v0.9.3); M4A files with AAC audio import on macOS and Windows through the system's own decoder (v0.9.4), not on Linux, where the app says to convert | the v0.9.3 release notes, the v0.9.4 changelog entry, `crates/audio-decoder` |
 | Punch-in (v0.9.4): replaces one region of a track with a new take while the rest of the mix plays; it needs the recording delay for the speakers and microphone measured or typed once in Settings → Audio, and refuses until then | the v0.9.4 changelog entry, `crates/recorder/src/punch.rs` |
 | `separate_stems` (v0.9.4): splits a track or file into vocals, drums, bass and other, on this computer, after the user downloads the stem model (HT-Demucs v4, about 171 MB, two files, from Hugging Face) in Settings → Account; about 4 GB of free memory, about half the audio's length; stems are estimates. Same privacy facts as the speech model (GET requests on the click, no audio, no telemetry, using it makes no request) | `separate_stems` in `docs/tools-reference.md`, `apps/desktop/src/lib/stemModel.ts`, the v0.9.4 changelog entry |
-| macOS universal, Windows, Linux builds; MIT; v0.9.4 | GitHub release v0.9.4 (its page must list the six installers), `LICENSE` |
+| macOS universal, Windows, Linux builds; MIT; v0.9.5 | GitHub release v0.9.5 (its page must list the six installers), `LICENSE` |
 
 ## Known rough edges to be ready for
 
@@ -227,10 +227,10 @@ getting caught.
 
 ## Before the first post
 
-- [ ] Install the v0.9.4 build on at least one machine per OS you will claim
+- [ ] Install the v0.9.5 build on at least one machine per OS you will claim
       (not v0.9.0: its first message after Continue with ChatGPT failed with
       "Unsupported content type", which v0.9.2 and later fix).
-- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.9.4 and send a message.
+- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.9.5 and send a message.
       Until that has worked once, leave every line about the ChatGPT plan out
       of the posts: the fix was checked against a mock of OpenAI's API, not a
       real account.
@@ -248,7 +248,7 @@ getting caught.
       show fake data; the `after-*` set was retaken on 2026-10-26 for v0.9.2 (the status bar says V0.9.2), so it shows the ChatGPT logo on the provider button and the message box at the pane's full width); the `before-*` set is the look v0.5.0 and earlier
       shipped, and the `after-*` set is the violet look the app has had since v0.6.0.
 - [ ] Capture the Product Hunt screenshots listed in
-      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.9.4 build.
+      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.9.5 build.
       The only UI screenshots in the repo are the `docs/brand/` pair above and the staged ones in `social-kit/linkedin/shots/` (fake data, retaken by `social-kit/linkedin/render.mjs --shots`).
 - [ ] Decide how you will answer "was this written by AI?". The commit history
       shows `Co-Authored-By: Claude` trailers on many commits, and the repo has a

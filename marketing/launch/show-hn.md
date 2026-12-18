@@ -19,7 +19,7 @@ Pick one. Counts include the `Show HN: ` prefix.
 
 1. `Show HN: edytlab – edit audio by chatting with an agent, DSP runs locally` (73)
 2. `Show HN: edytlab – an open-source audio editor you drive in plain English` (73)
-3. `Show HN: edytlab – desktop audio editor where an LLM calls 110 DSP tools` (72)
+3. `Show HN: edytlab – desktop audio editor where an LLM calls 115 DSP tools` (72)
 
 Recommended: **3**. It names the architecture (an LLM calling deterministic
 tools), which is the part HN will want to argue about.
@@ -37,7 +37,7 @@ happen.
 
 It's a desktop audio editor for macOS, Windows and Linux, MIT licensed. An LLM
 reads a summary of your session, plus what its analysis tools report, like
-tempo, key and loudness, and calls the editing tools it needs, 110 of them. The tools do the signal processing, in
+tempo, key and loudness, and calls the editing tools it needs, 115 of them. The tools do the signal processing, in
 Rust, on your computer. The model only chooses them and puts them in order. It
 never sees a sample.
 
@@ -52,7 +52,7 @@ Anthropic, OpenAI, OpenRouter, Groq, Gemini or Ollama. There's also a preview
 that uses your ChatGPT plan through Sign in with ChatGPT, so no key is needed.
 Settings asks your provider for its model list too, with your key and no
 prompt. With Ollama there's no key, and the chat stays on your computer as well.
-The app has no telemetry. The website is separate and uses Vercel's anonymous
+The app has no telemetry; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default). The website is separate and uses Vercel's anonymous
 analytics, which the privacy page describes.
 
 **How it's built.** A Tauri 2 shell and a React front end sit on a Rust
@@ -118,7 +118,7 @@ commits carry a `Co-Authored-By: Claude` trailer, and the repo has a
 3. If you do DSP: the vocoder and the limiter are the two places I expect the
    most justified criticism.
 
-Download (unsigned v0.9.4): https://github.com/laadtushar/edytlab/releases/latest
+Download (unsigned v0.9.5): https://github.com/laadtushar/edytlab/releases/latest
 Source: https://github.com/laadtushar/edytlab
 
 ---
@@ -133,4 +133,4 @@ Source: https://github.com/laadtushar/edytlab
 | "Is the audio really never uploaded?" | Yes. There's no server in the loop. The privacy page lists the network traffic: chat requests to your chosen provider, plus the request Settings makes for its model list, which carries your key or sign-in and no prompt or audio. You can watch it yourself in your OS network tools. |
 | "Why Tauri and not Electron?" | The back end is Rust, so the UI process and the DSP crates share one workspace. I haven't measured size or speed against Electron, so I won't claim any. |
 | "Is there a web version?" | No. I've looked at a browser version (#389) and haven't decided. |
-| "110 tools is a lot for a model" | It is. For Ollama the app sends a core set of about 15 tools plus the ones your message names, and lists the rest by name (#395, #479; since v0.5.0). Hosted providers still get all of them, because Anthropic's prompt cache needs a fixed list. The Capabilities menu and agent profiles can narrow the list, and plan first keeps a person in the loop. |
+| "115 tools is a lot for a model" | It is. For Ollama the app sends a core set of about 15 tools plus the ones your message names, and lists the rest by name (#395, #479; since v0.5.0). Hosted providers still get all of them, because Anthropic's prompt cache needs a fixed list. The Capabilities menu and agent profiles can narrow the list, and plan first keeps a person in the loop. |
