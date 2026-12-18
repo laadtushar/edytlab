@@ -11,6 +11,7 @@ members = [
     "crates/audio-time",
     "crates/agent_profiles",
     "crates/mcp",
+    "crates/mcp-server",
     "crates/memory",
     "crates/skills",
     "crates/ml-demucs",

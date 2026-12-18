@@ -107,7 +107,8 @@ crates/
   memory/             Global/project markdown memory
   skills/             User skill library
   agent_profiles/     Per-session model + tool profiles
-  mcp/                MCP server lifecycle
+  mcp/                MCP client: server lifecycle
+  mcp-server/         edytlab-mcp: the tools over stdio MCP, read-only so far
 docs/                 Comprehensive technical documentation
 website/              Next.js marketing site (this site)`}</code>
       </pre>
