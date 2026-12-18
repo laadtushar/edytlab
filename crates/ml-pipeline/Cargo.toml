@@ -9,6 +9,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# The model downloader (`download.rs`'s fetch, `ModelDownloads::start_download`)
+# and the HTTP client it needs (`reqwest`). Off by default: `tools` and so the
+# MCP server link the model catalog and `models::cached` but no network stack
+# (ADR 0010). The desktop app turns it on (it is the one crate that downloads).
+download = ["dep:reqwest"]
+
 [dependencies]
 # The ONNX Runtime binding, declared once in the root `Cargo.toml` (the
 # exact version, the `api-23` level and why). `runtime::ensure` picks the
@@ -19,7 +26,10 @@ ort.workspace = true
 libloading = "0.9"
 # The model downloader (`download.rs`). `rustls-tls` and `blocking` match
 # the `mcp` crate, so the workspace links one HTTP and TLS stack.
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
+# The manifest check parses each file's URL (https, or loopback http), with or
+# without the downloader; the same crate `reqwest` re-exports as `reqwest::Url`.
+url = "2"
 sha2 = "0.11"
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }
@@ -35,6 +45,9 @@ tracing = "0.1"
 libc = "0.2"
 
 [dev-dependencies]
+# Turns the `download` feature on for this crate's own tests, so `cargo test
+# -p ml-pipeline` runs the downloader's tests without `--features download`.
+ml-pipeline = { path = ".", features = ["download"] }
 tempfile = "3"
 # `tests/download.rs` calls the downloader from inside a runtime, as the
 # async Tauri commands do.

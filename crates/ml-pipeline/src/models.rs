@@ -50,6 +50,7 @@
 //! itself.
 
 use std::collections::HashMap;
+#[cfg(feature = "download")]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 // The download thread's guard needs unwinding to catch anything (#908).
@@ -60,11 +61,14 @@ const _: () = assert!(
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "download")]
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::download::{FetchObserver, FetchProgress, ModelArtifact, ModelFile, ModelStore};
+#[cfg(feature = "download")]
+use crate::download::{FetchObserver, FetchProgress};
+use crate::download::{ModelArtifact, ModelFile, ModelStore};
 use crate::{Error, Result};
 
 /// `crates/ml-pipeline/models.json`, the one place the models are pinned.
@@ -87,6 +91,7 @@ pub const HTDEMUCS_ID: &str = "htdemucs";
 
 /// At most one progress report per this long, so a fast connection does
 /// not turn every 256 KiB into an event for the window to draw.
+#[cfg(feature = "download")]
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 
 // ---------------------------------------------------------------------
@@ -484,6 +489,8 @@ pub struct ModelStatus {
 
 type Listener = Box<dyn Fn(&ModelStatus) + Send + Sync>;
 
+// `Running` and `Failed` are set only by a download (the `download` feature).
+#[cfg_attr(not(feature = "download"), allow(dead_code))]
 enum Phase {
     /// No transfer in this process: the disk says where the model is.
     Idle,
@@ -583,6 +590,7 @@ impl Inner {
 
     /// The worker's last act: record how the transfer ended, then tell the
     /// listener.
+    #[cfg(feature = "download")]
     fn finish(&self, model: &CatalogModel, result: std::thread::Result<Result<PathBuf>>) {
         let (phase, status) = match result {
             Ok(Ok(_)) => (
@@ -629,6 +637,7 @@ impl Inner {
 
 /// What [`ModelStore::fetch`] reports to: it writes the state table and
 /// tells the listener, and stops when the user cancelled.
+#[cfg(feature = "download")]
 struct Reporter {
     inner: Arc<Inner>,
     model: CatalogModel,
@@ -636,6 +645,7 @@ struct Reporter {
     last_report: Option<Instant>,
 }
 
+#[cfg(feature = "download")]
 impl FetchObserver for Reporter {
     fn on_progress(&mut self, p: &FetchProgress<'_>) {
         let (received, total) = (p.bytes_done, p.bytes_total);
@@ -716,6 +726,7 @@ impl ModelDownloads {
     ///
     /// **Called from one place, the `download_ml_model` command**, which
     /// the user's click reaches; see the module doc.
+    #[cfg(feature = "download")]
     pub fn start_download(&self, id: &str) -> Result<ModelStatus> {
         let model = self.inner.model(id)?.clone();
         let total = model.size();

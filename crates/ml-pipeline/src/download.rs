@@ -72,8 +72,11 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read, Write};
+#[cfg(feature = "download")]
+use std::io::Write;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+#[cfg(feature = "download")]
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -83,9 +86,11 @@ use sha2::{Digest, Sha256};
 use crate::{Error, Result};
 
 /// How many redirects one request follows.
+#[cfg(feature = "download")]
 const MAX_REDIRECTS: usize = 5;
 
 /// How long the HTTP thread waits to establish a connection.
+#[cfg(feature = "download")]
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long one `read` may block before the download counts as stalled.
@@ -95,6 +100,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// for the response headers), so a slow connection that keeps delivering
 /// bytes is never cut off. That is only true when the body is streamed
 /// through `Read`: `Response::bytes()` applies it to the whole body.
+#[cfg(feature = "download")]
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Size of one read from the socket, and so of one channel message.
@@ -102,6 +108,7 @@ const CHUNK: usize = 64 * 1024;
 
 /// Progress is reported once at least this many bytes have arrived since
 /// the last report.
+#[cfg(feature = "download")]
 const REPORT_EVERY: u64 = 256 * 1024;
 
 /// How often a waiting caller looks at [`FetchObserver::is_cancelled`].
@@ -330,6 +337,7 @@ impl ModelStore {
     /// [`Error::Download`] (network or HTTP; a partial file is kept for
     /// resume), [`Error::Integrity`] (the server's bytes were wrong twice
     /// in a row), [`Error::Cancelled`], and [`Error::Io`] for the disk.
+    #[cfg(feature = "download")]
     pub fn fetch(
         &self,
         artifact: &ModelArtifact,
@@ -397,6 +405,7 @@ impl ModelStore {
 
 /// Resolve `artifact` to a verified local directory, downloading it if
 /// needed. [`ModelStore::fetch`] under the name callers asked for.
+#[cfg(feature = "download")]
 pub fn fetched_model_path(
     store: &ModelStore,
     artifact: &ModelArtifact,
@@ -439,7 +448,7 @@ fn validate(artifact: &ModelArtifact) -> Result<()> {
     let mut total = 0u64;
     for file in &artifact.files {
         validate_path(&file.path)?;
-        let url = match reqwest::Url::parse(&file.url) {
+        let url = match url::Url::parse(&file.url) {
             Ok(url) => url,
             Err(e) => {
                 return invalid(format!(
@@ -643,6 +652,7 @@ fn claim_in_process(dir: &Path, observer: &dyn FetchObserver) -> Result<Flight> 
 // One file
 // ---------------------------------------------------------------------
 
+#[cfg(feature = "download")]
 struct FileJob<'a> {
     artifact: &'a str,
     file: &'a ModelFile,
@@ -661,6 +671,7 @@ fn part_path(final_path: &Path) -> PathBuf {
     final_path.with_file_name(name)
 }
 
+#[cfg(feature = "download")]
 fn remove_existing(path: &Path) -> Result<()> {
     if path.is_dir() {
         fs::remove_dir_all(path)?;
@@ -710,6 +721,7 @@ fn hex(bytes: &[u8]) -> String {
 ///
 /// Resumes a partial file if there is one. If the bytes then fail
 /// verification, it starts over from nothing, once.
+#[cfg(feature = "download")]
 fn download_file(job: &FileJob<'_>, observer: &mut dyn FetchObserver) -> Result<()> {
     match attempt(job, observer, true) {
         Err(Error::Integrity { file, reason }) => {
@@ -731,6 +743,7 @@ fn download_file(job: &FileJob<'_>, observer: &mut dyn FetchObserver) -> Result<
     }
 }
 
+#[cfg(feature = "download")]
 fn integrity(job: &FileJob<'_>, reason: impl Into<String>) -> Error {
     Error::Integrity {
         file: job.file.path.clone(),
@@ -738,6 +751,7 @@ fn integrity(job: &FileJob<'_>, reason: impl Into<String>) -> Error {
     }
 }
 
+#[cfg(feature = "download")]
 fn download_error(job: &FileJob<'_>, status: Option<u16>, reason: impl Into<String>) -> Error {
     Error::Download {
         url: job.file.url.clone(),
@@ -748,6 +762,7 @@ fn download_error(job: &FileJob<'_>, status: Option<u16>, reason: impl Into<Stri
 
 /// One pass at getting the file: pick the start offset, ask the server,
 /// stream, verify, rename.
+#[cfg(feature = "download")]
 fn attempt(job: &FileJob<'_>, observer: &mut dyn FetchObserver, resume: bool) -> Result<()> {
     let size = job.file.size;
 
@@ -923,6 +938,7 @@ fn attempt(job: &FileJob<'_>, observer: &mut dyn FetchObserver, resume: bool) ->
 /// writer that ignores the lock could still get in between. The lock is
 /// what keeps cooperating processes out; the next `cached` or `fetch`
 /// hashes the final file again either way.
+#[cfg(feature = "download")]
 fn finish(job: &FileJob<'_>, hasher: Sha256) -> Result<()> {
     let got = hex(&hasher.finalize());
     if got != job.file.sha256 {
@@ -939,6 +955,7 @@ fn finish(job: &FileJob<'_>, hasher: Sha256) -> Result<()> {
 /// The `.part` as it is on disk: a regular file of the pinned size whose
 /// SHA-256 is the pinned one. Anything else is an [`Error::Integrity`], so
 /// the caller starts the file over.
+#[cfg(feature = "download")]
 fn verify_part_on_disk(job: &FileJob<'_>) -> Result<()> {
     let len = match fs::metadata(&job.part) {
         Ok(m) if m.is_file() => m.len(),
@@ -977,6 +994,7 @@ fn verify_part_on_disk(job: &FileJob<'_>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "download")]
 fn range_starts_at(content_range: Option<&str>, from: u64) -> bool {
     content_range.is_some_and(|v| v.trim().starts_with(&format!("bytes {from}-")))
 }
@@ -985,6 +1003,7 @@ fn range_starts_at(content_range: Option<&str>, from: u64) -> bool {
 // The HTTP thread
 // ---------------------------------------------------------------------
 
+#[cfg(feature = "download")]
 enum Msg {
     Head {
         status: u16,
@@ -1002,6 +1021,7 @@ enum Msg {
 /// for a stalled socket; instead the caller drops the receiver, the
 /// thread's next `send` fails, and it exits on its own. It owns only
 /// plain data.
+#[cfg(feature = "download")]
 fn spawn_worker(url: String, from: u64) -> io::Result<Receiver<Msg>> {
     let (tx, rx) = mpsc::sync_channel(4);
     std::thread::Builder::new()
@@ -1014,6 +1034,7 @@ fn spawn_worker(url: String, from: u64) -> io::Result<Receiver<Msg>> {
     Ok(rx)
 }
 
+#[cfg(feature = "download")]
 fn run_request(url: &str, from: u64, tx: &SyncSender<Msg>) -> std::result::Result<(), String> {
     // Built here, not by the caller: `reqwest::blocking::Client` panics
     // when created or dropped on a thread inside a tokio runtime.
@@ -1076,12 +1097,13 @@ fn run_request(url: &str, from: u64, tx: &SyncSender<Msg>) -> std::result::Resul
     }
 }
 
+#[cfg(feature = "download")]
 fn is_loopback(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|u| is_loopback_host(&u))
+    url::Url::parse(url).is_ok_and(|u| is_loopback_host(&u))
 }
 
 /// Whether `url` names this machine: `localhost`, or a loopback address.
-fn is_loopback_host(url: &reqwest::Url) -> bool {
+fn is_loopback_host(url: &url::Url) -> bool {
     match url.host_str() {
         Some("localhost") => true,
         // IPv6 hosts come back in brackets.
@@ -1095,7 +1117,7 @@ fn is_loopback_host(url: &reqwest::Url) -> bool {
 
 /// Whether a model file may be fetched from `url`: https, or plain http to
 /// this machine (which is how the tests talk to a local server).
-fn is_allowed_url(url: &reqwest::Url) -> bool {
+fn is_allowed_url(url: &url::Url) -> bool {
     url.scheme() == "https" || (url.scheme() == "http" && is_loopback_host(url))
 }
 
@@ -1106,6 +1128,7 @@ fn is_allowed_url(url: &reqwest::Url) -> bool {
 /// starts at a remote host. This is also what stops a download that starts
 /// on this machine, where http is allowed, being sent on to plain http
 /// somewhere else.
+#[cfg(feature = "download")]
 fn redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         // `previous` holds every URL requested so far, the first included.
@@ -1124,6 +1147,7 @@ fn redirect_policy() -> reqwest::redirect::Policy {
 
 /// A `reqwest` error with its causes: the top-level message alone is
 /// usually just "error sending request".
+#[cfg(feature = "download")]
 fn describe(err: &reqwest::Error) -> String {
     use std::error::Error as _;
     let mut out = err.to_string();
@@ -1141,6 +1165,7 @@ fn describe(err: &reqwest::Error) -> String {
 
 /// Wait for the next message from the HTTP thread, looking at
 /// cancellation while it does.
+#[cfg(feature = "download")]
 fn wait_for(rx: &Receiver<Msg>, observer: &dyn FetchObserver) -> Result<Msg> {
     loop {
         match rx.recv_timeout(CANCEL_POLL) {
