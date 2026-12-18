@@ -10,6 +10,7 @@
 //! NOT need to migrate.
 
 mod compat;
+mod isom;
 mod opus;
 mod os_aac;
 mod stream;
@@ -210,6 +211,11 @@ pub fn probe_sample_rate(path: &Path) -> Result<u32> {
         .read_to_end(&mut head)?;
     if let Some(decoded) = os_aac::decode_file_if_m4a(path, &head) {
         return decoded.map(|d| d.sample_rate);
+    }
+    // symphonia's isomp4 reads an AAC file's header happily, but the app does
+    // not decode AAC itself, so say what a decode says: only ALAC is in-app.
+    if !os_aac::AVAILABLE && os_aac::is_m4a(&head) && !isom::is_alac(&mut file) {
+        return Err(DecodeError::UnsupportedFormat("M4A and MP4"));
     }
     let source: Box<dyn MediaSource> = match file.seek(SeekFrom::Start(0)) {
         Ok(_) if !compat::read_forward_only(&head) => Box::new(file),

@@ -22,8 +22,11 @@ workspace = true
 # and `ape` and `id3v1`, readers of tags at a file's end that 0.5.5 did not run.
 # They are left out so that every file decodes to the samples it did
 # (`tests/pinned_output.rs`).
-# `aac` and `isomp4` (M4A/AAC) are left out on purpose: AAC decoders need a
-# patent licence from Via LA. symphonia 0.5.5 and 0.6.1 have no Opus codec, so
+# `isomp4` and `alac` (ALAC in M4A, owner-approved on #867) decode Apple
+# Lossless in the app on every platform; `src/isom.rs` reads the track's codec
+# first, so only an ALAC file reaches them. `aac` stays out on purpose: AAC
+# decoders need a patent licence from Via LA, so an M4A with AAC still goes to
+# the operating system and symphonia's `isomp4` never gets an AAC decoder. symphonia 0.5.5 and 0.6.1 have no Opus codec, so
 # `src/opus.rs` registers one next to symphonia's: it reads the Ogg Opus packets
 # symphonia's demuxer yields and decodes them with `opus-decoder` (pure Rust, no
 # unsafe, MIT OR Apache-2.0, RFC 8251 conformant).
@@ -33,6 +36,8 @@ symphonia = { version = "0.6.1", default-features = false, features = [
     "aiff",
     "flac",
     "id3v2",
+    "isomp4",
+    "alac",
     "mkv",
     "mp3",
     "ogg",

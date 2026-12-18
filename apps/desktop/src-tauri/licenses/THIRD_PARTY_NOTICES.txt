@@ -2057,8 +2057,8 @@ Licences in use
 ---------------
 466 x MIT License (MIT)
 19 x ISC License (ISC)
+19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
-17 x Mozilla Public License 2.0 (MPL-2.0)
 15 x Apache License 2.0 (Apache-2.0)
 6 x BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 2 x zlib License (Zlib)
@@ -12769,10 +12769,12 @@ Used by:
   * symphonia-bundle-flac 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-bundle-mp3 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-adpcm 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
+  * symphonia-codec-alac 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-pcm 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-vorbis 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-common 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-core 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
+  * symphonia-format-isomp4 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-mkv 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-ogg 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-riff 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
@@ -14659,6 +14661,10 @@ https://github.com/laadtushar/edytlab.
       Source code:  https://crates.io/crates/symphonia-codec-adpcm/0.6.1
       Download:     https://static.crates.io/crates/symphonia-codec-adpcm/symphonia-codec-adpcm-0.6.1.crate
       Repository:   https://github.com/pdeljanov/Symphonia
+  * symphonia-codec-alac 0.6.1
+      Source code:  https://crates.io/crates/symphonia-codec-alac/0.6.1
+      Download:     https://static.crates.io/crates/symphonia-codec-alac/symphonia-codec-alac-0.6.1.crate
+      Repository:   https://github.com/pdeljanov/Symphonia
   * symphonia-codec-pcm 0.6.1
       Source code:  https://crates.io/crates/symphonia-codec-pcm/0.6.1
       Download:     https://static.crates.io/crates/symphonia-codec-pcm/symphonia-codec-pcm-0.6.1.crate
@@ -14674,6 +14680,10 @@ https://github.com/laadtushar/edytlab.
   * symphonia-core 0.6.1
       Source code:  https://crates.io/crates/symphonia-core/0.6.1
       Download:     https://static.crates.io/crates/symphonia-core/symphonia-core-0.6.1.crate
+      Repository:   https://github.com/pdeljanov/Symphonia
+  * symphonia-format-isomp4 0.6.1
+      Source code:  https://crates.io/crates/symphonia-format-isomp4/0.6.1
+      Download:     https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.6.1.crate
       Repository:   https://github.com/pdeljanov/Symphonia
   * symphonia-format-mkv 0.6.1
       Source code:  https://crates.io/crates/symphonia-format-mkv/0.6.1
