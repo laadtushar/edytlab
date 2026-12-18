@@ -373,9 +373,8 @@ def codesign_team(path):
     return match.group(1).strip() if match else None
 
 
-def check_installed(installed, expected, signed):
-    """Every failure for one unpacked installer (empty when it passes)."""
-    failures = []
+def check_installed(failures, installed, expected, signed):
+    """Append every failure for one unpacked installer to `failures` (none when it passes)."""
 
     def fail(message):
         failures.append(message)
@@ -448,7 +447,7 @@ def check_installed(installed, expected, signed):
 
     if library_path is None:
         fail("the overlay does not bundle %s" % expected.library)
-        return failures
+        return
     # Signing rewrites a framework, and only a framework; see --signed.
     rewritten = signed and library_is_framework
     if library_path.is_file() and not rewritten and sha256(library_path) != expected.library_sha256:
@@ -486,7 +485,7 @@ def check_installed(installed, expected, signed):
                                 text=True, timeout=STATUS_TIMEOUT, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         fail("%s %s did not exit in %d s" % (shown(installed.argv[-1]), STATUS_ARG, STATUS_TIMEOUT))
-        return failures
+        return
     lines = result.stdout.strip().splitlines()
     try:
         status = json.loads(lines[-1]) if lines else None
@@ -495,7 +494,7 @@ def check_installed(installed, expected, signed):
     if result.returncode != 0 or not isinstance(status, dict):
         fail("%s %s exited %d; stdout %r; stderr %r" % (shown(installed.argv[-1]), STATUS_ARG, result.returncode,
                                                          result.stdout[-2000:], result.stderr[-2000:]))
-        return failures
+        return
     print("    the app says: " + json.dumps(status), flush=True)
     if status.get("state") != "found":
         fail("the app did not load the library: %s" % json.dumps(status))
@@ -509,7 +508,7 @@ def check_installed(installed, expected, signed):
             fail("the app loaded %s, not the installer's %s" % (loaded, shown(library_path)))
         if not failures:
             ok("--ml-runtime-status: %s %s, %s" % (status["version"], status["source"], shown(loaded)))
-    return failures
+    return
 
 
 def check(platform, artifacts, signed):
@@ -533,7 +532,8 @@ def check(platform, artifacts, signed):
                 installed = open_macos(artifact, kind, work, expected, cleanups)
             else:
                 installed = open_windows(artifact, kind, work, expected)
-            failures = check_installed(installed, expected, signed)
+            failures = []
+            check_installed(failures, installed, expected, signed)
         except (CheckFailed, subprocess.CalledProcessError, OSError, ValueError) as e:
             failures = ["could not open it: %s" % e]
             print("    FAIL " + failures[0], flush=True)
