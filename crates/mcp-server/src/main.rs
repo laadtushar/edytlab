@@ -18,36 +18,33 @@ struct Args {
     /// launch, so there is no default.
     #[arg(long)]
     project: PathBuf,
-    /// What the client may do. Until the edit tier lands (ADR 0010, stage 2)
-    /// this flag is required and `read` is the only value.
-    #[arg(long)]
-    mode: Option<String>,
-    /// A folder besides the project that `analyze_track` and `diarize` may
-    /// read audio from. Repeatable.
+    /// What the client may do: `edit` (the default) adds the edits that stay
+    /// inside the project, each an undoable node, and holds the project's
+    /// lock, so it is refused while the window has the project open; `read`
+    /// works beside the window and changes nothing. `full` comes later.
+    #[arg(long, default_value = "edit")]
+    mode: String,
+    /// A folder besides the project that `analyze_track`, `diarize`, `load`
+    /// and `punch_in` may read audio from. Repeatable.
     #[arg(long = "import-dir")]
     import_dirs: Vec<PathBuf>,
+    /// A folder besides `<project>/exports` that a tool may write a named
+    /// file in. No tool of the `read` or `edit` tier writes one yet.
+    #[arg(long = "export-dir")]
+    export_dirs: Vec<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let mode = match args.mode.as_deref() {
-        None => {
-            eprintln!(
-                "edytlab-mcp: --mode is required. Only `--mode read` exists so far: the edit \
-                 tier needs the lock that keeps the window and this server from writing one \
-                 project at once (ADR 0010, stage 2)."
-            );
+    let mode = match args.mode.parse::<Mode>() {
+        Ok(mode) => mode,
+        Err(why) => {
+            eprintln!("edytlab-mcp: {why}");
             return ExitCode::from(2);
         }
-        Some(text) => match text.parse::<Mode>() {
-            Ok(mode) => mode,
-            Err(why) => {
-                eprintln!("edytlab-mcp: {why}");
-                return ExitCode::from(2);
-            }
-        },
     };
-    let server = match EdytlabServer::new(mode, args.project, &args.import_dirs) {
+    let server = match EdytlabServer::new(mode, args.project, &args.import_dirs, &args.export_dirs)
+    {
         Ok(server) => server,
         Err(why) => {
             eprintln!("edytlab-mcp: {why}");

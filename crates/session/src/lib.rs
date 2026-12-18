@@ -83,6 +83,28 @@ pub enum Error {
     )]
     AlreadyOpen { path: std::path::PathBuf },
 
+    /// Another process holds the project folder's `.audiograph/open.lock`: the
+    /// window has the project open, or an `edytlab-mcp` server does, and two
+    /// processes writing one folder would overwrite each other's head. The
+    /// holder is named from the note it wrote beside the lock.
+    #[error(
+        "the project folder {} is open in {holder}; close it there first (a read-only view,          such as `edytlab-mcp --mode read`, can run beside it)",
+        path.display()
+    )]
+    OpenElsewhere {
+        path: std::path::PathBuf,
+        holder: String,
+    },
+
+    /// The folder's lock file could not be locked (a file system without
+    /// locks, such as some network shares). The project is refused rather
+    /// than opened with no protection against a second writer.
+    #[error("the project folder {} cannot be locked against a second writer: {reason}", path.display())]
+    CannotLock {
+        path: std::path::PathBuf,
+        reason: String,
+    },
+
     /// The path now names a different folder from the one a live store was
     /// opened on (the project was restored over itself, or trashed and made
     /// again), and that store is still held, so a new one would be a second

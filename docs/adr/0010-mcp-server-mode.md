@@ -301,7 +301,12 @@ Each stage is one PR that leaves `main` working.
   against a read-only store is found here; one that writes a cache the store refuses is served
   with the cache path outside the store or left out, and the stage says which. Acceptance 1 (the
   list half).
-- **Stage 2, the lock and edit mode.** `.audiograph/open.lock` in `session::live`, taken by
+- **Stage 2, the lock and edit mode (built).** Two deviations, both on the conservative side:
+  the holder's name is in `.audiograph/open.holder`, not in the lock file, because a Windows
+  `LockFileEx` lock stops the refused process reading the file it covers; and `fork_node`,
+  `name_node`, `separate_stems` (open in Questions) and `transcribe` (it may fetch a model) are
+  not in `edit` until the owner decides. The ADR's `--export-dir` and write resolver exist and are
+  tested, and no served tool uses them yet. `.audiograph/open.lock` in `session::live`, taken by
   `open_shared` and `open_private`, `Error::OpenElsewhere`, the window's message. `--mode edit`,
   the pinned tier lists, the write resolver, tests: the second process is refused in both
   orders; a `read` server and the window coexist; an `edit` call appends a node a reopened store

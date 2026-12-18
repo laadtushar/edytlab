@@ -143,32 +143,17 @@ async fn a_modern_client_discovers_lists_and_calls_the_read_tools() {
 }
 
 #[test]
-fn a_missing_mode_is_refused_with_its_reason() {
+fn full_is_refused_until_stage_3_and_an_unknown_mode_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let out = Command::new(BIN)
-        .args(["--project", &dir.path().to_string_lossy()])
-        .output()
-        .expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty(), "nothing but MCP on stdout");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        err.contains("--mode is required") && err.contains("stage 2"),
-        "{err}"
-    );
-}
-
-#[test]
-fn edit_and_full_are_refused_until_the_lock_exists() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    for mode in ["edit", "full"] {
+    for (mode, word) in [("full", "stage 3"), ("write", "unknown mode")] {
         let out = Command::new(BIN)
             .args(["--project", &dir.path().to_string_lossy(), "--mode", mode])
             .output()
             .expect("run");
         assert_eq!(out.status.code(), Some(2), "{mode}");
+        assert!(out.stdout.is_empty(), "nothing but MCP on stdout");
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains("not available yet"), "{err}");
+        assert!(err.contains(word), "{err}");
     }
 }
 

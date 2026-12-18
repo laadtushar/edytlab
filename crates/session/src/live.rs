@@ -52,8 +52,8 @@
 //!
 //! | Open | Registry | A live store for the folder |
 //! |------|----------|-----------------------------|
-//! | [`Store::open_shared`] | finds or registers the one live store | handed back, shared |
-//! | [`Store::open_private`] | registers a claim for as long as the store lives | [`Error::AlreadyOpen`] |
+//! | [`Store::open_shared`] | finds or registers the one live store; takes the process lock | handed back, shared |
+//! | [`Store::open_private`] | registers a claim for as long as the store lives; takes the process lock | [`Error::AlreadyOpen`] |
 //! | [`Store::open_read_only`] | not registered | no matter: it cannot write |
 //! | `Store::open` | not registered | no matter, and no protection: for a folder only the caller can reach (tests; a `raw-open` feature) |
 //!
@@ -67,6 +67,23 @@
 //! Only this module makes a [`LiveStore`], so a type that asks for one
 //! (`AppState`'s open project) cannot be given a store that did not come
 //! through the registry.
+//!
+//! ## One writer across processes
+//!
+//! The registry sees one process. The first write open ([`Store::open_shared`]
+//! or [`Store::open_private`]) of a folder in a process also takes an
+//! exclusive advisory lock on `.audiograph/open.lock` (`File::try_lock`:
+//! `flock` on unix, `LockFileEx` on Windows) and keeps it with the folder's
+//! shared record, so it is held as long as any store on the folder lives and
+//! the operating system drops it when the process dies. Another process that
+//! asks for a write open is refused with [`Error::OpenElsewhere`], naming the
+//! holder from `.audiograph/open.holder` (a note the holder writes after it
+//! has the lock; separate from the lock file because a Windows lock stops the
+//! refused process reading the file it covers). A file system that cannot
+//! lock is refused with [`Error::CannotLock`]. [`Store::open_read_only`]
+//! takes no lock, and neither does the raw `Store::open`. A window from
+//! before this lock does not take it, so the guarantee holds against windows
+//! that have it (ADR 0010, section 2).
 //!
 //! ## Locking
 //!
@@ -254,7 +271,89 @@ pub(crate) struct Folder {
     pub(crate) in_flight: AtomicUsize,
     /// The paths the stores on this folder write through right now.
     pub(crate) spellings: Arc<Spellings>,
+    /// The cross-process lock on `.audiograph/open.lock`, taken by the first
+    /// write open on the folder in this process and held for as long as any
+    /// store lives (see "One writer across processes").
+    lock: Mutex<Option<ProcessLock>>,
     _pin: Option<Pin>,
+}
+
+impl Folder {
+    /// Take the folder's cross-process lock if this process does not hold it
+    /// yet. A leaf: nothing else is taken, and it is not called under the
+    /// registry's lock (it touches the disk).
+    fn lock_for_writing(&self, dir: &Path) -> Result<()> {
+        let mut held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.is_none() {
+            *held = Some(ProcessLock::take(dir)?);
+        }
+        Ok(())
+    }
+}
+
+/// The name of the lock file under `.audiograph/`.
+const LOCK_FILE: &str = "open.lock";
+/// Who holds the lock, for the refusal's message only. A separate file: on
+/// Windows `LockFileEx` is mandatory, so the lock file itself cannot be read
+/// by the process that was refused.
+const HOLDER_FILE: &str = "open.holder";
+
+/// An exclusive advisory lock on a project folder's `.audiograph/open.lock`.
+/// The operating system drops it when the process dies, so there is no stale
+/// lock to clear.
+struct ProcessLock {
+    file: fs::File,
+}
+
+impl ProcessLock {
+    fn take(dir: &Path) -> Result<Self> {
+        let store_dir = dir.join(crate::store::STORE_DIR);
+        fs::create_dir_all(&store_dir)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(store_dir.join(LOCK_FILE))?;
+        let holder_path = store_dir.join(HOLDER_FILE);
+        match file.try_lock() {
+            Ok(()) => {
+                // Best effort: the text is only for the next process's message.
+                let _ = fs::write(&holder_path, holder_text());
+                Ok(Self { file })
+            }
+            Err(fs::TryLockError::WouldBlock) => Err(Error::OpenElsewhere {
+                path: dir.to_path_buf(),
+                holder: fs::read_to_string(&holder_path)
+                    .ok()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "another process".to_string()),
+            }),
+            Err(fs::TryLockError::Error(e)) => Err(Error::CannotLock {
+                path: dir.to_path_buf(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+}
+
+impl Drop for ProcessLock {
+    fn drop(&mut self) {
+        // The note stays: it is rewritten by the next holder after it has the
+        // lock, and read only when a lock attempt fails, so a leftover one is
+        // never shown for a holder that is gone. (Removing it would change a
+        // project folder that a plain close should leave as it was.)
+        let _ = self.file.unlock();
+    }
+}
+
+/// `edytlab (pid 4121)`: the running program's name and process id.
+fn holder_text() -> String {
+    let name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "edytlab".to_string());
+    format!("{name} (pid {})", std::process::id())
 }
 
 /// Held by a store (and by every staged handle made from it) for as long as
@@ -563,6 +662,7 @@ impl Registry {
             identify: self.identify,
             in_flight: AtomicUsize::new(0),
             spellings: Arc::clone(&spellings),
+            lock: Mutex::new(None),
             _pin: pin,
         });
         maps.folders.insert(
@@ -597,6 +697,7 @@ impl Registry {
         if let Some(live) = existing {
             return taken(dir, live);
         }
+        folder.lock_for_writing(dir)?;
         let built = Store::assemble(dir, Arc::clone(&folder), None, false)?;
         between();
         let built = Arc::new(Mutex::new(built));
@@ -628,6 +729,7 @@ impl Registry {
     pub fn open_private(&self, dir: &Path) -> Result<Store> {
         fs::create_dir_all(dir)?;
         let folder = self.folder(dir, Scope::Writer)?;
+        folder.lock_for_writing(dir)?;
         let claim = Arc::new(Claim);
         let mut keep = Keep::new();
         let refused = {
@@ -818,6 +920,48 @@ mod tests {
         ] {
             assert!(lacks_file_id_info(Some(code as i32)), "error {code}");
         }
+    }
+
+    /// Two registries in one process stand for two processes: each lock is
+    /// its own open file description, and those exclude each other.
+    #[test]
+    fn a_second_holder_is_refused_with_the_first_ones_name_and_freed_on_drop() {
+        let tmp = tempdir().unwrap();
+        let first = Registry::with_identity(identify);
+        let second = Registry::with_identity(identify);
+        let held = first.open_shared(tmp.path()).unwrap();
+
+        match second.open_shared(tmp.path()) {
+            Err(Error::OpenElsewhere { holder, .. }) => {
+                assert!(
+                    holder.contains(&format!("pid {}", std::process::id())),
+                    "{holder}"
+                );
+            }
+            other => panic!("expected OpenElsewhere, got {:?}", other.map(|_| ())),
+        }
+        assert!(matches!(
+            second.open_private(tmp.path()),
+            Err(Error::OpenElsewhere { .. })
+        ));
+        // A read-only open does not need the lock.
+        second.open_read_only(tmp.path()).unwrap();
+
+        drop(held);
+        second.open_shared(tmp.path()).unwrap();
+    }
+
+    #[test]
+    fn a_second_open_in_the_same_process_does_not_lock_twice() {
+        let tmp = tempdir().unwrap();
+        let registry = Registry::with_identity(identify);
+        let live = registry.open_shared(tmp.path()).unwrap();
+        let again = registry.open_shared(tmp.path()).unwrap();
+        assert!(live.ptr_eq(&again));
+        assert!(matches!(
+            registry.open_private(tmp.path()),
+            Err(Error::AlreadyOpen { .. })
+        ));
     }
 
     #[test]
