@@ -376,7 +376,10 @@ mod tests {
         open_default_project(&state, &home, |dir| allowed = Some(dir.to_path_buf())).unwrap();
 
         assert_eq!(allowed.as_deref(), Some(home.as_path()));
-        assert_eq!(state.project_dir.lock().unwrap().as_deref(), Some(home.as_path()));
+        assert_eq!(
+            state.project_dir.lock().unwrap().as_deref(),
+            Some(home.as_path())
+        );
         let handle = state.store_handle().expect("the default project is open");
         // Opening the same folder later finds the store the default open made.
         open(&state, &home).unwrap();
@@ -394,7 +397,10 @@ mod tests {
         let mut allowed = false;
 
         assert!(open_default_project(&state, &not_a_folder, |_| allowed = true).is_err());
-        assert!(!allowed, "the asset scope was widened for a folder that did not open");
+        assert!(
+            !allowed,
+            "the asset scope was widened for a folder that did not open"
+        );
         assert!(state.store_handle().is_none());
         assert!(state.project_dir.lock().unwrap().is_none());
     }
