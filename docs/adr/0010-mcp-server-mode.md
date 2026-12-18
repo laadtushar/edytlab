@@ -3,8 +3,8 @@ title: "0010. MCP server mode: an outside agent drives one project, edits by def
 sidebarTitle: "0010 MCP server mode"
 ---
 
-Status: Accepted, 2026-11-16, with three questions still open (Questions). The owner decided the
-default mode, distribution, the SDK and live editing. Stages 1 to 4 and the documentation half of stage 5 are built; packaging is not.
+Status: Accepted, 2026-11-16, with two questions still open (Questions). The owner decided the
+default mode, distribution, the SDK, live editing and skills as prompts. All five stages are built.
 
 ## Context
 
@@ -353,12 +353,12 @@ Each stage is one PR that leaves `main` working.
   ("Use edytlab from another agent"), `docs/architecture.md` (section 10), the developer guide and
   the privacy page on the site (no new outbound request; a new local entry point),
   `docs/agents/mcp-server.md` and its row in `CLAUDE.md`. The docs say the binary ships "from the
-  release after v0.9.5" and leave each platform's install path to the packaging change.
-  **Packaging (not built):** how the binary reaches the user. **Both ways (the owner,
+  release after v0.9.5" and give each platform's install path.
+  **Packaging (built):** how the binary reaches the user. **Both ways (the owner,
   2026-11-16):** the installers put `edytlab-mcp` next to the app (inside the `.app` bundle on
   macOS; the docs give each platform's path for `claude mcp add`), and each release also carries a
   standalone `edytlab-mcp` archive per platform. `release-dev.yml`, `docs/agents/ci-release.md`
-  and the release-day asset count in `CLAUDE.md` (6 today) change with it. Documentation for each
+  and the release-day asset count in `CLAUDE.md` (6 before, 9 after: three `edytlab-mcp` archives) change with it. The sidecar is configured in the three `tauri.ml-runtime.<os>.conf.json` overlays only, because tauri-build fails the app's own compile when a configured sidecar is missing. Documentation for each
   stage lands in that stage.
 
 ### How we will know

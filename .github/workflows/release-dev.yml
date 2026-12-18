@@ -337,6 +337,7 @@ jobs:
             rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
             # The key in ml-runtime.json `platforms` this leg bundles.
             ml_runtime: osx-universal2
+            mcp_target: universal-apple-darwin
             # `--bundles app,dmg` is explicit on purpose: when only
             # `bundle.targets: "all"` was used, tauri-action sometimes
             # silently dropped the .dmg and uploaded only the .app
@@ -350,6 +351,7 @@ jobs:
             runner: windows-latest
             rust_targets: ""
             ml_runtime: win-x64
+            mcp_target: x86_64-pc-windows-msvc
             # Build both Windows installer formats: .msi (WiX) and the
             # NSIS setup .exe. Users tend to prefer one or the other,
             # so we ship both.
@@ -358,6 +360,7 @@ jobs:
             runner: ubuntu-22.04
             rust_targets: x86_64-unknown-linux-gnu
             ml_runtime: linux-x64
+            mcp_target: x86_64-unknown-linux-gnu
             # `.deb` for Debian/Ubuntu users, `.AppImage` as the
             # distro-agnostic fallback. Mirrors `bundle.targets` in
             # tauri.conf.json so Linux artifacts land in releases too.
@@ -484,6 +487,15 @@ jobs:
           for py in python3 python; do "$py" -I -c 'import sys' 2>/dev/null && break; done
           "$py" -I scripts/installer-ml-runtime.py stage-vc-runtime apps/desktop/src-tauri/ml-runtime/vc-runtime-x64
 
+      # `edytlab-mcp` (ADR 0010) built and staged under its target triple, where
+      # the overlay's `externalBin` finds it: the installers carry it next to the
+      # app. scripts/stage-mcp-sidecar.sh says why the overlays name it and the
+      # base config does not. The path it prints is the standalone binary.
+      - name: Build the MCP server and stage it as a sidecar
+        id: mcp
+        shell: bash
+        run: echo "binary=$(bash scripts/stage-mcp-sidecar.sh ${{ matrix.platform.mcp_target }})" >> "$GITHUB_OUTPUT"
+
       # Before tauri-action, on the legs that download tools (see the action).
       - name: Fetch the bundler's tools
         if: matrix.platform.runner != 'macos-15'
@@ -513,6 +525,24 @@ jobs:
           for py in python3 python; do "$py" -I -c 'import sys' 2>/dev/null && break; done
           "$py" -I scripts/installer-ml-runtime.py check ${{ matrix.platform.ml_runtime }} --paths-json "$ARTIFACT_PATHS"
 
+      # The standalone `edytlab-mcp` asset (ADR 0010): the binary staged above,
+      # in one archive per platform, `edytlab-mcp-<version>-<platform>.tar.gz`
+      # (`.zip` on Windows). Packed after the installers are checked and
+      # uploaded with them: docs/agents/ci-release.md counts the release's assets.
+      - name: Pack the standalone edytlab-mcp archive
+        id: mcp_pack
+        shell: bash
+        env:
+          MCP_BINARY: ${{ steps.mcp.outputs.binary }}
+          # A dry run has no release, so no tag: the name is not used.
+          TAG: ${{ needs.create-release.outputs.tag || 'v0.0.0-dryrun.0' }}
+          PLATFORM: ${{ matrix.platform.name }}
+        run: |
+          set -euo pipefail
+          for py in python3 python; do "$py" -I -c 'import sys' 2>/dev/null && break; done
+          archive="$("$py" -I scripts/package-mcp-archive.py "$MCP_BINARY" "$PLATFORM" "$TAG" "$RUNNER_TEMP/mcp-archive")"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
       # A dry run keeps what it built, so the installers can be tried on
       # real machines before anything is released.
       - name: Keep the installers (dry run only)
@@ -527,6 +557,7 @@ jobs:
             target/**/release/bundle/nsis/*-setup.exe
             target/**/release/bundle/deb/*.deb
             target/**/release/bundle/appimage/*.AppImage
+            ${{ steps.mcp_pack.outputs.archive }}
           if-no-files-found: error
           retention-days: 5
           compression-level: 0
@@ -542,6 +573,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           ARTIFACT_PATHS: ${{ steps.build.outputs.artifactPaths }}
+          MCP_ARCHIVE: ${{ steps.mcp_pack.outputs.archive }}
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
@@ -562,6 +594,12 @@ jobs:
             echo "::error::tauri-action reported no artifacts"
             exit 1
           fi
+          # The standalone edytlab-mcp archive goes up with the installers.
+          if [ -z "$MCP_ARCHIVE" ]; then
+            echo "::error::no edytlab-mcp archive was packed"
+            exit 1
+          fi
+          paths+=("$MCP_ARCHIVE")
 
           uploaded=0
           for path in "${paths[@]}"; do
@@ -619,6 +657,29 @@ jobs:
     # create-release, which this needs, was skipped).
     if: ${{ !inputs.dry_run && needs.build.result == 'success' }}
     steps:
+      # The draft must carry the three standalone edytlab-mcp archives (ADR
+      # 0010) and nine assets in all before it goes public. A leg that uploaded nothing would
+      # otherwise publish a release that is short of them.
+      - name: Check the draft's assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          names="$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets" --paginate --jq '.[].name')"
+          echo "$names"
+          mcp="$(printf '%s\n' "$names" | grep -c '^edytlab-mcp-.*-\(macos-universal\|windows-x86_64\|linux-x86_64\)\.\(tar\.gz\|zip\)$' || true)"
+          if [ "$mcp" -ne 3 ]; then
+            echo "::error::expected 3 edytlab-mcp archives in the draft, found ${mcp}"
+            exit 1
+          fi
+          total="$(printf '%s\n' "$names" | sed '/^$/d' | wc -l | tr -d ' ')"
+          if [ "$total" -ne 9 ]; then
+            echo "::error::expected 9 assets (6 installers, 3 edytlab-mcp archives), found ${total}"
+            exit 1
+          fi
+
       - name: Flip draft -> published
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

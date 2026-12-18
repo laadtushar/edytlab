@@ -58,4 +58,4 @@ Both are served in every mode.
 
 ## Docs that copy this
 
-README ("Use edytlab from another agent"), `docs/architecture.md` (section 10, "The MCP server"), the site's developer guide and privacy page, ADR 0010's stage list. How the binary reaches the user (installers, release archives) is the packaging change's, and belongs in `docs/agents/ci-release.md`.
+README ("Use edytlab from another agent"), `docs/architecture.md` (section 10, "The MCP server"), the site's developer guide and privacy page, ADR 0010's stage list. How the binary reaches the user (the sidecar in each installer, the three release archives, each platform's path) is in `docs/agents/ci-release.md`.
