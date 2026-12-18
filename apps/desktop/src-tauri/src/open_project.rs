@@ -1,5 +1,6 @@
 //! The project the window has open: opening it, switching to another, and
-//! letting go of one whose folder was replaced (ADR 0006, stages 1 and 2 of 4).
+//! letting go of one whose folder was replaced, reading its head's state, and
+//! changing it: edits, head moves and Save As (ADR 0006, stages 1 to 3 of 4).
 //!
 //! The open path is one sequence. [`open_project_with`] is what the
 //! `open_project` command and the Save As reopen run, and
@@ -46,17 +47,44 @@
 //! itself. They wait for the store's lock, which a running tool can hold for
 //! its whole length, so a command calls them on the blocking pool.
 //!
+//! **Edits and head moves** (stage 3): [`run_track_tool`] (and
+//! [`run_track_tool_at`], [`run_track_tool_at_project`] for a caller that names
+//! the head or store it prepared against), [`load_files`], [`add_marker`],
+//! [`remove_marker`], [`update_marker`], [`rename_node`], [`append_template`],
+//! [`set_head_to`] (undo, redo, Set as head) and [`accept_head`] (Accept B).
+//! Each takes the store's lock, does its write under it and lets go; a tool
+//! takes **the store, then the engine, then the dispatcher**, all three held
+//! together for one call and let go together (a tool needs all three, and the
+//! head is read while the store is still held so no caller can append in
+//! between). The engine and the dispatcher are never waited for while the
+//! window's `store` or `project_dir` slot is held, and the store's lock is
+//! never taken while a slot is held. [`load_files`] takes the three afresh for
+//! each file. Where an edit is made only if the head is still `expected`, the
+//! check is made under the same hold of the store's lock the tool then runs
+//! in. [`save_as`] holds the store for the length of the history copy only,
+//! lets go, and then opens the copy through [`open_project_with`], whose order
+//! is above. Undo and redo are the window's (`headTrail.ts`) and reach the
+//! store only as [`set_head_to`]; a compaction is an agent tool
+//! (`compact_session`), run by the turn through the dispatcher, and the window
+//! forgets what it removed (`forgetRemoved`) when the turn ends, so neither has
+//! a path of its own here. Every one of these can wait for the store's lock,
+//! which a running tool can hold for its whole length, so a command calls them
+//! on the blocking pool.
+//!
 //! **The type gate** (#566): [`set_open_project`] takes a [`LiveStore`], whose
 //! field is private to `session::live`, so only a store the registry made can
 //! become the open project (the `compile_fail` doctest on `LiveStore`, in
 //! `session::live`, keeps that true).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use session::{LiveStore, SessionNode, Store};
+use session::{LiveStore, NodeId, SessionNode, Store};
 
-use crate::commands::{edytlab_home, lock_std, sweep_orphaned_audio, CommandError, ProjectInfo};
+use crate::commands::{
+    edytlab_home, lock_std, sweep_orphaned_audio, sweep_orphaned_audio_listed, BatchLoadFailure,
+    BatchLoadResult, CmdResult, CommandError, ProjectInfo,
+};
 use crate::state::AppState;
 
 /// Make `store` the open project's store and `dir` its directory.
@@ -414,6 +442,393 @@ pub(crate) fn trail(state: &AppState) -> Result<session::trail::HeadTrail, Comma
     Ok(session::trail::read_trail(&dir))
 }
 
+// ---------------------------------------------------------------------------
+// Edits and head moves (stage 3). Each locks the store, then (a tool) the
+// engine and the dispatcher; none takes the `store` or `project_dir` slot
+// itself, except the identity check of `run_track_tool_at_project`.
+// ---------------------------------------------------------------------------
+
+/// Invoke `tool` with `args` and return the new session head.
+///
+/// The store, engine and dispatcher locks are taken together and
+/// dropped together, matching `open_multiple`: a tool needs all three
+/// for the duration of one call, and the head has to be read while the
+/// store lock is still held or another caller could append in between.
+pub(crate) fn run_track_tool(
+    state: &AppState,
+    tool: &str,
+    args: serde_json::Value,
+) -> CmdResult<String> {
+    run_track_tool_at(state, tool, args, None).map_err(|e| match e {
+        ApplyError::Failed(message) => message,
+        // Only a caller that asked for a head can be told this.
+        ApplyError::HeadMoved => "the session changed before the edit was made".to_string(),
+    })
+}
+
+/// Why [`run_track_tool_at`] did not make its edit.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ApplyError {
+    /// The head or project was not the one the caller named; nothing changed.
+    HeadMoved,
+    /// The tool refused, or failed; the text is what the window shows.
+    Failed(String),
+}
+
+/// [`run_track_tool`] that makes its edit only if the head, read under the
+/// same hold of the store's lock the tool then runs in, is `expected`
+/// (when one is given).
+///
+/// A caller that prepared something against one head (a punch-in's take,
+/// recorded against the mix the performer heard) cannot check the head and
+/// then call [`run_track_tool`]: an edit by the user, or an off-lock tool's
+/// commit, can land between the two reads, and the edit would go onto a
+/// session it was not made for. Here there is no between.
+pub(crate) fn run_track_tool_at(
+    state: &AppState,
+    tool: &str,
+    args: serde_json::Value,
+    expected: Option<NodeId>,
+) -> Result<String, ApplyError> {
+    run_tool_at(state, tool, args, expected, None)
+}
+
+/// Apply a punch to the store and head it was recorded on, provided that
+/// store is still open at the identity check. A later switch cannot redirect
+/// dispatch, which stays on the captured store.
+pub(crate) fn run_track_tool_at_project(
+    state: &AppState,
+    tool: &str,
+    args: serde_json::Value,
+    expected_store: &std::sync::Weak<Mutex<Store>>,
+    expected_head: NodeId,
+) -> Result<String, ApplyError> {
+    let captured = expected_store.upgrade().ok_or(ApplyError::HeadMoved)?;
+    run_tool_at(state, tool, args, Some(expected_head), Some(&captured))
+}
+
+fn run_tool_at(
+    state: &AppState,
+    tool: &str,
+    args: serde_json::Value,
+    expected: Option<NodeId>,
+    expected_store: Option<&Arc<Mutex<Store>>>,
+) -> Result<String, ApplyError> {
+    let failed = |m: String| ApplyError::Failed(m);
+    let store_arc = match expected_store {
+        Some(store) => Arc::clone(store),
+        None => open_store(state).map_err(|e| failed(e.to_string()))?,
+    };
+    let head_hex = {
+        let mut store = lock_std(&store_arc, "store").map_err(|e| failed(e.to_string()))?;
+        // Store before slot, matching `release_replaced_project`. Once the
+        // identity check passes, dispatch stays on this captured store even
+        // if another project opens; release the global slot before waiting
+        // for the engine or dispatcher.
+        if let Some(want) = expected_store {
+            let slot = lock_std(&state.store, "store slot").map_err(|e| failed(e.to_string()))?;
+            if !slot
+                .as_ref()
+                .is_some_and(|live| Arc::ptr_eq(live.as_arc(), want))
+            {
+                return Err(ApplyError::HeadMoved);
+            }
+        }
+        if let Some(want) = expected {
+            if store.head() != Some(want) {
+                return Err(ApplyError::HeadMoved);
+            }
+        }
+        let mut engine = lock_std(&state.engine, "engine").map_err(|e| failed(e.to_string()))?;
+        let dispatcher =
+            lock_std(&state.dispatcher, "dispatcher").map_err(|e| failed(e.to_string()))?;
+        let mut clipboard: Option<tools::Clipboard> = None;
+        let mut ctx = tools::ToolContext {
+            store: &mut store,
+            engine: &mut engine,
+            user_message: "",
+            clipboard: &mut clipboard,
+            allowed_tools: None,
+        };
+        // A tool that fails validation returns `ToolResult::Error`
+        // rather than `Err` — that is the dispatcher contract, and it
+        // is where "track index 7 out of range" comes from. Surfacing
+        // it as a command error is what puts the message in front of
+        // the user instead of silently reporting the unchanged head.
+        match dispatcher.invoke(tool, args, &mut ctx).map_err(|e| {
+            failed(CommandError::InvalidTrackControl(format!("{tool}: {e}")).to_string())
+        })? {
+            tools::ToolResult::Ok(_) => {}
+            tools::ToolResult::Error(msg) => {
+                return Err(failed(CommandError::InvalidTrackControl(msg).to_string()))
+            }
+        }
+        store.head().map(|id| id.to_hex())
+    };
+    head_hex.ok_or_else(|| failed(CommandError::NoSession.to_string()))
+}
+
+pub(crate) fn add_marker(
+    state: &AppState,
+    time: f64,
+    name: String,
+) -> Result<String, CommandError> {
+    // A marker outside the timeline cannot be rendered, selected or
+    // removed — it is simply stuck in the session. The ruler used to
+    // send negative times for a click on its sidebar spacer; that is
+    // fixed, but the command should not have accepted them either.
+    //
+    // The rule is `session::check_marker_time`, the one the agent's
+    // marker tools (#766) apply too.
+    session::check_marker_time(time).map_err(CommandError::InvalidMarker)?;
+    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
+    let mut store = lock_std(&*store_arc, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    let annotation = session::Annotation {
+        id: session::AnnotationId::new(),
+        name: name.clone(),
+        kind: session::AnnotationKind::Marker { time_sec: time },
+    };
+    let new_head = store
+        .add_annotation(head, annotation)
+        .map_err(CommandError::from)?;
+    Ok(new_head.to_hex())
+}
+
+pub(crate) fn remove_marker(state: &AppState, id: String) -> Result<String, CommandError> {
+    let annotation_id = session::AnnotationId(
+        uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
+    );
+    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
+    let mut store = lock_std(&*store_arc, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    let new_head = store
+        .remove_annotation(head, annotation_id)
+        .map_err(CommandError::from)?;
+    Ok(new_head.to_hex())
+}
+
+pub(crate) fn update_marker(
+    state: &AppState,
+    id: String,
+    name: Option<String>,
+    time: Option<f64>,
+    start: Option<f64>,
+    end: Option<f64>,
+) -> Result<String, CommandError> {
+    let annotation_id = session::AnnotationId(
+        uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
+    );
+
+    // The shape rules (a marker or a region, not both; a time that is a
+    // place on the timeline; edges that make a region) are
+    // `session::AnnotationEdit`'s, shared with the agent's `edit_markers`
+    // (#766). The lane always sends both edges, so a lone one is a caller
+    // bug and is refused here, where the tool allows it to resize a region.
+    let edit = session::AnnotationEdit {
+        name,
+        time,
+        start,
+        end,
+    };
+    edit.validate().map_err(CommandError::InvalidMarker)?;
+    if start.is_some() != end.is_some() {
+        return Err(CommandError::InvalidMarker(
+            "a region needs both `start` and `end`".into(),
+        ));
+    }
+
+    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
+    let mut store = lock_std(&*store_arc, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    // A drag names one time. A marker goes there; a region goes there
+    // with its length, so its end is not dropped (it used to come back a
+    // point marker, and `export_labels` then wrote a label the user never
+    // made). A label that is not there is left for `update_annotation` to
+    // ignore, as before.
+    let kind = match store
+        .annotations_for(head)
+        .map_err(CommandError::from)?
+        .iter()
+        .find(|a| a.id == annotation_id)
+    {
+        Some(existing) => edit
+            .resolve(&existing.kind)
+            .map_err(CommandError::InvalidMarker)?,
+        None => None,
+    };
+    let session::AnnotationEdit { name, .. } = edit;
+    let new_head = store
+        .update_annotation(head, annotation_id, name, kind)
+        .map_err(CommandError::from)?;
+    Ok(new_head.to_hex())
+}
+
+pub(crate) fn rename_node(
+    state: &AppState,
+    node_id: &str,
+    label: String,
+) -> Result<(), CommandError> {
+    let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
+    let label_opt = if label.trim().is_empty() {
+        None
+    } else {
+        Some(label)
+    };
+    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
+    let mut store = lock_std(&*store_arc, "store")?;
+    store.set_label(id, label_opt).map_err(CommandError::from)?;
+    Ok(())
+}
+
+/// Move the head to `node_id` (hex): undo, redo and the history view's "Set as
+/// head". The node's audio is put back first if a sweep removed it (#98), and
+/// the move is refused if that cannot be done. Locks the store alone.
+pub(crate) fn set_head_to(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+    let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
+    let handle = open_store(state)?;
+    let mut store = lock_std(&handle, "store")?;
+    move_head(&mut store, id)?;
+    Ok(id.to_hex())
+}
+
+/// [`set_head_to`] for Accept B: the compare's B node becomes the head. The
+/// project is checked before the id, so the answers for a bad id with no
+/// project open stay what they were.
+pub(crate) fn accept_head(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+    let handle = open_store(state)?;
+    let id = session::NodeId::from_hex(node_id)
+        .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
+    let mut store = lock_std(&handle, "store")?;
+    move_head(&mut store, id)?;
+    Ok(id.to_hex())
+}
+
+/// Undo and the history view land on older nodes, whose audio a sweep may
+/// have removed. The head's audio is always on disk; this keeps it so, and
+/// refuses the move if it cannot. Called with the store's lock held.
+fn move_head(store: &mut Store, id: session::NodeId) -> Result<(), CommandError> {
+    tools::rederive::materialize(store, id).map_err(CommandError::MissingAudio)?;
+    store.set_head(id)?;
+    Ok(())
+}
+
+/// Append the template's state as a node on the head (the new head's hex).
+pub(crate) fn append_template(
+    state: &AppState,
+    name: &str,
+    session_state: session::SessionState,
+) -> Result<String, CommandError> {
+    let handle = open_store(state)?;
+    let mut store = lock_std(&handle, "store")?;
+    let node = SessionNode {
+        id: session::NodeId([0u8; 32]),
+        parent: store.head(),
+        created_at: chrono::Utc::now(),
+        label: Some(format!("Template: {name}")),
+        reasoning: None,
+        state: session_state,
+        op: None,
+    };
+    Ok(store.append(node)?.to_hex())
+}
+
+/// Save As: copy the project into `dest` and continue in the copy. Answers
+/// what the copy did and left behind (`project::copy_project`).
+///
+/// Leaving the original open would make Save As a backup button, which is a
+/// different feature with a different name. The copy waits for the store's
+/// lock only while the history is copied; the audio is copied with it free.
+/// The store is let go before the copy is opened, which takes it again for
+/// the sweep (see [`open_project_with`]).
+pub(crate) fn save_as(
+    state: &AppState,
+    dest: PathBuf,
+) -> Result<crate::project::CopyReport, CommandError> {
+    let src = project_dir(state)?;
+    if !dest.is_absolute() {
+        return Err(CommandError::InvalidPath(format!(
+            "expected absolute path, got `{}`",
+            dest.display()
+        )));
+    }
+    if dest == src {
+        return Err(CommandError::InvalidPath(
+            "that is where the project already is".into(),
+        ));
+    }
+    let handle = open_store(state)?;
+    let report = crate::project::copy_project(&handle, &dest).map_err(CommandError::Io)?;
+    drop(handle);
+    open_project_with(state, dest, sweep_orphaned_audio_listed)?;
+    Ok(report)
+}
+
+/// Load `paths` through the `load` tool, one file at a time: a track and a node
+/// each, with a file the tool refuses reported and the rest loaded.
+/// `batch_load`'s command documents the answer.
+///
+/// The store, the engine and the dispatcher are taken for one file's call and
+/// let go before the next file.
+pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
+    if paths.is_empty() {
+        return Err("no files provided".into());
+    }
+
+    let store_handle = open_store(state)?;
+    let mut loaded = 0usize;
+    let mut failures = Vec::new();
+
+    for path in paths {
+        let args = serde_json::json!({ "path": path });
+
+        // Acquire store, engine, and dispatcher in separate scopes so we
+        // don't hold all three locks simultaneously (avoids double-borrow
+        // panics and keeps the lock windows narrow).
+        let outcome = {
+            let mut store = lock_std(&store_handle, "store")?;
+            let mut engine = lock_std(&state.engine, "engine")?;
+            let dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
+
+            // The clipboard is not used by `load` but `ToolContext` requires
+            // it. A local `None` suffices.
+            let mut clipboard: Option<tools::Clipboard> = None;
+            let mut ctx = tools::ToolContext {
+                store: &mut store,
+                engine: &mut engine,
+                user_message: "",
+                clipboard: &mut clipboard,
+                allowed_tools: None,
+            };
+
+            dispatcher
+                .invoke("load", args, &mut ctx)
+                .map_err(|e| format!("load tool error: {e}"))?
+        };
+
+        match outcome {
+            tools::ToolResult::Ok(_) => loaded += 1,
+            tools::ToolResult::Error(error) => failures.push(BatchLoadFailure {
+                path: path.clone(),
+                error,
+            }),
+        }
+    }
+
+    // The head is read once, after the last file, so it is the session's
+    // real head whatever mix of files loaded — `None` only when nothing
+    // ever has.
+    let last_node_id = lock_std(&store_handle, "store")?
+        .head()
+        .map(|id| id.to_hex());
+
+    Ok(BatchLoadResult {
+        tracks_loaded: loaded,
+        last_node_id,
+        failures,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     //! The open path without Tauri `State`: an `AppState` and a folder.
@@ -667,6 +1082,301 @@ mod tests {
         assert!(state.dispatcher.try_lock().is_ok());
         drop(held);
         assert!(reader.join().unwrap().is_ok());
+    }
+
+    // -----------------------------------------------------------------------
+    // Edits and head moves (stage 3)
+    // -----------------------------------------------------------------------
+
+    fn opened(name: &str) -> (tempfile::TempDir, PathBuf, Arc<AppState>) {
+        let tmp = tempdir().unwrap();
+        let dir = open_dir(tmp.path(), name);
+        let state = Arc::new(AppState::new());
+        open(&state, &dir).unwrap();
+        (tmp, dir, state)
+    }
+
+    fn head_of(state: &AppState) -> Option<session::NodeId> {
+        state.store_handle().unwrap().lock().unwrap().head()
+    }
+
+    fn node_count(state: &AppState) -> usize {
+        state
+            .store_handle()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .list_nodes()
+            .unwrap()
+            .len()
+    }
+
+    /// An edit tool appends one node and moves the head to it; a refused
+    /// call changes nothing; a caller that names a stale head is told so.
+    #[test]
+    fn an_edit_appends_a_node_and_moves_the_head() {
+        let (_tmp, _dir, state) = opened("p");
+        assert!(run_track_tool(&AppState::new(), "set_sync_lock", serde_json::json!({})).is_err());
+        let first = append_node(&state);
+        let (before, nodes) = (head_of(&state).unwrap(), node_count(&state));
+
+        let new_head = run_track_tool(
+            &state,
+            "set_sync_lock",
+            serde_json::json!({"enabled": true}),
+        )
+        .unwrap();
+        assert_ne!(new_head, first);
+        assert_eq!(head_of(&state).unwrap().to_hex(), new_head);
+        assert_eq!(node_count(&state), nodes + 1);
+
+        // A tool that refuses is an error, and leaves the store as it was.
+        assert!(run_track_tool(&state, "no_such_tool", serde_json::json!({})).is_err());
+        assert_eq!(head_of(&state).unwrap().to_hex(), new_head);
+        assert_eq!(node_count(&state), nodes + 1);
+
+        // The edit was prepared against `before`, which is no longer the head.
+        let stale = run_track_tool_at(
+            &state,
+            "set_sync_lock",
+            serde_json::json!({"enabled": false}),
+            Some(before),
+        );
+        assert_eq!(stale, Err(ApplyError::HeadMoved));
+        assert_eq!(node_count(&state), nodes + 1);
+    }
+
+    /// The store the edit was prepared on is the one it lands on, and a
+    /// project switched to meanwhile is refused (`HeadMoved`), not edited.
+    #[test]
+    fn an_edit_at_a_project_is_refused_once_another_is_open() {
+        let (tmp, _dir, state) = opened("a");
+        append_node(&state);
+        let head = head_of(&state).unwrap();
+        let captured = Arc::downgrade(&state.store_handle().unwrap());
+        let args = || serde_json::json!({"enabled": true});
+
+        assert!(
+            run_track_tool_at_project(&state, "set_sync_lock", args(), &captured, head).is_ok()
+        );
+        let head = head_of(&state).unwrap();
+
+        let b = open_dir(tmp.path(), "b");
+        open(&state, &b).unwrap();
+        assert_eq!(
+            run_track_tool_at_project(&state, "set_sync_lock", args(), &captured, head),
+            Err(ApplyError::HeadMoved)
+        );
+    }
+
+    /// The markers, rename and template append each add one node to the open
+    /// project, and refuse with no project open.
+    #[test]
+    fn the_store_edits_append_a_node_each() {
+        let (_tmp, _dir, state) = opened("p");
+        let none = AppState::new();
+        assert!(matches!(
+            add_marker(&none, 1.0, "x".into()),
+            Err(CommandError::NoSession)
+        ));
+        assert!(matches!(
+            rename_node(&none, &"0".repeat(64), "x".into()),
+            Err(CommandError::NoSession)
+        ));
+        let first = append_node(&state);
+
+        let n = node_count(&state);
+        let added = add_marker(&state, 1.5, "intro".into()).unwrap();
+        assert_eq!(node_count(&state), n + 1);
+        assert_eq!(head_hex(&state).unwrap(), added);
+        let id = head_annotations(&state).unwrap()[0].id.0.to_string();
+
+        let moved = update_marker(&state, id.clone(), None, Some(2.5), None, None).unwrap();
+        assert_ne!(moved, added);
+        let removed = remove_marker(&state, id).unwrap();
+        assert_ne!(removed, moved);
+        // Node ids hash state, so taking the marker away is the first node
+        // again, not a third new one.
+        assert_eq!(removed, first);
+        assert!(head_annotations(&state).unwrap().is_empty());
+        assert_eq!(node_count(&state), n + 2);
+
+        // A label is no new node: it names one.
+        rename_node(&state, &first, "first".into()).unwrap();
+        assert_eq!(node_count(&state), n + 2);
+        assert_eq!(
+            node(&state, &first).unwrap().label.as_deref(),
+            Some("first")
+        );
+        assert!(matches!(
+            add_marker(&state, -1.0, "x".into()),
+            Err(CommandError::InvalidMarker(_))
+        ));
+
+        // A state of its own: one the project already has is its node again.
+        let mut template = node(&state, &first).unwrap().state;
+        template.sample_rate = 44_100;
+        let appended = append_template(&state, "Podcast", template).unwrap();
+        assert_eq!(head_hex(&state).unwrap(), appended);
+        assert_eq!(
+            node(&state, &appended).unwrap().label.as_deref(),
+            Some("Template: Podcast")
+        );
+    }
+
+    /// `set_head_to` is what undo and redo call: back along the nodes and
+    /// forward again, the same ids out as in; a bad id or no project is an
+    /// error and moves nothing.
+    #[test]
+    fn set_head_to_walks_back_and_forward() {
+        let (_tmp, _dir, state) = opened("p");
+        let one = append_node(&state);
+        let two = add_marker(&state, 1.0, "two".into()).unwrap();
+        let three = add_marker(&state, 2.0, "three".into()).unwrap();
+
+        assert_eq!(set_head_to(&state, &two).unwrap(), two);
+        assert_eq!(head_hex(&state).unwrap(), two);
+        assert_eq!(set_head_to(&state, &one).unwrap(), one);
+        assert!(head_annotations(&state).unwrap().is_empty());
+        assert_eq!(set_head_to(&state, &three).unwrap(), three);
+        assert_eq!(head_annotations(&state).unwrap().len(), 2);
+
+        assert!(matches!(
+            set_head_to(&state, "not hex"),
+            Err(CommandError::Session(_))
+        ));
+        assert!(set_head_to(&state, &"0".repeat(64)).is_err());
+        assert_eq!(head_hex(&state).unwrap(), three);
+        assert!(matches!(
+            set_head_to(&AppState::new(), &one),
+            Err(CommandError::NoSession)
+        ));
+
+        // Accept B is the same move; its bad id is its own error.
+        assert_eq!(accept_head(&state, &one).unwrap(), one);
+        assert!(matches!(
+            accept_head(&state, "not hex"),
+            Err(CommandError::InvalidNodeId(_))
+        ));
+        assert!(matches!(
+            accept_head(&AppState::new(), "not hex"),
+            Err(CommandError::NoSession)
+        ));
+    }
+
+    /// Save As copies the history, continues in the copy, and refuses a
+    /// destination that is not absolute or is where the project already is.
+    #[test]
+    fn save_as_copies_the_project_and_continues_in_the_copy() {
+        let (tmp, dir, state) = opened("p");
+        let head = append_node(&state);
+
+        assert!(matches!(
+            save_as(&state, PathBuf::from("rel/dir")),
+            Err(CommandError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            save_as(&state, dir.clone()),
+            Err(CommandError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            save_as(&AppState::new(), tmp.path().join("x")),
+            Err(CommandError::NoSession)
+        ));
+
+        let original = state.store_handle().unwrap();
+        let dest = tmp.path().join("copy");
+        save_as(&state, dest.clone()).unwrap();
+
+        assert_eq!(project_dir(&state).unwrap(), dest);
+        assert!(!Arc::ptr_eq(&original, &state.store_handle().unwrap()));
+        assert_eq!(head_hex(&state).unwrap(), head);
+        assert!(dest.join(".audiograph").exists());
+    }
+
+    /// An edit waits for the store, and for nothing else before it has it:
+    /// the engine and the dispatcher stay free while a tool holds the store.
+    /// Once it has the store it takes the engine and waits for it with the
+    /// store held (store, then engine, never the reverse), and the window's
+    /// slots stay free throughout.
+    #[test]
+    fn an_edit_takes_the_store_then_the_engine_and_never_a_slot_while_waiting() {
+        let (_tmp, _dir, state) = opened("p");
+        append_node(&state);
+        let handle = state.store_handle().unwrap();
+        let edit = |state: &Arc<AppState>| {
+            let state = Arc::clone(state);
+            std::thread::spawn(move || {
+                run_track_tool(
+                    &state,
+                    "set_sync_lock",
+                    serde_json::json!({"enabled": true}),
+                )
+            })
+        };
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(100));
+
+        // A tool holds the store: the edit waits, the others are free.
+        let held = handle.lock().unwrap();
+        let waiting = edit(&state);
+        wait();
+        assert!(
+            !waiting.is_finished(),
+            "the edit did not wait for the store"
+        );
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.dispatcher.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.project_dir.try_lock().is_ok());
+        drop(held);
+        assert!(waiting.join().unwrap().is_ok());
+
+        // The engine is held: the edit takes the store first and waits on
+        // the engine holding it; no slot is held, and no later lock is.
+        let engine = state.engine.lock().unwrap();
+        let waiting = edit(&state);
+        wait();
+        assert!(
+            !waiting.is_finished(),
+            "the edit did not wait for the engine"
+        );
+        assert!(
+            handle.try_lock().is_err(),
+            "the edit did not hold the store"
+        );
+        assert!(state.dispatcher.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.project_dir.try_lock().is_ok());
+        drop(engine);
+        assert!(waiting.join().unwrap().is_ok());
+    }
+
+    /// A head move, a marker and Save As's copy wait only on the store's
+    /// lock, as a read does.
+    #[test]
+    fn a_head_move_waits_only_on_the_store_lock() {
+        let (_tmp, _dir, state) = opened("p");
+        let one = append_node(&state);
+        add_marker(&state, 1.0, "m".into()).unwrap();
+        let handle = state.store_handle().unwrap();
+        let held = handle.lock().unwrap();
+
+        let mover = {
+            let (state, one) = (Arc::clone(&state), one.clone());
+            std::thread::spawn(move || set_head_to(&state, &one))
+        };
+        let marker = {
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || add_marker(&state, 2.0, "n".into()))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!mover.is_finished() && !marker.is_finished());
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.dispatcher.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        drop(held);
+        assert!(mover.join().unwrap().is_ok());
+        assert!(marker.join().unwrap().is_ok());
     }
 
     #[test]
