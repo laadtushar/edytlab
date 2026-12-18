@@ -12,7 +12,7 @@ download appears, the demo tracks are synthetic loops, no invented numbers.
 **Links:**
 site <https://edytlab.com> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.9.4 <https://github.com/laadtushar/edytlab/releases/tag/v0.9.4> ·
+v0.9.5 <https://github.com/laadtushar/edytlab/releases/tag/v0.9.5> ·
 DJ recordings <https://edytlab.com/use-cases/dj>
 
 **Videos:** `reel-highlights.mp4`, `reel-beatmatched-transition.mp4`,
@@ -64,7 +64,7 @@ The part I like best: it shows its work. Every edit appears in the chat as a ste
 **6/7**
 
 ```
-It never hears your music. The AI reads a summary and the tools' readings, like tempo and loudness, and picks from 110 editing tools. The tools run on your computer. Only the chat goes out, to the AI you choose, or stays home with a local model.
+It never hears your music. The AI reads a summary and the tools' readings, like tempo and loudness, and picks from 115 editing tools. The tools run on your computer. Only the chat goes out, to the AI you choose, or stays home with a local model.
 ```
 
 **7/7**
@@ -275,12 +275,12 @@ What happens in each
 3. A warm-up mix at 124 BPM. Two tracks are time-stretched to 124, keeping their pitch, and all three are lined up so each comes in about 4 bars before the one before it ends, with a crossfade over each overlap. Each is brought to a similar loudness, the master gets a limiter, and the mix is exported as a WAV.
 
 How it works
-The AI never hears the audio. It chooses from 110 editing tools, and they run on your computer, in Rust. Your audio files aren't uploaded. The chat goes to the AI you pick, or stays home with a local model (Ollama).
+The AI never hears the audio. It chooses from 115 editing tools, and they run on your computer, in Rust. Your audio files aren't uploaded. The chat goes to the AI you pick, or stays home with a local model (Ollama).
 
 Get it
 It's free and open source (MIT), for macOS, Windows and Linux. The installers are unsigned, so macOS and Windows warn on first launch, and the release notes have the steps.
 Website and docs: https://edytlab.com
-Download v0.9.4: https://github.com/laadtushar/edytlab/releases/tag/v0.9.4
+Download v0.9.5: https://github.com/laadtushar/edytlab/releases/tag/v0.9.5
 Source: https://github.com/laadtushar/edytlab
 The DJ walkthrough: https://edytlab.com/use-cases/dj
 
@@ -295,14 +295,14 @@ edytlab, AI audio editor, beatmatching, DJ prep, extended intro, time stretch, o
 
 ---
 
-## 6. Show HN (refreshed for v0.9.4)
+## 6. Show HN (refreshed for v0.9.5)
 
 Submit <https://edytlab.com>. Post the first comment as soon as it is up and
 stay for several hours. Do not ask anyone to upvote.
 
 **Title options** (counts include the `Show HN: ` prefix; all 80 or under):
 
-1. `Show HN: edytlab – desktop audio editor where an LLM calls 110 DSP tools` (72)
+1. `Show HN: edytlab – desktop audio editor where an LLM calls 115 DSP tools` (72)
 2. `Show HN: edytlab – an audio editor you talk to, with the DSP in Rust` (68)
 3. `Show HN: edytlab – edit audio by describing it, with every step undoable` (72)
 
@@ -313,13 +313,13 @@ Recommended: 1.
 ```
 Hi HN. I wanted an audio editor I could just tell what to do, so I built one. edytlab is a desktop app for macOS, Windows and Linux, under the MIT licence. You load some audio and ask for something like "bring the second track in 8 bars before the first one ends, crossfade them, keep the levels sensible and export a WAV". An LLM works through it by calling editing tools, and every step shows up in the chat.
 
-The part I'd most like you to look at is the boundary between the model and the audio. The model never receives samples. It gets text: the state of the session, and measurements like tempo, key, beat grid and loudness. It chooses from 110 tools and puts them in order, and the tools do the signal processing, in Rust, on your machine.
+The part I'd most like you to look at is the boundary between the model and the audio. The model never receives samples. It gets text: the state of the session, and measurements like tempo, key, beat grid and loudness. It chooses from 115 tools and puts them in order, and the tools do the signal processing, in Rust, on your machine.
 
 There are three screen recordings of DJ jobs on the site, with sound: https://edytlab.com/#demos. Two things about them that the captions don't say. The tracks are short synthetic loops, about 32 seconds each, that a script generated. And a test script types the requests into the real app: the replies and edits are live, with Claude as the model, and I only published runs that passed my checks. The model isn't deterministic, so your run will differ, and the filter settings you see in mine aren't a spec.
 
-Your audio files are never uploaded. What leaves your machine is the chat: your prompts, the session summary and the tool results. It goes to the provider you pick: Anthropic, OpenAI, OpenRouter, Groq or Gemini. Or it stays on your machine if you use Ollama, which needs no key. There's also a preview that signs in with your ChatGPT plan instead of a key. The desktop app has no telemetry.
+Your audio files are never uploaded. What leaves your machine is the chat: your prompts, the session summary and the tool results. It goes to the provider you pick: Anthropic, OpenAI, OpenRouter, Groq or Gemini. Or it stays on your machine if you use Ollama, which needs no key. There's also a preview that signs in with your ChatGPT plan instead of a key. The desktop app has no telemetry; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default).
 
-How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 17 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
+How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 18 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
 
 Time-stretch and pitch-shift are a phase vocoder I wrote for this project. I wanted Rubber Band and dropped it, because it needs a different native package on each of the three CI targets, and one native dependency like that can break every build at once. The trade is written down at the top of crates/audio-time/src/vocoder.rs. It's cleaner on sustained material than on dense mixes, and the further the stretch gets from 1.0 the more it smears.
 
@@ -337,7 +337,7 @@ I develop this with Claude Code. Many commits carry a Co-Authored-By trailer, an
 
 If you try it, I'd love to know which edit you'd ask for that isn't in the tool list in docs/tools-reference.md. If you run local models, which ones can drive a tool list this size without losing the thread? And if you do DSP, the vocoder and the limiter are where I expect the sharpest criticism.
 
-Download v0.9.4 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.9.4
+Download v0.9.5 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.9.5
 Source: https://github.com/laadtushar/edytlab
 ```
 
@@ -351,7 +351,7 @@ Answers to have ready:
 | Is the audio really never uploaded? | There is no server of mine in the loop. What leaves your machine is the chat to the provider you chose, plus the request Settings makes to that provider for its model list (your key or sign-in, no prompt or audio). You can watch it with your OS network tools. |
 | Why Tauri and not Electron? | The back end is Rust, so the UI process and the DSP crates share one workspace. I haven't measured size or speed against Electron, so I won't claim either. |
 | Is there a web version? | No. A browser version is something I'm weighing in #389, and it's undecided. |
-| 110 tools is a lot for a model. | It is. For Ollama the app sends a core set of about 15 plus the ones your message names, and lists the rest by name (#395, #479). Hosted providers get all of them, partly because Anthropic's prompt cache needs a fixed list. Agent profiles and a capabilities blacklist can narrow the list, and plan first keeps you in the loop. |
+| 115 tools is a lot for a model. | It is. For Ollama the app sends a core set of about 15 plus the ones your message names, and lists the rest by name (#395, #479). Hosted providers get all of them, partly because Anthropic's prompt cache needs a fixed list. Agent profiles and a capabilities blacklist can narrow the list, and plan first keeps you in the loop. |
 
 ---
 

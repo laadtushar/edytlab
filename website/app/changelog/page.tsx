@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.9.5",
+    date: "2026-12",
+    summary: "Crossfades, declip and span repair, marker-driven edits, and chapter files.",
+    bullets: [
+      "New: crossfade joins two clips with an editable fade; declip repairs clipped peaks and repair_span rebuilds a short damaged span; paulstretch stretches audio far past what time_stretch allows, for ambient textures; edit_at_markers cuts, deletes, silences, splits or joins between named markers. time_stretch takes end_factor and pitch_shift takes end_semitones, to ramp a tempo or pitch over a range. Three mastering skills for live, genre and lo-fi targets. 115 tools.",
+      "New: export_labels writes chapter files from your markers (Podlove chapters JSON or a CUE sheet). export_multiple with regions: true writes one WAV per region marker. eq takes graphic, ten gains at the octave centres from 31.5 Hz to 16 kHz. Settings → Account has a Send crash reports switch, off by default; nothing is sent until you turn it on.",
+      "Changed: every dialog and overlay shares one focus and Escape behaviour, with focus kept inside and restored on close. Fixed: the punch-in monitor no longer holds both renders in memory, and an exact zero at the first sample counts as a zero crossing; stem separation gives back its memory on Linux.",
+    ],
+  },
+  {
     version: "v0.9.4",
     date: "2026-11",
     summary: "Punch in over a take, split a mix into stems, and import M4A.",
@@ -45,16 +55,6 @@ const entries: Entry[] = [
       "New: measure reports loudness, peaks, noise floor and clipping, with an ACX check. diarize finds who speaks when, on this computer, after you download its 33 MB speaker model in Settings → Account.",
       "New: generate_click_track, generate_chirp and generate_dtmf make click tracks, sweeps and keypad tones. AIFF and Opus (mono and stereo) files import.",
       "Fixed: the loudness-master skill no longer raises gain after the limiter.",
-    ],
-  },
-  {
-    version: "v0.9.2",
-    date: "2026-10",
-    summary: "One keychain entry for your keys, and transcription that no longer skips speech.",
-    bullets: [
-      "Changed: keys and the ChatGPT sign-in share one keychain entry, so macOS asks for your password at most once per launch. Existing keys move over on the first launch.",
-      "Fixed: transcription no longer misses stretches of speech, and word times are closer.",
-      "Fixed: Retry sends your message once, empty tracks get a lane, and tone and noise work in an empty project.",
     ],
   },
 ];

@@ -295,6 +295,19 @@ function readPackage(name) {
   };
 }
 
+// Licence texts supplied by hand for a package that declares an allowed licence
+// but ships no licence file (the bundle must still carry the text). Keyed by
+// EXACT `name@version`, so an entry can never cover another package or another
+// version: a bump of the package fails again until the owner approves a new
+// entry. Add an entry ONLY with the project owner's approval, and only with the
+// licence text the package's own upstream repository publishes, verbatim. The
+// declared-licence and allow-list checks below still run unchanged.
+const SUPPLIED_LICENCES = {
+  // MIT, facebook/react (compiler/packages/react-compiler-runtime); pulled in by
+  // @xyflow/react 13. Text: https://raw.githubusercontent.com/facebook/react/main/LICENSE
+  "react-compiler-runtime@1.0.0": "supplied-licences/react-compiler-runtime@1.0.0.txt",
+};
+
 function frontend(tmp) {
   const json = join(tmp, "frontend.json");
   // Vite's own entry run by this node: no `pnpm` to spawn (on Windows that is
@@ -325,6 +338,10 @@ function frontend(tmp) {
         `${p.name}@${p.version} is under "${p.license}", which is not on the allow-list in generate.mjs. ` +
           `Stop and ask the project owner before adding it.`,
       );
+    }
+    if (!p.licenseText || !p.licenseText.trim()) {
+      const supplied = SUPPLIED_LICENCES[`${p.name}@${p.version}`];
+      if (supplied) p.licenseText = readFileSync(join(here, supplied), "utf8");
     }
     if (!p.licenseText || !p.licenseText.trim()) {
       throw new Error(`${p.name}@${p.version} ships no licence text for the bundle to carry`);

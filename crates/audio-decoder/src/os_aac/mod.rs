@@ -3,7 +3,7 @@
 //! AAC decoders need a patent licence from Via LA for "manufacturers or
 //! developers of end-user encoder and/or decoder products", and the project
 //! has none, so no AAC decoder is built into the app: not symphonia's `aac`
-//! and `isomp4`, not FFmpeg, fdk-aac or faad2. macOS and Windows ship a
+//! (its `isomp4` is on for ALAC only), not FFmpeg, fdk-aac or faad2. macOS and Windows ship a
 //! decoder of their own, licensed by Apple and Microsoft, and the app asks
 //! the system to decode (owner's decision on issue #764):
 //!
@@ -12,6 +12,10 @@
 //!   (`media_foundation`).
 //! - Linux and everything else: no system decoder, so the file is refused
 //!   with [`crate::DecodeError::UnsupportedFormat`] as before.
+//!
+//! ALAC (Apple Lossless) in the same container is not AAC and needs no licence:
+//! symphonia decodes it in the app on every platform (#867), and `isom` picks
+//! it out before a file reaches the system decoder.
 //!
 //! A file is M4A/MP4 by its bytes (an `ftyp` box), never by its extension.
 //! Only such files reach the system decoder; every other format keeps going
@@ -39,6 +43,13 @@ pub(crate) const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "wi
 /// `ftyp` (M4A, MP4, MOV, 3GP).
 pub(crate) fn is_m4a(head: &[u8]) -> bool {
     head.len() >= 12 && &head[4..8] == b"ftyp"
+}
+
+/// Whether the M4A at `path` holds ALAC, which the app decodes itself. A file
+/// that cannot be opened here is left to the system decoder to report.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn is_alac_file(path: &Path) -> bool {
+    std::fs::File::open(path).is_ok_and(|mut f| crate::isom::is_alac(&mut f))
 }
 
 /// Decode the M4A/MP4 file at `path` with the system decoder.
@@ -90,7 +101,8 @@ pub(crate) fn decode_m4a_bytes(bytes: &[u8]) -> Result<DecodedAudio> {
 /// cannot be.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn decode_file_if_m4a(path: &Path, head: &[u8]) -> Option<Result<DecodedAudio>> {
-    is_m4a(&head[..head.len().min(crate::SNIFF_BYTES)]).then(|| decode_m4a(path))
+    (is_m4a(&head[..head.len().min(crate::SNIFF_BYTES)]) && !is_alac_file(path))
+        .then(|| decode_m4a(path))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -104,7 +116,9 @@ pub(crate) fn decode_file_if_m4a(
 /// Like [`decode_file_if_m4a`], for bytes already in memory.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn decode_bytes_if_m4a(bytes: &[u8]) -> Option<Result<DecodedAudio>> {
-    is_m4a(&bytes[..bytes.len().min(crate::SNIFF_BYTES)]).then(|| decode_m4a_bytes(bytes))
+    (is_m4a(&bytes[..bytes.len().min(crate::SNIFF_BYTES)])
+        && !crate::isom::is_alac(&mut std::io::Cursor::new(bytes)))
+    .then(|| decode_m4a_bytes(bytes))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

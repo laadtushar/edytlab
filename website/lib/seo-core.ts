@@ -20,7 +20,7 @@ import { siteConfig } from "./site";
  * `<lastmod>` only "if it's consistently and verifiably" accurate, and
  * one date on every page is not verifiable for any of them.
  */
-export const SITE_UPDATED = "2026-11-15";
+export const SITE_UPDATED = "2026-12-18";
 
 /**
  * The day each page's content last changed in substance, by path, for
@@ -48,12 +48,12 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/getting-started": "2026-11-15",
   "/docs/user-guide": "2026-11-02",
   "/docs/user-guide/sessions-and-tracks": "2026-11-02",
-  "/docs/user-guide/effects-and-templates": "2026-10-26",
+  "/docs/user-guide/effects-and-templates": "2026-12-18",
   "/docs/user-guide/chat": "2026-10-26",
-  "/docs/user-guide/playback-and-compare": "2026-10-26",
+  "/docs/user-guide/playback-and-compare": "2026-12-18",
   "/docs/user-guide/speech": "2026-11-02",
-  "/docs/user-guide/export-and-memory": "2026-11-02",
-  "/docs/user-guide/skills-and-profiles": "2026-10-26",
+  "/docs/user-guide/export-and-memory": "2026-12-18",
+  "/docs/user-guide/skills-and-profiles": "2026-12-18",
   "/docs/user-guide/providers": "2026-11-02",
   "/docs/user-guide/chatgpt-plan": "2026-10-26",
   "/docs/tools": "2026-11-15",
@@ -71,7 +71,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/tools/history-and-session": "2026-11-01",
   "/docs/tools/markers": "2026-11-15",
   "/docs/developer-guide": "2026-11-15",
-  "/docs/api-reference": "2026-11-02",
+  "/docs/api-reference": "2026-12-18",
   "/docs/api-reference/project": "2026-10-26",
   "/docs/api-reference/session": "2026-10-26",
   "/docs/api-reference/tracks": "2026-10-27",
@@ -83,7 +83,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/api-reference/speech-model": "2026-11-02",
   "/docs/api-reference/events-and-types": "2026-10-26",
   "/use-cases/dj": "2026-11-02",
-  "/use-cases/local-ai-audio-editor": "2026-11-02",
+  "/use-cases/local-ai-audio-editor": "2026-12-18",
   "/about": "2026-11-02",
   "/alternatives/audacity": "2026-11-02",
   "/alternatives/adobe-audition": "2026-11-02",
@@ -100,7 +100,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/videos/reel-mini-mix": "2026-11-02",
   "/changelog": "2026-11-02",
   "/press": "2026-11-15",
-  "/privacy": "2026-11-02",
+  "/privacy": "2026-12-18",
   "/terms": "2026-11-02",
 };
 

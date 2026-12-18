@@ -1137,8 +1137,8 @@ PERFORMANCE OF THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @xyflow/react 12.12.0 - declared: MIT - https://github.com/xyflow/xyflow
-  * @xyflow/system 0.0.83 - declared: MIT - https://github.com/xyflow/xyflow
+  * @xyflow/react 13.1.0 - declared: MIT - https://github.com/xyflow/xyflow
+  * @xyflow/system 1.0.2 - declared: MIT - https://github.com/xyflow/xyflow
 --------------------------------------------------------------------------------
 
 MIT License
@@ -1241,10 +1241,17 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * d3-color 3.1.0 - declared: ISC - https://github.com/d3/d3-color
+  * d3-color 3.1.1 - declared: ISC - https://github.com/d3/d3-color
+  * d3-dispatch 3.0.2 - declared: ISC - https://github.com/d3/d3-dispatch
+  * d3-drag 3.0.1 - declared: ISC - https://github.com/d3/d3-drag
+  * d3-interpolate 3.0.2 - declared: ISC - https://github.com/d3/d3-interpolate
+  * d3-selection 3.0.1 - declared: ISC - https://github.com/d3/d3-selection
+  * d3-timer 3.0.2 - declared: ISC - https://github.com/d3/d3-timer
+  * d3-transition 3.0.2 - declared: ISC - https://github.com/d3/d3-transition
+  * d3-zoom 3.0.1 - declared: ISC - https://github.com/d3/d3-zoom
 --------------------------------------------------------------------------------
 
-Copyright 2010-2022 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -1260,35 +1267,10 @@ THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * d3-dispatch 3.0.1 - declared: ISC - https://github.com/d3/d3-dispatch
-  * d3-drag 3.0.0 - declared: ISC - https://github.com/d3/d3-drag
-  * d3-interpolate 3.0.1 - declared: ISC - https://github.com/d3/d3-interpolate
-  * d3-selection 3.0.0 - declared: ISC - https://github.com/d3/d3-selection
-  * d3-timer 3.0.1 - declared: ISC - https://github.com/d3/d3-timer
-  * d3-transition 3.0.1 - declared: ISC - https://github.com/d3/d3-transition
-  * d3-zoom 3.0.0 - declared: ISC - https://github.com/d3/d3-zoom
+  * d3-ease 3.0.2 - declared: BSD-3-Clause - https://github.com/d3/d3-ease
 --------------------------------------------------------------------------------
 
-Copyright 2010-2021 Mike Bostock
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-
---------------------------------------------------------------------------------
-Used by:
-  * d3-ease 3.0.1 - declared: BSD-3-Clause - https://github.com/d3/d3-ease
---------------------------------------------------------------------------------
-
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 Copyright 2001 Robert Penner
 All rights reserved.
 
@@ -1723,9 +1705,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
 Used by:
   * react 19.3.1 - declared: MIT - https://github.com/react/react
+  * react-compiler-runtime 1.0.0 - declared: MIT - https://github.com/facebook/react
   * react-dom 19.3.1 - declared: MIT - https://github.com/react/react
   * scheduler 0.28.0 - declared: MIT - https://github.com/react/react
-  * use-sync-external-store 1.7.0 - declared: MIT - https://github.com/react/react
 --------------------------------------------------------------------------------
 
 MIT License
@@ -2007,7 +1989,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * zustand 4.5.7 - declared: MIT - https://github.com/pmndrs/zustand
+  * zustand 5.1.0 - declared: MIT - https://github.com/pmndrs/zustand
 --------------------------------------------------------------------------------
 
 MIT License
@@ -2057,8 +2039,8 @@ Licences in use
 ---------------
 466 x MIT License (MIT)
 19 x ISC License (ISC)
+19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
-17 x Mozilla Public License 2.0 (MPL-2.0)
 15 x Apache License 2.0 (Apache-2.0)
 6 x BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 2 x zlib License (Zlib)
@@ -12769,10 +12751,12 @@ Used by:
   * symphonia-bundle-flac 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-bundle-mp3 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-adpcm 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
+  * symphonia-codec-alac 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-pcm 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-codec-vorbis 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-common 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-core 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
+  * symphonia-format-isomp4 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-mkv 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-ogg 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
   * symphonia-format-riff 0.6.1 - declared: MPL-2.0 - https://github.com/pdeljanov/Symphonia
@@ -14659,6 +14643,10 @@ https://github.com/laadtushar/edytlab.
       Source code:  https://crates.io/crates/symphonia-codec-adpcm/0.6.1
       Download:     https://static.crates.io/crates/symphonia-codec-adpcm/symphonia-codec-adpcm-0.6.1.crate
       Repository:   https://github.com/pdeljanov/Symphonia
+  * symphonia-codec-alac 0.6.1
+      Source code:  https://crates.io/crates/symphonia-codec-alac/0.6.1
+      Download:     https://static.crates.io/crates/symphonia-codec-alac/symphonia-codec-alac-0.6.1.crate
+      Repository:   https://github.com/pdeljanov/Symphonia
   * symphonia-codec-pcm 0.6.1
       Source code:  https://crates.io/crates/symphonia-codec-pcm/0.6.1
       Download:     https://static.crates.io/crates/symphonia-codec-pcm/symphonia-codec-pcm-0.6.1.crate
@@ -14674,6 +14662,10 @@ https://github.com/laadtushar/edytlab.
   * symphonia-core 0.6.1
       Source code:  https://crates.io/crates/symphonia-core/0.6.1
       Download:     https://static.crates.io/crates/symphonia-core/symphonia-core-0.6.1.crate
+      Repository:   https://github.com/pdeljanov/Symphonia
+  * symphonia-format-isomp4 0.6.1
+      Source code:  https://crates.io/crates/symphonia-format-isomp4/0.6.1
+      Download:     https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.6.1.crate
       Repository:   https://github.com/pdeljanov/Symphonia
   * symphonia-format-mkv 0.6.1
       Source code:  https://crates.io/crates/symphonia-format-mkv/0.6.1

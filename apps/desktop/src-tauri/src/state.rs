@@ -541,28 +541,6 @@ impl AppState {
             .map(LiveStore::handle)
     }
 
-    /// Make `store` the open project's store and `dir` its directory.
-    ///
-    /// `store` is the project's live store, as `session::Store::open_shared`
-    /// gave it out. Nothing else is accepted: a [`LiveStore`] is made only
-    /// by the registry, so an open of the folder later finds this store while
-    /// anything holds it instead of building another (#566).
-    ///
-    /// The two are written together, holding the `store` slot's lock for
-    /// both, so a reader that sees the new store sees the new directory
-    /// too. The order is the `store` slot, then the `project_dir` slot; no
-    /// code takes them the other way round.
-    pub fn set_open_project(&self, store: LiveStore, dir: PathBuf) {
-        // A crash report never names the folder (#958).
-        self.crash_reports.redact_path(&dir, "<project>");
-        {
-            let mut slot = self.store.lock().expect("store mutex poisoned");
-            *slot = Some(store);
-            *self.project_dir.lock().expect("project_dir mutex poisoned") = Some(dir);
-        }
-        self.release_window_mix();
-    }
-
     /// The window's mix is one of a project that is no longer the open one,
     /// and the window starts over (#607). Called with no other lock held,
     /// slots included, and the hold is dropped with the window-mix lock
@@ -590,7 +568,7 @@ impl AppState {
     /// The count is taken with the `store` slot's lock held, which every
     /// `store_handle()` takes to clone, so no new handle can appear between
     /// the count and the release. The two slots are written together, in the
-    /// order [`AppState::set_open_project`] takes them. The window's mix is
+    /// order [`crate::open_project::set_open_project`] takes them. The window's mix is
     /// not touched here, because its lock is taken alone: the caller releases
     /// it ([`AppState::release_window_mix`]) once it holds no lock.
     pub fn release_open_project_if_exclusive(&self, stale: &LiveStore, others: usize) -> bool {

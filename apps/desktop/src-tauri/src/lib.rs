@@ -15,6 +15,7 @@ pub mod compare;
 pub mod crash_reports;
 pub mod events;
 pub mod mcp_tool;
+pub mod open_project;
 pub mod project;
 pub mod punch;
 pub mod reclaimer;
@@ -283,17 +284,12 @@ pub fn run() {
                         "could not create default project dir"
                     );
                 } else {
-                    // Shared, so a project opened again later finds this
-                    // store while anything still holds it.
-                    match session::Store::open_shared(&project_dir) {
-                        Ok(store) => {
-                            // Swept under the store's lock, as an open of a
-                            // project is (#501).
-                            if let Ok(held) = store.lock() {
-                                crate::commands::sweep_orphaned_audio(&held);
-                            }
-                            crate::commands::allow_assets_in_dir(app.handle(), &project_dir);
-                            app_state.set_open_project(store, project_dir.clone());
+                    match crate::open_project::open_default_project(
+                        &app_state,
+                        &project_dir,
+                        |dir| crate::commands::allow_assets_in_dir(app.handle(), dir),
+                    ) {
+                        Ok(()) => {
                             // If a key was loaded by the startup reads,
                             // kick a rebuild so the agent is ready for the
                             // very first chat turn — no manual save

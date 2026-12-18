@@ -67,9 +67,9 @@ pub mod onnx_session;
 pub mod runtime;
 
 pub use cache::{ContentHash, InferenceCache};
-pub use download::{
-    fetched_model_path, FetchObserver, FetchProgress, ModelArtifact, ModelFile, ModelStore, OnDisk,
-};
+#[cfg(feature = "download")]
+pub use download::fetched_model_path;
+pub use download::{FetchObserver, FetchProgress, ModelArtifact, ModelFile, ModelStore, OnDisk};
 pub use models::{Catalog, CatalogModel, ModelDownloads, ModelState, ModelStatus};
 pub use onnx_session::{
     ExecProvider, GraphOptimizationLevel, ModelRegistry, SessionOptions, SharedSession,
