@@ -364,6 +364,41 @@ mod tests {
         assert!(Arc::ptr_eq(&handle, &state.store_handle().unwrap()));
     }
 
+    /// The default project goes through the same path: a shared store in the
+    /// window's slot, its folder recorded, and the asset scope widened to it.
+    #[test]
+    fn the_default_project_opens_shared_into_the_window_and_allows_its_assets() {
+        let tmp = tempdir().unwrap();
+        let home = open_dir(tmp.path(), "default");
+        let state = AppState::new();
+        let mut allowed = None;
+
+        open_default_project(&state, &home, |dir| allowed = Some(dir.to_path_buf())).unwrap();
+
+        assert_eq!(allowed.as_deref(), Some(home.as_path()));
+        assert_eq!(state.project_dir.lock().unwrap().as_deref(), Some(home.as_path()));
+        let handle = state.store_handle().expect("the default project is open");
+        // Opening the same folder later finds the store the default open made.
+        open(&state, &home).unwrap();
+        assert!(Arc::ptr_eq(&handle, &state.store_handle().unwrap()));
+    }
+
+    /// A folder that cannot be opened as a project is an error, and the
+    /// window is left without a project rather than half-opened.
+    #[test]
+    fn a_default_project_that_cannot_open_leaves_the_window_empty() {
+        let tmp = tempdir().unwrap();
+        let not_a_folder = tmp.path().join("a-file");
+        std::fs::write(&not_a_folder, b"x").unwrap();
+        let state = AppState::new();
+        let mut allowed = false;
+
+        assert!(open_default_project(&state, &not_a_folder, |_| allowed = true).is_err());
+        assert!(!allowed, "the asset scope was widened for a folder that did not open");
+        assert!(state.store_handle().is_none());
+        assert!(state.project_dir.lock().unwrap().is_none());
+    }
+
     /// A, B, A while a turn holds A's store: the window gets the turn's store
     /// back, not a second writer (#501, #566).
     #[test]
