@@ -98,6 +98,7 @@ Ollama is sent a smaller set of tools than the hosted providers: the common edit
 │   crates/session     — DAG of session states, fork/diff/compare  │
 │   crates/audio-*     — decode, DSP, engine, time-domain ops      │
 │   crates/ml-*        — Whisper, diarize, Demucs (run on ONNX)    │
+│   crates/mcp-server  — edytlab-mcp: tools over stdio MCP         │
 └──────────────────────────────────────────────────────────────────┘
                        │
 ┌──────────────────────────────────────────────────────────────────┐
@@ -140,7 +141,8 @@ crates/
   memory/             Global and per-project markdown memory for the system prompt
   skills/             User skill library, appended to the prompt when a skill matches
   agent_profiles/     Saved model + tool-whitelist + prompt profiles
-  mcp/                MCP server config, lifecycle and JSON-RPC
+  mcp/                MCP server config, lifecycle and JSON-RPC (edytlab as an MCP client)
+  mcp-server/         `edytlab-mcp`: serves the tools over stdio MCP for one project, read-only so far (ADR 0010)
   ml-demucs/          Stem separation: HT-Demucs v4 on ONNX Runtime (#385)
   ml-diarize/         Speaker diarization (pyannote-style pipeline on ONNX; the `diarize` tool runs it on the speaker model the user downloads in Settings, #168)
   ml-whisper/         Transcription (run by the `transcribe` tool on the model the user downloaded, #384)
