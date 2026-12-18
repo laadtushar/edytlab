@@ -85,6 +85,10 @@ assets/demos/*.mov
 # apps/desktop/src-tauri/ml-runtime.json; the download is never committed.
 ml-runtime/
 
+# edytlab-mcp staged for the bundler by scripts/stage-mcp-sidecar.sh (ADR 0010,
+# stage 5); built per release, never committed.
+apps/desktop/src-tauri/binaries/
+
 # Python bytecode
 __pycache__/
 

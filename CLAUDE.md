@@ -55,7 +55,7 @@ Do these in order; each step is done only when its criterion holds.
 2. **Hold other pushes while it waits on CI.** macOS runners are scarce, and every push to a PR queues another macOS leg ahead of it. Done when the release PR has merged.
 3. **Main is green.** Done when the `CI` run on the merge commit succeeded.
 4. **Dispatch the release.** `gh workflow run release-dev.yml --ref main -f tag=vX.Y.Z -f channel=release -f notes='…'`. Done when that run succeeded.
-5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 6 assets; the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
+5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 9 assets (6 installers and the 3 standalone `edytlab-mcp` archives); the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
 6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (`website/lib/releases.ts` reads GitHub, cached up to an hour).
 7. **Then tool PRs, one at a time.** Merge main into the next, re-run `cargo test -p ai --test request_size -- --nocapture` and update its ratchets, recompute the tool counts (Staleness sweep), wait for green, merge. Done when the queue is empty.
 

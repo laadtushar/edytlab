@@ -7,6 +7,7 @@
     "resources": {
       "ml-runtime/osx-universal2/LICENSE": "licenses/onnxruntime/LICENSE",
       "ml-runtime/osx-universal2/ThirdPartyNotices.txt": "licenses/onnxruntime/ThirdPartyNotices.txt"
-    }
+    },
+    "externalBin": ["binaries/edytlab-mcp"]
   }
 }
