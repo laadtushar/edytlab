@@ -4,8 +4,8 @@
 use std::process::Command;
 
 fn tree(args: &[&str]) -> String {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let out = Command::new(cargo)
+    // Cargo sets `CARGO` while compiling a test, so it is read at compile time.
+    let out = Command::new(env!("CARGO"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["tree", "-p", "mcp-server", "--offline", "--prefix", "none"])
         .args(args)
