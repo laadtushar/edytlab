@@ -427,7 +427,7 @@ pub fn run(
     // between a check and the tool would put the take on a mix it was not
     // recorded against. `punch_in` cuts at a frame by truncating, so the
     // times given are the middle of the frames meant.
-    let head = match crate::commands::run_track_tool_at_project(
+    let head = match crate::open_project::run_track_tool_at_project(
         state,
         "punch_in",
         json!({
@@ -440,14 +440,14 @@ pub fn run(
         snap.head,
     ) {
         Ok(h) => h,
-        Err(crate::commands::ApplyError::HeadMoved) => {
+        Err(crate::open_project::ApplyError::HeadMoved) => {
             return Err(keep(
                 "The project changed while the take was being recorded, so it was not \
                  applied: it was recorded against a mix that is no longer the current one."
                     .into(),
             ))
         }
-        Err(crate::commands::ApplyError::Failed(e)) => {
+        Err(crate::open_project::ApplyError::Failed(e)) => {
             return Err(keep(format!("The take could not be applied: {e}.")))
         }
     };
@@ -1072,7 +1072,7 @@ mod tests {
         let state = p.state.clone();
         // While the performer plays, the user nudges a fader.
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            crate::commands::run_track_tool(
+            crate::open_project::run_track_tool(
                 &state,
                 "set_track_gain",
                 json!({ "track": 1, "db": -3.0 }),
@@ -1252,7 +1252,7 @@ mod tests {
         let edit_store = std::sync::Arc::downgrade(&original);
         let (edit_done_tx, edit_done_rx) = mpsc::channel();
         let edit = std::thread::spawn(move || {
-            let result = crate::commands::run_track_tool_at_project(
+            let result = crate::open_project::run_track_tool_at_project(
                 &edit_state,
                 "set_track_gain",
                 json!({ "track": 0, "db": -3.0 }),
@@ -1425,19 +1425,19 @@ mod tests {
         // A solo overrides a mute in the renderer, so a clone that only
         // muted the target would still play it there.
         let p = project();
-        crate::commands::run_track_tool(
+        crate::open_project::run_track_tool(
             &p.state,
             "solo_track",
             json!({ "track": 1, "solo": true }),
         )
         .unwrap();
-        crate::commands::run_track_tool(
+        crate::open_project::run_track_tool(
             &p.state,
             "solo_track",
             json!({ "track": 1, "solo": false }),
         )
         .unwrap();
-        crate::commands::run_track_tool(
+        crate::open_project::run_track_tool(
             &p.state,
             "solo_track",
             json!({ "track": 0, "solo": true }),
@@ -1463,7 +1463,7 @@ mod tests {
         let p = project();
         let before = p.head();
         let nodes = p.nodes();
-        crate::commands::run_track_tool(
+        crate::open_project::run_track_tool(
             &p.state,
             "set_track_gain",
             json!({ "track": 1, "db": -3.0 }),
@@ -1472,19 +1472,19 @@ mod tests {
         assert_eq!(p.nodes(), nodes + 1);
 
         // Named the head it was prepared against, after the head moved.
-        let e = crate::commands::run_track_tool_at(
+        let e = crate::open_project::run_track_tool_at(
             &p.state,
             "set_track_gain",
             json!({ "track": 1, "db": -9.0 }),
             Some(before),
         )
         .unwrap_err();
-        assert_eq!(e, crate::commands::ApplyError::HeadMoved);
+        assert_eq!(e, crate::open_project::ApplyError::HeadMoved);
         assert_eq!(p.nodes(), nodes + 1, "no node was made");
 
         // Named the head it is on.
         let now = p.head();
-        let head = crate::commands::run_track_tool_at(
+        let head = crate::open_project::run_track_tool_at(
             &p.state,
             "set_track_gain",
             json!({ "track": 1, "db": -9.0 }),
@@ -1505,7 +1505,7 @@ mod tests {
         let fake = Fake::new();
         let state = p.state.clone();
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            crate::commands::run_track_tool(
+            crate::open_project::run_track_tool(
                 &state,
                 "set_track_gain",
                 json!({ "track": 0, "db": -1.0 }),
@@ -1655,7 +1655,7 @@ mod tests {
             (head, path.clone(), std::fs::read(path).unwrap())
         };
         for (a, b) in [(0.1, 0.2), (3.2, 3.3)] {
-            crate::commands::run_track_tool(
+            crate::open_project::run_track_tool(
                 &p.state,
                 "silence_region",
                 json!({ "track": 0, "start_sec": a, "end_sec": b }),

@@ -301,11 +301,17 @@ Each stage is one PR that leaves `main` working.
   against a read-only store is found here; one that writes a cache the store refuses is served
   with the cache path outside the store or left out, and the stage says which. Acceptance 1 (the
   list half).
-- **Stage 2, the lock and edit mode (built).** Two deviations, both on the conservative side:
-  the holder's name is in `.audiograph/open.holder`, not in the lock file, because a Windows
-  `LockFileEx` lock stops the refused process reading the file it covers; and `transcribe` (it
+- **Stage 2, the lock and edit mode (built).** Three deviations. The lock file is not
+  `.audiograph/open.lock`: it is `<volume>-<index>.lock`, named by the folder's `FolderId`, in the
+  user's `edytlab/locks/` folder under the per-user local data folder (`dirs::data_local_dir`),
+  because a file held open inside the project stops Windows renaming, moving or copying the
+  folder while it is open (CI's Windows leg failed every folder-rename test). The cost, accepted
+  by the owner on 2026-12-18: the lock excludes only processes of the same user on the same
+  machine, not a window on another machine or account opening the folder over a share. The
+  holder's name is in a `.holder` note beside it, not in the lock file, because a Windows
+  `LockFileEx` lock stops the refused process reading the file it covers. And `transcribe` (it
   may fetch a model) is not in `edit`. The ADR's `--export-dir` and write resolver exist and are
-  tested, and no served tool uses them yet. `.audiograph/open.lock` in `session::live`, taken by
+  tested, and no served tool uses them yet. The lock in `session::live`, taken by
   `open_shared` and `open_private`, `Error::OpenElsewhere`, the window's message. `--mode edit`,
   the pinned tier lists, the write resolver, tests: the second process is refused in both
   orders; a `read` server and the window coexist; an `edit` call appends a node a reopened store

@@ -83,7 +83,8 @@ pub enum Error {
     )]
     AlreadyOpen { path: std::path::PathBuf },
 
-    /// Another process holds the project folder's `.audiograph/open.lock`: the
+    /// Another process holds the project folder's cross-process lock (kept in
+    /// the user's `edytlab/locks/` folder, named by the folder's identity): the
     /// window has the project open, or an `edytlab-mcp` server does, and two
     /// processes writing one folder would overwrite each other's head. The
     /// holder is named from the note it wrote beside the lock.

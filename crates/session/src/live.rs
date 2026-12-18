@@ -72,15 +72,24 @@
 //!
 //! The registry sees one process. The first write open ([`Store::open_shared`]
 //! or [`Store::open_private`]) of a folder in a process also takes an
-//! exclusive advisory lock on `.audiograph/open.lock` (`File::try_lock`:
-//! `flock` on unix, `LockFileEx` on Windows) and keeps it with the folder's
-//! shared record, so it is held as long as any store on the folder lives and
-//! the operating system drops it when the process dies. Another process that
-//! asks for a write open is refused with [`Error::OpenElsewhere`], naming the
-//! holder from `.audiograph/open.holder` (a note the holder writes after it
-//! has the lock; separate from the lock file because a Windows lock stops the
-//! refused process reading the file it covers). A file system that cannot
-//! lock is refused with [`Error::CannotLock`]. [`Store::open_read_only`]
+//! exclusive advisory lock (`File::try_lock`: `flock` on unix, `LockFileEx`
+//! on Windows) and keeps it with the folder's shared record, so it is held as
+//! long as any store on the folder lives and the operating system drops it
+//! when the process dies. The lock file is not in the project: it is
+//! `<volume>-<index>.lock`, named by the folder's [`FolderId`], in the user's
+//! own `edytlab/locks/` folder (under [`dirs::data_local_dir`]). A file held
+//! open inside the project would stop Windows renaming, moving or copying the
+//! folder while it is open, and naming it by identity rather than path finds
+//! the same lock through any spelling. The cost is that the lock protects
+//! only against processes of the same user on the same machine: a window on
+//! another machine or account opening the folder over a share is not
+//! excluded (the owner's decision, 2026-12-18). Another process that asks
+//! for a write open is refused with [`Error::OpenElsewhere`], naming the
+//! holder from `<volume>-<index>.holder` beside the lock (a note the holder
+//! writes after it has the lock; separate from the lock file because a
+//! Windows lock stops the refused process reading the file it covers). A
+//! lock that cannot be taken (no per-user folder, or a file system without
+//! locks) is refused with [`Error::CannotLock`]. [`Store::open_read_only`]
 //! takes no lock, and neither does the raw `Store::open`. A window from
 //! before this lock does not take it, so the guarantee holds against windows
 //! that have it (ADR 0010, section 2).
@@ -271,7 +280,7 @@ pub(crate) struct Folder {
     pub(crate) in_flight: AtomicUsize,
     /// The paths the stores on this folder write through right now.
     pub(crate) spellings: Arc<Spellings>,
-    /// The cross-process lock on `.audiograph/open.lock`, taken by the first
+    /// The cross-process lock (see "One writer across processes"), taken by the first
     /// write open on the folder in this process and held for as long as any
     /// store lives (see "One writer across processes").
     lock: Mutex<Option<ProcessLock>>,
@@ -290,7 +299,7 @@ impl Folder {
     fn lock_for_writing(&self, dir: &Path, locker: Locker, policy: Locking) -> Result<()> {
         let mut held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         if held.is_none() {
-            match locker(dir) {
+            match locker(dir, self.id) {
                 Ok(lock) => *held = Some(lock),
                 Err(Error::CannotLock { path, reason }) if policy == Locking::Lenient => {
                     tracing::warn!(
@@ -321,32 +330,66 @@ pub(crate) enum Locking {
 
 /// How a registry takes a folder's lock. A function pointer so a test can
 /// make a folder unlockable (see `Registry::with_locker`).
-pub(crate) type Locker = fn(&Path) -> Result<ProcessLock>;
+pub(crate) type Locker = fn(&Path, FolderId) -> Result<ProcessLock>;
 
-/// The name of the lock file under `.audiograph/`.
-const LOCK_FILE: &str = "open.lock";
-/// Who holds the lock, for the refusal's message only. A separate file: on
-/// Windows `LockFileEx` is mandatory, so the lock file itself cannot be read
-/// by the process that was refused.
-const HOLDER_FILE: &str = "open.holder";
+/// The user's folder of locks, under the per-user local data folder: the same
+/// for the window and `edytlab-mcp` run by the same user, whatever their
+/// environment's temporary folder is.
+fn lock_dir() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("edytlab").join("locks"))
+}
 
-/// An exclusive advisory lock on a project folder's `.audiograph/open.lock`.
-/// The operating system drops it when the process dies, so there is no stale
-/// lock to clear.
+/// An exclusive advisory lock on a project folder, held in a file outside it
+/// (see "One writer across processes"). The operating system drops it when
+/// the process dies, so there is no stale lock to clear. The file is never
+/// removed: removing a lock file another process has open would let a third
+/// lock a new one beside it.
 pub(crate) struct ProcessLock {
     file: fs::File,
 }
 
 impl ProcessLock {
-    pub(crate) fn take(dir: &Path) -> Result<Self> {
-        let store_dir = dir.join(crate::store::STORE_DIR);
-        fs::create_dir_all(&store_dir)?;
+    /// The lock for the folder `id` in the user's folder of locks.
+    pub(crate) fn take(dir: &Path, id: FolderId) -> Result<Self> {
+        let Some(locks) = lock_dir() else {
+            return Err(Error::CannotLock {
+                path: dir.to_path_buf(),
+                reason: "there is no per-user data folder to keep the lock in".into(),
+            });
+        };
+        Self::take_at(
+            dir,
+            &locks,
+            &format!("{:016x}-{:032x}", id.volume, id.index),
+        )
+    }
+
+    /// The lock for a registry with an identity double: in the project's own
+    /// `.audiograph/`, since a double gives unrelated test folders one
+    /// [`FolderId`] (`Music` and `music`), and two tests sharing a lock in
+    /// the user's folder would refuse each other.
+    #[cfg(any(test, feature = "raw-open"))]
+    fn take_in_folder(dir: &Path, _id: FolderId) -> Result<Self> {
+        Self::take_at(dir, &dir.join(crate::store::STORE_DIR), "open")
+    }
+
+    /// Lock `<stem>.lock` in `locks`; the holder's note is `<stem>.holder`.
+    fn take_at(dir: &Path, locks: &Path, stem: &str) -> Result<Self> {
+        let cannot = |e: std::io::Error| Error::CannotLock {
+            path: dir.to_path_buf(),
+            reason: e.to_string(),
+        };
+        fs::create_dir_all(locks).map_err(cannot)?;
         let file = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(store_dir.join(LOCK_FILE))?;
-        let holder_path = store_dir.join(HOLDER_FILE);
+            .open(locks.join(format!("{stem}.lock")))
+            .map_err(cannot)?;
+        // Who holds the lock, for the refusal's message only. A separate file:
+        // on Windows `LockFileEx` is mandatory, so the lock file itself cannot
+        // be read by the process that was refused.
+        let holder_path = locks.join(format!("{stem}.holder"));
         match file.try_lock() {
             Ok(()) => {
                 // Best effort: the text is only for the next process's message.
@@ -373,8 +416,7 @@ impl Drop for ProcessLock {
     fn drop(&mut self) {
         // The note stays: it is rewritten by the next holder after it has the
         // lock, and read only when a lock attempt fails, so a leftover one is
-        // never shown for a holder that is gone. (Removing it would change a
-        // project folder that a plain close should leave as it was.)
+        // never shown for a holder that is gone.
         let _ = self.file.unlock();
     }
 }
@@ -666,9 +708,15 @@ impl Registry {
     /// nothing with the process's own registry, so a second registry is a
     /// second writer on a folder: it exists only in a test build or with the
     /// `raw-open` feature, like the raw open.
+    /// Its cross-process lock is kept in the project's own `.audiograph/`
+    /// rather than the user's folder of locks, since a double can give
+    /// unrelated folders one identity.
     #[cfg(any(test, feature = "raw-open"))]
     pub fn with_identity(identify: Identify) -> Self {
-        Self::new(identify)
+        Self {
+            locker: ProcessLock::take_in_folder,
+            ..Self::new(identify)
+        }
     }
 
     /// The process's registry, with the real [`identify`]. What
@@ -1009,7 +1057,41 @@ mod tests {
         second.open_shared(tmp.path()).unwrap();
     }
 
-    fn unlockable(dir: &Path) -> Result<ProcessLock> {
+    /// The lock the window and `edytlab-mcp` take is in the user's folder of
+    /// locks, named by the folder's identity: a second holder is refused, and
+    /// nothing is held open inside the project, so the folder can be renamed
+    /// while it is open (Windows refuses to rename a folder with a file open
+    /// in it).
+    #[test]
+    fn the_lock_is_kept_outside_the_project_and_still_refuses_a_second_holder() {
+        let tmp = tempdir().unwrap();
+        let project = tmp.path().join("p");
+        let first = Registry::with_locker(identify, ProcessLock::take);
+        let second = Registry::with_locker(identify, ProcessLock::take);
+        let held = first.open_shared(&project).unwrap();
+        match second.open_shared(&project) {
+            Err(Error::OpenElsewhere { holder, .. }) => assert!(
+                holder.contains(&format!("pid {}", std::process::id())),
+                "{holder}"
+            ),
+            other => panic!("expected OpenElsewhere, got {:?}", other.map(|_| ())),
+        }
+        let store_dir = project.join(crate::store::STORE_DIR);
+        assert!(!store_dir.join("open.lock").exists());
+        assert!(!store_dir.join("open.holder").exists());
+
+        // Renamed while held: the lock follows the folder, not the path.
+        let moved = tmp.path().join("q");
+        fs::rename(&project, &moved).expect("nothing in the project is held open");
+        assert!(matches!(
+            second.open_shared(&moved),
+            Err(Error::OpenElsewhere { .. })
+        ));
+        drop(held);
+        second.open_shared(&moved).expect("the first holder let go");
+    }
+
+    fn unlockable(dir: &Path, _id: FolderId) -> Result<ProcessLock> {
         Err(Error::CannotLock {
             path: dir.to_path_buf(),
             reason: "no locks on this file system".into(),
