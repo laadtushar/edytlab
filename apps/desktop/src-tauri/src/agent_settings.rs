@@ -2379,7 +2379,7 @@ mod tests {
         // Through the registry, as the real opens are: `set_open_project`
         // takes nothing else (#566).
         let store = Store::open_shared(dir).expect("store");
-        state.set_open_project(store, dir.to_path_buf());
+        crate::open_project::set_open_project(&state, store, dir.to_path_buf());
         state
     }
 
