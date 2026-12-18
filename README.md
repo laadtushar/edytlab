@@ -104,7 +104,7 @@ claude mcp add edytlab-read -- edytlab-mcp --project ~/Music/my-project --mode r
 
 The same command, arguments and `--mode` go in the `mcpServers` entry of Claude Desktop's `claude_desktop_config.json` or Cursor's `mcp.json`. Your host's own approval prompt still applies on top of the mode. The server also offers the project's tracks, buses, markers and history as resources, and the skills in `~/.edytlab/skills/` as prompts (they appear as slash commands in Claude Code once the app has run).
 
-**Getting the binary.** It ships with the app and as a standalone release asset from the release after v0.9.5; the install path for each platform is coming with the packaging change. To build it from source:
+**Getting the binary.** It ships with the app and as a standalone release asset from the release after v0.9.5; the installers put it next to the app: `/Applications/edytlab.app/Contents/MacOS/edytlab-mcp` on macOS, `/usr/bin/edytlab-mcp` from the Linux `.deb`, and beside `edytlab-desktop.exe` on Windows (`%LOCALAPPDATA%\edytlab\` for the setup `.exe`, `C:\Program Files\edytlab\` for the `.msi`). The AppImage keeps it inside the image, so on Linux use the `.deb` or the `edytlab-mcp-<version>-<platform>` archive attached to each release. Give `claude mcp add` the full path if it is not on your `PATH`. To build it from source:
 
 ```bash
 cargo run -p mcp-server --bin edytlab-mcp -- --project <dir> --mode read
