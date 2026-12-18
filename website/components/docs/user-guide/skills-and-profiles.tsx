@@ -44,6 +44,41 @@ export function SkillsAndProfiles() {
         To stop a bundled skill&apos;s updates, edit or delete it.
       </p>
 
+      <h3>Mastering recipes</h3>
+      <p>
+        Three bundled skills master a finished mix for a kind of release. Each
+        measures first, applies its moves, puts one limiter last, and measures
+        again until the loudness is within a LU or less of its target and the
+        true peak is under the ceiling, then reports the numbers.
+      </p>
+      <ul>
+        <li>
+          <strong>live-master</strong> (live recordings, concerts, gigs) — keeps
+          the room and the crowd: a high-pass at 40 Hz, an optional low-mid cut,
+          1.5:1 compression, and one level for the whole set, so every song
+          keeps the level it had in the room. Targets −14 LUFS for streaming or
+          −23 LUFS for broadcast, true peak −1 dBTP.
+        </li>
+        <li>
+          <strong>genre-master</strong> (hip-hop, EDM, rock, metal, jazz,
+          classical and similar) — a small EQ move and a gentle compressor
+          chosen for the style: dense, band or wide. Classical gets neither,
+          and a wide-range master keeps its peaks instead of being pushed to
+          the target. Default −14 LUFS and −1 dBTP.
+        </li>
+        <li>
+          <strong>lofi-master</strong> (lo-fi, tape warmth, vintage sound) — tape-like
+          saturation, a flat compressor, a 100 Hz high-pass and 6 kHz low-pass,
+          a narrower stereo image and, if you ask, pink-noise hiss under the
+          music, at the same −14 LUFS and −1 dBTP as any other master.
+        </li>
+      </ul>
+      <p>
+        They apply when your message matches (for example <code>master this
+        live album</code>), or you can name one. Like any bundled skill you can
+        edit them in Settings → Skills.
+      </p>
+
       <h2 id="agent-profiles">Agent Profiles</h2>
       <p>
         Profiles set the agent&apos;s model, tool set and behaviour per workflow,
@@ -68,6 +103,15 @@ export function SkillsAndProfiles() {
         <li>
           Drag a selection on the waveform, then press <code>L</code> to loop
           just that region.
+        </li>
+        <li>
+          <strong>Dialogs hold the keyboard.</strong> The template picker, the
+          shortcuts overlay (<code>?</code>), the command palette and the
+          punch and scheduled recording cards are dialogs: Tab and Shift+Tab
+          stay inside the open one, what is behind it cannot be reached, and
+          focus returns to where it was when it closes. <strong>Esc</strong>{" "}
+          closes only the top dialog, and the playback and editing shortcuts
+          wait until none is open. The template picker has a Cancel button too.
         </li>
       </ul>
     </>

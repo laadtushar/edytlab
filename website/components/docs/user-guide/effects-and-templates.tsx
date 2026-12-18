@@ -50,6 +50,45 @@ export function EffectsAndTemplates() {
         bypass the effect and the notice goes.
       </p>
 
+      <h3>Fixing and reshaping audio</h3>
+      <p>
+        These are edits, not chain effects: each bakes its result into a new
+        version of the track, and one undo takes it back.
+      </p>
+      <ul>
+        <li>
+          <strong>Graphic EQ</strong> — <code>apply a graphic EQ to the guitar,
+          lifting 4 kHz by 3 dB</code> sets ten gains, one for each octave from
+          31.5 Hz to 16 kHz, in place of the freely placed bands.
+        </li>
+        <li>
+          <strong>Crossfade</strong> — position two clips so they overlap, then{" "}
+          <code>crossfade the two clips</code>. It writes the fade into both
+          clips&apos; volume curves (equal-power by default, equal-gain for
+          correlated material), which you can edit
+          afterwards; it moves no clip and renders nothing.
+        </li>
+        <li>
+          <strong>Declip</strong> — <code>declip the vocal</code> rebuilds the
+          flattened tops of clipped peaks by interpolation and reports how many
+          it found and repaired. A clip it cannot repair cleanly is left alone,
+          and audio with no clipping is kept exactly as it was.
+        </li>
+        <li>
+          <strong>Repair a span</strong> — <code>repair the click at 12.40
+          seconds</code> fills a damaged span of up to 100 ms (a click, a pop)
+          from the audio on each side. It keeps the track&apos;s length.
+        </li>
+        <li>
+          <strong>Stretch in time</strong> — <code>stretch the intro to twice
+          its length</code> keeps the pitch. Give an end factor as well (
+          <code>slow down from normal speed to half speed over the last
+          bar</code>) and the stretch changes smoothly along the audio, for a
+          tape stop or a closing slow-down. Paulstretch turns audio into a
+          smooth ambient pad, 1 to 50 times longer, with no attacks left.
+        </li>
+      </ul>
+
       <h2 id="session-templates">Session Templates</h2>
       <p>
         With no audio loaded, <strong>Start from template</strong> offers:

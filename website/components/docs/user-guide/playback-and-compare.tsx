@@ -55,6 +55,15 @@ export function PlaybackAndCompare() {
           stretch), and the agent can export them as Audacity label text, or
           import some.
         </li>
+        <li>
+          <strong>Edit by marker</strong> — the agent can edit the audio under
+          markers and regions, by name:{" "}
+          <code>cut every region called &ldquo;ums&rdquo;</code>. It can cut
+          and close the gap, delete and leave a gap, silence, split the clips
+          at the edges, or join them; a point marker needs a width, except to
+          split. All the markers are one undo step, and if any of them cannot
+          be edited nothing changes.
+        </li>
       </ul>
 
       <h2 id="a-b-compare">A/B Compare</h2>
