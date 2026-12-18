@@ -24,6 +24,7 @@ path = "src/main.rs"
 [dependencies]
 audio-engine = { path = "../audio-engine" }
 session = { path = "../session" }
+skills = { path = "../skills" }
 tools = { path = "../tools" }
 # Pinned exactly: 3.x broke from 2.x, so each bump is read against the
 # changelog (ADR 0010, "The SDK"). No default features: no macros, no chrono.

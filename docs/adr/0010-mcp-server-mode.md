@@ -335,9 +335,20 @@ Each stage is one PR that leaves `main` working.
   Conservative choices: the older-windows note on stderr is printed in `full` as well as `edit`
   (both hold the lock); a cancel that arrives before the tool calls `progress::begin` is cleared
   by it, as `begin` documents.
-- **Stage 4, resources and prompts.** The four resources and the skill prompts above, each with
-  a stdio test that lists and reads them, and a test that the prompts equal the files in the
-  skills folder.
+- **Stage 4, resources and prompts (built).** The four resources and the skill prompts above, each
+  with a stdio test that lists and reads them, and a test that the prompts equal the files in the
+  skills folder (`tests/resources_prompts.rs`). Served in every mode; the handler advertises the
+  `resources` and `prompts` capabilities. A resource is the whole list (`session_lines` lines,
+  read through `tools::head_state`, a new public wrapper of the tools' own head loader), not a
+  page; the history is one line per node, oldest first, with the whole hex id (what `fork_node`
+  and `revert_to` take), its parent and `(head)` on the head. An unknown URI is a protocol error
+  (resource not found); a project with no node reads as empty lists. Prompts are loaded from the
+  folder at each request (so an edit shows without a restart), one per skill whose `enabled` is
+  not false, the skill's text as one user message and its description as the prompt's; they take
+  no arguments. A prompt name no enabled skill has is an invalid-params error. The folder is
+  `<home>/.edytlab/skills` with `std::env::home_dir`, the window's own resolution (`HOME`,
+  `USERPROFILE`); the tests set both, and there is no flag. `edytlab-mcp` gains the `skills`
+  crate as a dependency (no new crate in the tree; `dependency_tree.rs` still holds).
 - **Stage 5, documentation and packaging** (acceptance 4): README, `docs/architecture.md`, the
   developer guide on the site, the privacy page (no new outbound request; a new local entry
   point), `docs/agents/mcp-server.md` and its row in `CLAUDE.md`, and how the binary reaches the
@@ -374,8 +385,8 @@ Each stage is one PR that leaves `main` working.
 5. ~~**Older windows.**~~ Decided 2026-12-18: acceptable, and the server says so once on stderr
    when it starts in `edit` mode: the lock only protects against windows from v0.9.6 or later.
 6. ~~**Distribution.**~~ Decided 2026-11-16: both, bundled and a standalone asset (stage 5).
-7. **Skills as prompts.** Serve only the bundled skills, or the user's own skills too (the folder
-   is shared)?
+7. ~~**Skills as prompts.**~~ Decided 2026-12-18: both, the bundled skills and the user's own,
+   from the shared folder.
 8. ~~**Live editing.**~~ Decided 2026-11-16: yes, as the planned target after ADR 0006, in its
    own record (section 2).
 9. ~~**The SDK.**~~ Decided 2026-11-16: `rmcp`, an exact 3.x pin at least two weeks old.
