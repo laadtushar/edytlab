@@ -1,6 +1,7 @@
 //! The project the window has open: opening it, switching to another, and
 //! letting go of one whose folder was replaced, reading its head's state, and
-//! changing it: edits, head moves and Save As (ADR 0006, stages 1 to 3 of 4).
+//! changing it: edits, head moves and Save As, and rendering it: the window's
+//! mix, the A/B compare and an export (ADR 0006, all four stages).
 //!
 //! The open path is one sequence. [`open_project_with`] is what the
 //! `open_project` command and the Save As reopen run, and
@@ -71,6 +72,23 @@
 //! which a running tool can hold for its whole length, so a command calls them
 //! on the blocking pool.
 //!
+//! **Renders** (stage 4): [`render_preview`], [`prepare_compare`],
+//! [`end_compare`] and [`render_range`]. A render is `tools::render::node`
+//! (ADR 0003), which takes **the store's lock, lets it go, then takes the
+//! engine's** and lets that go (it never holds the store across a mix), so a
+//! render holds neither across the other and no dispatcher. The window's mix
+//! (`AppState::window_mix`) and the compare's holds (`AppState::compare`) are
+//! leaves: each is taken **alone**, after the renders have let the store and
+//! the engine go (`render_preview` replaces the mix's hold, `prepare_compare`
+//! begins the compare before its renders and opens it after them), and a hold
+//! that is replaced or ended is dropped after its lock is let go, because
+//! dropping one evicts files. Nothing takes the store, the engine, a slot or
+//! the dispatcher while holding either. The window mix is also let go, alone,
+//! by [`set_open_project`] and `release_replaced_project`. Every render waits
+//! for the store's or the engine's lock, which a running tool can hold for its
+//! whole length, and [`end_compare`] evicts files, so a command calls them on
+//! the blocking pool.
+//!
 //! **The type gate** (#566): [`set_open_project`] takes a [`LiveStore`], whose
 //! field is private to `session::live`, so only a store the registry made can
 //! become the open project (the `compile_fail` doctest on `LiveStore`, in
@@ -82,8 +100,8 @@ use std::sync::{Arc, Mutex};
 use session::{LiveStore, NodeId, SessionNode, Store};
 
 use crate::commands::{
-    edytlab_home, lock_std, sweep_orphaned_audio, sweep_orphaned_audio_listed, BatchLoadFailure,
-    BatchLoadResult, CmdResult, CommandError, ProjectInfo,
+    edytlab_home, lock_std, render_warnings, sweep_orphaned_audio, sweep_orphaned_audio_listed,
+    BatchLoadFailure, BatchLoadResult, CmdResult, CommandError, ProjectInfo,
 };
 use crate::state::AppState;
 
@@ -829,6 +847,245 @@ pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchL
     })
 }
 
+// ---------------------------------------------------------------------------
+// Renders (stage 4). Each goes through `tools::render::node`, which takes the
+// store's lock and the engine's in separate scopes of its own; the window's mix
+// and the compare's holds are taken alone.
+// ---------------------------------------------------------------------------
+
+/// A render's failure as the window shows it: the text each command showed
+/// before the render moved into `tools::render`.
+pub(crate) fn render_error(e: tools::render::Error) -> String {
+    use tools::render::Error;
+    match e {
+        Error::Node(e) => CommandError::Session(e).to_string(),
+        Error::Render(e) => CommandError::Engine(e).to_string(),
+        Error::Cache { source, .. } => CommandError::Io(source).to_string(),
+        // The text is already the one the window shows: a poisoned lock, a
+        // refused destination (#653), audio that could not be rebuilt.
+        other => other.to_string(),
+    }
+}
+
+/// `path` as the string the window feeds to `convertFileSrc`.
+fn utf8_path(path: &Path, what: &str) -> Result<String, CommandError> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| CommandError::InvalidPath(format!("{what}'s path is not valid UTF-8")))
+}
+
+/// The window's render of `node`: its whole mix, in the project's preview
+/// cache, rendered into it first if it is not there. Answers the path the
+/// transport plays.
+///
+/// The entry it returns is the one the window plays, so it is held out of the
+/// cache's eviction, and outside its cap, until the window's next
+/// `render_preview` replaces it or the project changes (#607). The timeline
+/// reads the file again whenever it mounts (a switch to the Graph or
+/// Transcript tab and back), and a render made meanwhile (the agent's, an
+/// audition, a graph preview) must not have evicted it. The hold is taken
+/// before the entry is looked up, and kept only once the render has worked:
+/// a render that fails changes nothing the window shows, so the mix before
+/// it stays held. The agent's tools render into the same cache without
+/// holding anything and never touch this slot (`AppState::window_mix`).
+pub(crate) fn render_preview(state: &AppState, node: &str) -> CmdResult<String> {
+    let store_handle = open_store(state)?;
+    let node_id =
+        NodeId::from_hex(node).map_err(|_| CommandError::InvalidNodeId(node.to_owned()))?;
+
+    // Cached under `<project>/.audiograph/previews/`, keyed by node id.
+    // The id is a hash of the session state, so undo and redo land back
+    // on renders that already exist instead of paying for the mix again
+    // — which is the difference between an editor that feels live and
+    // one that goes quiet after every edit. The hold is taken before the
+    // entry is looked up (`tools::render::node`).
+    let rendered = tools::render::node(
+        &*store_handle,
+        &*state.engine,
+        tools::render::Request {
+            node: node_id,
+            span: tools::render::Span::Whole,
+            target: tools::render::Target::Cache {
+                hold: true,
+                verify: false,
+            },
+        },
+    )
+    .map_err(render_error)?;
+    let path = utf8_path(&rendered.path, "the preview")?;
+    // Replaces the hold on the mix played before, taken above first so
+    // a render of the same node never leaves it unheld. The slot is
+    // locked alone, and the old hold is dropped (which evicts) after.
+    debug_assert!(rendered.hold.is_some());
+    if let Some(hold) = rendered.hold {
+        let previous = lock_std(&state.window_mix, "window_mix")?.replace(hold);
+        drop(previous);
+    }
+    Ok(path)
+}
+
+/// Pre-render both A and B nodes so the window's A/B toggle is gapless, and
+/// answer `{ "a_path", "b_path", "a_warnings", "b_warnings", "compare_id" }`.
+///
+/// Each side is the project's preview cache entry for its node, rendered
+/// only if it is not there already (#575); both are held out of the cache's
+/// eviction, from before they are looked up until [`end_compare`] (or the
+/// next compare) lets them go. The compare keeps its own holds
+/// (`AppState::compare`, a leaf taken alone), so the renders ask for none.
+/// Starting a compare ends the one before: the window has one bar.
+pub(crate) fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<serde_json::Value> {
+    let store_handle = open_store(state)?;
+
+    let a_id = NodeId::from_hex(a).map_err(|_| CommandError::InvalidNodeId(a.to_owned()))?;
+    let b_id = NodeId::from_hex(b).map_err(|_| CommandError::InvalidNodeId(b.to_owned()))?;
+
+    // Both nodes are read before anything is held or begun, so a node
+    // that is not there leaves the open compare as it was.
+    let project_dir = {
+        let store = lock_std(&store_handle, "store")?;
+        store.get(a_id).map_err(CommandError::from)?;
+        store.get(b_id).map_err(CommandError::from)?;
+        store.project_dir().to_path_buf()
+    };
+
+    // Held before either is looked up, so that rendering B, or anything
+    // else rendering meanwhile, cannot evict A from under the bar; and
+    // before the compare open until now is ended, since letting that go
+    // evicts down to the cap, and the two may share a side (the head).
+    let cache = tools::PreviewCache::new(&project_dir);
+    let sides = vec![cache.hold(a_id), cache.hold(b_id)];
+    // Ends whatever compare was open, even if this one then fails to
+    // render: the bar has moved on from it.
+    let compare_id = lock_std(&state.compare, "compare")?.begin();
+    let side = |node| {
+        tools::render::node(
+            &*store_handle,
+            &*state.engine,
+            tools::render::Request {
+                node,
+                span: tools::render::Span::Whole,
+                target: tools::render::Target::Cache {
+                    hold: false,
+                    verify: false,
+                },
+            },
+        )
+        .map_err(render_error)
+    };
+    let a_side = side(a_id)?;
+    let b_side = side(b_id)?;
+    let a_path = utf8_path(&a_side.path, "the A side")?;
+    let b_path = utf8_path(&b_side.path, "the B side")?;
+    let a_warnings = render_warnings(&a_side.left_out);
+    let b_warnings = render_warnings(&b_side.left_out);
+
+    lock_std(&state.compare, "compare")?.open(compare_id, sides);
+
+    Ok(serde_json::json!({
+        "a_path": a_path,
+        "b_path": b_path,
+        "a_warnings": a_warnings,
+        "b_warnings": b_warnings,
+        "compare_id": compare_id,
+    }))
+}
+
+/// The A/B bar for compare `compare_id` has closed: its two renders are
+/// ordinary preview-cache entries again (#575), and the cache is evicted
+/// back under its cap now. Ending a compare that is not the open one, because
+/// a newer one has started since, changes nothing.
+///
+/// Letting a pair go evicts files, so a command calls this on the blocking
+/// pool. It takes the compare's lock alone.
+pub(crate) fn end_compare(state: &AppState, compare_id: u64) -> CmdResult<()> {
+    lock_std(&state.compare, "compare")?.end(compare_id);
+    Ok(())
+}
+
+/// Seconds → the frame range `render_to_wav` takes.
+///
+/// The conversion lives here rather than inline in the render so a test can
+/// call the same code the export runs. The `as u64` cast saturates: a
+/// negative second becomes frame 0 rather than wrapping to an enormous
+/// positive, which matters because nothing on the path from the timeline down
+/// validates the range.
+fn selection_frames(start_sec: f64, end_sec: f64, sample_rate: u32) -> audio_engine::TimeRange {
+    audio_engine::TimeRange {
+        start_frame: (start_sec * sample_rate as f64) as u64,
+        end_frame: (end_sec * sample_rate as f64) as u64,
+    }
+}
+
+/// Export a user-defined selection (`start_sec` … `end_sec`) of the node
+/// `node_id` to `out_path` as a 16-bit PCM WAV. Frame conversion is done here
+/// (seconds × sample_rate) so the window never has to know the session's
+/// sample rate.
+///
+/// The answer carries `warnings`: the stored effects the file was written
+/// without, the same list `get_render_warnings` gives for the node.
+pub(crate) fn render_range(
+    state: &AppState,
+    node_id: String,
+    start_sec: f64,
+    end_sec: f64,
+    out_path: String,
+) -> CmdResult<serde_json::Value> {
+    let id = NodeId::from_hex(&node_id)
+        .map_err(|_| CommandError::InvalidNodeId(node_id.clone()).to_string())?;
+    let out = PathBuf::from(&out_path);
+
+    let store_handle = state
+        .store_handle()
+        .ok_or_else(|| CommandError::NoSession.to_string())?;
+
+    // Read first for the session's rate, which turns the seconds into
+    // frames.
+    let session_node = {
+        let store = lock_std(&store_handle, "store").map_err(|e| e.to_string())?;
+        store
+            .get(id)
+            .map_err(|e| CommandError::Session(e).to_string())?
+    };
+
+    let sample_rate = session_node.state.sample_rate;
+    let range = selection_frames(start_sec, end_sec, sample_rate);
+
+    // The save dialog will offer the recording the session plays from, and
+    // writing a render onto it truncates it before it is read (#653):
+    // `render::node` refuses it, and the window shows the message as the
+    // export's error.
+    let rendered = tools::render::node(
+        &*store_handle,
+        &*state.engine,
+        tools::render::Request {
+            node: id,
+            span: tools::render::Span::Frames(range),
+            target: tools::render::Target::File {
+                path: &out,
+                destination: &out,
+            },
+        },
+    )
+    .map_err(render_error)?;
+    debug_assert!(rendered.audio.is_some());
+    let report = rendered.audio.unwrap_or_default();
+
+    Ok(serde_json::json!({
+        "path": out_path,
+        "frames_written": report.frames,
+        "sample_rate": report.sample_rate,
+        "channels": report.channels,
+        "peak_dbfs": report.peak_dbfs,
+        "summary": format!(
+            "Exported selection ({:.2}s–{:.2}s) → {}",
+            start_sec, end_sec, out_path
+        ),
+        // What the file was written without (#532): `get_render_warnings`'
+        // list for this node, `[]` when nothing was left out.
+        "warnings": render_warnings(&rendered.left_out),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     //! The open path without Tauri `State`: an `AppState` and a folder.
@@ -1386,5 +1643,391 @@ mod tests {
             open(&state, Path::new("relative/dir")),
             Err(CommandError::InvalidPath(_))
         ));
+    }
+
+    // -----------------------------------------------------------------------
+    // Renders (stage 4)
+    // -----------------------------------------------------------------------
+
+    /// The `selection_frames` conversion `render_range` runs.
+    mod selection_frames_tests {
+        use super::super::selection_frames;
+
+        #[test]
+        fn converts_seconds_at_the_session_rate() {
+            let r = selection_frames(1.0, 2.5, 44_100);
+            assert_eq!(r.start_frame, 44_100);
+            assert_eq!(r.end_frame, 110_250);
+        }
+
+        /// The rate comes from the session node, not a constant. Exporting
+        /// a 48 kHz session with 44.1 kHz frame maths would cut the
+        /// selection ~8% short.
+        #[test]
+        fn follows_the_sessions_own_sample_rate() {
+            let r = selection_frames(1.0, 2.0, 48_000);
+            assert_eq!(r.start_frame, 48_000);
+            assert_eq!(r.end_frame, 96_000);
+        }
+
+        /// Sub-frame positions truncate rather than round, so the exported
+        /// region never starts before what the user selected.
+        #[test]
+        fn truncates_toward_the_start_of_the_selection() {
+            let r = selection_frames(0.999_999, 1.000_001, 44_100);
+            assert_eq!(r.start_frame, 44_099);
+            assert_eq!(r.end_frame, 44_100);
+        }
+
+        /// Nothing between the timeline and here validates the range. A
+        /// negative second must saturate to frame 0 rather than wrap to a
+        /// huge positive, which would hand `render_to_wav` a start past the
+        /// end of the audio.
+        #[test]
+        fn a_negative_position_saturates_to_zero() {
+            let r = selection_frames(-3.0, 1.0, 44_100);
+            assert_eq!(r.start_frame, 0);
+            assert_eq!(r.end_frame, 44_100);
+        }
+    }
+
+    /// Each failure of `tools::render::node` reads as the command it came
+    /// through worded it before the render moved into that module.
+    #[test]
+    fn a_failed_render_reads_as_it_did_before_the_module() {
+        use tools::render::Error;
+        assert_eq!(
+            render_error(Error::Node(session::Error::NodeNotFound("abc".into()))),
+            "session error: node not found: abc"
+        );
+        assert_eq!(
+            render_error(Error::Render(audio_engine::Error::InvalidRange)),
+            "audio engine error: render range end is before start"
+        );
+        assert_eq!(
+            render_error(Error::Cache {
+                dir: "previews".into(),
+                source: std::io::Error::other("disk full"),
+            }),
+            "io error: disk full"
+        );
+        assert_eq!(render_error(Error::Refused("no".into())), "no");
+        assert_eq!(
+            render_error(Error::Poisoned("engine")),
+            CommandError::Poisoned("engine").to_string()
+        );
+    }
+
+    /// A one-second mono WAV that is not silence (a sawtooth), written by hand
+    /// so the test needs no audio dependency. A render of it at another gain
+    /// differs from it, so a write onto it shows.
+    fn write_wav(path: &Path) {
+        let frames = 8_000u32;
+        let data_len = frames * 2;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data_len).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        b.extend_from_slice(&1u16.to_le_bytes()); // mono
+        b.extend_from_slice(&8_000u32.to_le_bytes());
+        b.extend_from_slice(&16_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data_len.to_le_bytes());
+        for i in 0..frames {
+            b.extend_from_slice(&(((i % 100) as i16 - 50) * 200).to_le_bytes());
+        }
+        std::fs::write(path, b).unwrap();
+    }
+
+    /// A project that loaded `original` in place and took 6 dB off it, opened
+    /// the way the app opens one. Returns the folder, the state, the node
+    /// before the gain and the head.
+    fn project_playing(original: &Path) -> (tempfile::TempDir, Arc<AppState>, String, String) {
+        let dir = tempdir().unwrap();
+        {
+            let mut store = Store::open(dir.path()).unwrap();
+            let mut engine = audio_engine::Engine::new();
+            let mut clipboard = None;
+            let dispatcher = tools::ToolDispatcher::default_dispatcher();
+            for (tool, args) in [
+                ("load", serde_json::json!({ "path": original })),
+                ("gain", serde_json::json!({ "track": 0, "db": -6.0 })),
+            ] {
+                let mut ctx = tools::ToolContext {
+                    store: &mut store,
+                    engine: &mut engine,
+                    user_message: "",
+                    clipboard: &mut clipboard,
+                    allowed_tools: None,
+                };
+                match dispatcher.invoke(tool, args, &mut ctx).expect("invoke") {
+                    tools::ToolResult::Ok(_) => {}
+                    tools::ToolResult::Error(m) => panic!("{tool} failed: {m}"),
+                }
+            }
+        }
+        let state = Arc::new(AppState::new());
+        open(&state, dir.path()).unwrap();
+        let head = head_hex(&state).unwrap();
+        let before = node(&state, &head).unwrap().parent.unwrap().to_hex();
+        (dir, state, before, head)
+    }
+
+    fn a_wav(root: &Path) -> PathBuf {
+        let wav = root.join("take.wav");
+        write_wav(&wav);
+        wav
+    }
+
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+    /// "Export Selection" writes to a path the user picks in a save dialog,
+    /// and the dialog will happily offer the recording the session plays from
+    /// (#653).
+    #[test]
+    fn export_selection_will_not_write_over_the_recording_the_session_plays() {
+        let music = tempdir().unwrap();
+        let original = a_wav(music.path());
+        let before = std::fs::read(&original).unwrap();
+        let (_dir, state, _, head) = project_playing(&original);
+
+        let answer = render_range(
+            &state,
+            head,
+            0.0,
+            0.5,
+            original.to_string_lossy().into_owned(),
+        );
+
+        let now = std::fs::read(&original).unwrap();
+        assert!(
+            now == before,
+            "the recording was written over (it was {} bytes, it is {} now)",
+            before.len(),
+            now.len()
+        );
+        let message = answer.expect_err("a refused export is an error the window shows");
+        assert!(
+            message.contains("take.wav") && message.contains("another"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn export_selection_still_writes_a_new_file_and_over_an_earlier_export() {
+        let music = tempdir().unwrap();
+        let original = a_wav(music.path());
+        let before = std::fs::read(&original).unwrap();
+        let (_dir, state, _, head) = project_playing(&original);
+        let out = music.path().join("selection.wav");
+
+        for _ in 0..2 {
+            let answer = render_range(
+                &state,
+                head.clone(),
+                0.0,
+                0.5,
+                out.to_string_lossy().into_owned(),
+            )
+            .expect("an export to a path nobody reads");
+            assert!(answer["frames_written"].as_u64().unwrap() > 0, "{answer}");
+            assert_eq!(answer["warnings"], serde_json::json!([]));
+        }
+        assert_eq!(std::fs::read(&original).unwrap(), before);
+    }
+
+    #[test]
+    fn the_renders_refuse_with_no_project_and_a_bad_or_missing_node() {
+        let state = AppState::new();
+        let bad = "not-hex";
+        let none = "00".repeat(32);
+        let no_session = CommandError::NoSession.to_string();
+        assert_eq!(render_preview(&state, &none).unwrap_err(), no_session);
+        assert_eq!(
+            prepare_compare(&state, &none, &none).unwrap_err(),
+            no_session
+        );
+        assert_eq!(
+            render_range(&state, none.clone(), 0.0, 1.0, "x.wav".into()).unwrap_err(),
+            no_session
+        );
+
+        let music = tempdir().unwrap();
+        let (_dir, state, _, head) = project_playing(&a_wav(music.path()));
+        assert_eq!(
+            render_preview(&state, bad).unwrap_err(),
+            CommandError::InvalidNodeId(bad.into()).to_string()
+        );
+        assert!(render_preview(&state, &none).is_err());
+        // A node that is not there leaves the open compare as it was.
+        assert!(prepare_compare(&state, &head, &none).is_err());
+        assert_eq!(state.compare.lock().unwrap().open_id(), None);
+        assert!(!state.window_mix.lock().unwrap().is_held());
+    }
+
+    /// `render_preview` answers the cached file and the window holds it; the
+    /// next one takes the hold over, and a failed one leaves it.
+    #[test]
+    fn a_preview_is_cached_and_the_window_holds_the_latest() {
+        let music = tempdir().unwrap();
+        let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
+
+        let first = render_preview(&state, &head).unwrap();
+        assert!(Path::new(&first).is_file(), "{first}");
+        assert!(state.window_mix.lock().unwrap().is_held());
+        // The same node again is the same entry.
+        assert_eq!(render_preview(&state, &head).unwrap(), first);
+        // Another node: another entry, and the hold moves to it.
+        let second = render_preview(&state, &before).unwrap();
+        assert_ne!(second, first);
+        assert!(Path::new(&second).is_file());
+        assert!(state.window_mix.lock().unwrap().is_held());
+        // A render that fails changes nothing the window shows.
+        assert!(render_preview(&state, &"00".repeat(32)).is_err());
+        assert!(state.window_mix.lock().unwrap().is_held());
+    }
+
+    /// A compare renders both sides, holds them until it ends, a newer compare
+    /// ends the older, and ending a stale one changes nothing.
+    #[test]
+    fn a_compare_holds_both_sides_until_it_ends_and_a_newer_one_ends_the_older() {
+        let music = tempdir().unwrap();
+        let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
+
+        let one = prepare_compare(&state, &before, &head).unwrap();
+        let first = one["compare_id"].as_u64().unwrap();
+        for side in ["a_path", "b_path"] {
+            assert!(Path::new(one[side].as_str().unwrap()).is_file(), "{one}");
+        }
+        assert_eq!(one["a_warnings"], serde_json::json!([]));
+        assert_eq!(state.compare.lock().unwrap().open_id(), Some(first));
+
+        let two = prepare_compare(&state, &head, &before).unwrap();
+        let second = two["compare_id"].as_u64().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(state.compare.lock().unwrap().open_id(), Some(second));
+
+        // The bar of the first closes as the second opens: nothing changes.
+        end_compare(&state, first).unwrap();
+        assert_eq!(state.compare.lock().unwrap().open_id(), Some(second));
+        end_compare(&state, second).unwrap();
+        assert_eq!(state.compare.lock().unwrap().open_id(), None);
+    }
+
+    /// A render waits for the store's lock and for nothing else before it has
+    /// it. The store's lock is let go before the engine's is taken, so with
+    /// the engine held the render waits on it with the store free; and the
+    /// window's mix is taken alone, last, with neither held.
+    #[test]
+    fn a_render_takes_the_store_and_the_engine_apart_and_the_window_mix_alone() {
+        let music = tempdir().unwrap();
+        let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
+        let handle = state.store_handle().unwrap();
+        let preview = |state: &Arc<AppState>, node: &str| {
+            let (state, node) = (Arc::clone(state), node.to_owned());
+            std::thread::spawn(move || render_preview(&state, &node))
+        };
+
+        // A tool holds the store: the render waits, and holds nothing else.
+        let held = handle.lock().unwrap();
+        let waiting = preview(&state, &head);
+        std::thread::sleep(WAIT);
+        assert!(
+            !waiting.is_finished(),
+            "the render did not wait for the store"
+        );
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.dispatcher.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.project_dir.try_lock().is_ok());
+        assert!(state.window_mix.try_lock().is_ok());
+        assert!(state.compare.try_lock().is_ok());
+        drop(held);
+        waiting.join().unwrap().unwrap();
+
+        // The engine is held (the node before the head, not rendered yet, so
+        // the engine is needed): the
+        // render waits on it with the store let go.
+        let engine = state.engine.lock().unwrap();
+        let waiting = preview(&state, &before);
+        std::thread::sleep(WAIT);
+        assert!(
+            !waiting.is_finished(),
+            "the render did not wait for the engine"
+        );
+        assert!(handle.try_lock().is_ok(), "the render held the store");
+        assert!(state.dispatcher.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.window_mix.try_lock().is_ok());
+        drop(engine);
+        waiting.join().unwrap().unwrap();
+
+        // The window's mix is held by someone: the render has finished with
+        // the store and the engine and waits on the mix alone.
+        let mix = state.window_mix.lock().unwrap();
+        let waiting = preview(&state, &head);
+        std::thread::sleep(WAIT);
+        assert!(
+            !waiting.is_finished(),
+            "the render did not wait for the mix"
+        );
+        assert!(handle.try_lock().is_ok(), "the render held the store");
+        assert!(
+            state.engine.try_lock().is_ok(),
+            "the render held the engine"
+        );
+        assert!(state.dispatcher.try_lock().is_ok());
+        drop(mix);
+        waiting.join().unwrap().unwrap();
+    }
+
+    /// A compare takes the compare's lock alone, with the store and the
+    /// engine let go; an export waits on the store and the engine as a
+    /// preview does and takes no slot.
+    #[test]
+    fn a_compare_and_an_export_take_no_slot_and_the_compare_lock_alone() {
+        let music = tempdir().unwrap();
+        let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
+        let handle = state.store_handle().unwrap();
+
+        let compare = state.compare.lock().unwrap();
+        let waiting = {
+            let (state, a, b) = (Arc::clone(&state), before.clone(), head.clone());
+            std::thread::spawn(move || prepare_compare(&state, &a, &b))
+        };
+        std::thread::sleep(WAIT);
+        assert!(
+            !waiting.is_finished(),
+            "the compare did not wait for its lock"
+        );
+        assert!(handle.try_lock().is_ok(), "the compare held the store");
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.window_mix.try_lock().is_ok());
+        drop(compare);
+        waiting.join().unwrap().unwrap();
+
+        let out = music.path().join("sel.wav");
+        let held = handle.lock().unwrap();
+        let export = {
+            let (state, head) = (Arc::clone(&state), head.clone());
+            let out = out.to_string_lossy().into_owned();
+            std::thread::spawn(move || render_range(&state, head, 0.0, 0.5, out))
+        };
+        std::thread::sleep(WAIT);
+        assert!(
+            !export.is_finished(),
+            "the export did not wait for the store"
+        );
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.store.try_lock().is_ok());
+        assert!(state.window_mix.try_lock().is_ok());
+        assert!(state.compare.try_lock().is_ok());
+        drop(held);
+        export.join().unwrap().unwrap();
     }
 }

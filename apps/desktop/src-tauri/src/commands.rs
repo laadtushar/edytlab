@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use session::{NodeId, SessionNode, Store};
+use session::{SessionNode, Store};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tools::Range;
 
@@ -2176,204 +2176,8 @@ fn split_array_items(inner: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod render_range_tests {
-    use super::selection_frames;
-
-    #[test]
-    fn converts_seconds_at_the_session_rate() {
-        let r = selection_frames(1.0, 2.5, 44_100);
-        assert_eq!(r.start_frame, 44_100);
-        assert_eq!(r.end_frame, 110_250);
-    }
-
-    /// The rate comes from the session node, not a constant. Exporting
-    /// a 48 kHz session with 44.1 kHz frame maths would cut the
-    /// selection ~8% short.
-    #[test]
-    fn follows_the_sessions_own_sample_rate() {
-        let r = selection_frames(1.0, 2.0, 48_000);
-        assert_eq!(r.start_frame, 48_000);
-        assert_eq!(r.end_frame, 96_000);
-    }
-
-    /// Sub-frame positions truncate rather than round, so the exported
-    /// region never starts before what the user selected.
-    #[test]
-    fn truncates_toward_the_start_of_the_selection() {
-        let r = selection_frames(0.999_999, 1.000_001, 44_100);
-        assert_eq!(r.start_frame, 44_099);
-        assert_eq!(r.end_frame, 44_100);
-    }
-
-    /// Nothing between the timeline and here validates the range. A
-    /// negative second must saturate to frame 0 rather than wrap to a
-    /// huge positive, which would hand `render_to_wav` a start past the
-    /// end of the audio.
-    #[test]
-    fn a_negative_position_saturates_to_zero() {
-        let r = selection_frames(-3.0, 1.0, 44_100);
-        assert_eq!(r.start_frame, 0);
-        assert_eq!(r.end_frame, 44_100);
-    }
-}
-
-/// "Export Selection" writes to a path the user picks in a save dialog, and the
-/// dialog will happily offer the recording the session plays from (#653).
-#[cfg(test)]
-mod render_range_destination_tests {
-    use super::*;
-    use serde_json::json;
-    use tempfile::tempdir;
-
-    /// A one-second mono WAV that is not silence (a sawtooth), written by hand
-    /// so the test needs no audio dependency. A render of it at another gain
-    /// differs from it, so a write onto it shows.
-    fn write_wav(path: &std::path::Path) {
-        let frames = 8_000u32;
-        let data_len = frames * 2;
-        let mut b = Vec::new();
-        b.extend_from_slice(b"RIFF");
-        b.extend_from_slice(&(36 + data_len).to_le_bytes());
-        b.extend_from_slice(b"WAVEfmt ");
-        b.extend_from_slice(&16u32.to_le_bytes());
-        b.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        b.extend_from_slice(&1u16.to_le_bytes()); // mono
-        b.extend_from_slice(&8_000u32.to_le_bytes());
-        b.extend_from_slice(&16_000u32.to_le_bytes());
-        b.extend_from_slice(&2u16.to_le_bytes());
-        b.extend_from_slice(&16u16.to_le_bytes());
-        b.extend_from_slice(b"data");
-        b.extend_from_slice(&data_len.to_le_bytes());
-        for i in 0..frames {
-            b.extend_from_slice(&(((i % 100) as i16 - 50) * 200).to_le_bytes());
-        }
-        std::fs::write(path, b).unwrap();
-    }
-
-    /// A project that loaded `take.wav` in place and took 6 dB off it, opened
-    /// the way the app opens one. Returns the project folder, the state and
-    /// the head.
-    fn project_playing(original: &std::path::Path) -> (tempfile::TempDir, AppState, String) {
-        let dir = tempdir().unwrap();
-        {
-            let mut store = session::Store::open(dir.path()).unwrap();
-            let mut engine = audio_engine::Engine::new();
-            let mut clipboard = None;
-            let dispatcher = tools::ToolDispatcher::default_dispatcher();
-            for (tool, args) in [
-                ("load", json!({ "path": original })),
-                ("gain", json!({ "track": 0, "db": -6.0 })),
-            ] {
-                let mut ctx = tools::ToolContext {
-                    store: &mut store,
-                    engine: &mut engine,
-                    user_message: "",
-                    clipboard: &mut clipboard,
-                    allowed_tools: None,
-                };
-                match dispatcher.invoke(tool, args, &mut ctx).expect("invoke") {
-                    tools::ToolResult::Ok(_) => {}
-                    tools::ToolResult::Error(m) => panic!("{tool} failed: {m}"),
-                }
-            }
-        }
-        let state = AppState::new();
-        open_project_for_test(&state, dir.path()).unwrap();
-        let head = state
-            .store_handle()
-            .unwrap()
-            .lock()
-            .unwrap()
-            .head()
-            .unwrap()
-            .to_hex();
-        (dir, state, head)
-    }
-
-    #[test]
-    fn export_selection_will_not_write_over_the_recording_the_session_plays() {
-        let music = tempdir().unwrap();
-        let original = music.path().join("take.wav");
-        write_wav(&original);
-        let before = std::fs::read(&original).unwrap();
-        let (_dir, state, head) = project_playing(&original);
-
-        let answer = render_range_inner(
-            &state,
-            head,
-            0.0,
-            0.5,
-            original.to_string_lossy().into_owned(),
-        );
-
-        let now = std::fs::read(&original).unwrap();
-        assert!(
-            now == before,
-            "the recording was written over (it was {} bytes, it is {} now)",
-            before.len(),
-            now.len()
-        );
-        let message = answer.expect_err("a refused export is an error the window shows");
-        assert!(
-            message.contains("take.wav") && message.contains("another"),
-            "{message}"
-        );
-    }
-
-    #[test]
-    fn export_selection_still_writes_a_new_file_and_over_an_earlier_export() {
-        let music = tempdir().unwrap();
-        let original = music.path().join("take.wav");
-        write_wav(&original);
-        let before = std::fs::read(&original).unwrap();
-        let (_dir, state, head) = project_playing(&original);
-        let out = music.path().join("selection.wav");
-
-        for _ in 0..2 {
-            let answer = render_range_inner(
-                &state,
-                head.clone(),
-                0.0,
-                0.5,
-                out.to_string_lossy().into_owned(),
-            )
-            .expect("an export to a path nobody reads");
-            assert!(answer["frames_written"].as_u64().unwrap() > 0, "{answer}");
-        }
-        assert_eq!(std::fs::read(&original).unwrap(), before);
-    }
-}
-
-#[cfg(test)]
 mod commands_tests {
     use super::*;
-
-    /// Each failure of `tools::render::node` reads as the command it came
-    /// through worded it before the render moved into that module.
-    #[test]
-    fn a_failed_render_reads_as_it_did_before_the_module() {
-        use tools::render::Error;
-        assert_eq!(
-            render_error(Error::Node(session::Error::NodeNotFound("abc".into()))),
-            "session error: node not found: abc"
-        );
-        assert_eq!(
-            render_error(Error::Render(audio_engine::Error::InvalidRange)),
-            "audio engine error: render range end is before start"
-        );
-        assert_eq!(
-            render_error(Error::Cache {
-                dir: "previews".into(),
-                source: std::io::Error::other("disk full"),
-            }),
-            "io error: disk full"
-        );
-        assert_eq!(render_error(Error::Refused("no".into())), "no");
-        assert_eq!(
-            render_error(Error::Poisoned("engine")),
-            CommandError::Poisoned("engine").to_string()
-        );
-    }
 
     #[test]
     fn split_array_items_basic() {
@@ -2504,62 +2308,9 @@ fn first_token(s: &str) -> Option<&str> {
 #[tauri::command]
 pub async fn render_preview(state: State<'_, AppState>, node: String) -> CmdResult<String> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let node_id =
-            NodeId::from_hex(&node).map_err(|_| CommandError::InvalidNodeId(node.clone()))?;
-
-        // Cached under `<project>/.audiograph/previews/`, keyed by node id.
-        // The id is a hash of the session state, so undo and redo land back
-        // on renders that already exist instead of paying for the mix again
-        // — which is the difference between an editor that feels live and
-        // one that goes quiet after every edit. The hold is taken before the
-        // entry is looked up (`tools::render::node`).
-        let rendered = tools::render::node(
-            &*store_handle,
-            &*state.engine,
-            tools::render::Request {
-                node: node_id,
-                span: tools::render::Span::Whole,
-                target: tools::render::Target::Cache {
-                    hold: true,
-                    verify: false,
-                },
-            },
-        )
-        .map_err(render_error)?;
-        let path = utf8_path(&rendered.path, "the preview")?;
-        // Replaces the hold on the mix played before, taken above first so
-        // a render of the same node never leaves it unheld. The slot is
-        // locked alone, and the old hold is dropped (which evicts) after.
-        debug_assert!(rendered.hold.is_some());
-        if let Some(hold) = rendered.hold {
-            let previous = lock_std(&state.window_mix, "window_mix")?.replace(hold);
-            drop(previous);
-        }
-        Ok(path)
+        crate::open_project::render_preview(state, &node)
     })
     .await
-}
-
-/// A render's failure as the window shows it: the text each command showed
-/// before the render moved into `tools::render`.
-fn render_error(e: tools::render::Error) -> String {
-    use tools::render::Error;
-    match e {
-        Error::Node(e) => CommandError::Session(e).to_string(),
-        Error::Render(e) => CommandError::Engine(e).to_string(),
-        Error::Cache { source, .. } => CommandError::Io(source).to_string(),
-        // The text is already the one the window shows: a poisoned lock, a
-        // refused destination (#653), audio that could not be rebuilt.
-        other => other.to_string(),
-    }
-}
-
-/// `path` as the string the window feeds to `convertFileSrc`.
-fn utf8_path(path: &std::path::Path, what: &str) -> Result<String, CommandError> {
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| CommandError::InvalidPath(format!("{what}'s path is not valid UTF-8")))
 }
 
 // ---------------------------------------------------------------------------
@@ -2608,7 +2359,7 @@ pub struct RenderWarning {
 
 /// What a render leaves out (`tools::render::LeftOutEffect`), as the window
 /// phrases it.
-fn render_warnings(left_out: &[tools::render::LeftOutEffect]) -> Vec<RenderWarning> {
+pub(crate) fn render_warnings(left_out: &[tools::render::LeftOutEffect]) -> Vec<RenderWarning> {
     use audio_engine::effect_chain::{ChainScope, KindSupport};
     left_out
         .iter()
@@ -2647,13 +2398,7 @@ pub async fn get_render_warnings(
     node: String,
 ) -> CmdResult<Vec<RenderWarning>> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let node_id =
-            NodeId::from_hex(&node).map_err(|_| CommandError::InvalidNodeId(node.clone()))?;
-        let session_node = {
-            let store = lock_std(&store_handle, "store")?;
-            store.get(node_id).map_err(CommandError::from)?
-        };
+        let session_node = crate::open_project::node(state, &node)?;
         Ok(render_warnings(&tools::render::left_out(
             &session_node.state,
         )))
@@ -2699,62 +2444,7 @@ pub async fn prepare_compare(
     state: State<'_, AppState>,
 ) -> CmdResult<serde_json::Value> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-
-        let a_id = NodeId::from_hex(&a).map_err(|_| CommandError::InvalidNodeId(a.clone()))?;
-        let b_id = NodeId::from_hex(&b).map_err(|_| CommandError::InvalidNodeId(b.clone()))?;
-
-        // Both nodes are read before anything is held or begun, so a node
-        // that is not there leaves the open compare as it was.
-        let project_dir = {
-            let store = lock_std(&store_handle, "store")?;
-            store.get(a_id).map_err(CommandError::from)?;
-            store.get(b_id).map_err(CommandError::from)?;
-            store.project_dir().to_path_buf()
-        };
-
-        // Held before either is looked up, so that rendering B, or anything
-        // else rendering meanwhile, cannot evict A from under the bar; and
-        // before the compare open until now is ended, since letting that go
-        // evicts down to the cap, and the two may share a side (the head).
-        // The compare keeps its own holds (`state.compare`), so the renders
-        // below ask for none.
-        let cache = tools::PreviewCache::new(&project_dir);
-        let sides = vec![cache.hold(a_id), cache.hold(b_id)];
-        // Ends whatever compare was open, even if this one then fails to
-        // render: the bar has moved on from it.
-        let compare_id = lock_std(&state.compare, "compare")?.begin();
-        let side = |node| {
-            tools::render::node(
-                &*store_handle,
-                &*state.engine,
-                tools::render::Request {
-                    node,
-                    span: tools::render::Span::Whole,
-                    target: tools::render::Target::Cache {
-                        hold: false,
-                        verify: false,
-                    },
-                },
-            )
-            .map_err(render_error)
-        };
-        let a_side = side(a_id)?;
-        let b_side = side(b_id)?;
-        let a_path = utf8_path(&a_side.path, "the A side")?;
-        let b_path = utf8_path(&b_side.path, "the B side")?;
-        let a_warnings = render_warnings(&a_side.left_out);
-        let b_warnings = render_warnings(&b_side.left_out);
-
-        lock_std(&state.compare, "compare")?.open(compare_id, sides);
-
-        Ok(serde_json::json!({
-            "a_path": a_path,
-            "b_path": b_path,
-            "a_warnings": a_warnings,
-            "b_warnings": b_warnings,
-            "compare_id": compare_id,
-        }))
+        crate::open_project::prepare_compare(state, &a, &b)
     })
     .await
 }
@@ -2773,8 +2463,11 @@ pub async fn prepare_compare(
 /// cannot let go of the other's renders.
 #[tauri::command]
 pub async fn end_compare(state: State<'_, AppState>, compare_id: u64) -> CmdResult<()> {
-    lock_std(&state.compare, "compare")?.end(compare_id);
-    Ok(())
+    // Letting a pair go evicts files: on the blocking pool.
+    blocking(&state, move |state| {
+        crate::open_project::end_compare(state, compare_id)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -4936,25 +4629,6 @@ fn entry_to_server_config(e: &McpServerEntry) -> Result<mcp::McpServerConfig, Co
 // render_range
 // ---------------------------------------------------------------------------
 
-/// Seconds → the frame range `render_to_wav` takes.
-///
-/// The conversion lives here rather than inline in the command so a
-/// test can call the same code the export runs. Its predecessor was
-/// `sec_to_frame_conversion`, which recomputed `(1.0 * 44100.0) as u64`
-/// in the test body and asserted it equalled 44100 — a test of the
-/// multiplication operator that would have passed with this command
-/// deleted.
-///
-/// The `as u64` cast saturates: a negative second becomes frame 0
-/// rather than wrapping to an enormous positive, which matters because
-/// nothing on the path from the timeline down validates the range.
-fn selection_frames(start_sec: f64, end_sec: f64, sample_rate: u32) -> audio_engine::TimeRange {
-    audio_engine::TimeRange {
-        start_frame: (start_sec * sample_rate as f64) as u64,
-        end_frame: (end_sec * sample_rate as f64) as u64,
-    }
-}
-
 /// Export a user-defined selection (start_sec … end_sec) of the session node
 /// identified by `node_id` to `out_path` as a 16-bit PCM WAV.
 ///
@@ -4973,72 +4647,9 @@ pub async fn render_range(
     out_path: String,
 ) -> CmdResult<serde_json::Value> {
     blocking(&state, move |state| {
-        render_range_inner(state, node_id, start_sec, end_sec, out_path)
+        crate::open_project::render_range(state, node_id, start_sec, end_sec, out_path)
     })
     .await
-}
-
-fn render_range_inner(
-    state: &AppState,
-    node_id: String,
-    start_sec: f64,
-    end_sec: f64,
-    out_path: String,
-) -> CmdResult<serde_json::Value> {
-    let id = NodeId::from_hex(&node_id)
-        .map_err(|_| CommandError::InvalidNodeId(node_id.clone()).to_string())?;
-    let out = std::path::PathBuf::from(&out_path);
-
-    let store_handle = state
-        .store_handle()
-        .ok_or_else(|| CommandError::NoSession.to_string())?;
-
-    // Read first for the session's rate, which turns the seconds into
-    // frames.
-    let session_node = {
-        let store = lock_std(&store_handle, "store").map_err(|e| e.to_string())?;
-        store
-            .get(id)
-            .map_err(|e| CommandError::Session(e).to_string())?
-    };
-
-    let sample_rate = session_node.state.sample_rate;
-    let range = selection_frames(start_sec, end_sec, sample_rate);
-
-    // The save dialog will offer the recording the session plays from, and
-    // writing a render onto it truncates it before it is read (#653):
-    // `render::node` refuses it, and the window shows the message as the
-    // export's error.
-    let rendered = tools::render::node(
-        &*store_handle,
-        &*state.engine,
-        tools::render::Request {
-            node: id,
-            span: tools::render::Span::Frames(range),
-            target: tools::render::Target::File {
-                path: &out,
-                destination: &out,
-            },
-        },
-    )
-    .map_err(render_error)?;
-    debug_assert!(rendered.audio.is_some());
-    let report = rendered.audio.unwrap_or_default();
-
-    Ok(serde_json::json!({
-        "path": out_path,
-        "frames_written": report.frames,
-        "sample_rate": report.sample_rate,
-        "channels": report.channels,
-        "peak_dbfs": report.peak_dbfs,
-        "summary": format!(
-            "Exported selection ({:.2}s–{:.2}s) → {}",
-            start_sec, end_sec, out_path
-        ),
-        // What the file was written without (#532): `get_render_warnings`'
-        // list for this node, `[]` when nothing was left out.
-        "warnings": render_warnings(&rendered.left_out),
-    }))
 }
 
 // ---------------------------------------------------------------------------
