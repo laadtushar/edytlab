@@ -318,10 +318,23 @@ Each stage is one PR that leaves `main` working.
   reads (acceptance 1, the edit half); an `edit` server refuses `render_final` (acceptance 2);
   the window's undo reaches the head from before the server's nodes (the head trail file is the
   window's, so this is checked here, not assumed).
-- **Stage 3, `full`, progress and cancel.** Exports through the write resolver and the `full`
-  tier, annotations, `notifications/progress` and cancellation, the schema walk for path
-  arguments. Acceptance 2 again for the other direction: an `edit` server refuses an export, a
-  `full` server writes inside `exports/` and refuses outside it.
+- **Stage 3, `full`, progress and cancel (built).** `--mode full` is `edit` plus `FULL`:
+  `render_final`, `export_transcript`, `export_recipe`, `export_multiple`, `compact_session` and
+  `revert_to`; `batch_apply`, `apply_recipe` and `transcribe` stay in no tier (pinned as
+  `NOT_IN_FULL`). The write resolver sends each export to `<project>/exports/` or an
+  `--export-dir` (`WRITE_PATH_ARGS`, plus `WRITE_DIR_ARGS` for `export_multiple`, whose
+  `output_dir` the tool joins to the project itself: it is handed the folder relative to the
+  project, and an `--export-dir` outside the project is refused for it). The resolver creates the
+  folder of an allowed write. `readOnlyHint` comes from `mutates()`, `destructiveHint` is set for
+  the `full` additions. The server registers one `tools::progress` sink and forwards each event as
+  `notifications/progress` to the in-flight calls that sent a `progressToken` (the sink has no
+  call id, so overlapping long calls hear each other's steps); `progress` rises on every
+  notification, with `total` when the tool gave one. rmcp cancels a request's token on
+  `notifications/cancelled`; the handler then calls `progress::request_cancel` (process-wide, only
+  while that call is still running), the tool stops at its next checkpoint and appends no node.
+  Conservative choices: the older-windows note on stderr is printed in `full` as well as `edit`
+  (both hold the lock); a cancel that arrives before the tool calls `progress::begin` is cleared
+  by it, as `begin` documents.
 - **Stage 4, resources and prompts.** The four resources and the skill prompts above, each with
   a stdio test that lists and reads them, and a test that the prompts equal the files in the
   skills folder.

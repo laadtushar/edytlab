@@ -251,7 +251,12 @@ fn an_edit_server_warns_about_older_windows_on_start_and_a_read_server_does_not(
     use std::process::Stdio;
 
     let dir = project();
-    for (mode, warns) in [(Some("edit"), true), (None, true), (Some("read"), false)] {
+    for (mode, warns) in [
+        (Some("edit"), true),
+        (Some("full"), true),
+        (None, true),
+        (Some("read"), false),
+    ] {
         let mut child = Command::new(BIN)
             .args(args(dir.path(), mode))
             .stdin(Stdio::piped())

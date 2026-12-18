@@ -143,9 +143,9 @@ async fn a_modern_client_discovers_lists_and_calls_the_read_tools() {
 }
 
 #[test]
-fn full_is_refused_until_stage_3_and_an_unknown_mode_is_refused() {
+fn an_unknown_mode_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
-    for (mode, word) in [("full", "stage 3"), ("write", "unknown mode")] {
+    for (mode, word) in [("write", "unknown mode"), ("", "unknown mode")] {
         let out = Command::new(BIN)
             .args(["--project", &dir.path().to_string_lossy(), "--mode", mode])
             .output()

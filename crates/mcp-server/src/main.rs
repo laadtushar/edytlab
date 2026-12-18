@@ -10,8 +10,8 @@ use clap::Parser;
 use mcp_server::{EdytlabServer, Mode};
 use rmcp::{transport::stdio, ServiceExt};
 
-/// Printed once to stderr when an `edit` server starts.
-const OLDER_WINDOWS_NOTE: &str = "edytlab-mcp: edit mode: the project lock only protects \
+/// Printed once to stderr when an `edit` or `full` server starts.
+const OLDER_WINDOWS_NOTE: &str = "edytlab-mcp: edit/full mode: the project lock only protects \
 against edytlab windows from the release that adds it (v0.9.6 or later); close any older \
 edytlab window that has this project open.";
 
@@ -26,15 +26,17 @@ struct Args {
     /// What the client may do: `edit` (the default) adds the edits that stay
     /// inside the project, each an undoable node, and holds the project's
     /// lock, so it is refused while the window has the project open; `read`
-    /// works beside the window and changes nothing. `full` comes later.
+    /// works beside the window and changes nothing; `full` adds exports (only
+    /// into `<project>/exports` or an `--export-dir`) and `revert_to` and
+    /// `compact_session`, and holds the lock like `edit`.
     #[arg(long, default_value = "edit")]
     mode: String,
     /// A folder besides the project that `analyze_track`, `diarize`, `load`
     /// and `punch_in` may read audio from. Repeatable.
     #[arg(long = "import-dir")]
     import_dirs: Vec<PathBuf>,
-    /// A folder besides `<project>/exports` that a tool may write a named
-    /// file in. No tool of the `read` or `edit` tier writes one yet.
+    /// A folder besides `<project>/exports` that a `full` tool may write a
+    /// named file in. Repeatable.
     #[arg(long = "export-dir")]
     export_dirs: Vec<PathBuf>,
 }
@@ -56,7 +58,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if mode == Mode::Edit {
+    if mode.writes() {
         // ADR 0010, question 5 (decided 2026-12-18): say once what the lock
         // does not cover. Stderr only; stdout is MCP's.
         eprintln!("{OLDER_WINDOWS_NOTE}");
