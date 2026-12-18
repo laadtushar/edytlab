@@ -26,12 +26,11 @@ fn fixture() -> tempfile::TempDir {
 // ---- tier ----
 
 #[test]
-fn mode_parses_read_and_edit_and_names_the_stage_for_full() {
+fn mode_parses_read_edit_and_full() {
     assert_eq!("read".parse::<Mode>(), Ok(Mode::Read));
     assert_eq!(Mode::Read.to_string(), "read");
     assert_eq!("edit".parse::<Mode>(), Ok(Mode::Edit));
-    let why = "full".parse::<Mode>().unwrap_err();
-    assert!(why.contains("full") && why.contains("stage 3"), "{why}");
+    assert_eq!("full".parse::<Mode>(), Ok(Mode::Full));
     let why = "bogus".parse::<Mode>().unwrap_err();
     assert!(why.contains("unknown mode `bogus`"), "{why}");
     assert_eq!(Mode::Read.tools(), READ.as_slice());
