@@ -1,0 +1,42 @@
+[package]
+name = "mcp-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# ADR 0010: serves edytlab's agent tools over stdio MCP so an outside agent
+# (Claude Desktop, Claude Code, Cursor) can drive one project. It depends on
+# neither `ai` nor `mcp` (the client half), links no HTTP stack and no
+# keychain: `tests/dependency_tree.rs` checks that.
+[lib]
+name = "mcp_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "edytlab-mcp"
+path = "src/main.rs"
+
+[dependencies]
+audio-engine = { path = "../audio-engine" }
+session = { path = "../session" }
+tools = { path = "../tools" }
+# Pinned exactly: 3.x broke from 2.x, so each bump is read against the
+# changelog (ADR 0010, "The SDK"). No default features: no macros, no chrono.
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io"] }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "io-std"] }
+
+[dev-dependencies]
+# The tests build their fixture project with the raw open; see `Store::open`.
+session = { path = "../session", features = ["raw-open"] }
+mcp = { path = "../mcp" }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "client", "transport-io", "transport-child-process"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "process"] }

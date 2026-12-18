@@ -53,6 +53,10 @@
 //!    not stop a re-run: it does not change which audio the call was
 //!    about. A call that names no track (`load`) is always re-run.
 //!
+//! A store opened read-only (`Store::open_read_only`) cannot be staged, so a
+//! tool that runs off the lock runs under the locks on it instead; nothing
+//! can move its head meanwhile.
+//!
 //! A run that loses leaves only files under their content-addressed names
 //! (see [`session::Store::staged_in_flight`] for why the sweep waits).
 //! It never leaves a session node.
@@ -333,7 +337,18 @@ impl Shared<'_> {
             }
         };
 
-        if prepared.runs_off_the_lock() {
+        // A store opened read-only cannot be staged (`Store::stage` refuses
+        // it), and nothing can move its head, so there is no user edit to
+        // race: the tool runs under the locks, which is the same call the
+        // third attempt makes. The MCP server's read mode relies on this
+        // (ADR 0010, stage 1: `measure` and five more read tools run off the
+        // lock).
+        let read_only = self
+            .store
+            .lock()
+            .expect("store mutex poisoned")
+            .is_read_only();
+        if prepared.runs_off_the_lock() && !read_only {
             // What the call names, as its first run saw it (module docs,
             // step 5). Filled in by the first attempt.
             let positions = addressed_tracks(&args);
