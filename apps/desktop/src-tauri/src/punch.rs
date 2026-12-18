@@ -1113,7 +1113,7 @@ mod tests {
         let fake = Fake::new();
         let state = p.state.clone();
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            state.set_open_project(copy, copy_dir);
+            crate::open_project::set_open_project(&state, copy, copy_dir);
         }));
         let e = run_with(&p, &fake, &store, &req()).unwrap_err();
 
@@ -1151,7 +1151,7 @@ mod tests {
         let fake = Fake::new();
         let state = p.state.clone();
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            state.set_open_project(same, project_dir);
+            crate::open_project::set_open_project(&state, same, project_dir);
         }));
         let head_before = p.head();
         let out = run_with(&p, &fake, &store, &req()).expect("same project stays valid");
@@ -1190,7 +1190,7 @@ mod tests {
         let fake = Fake::new();
         let state = p.state.clone();
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            state.set_open_project(copy, copy_dir);
+            crate::open_project::set_open_project(&state, copy, copy_dir);
             assert!(original.upgrade().is_none(), "the old store is still held");
         }));
         let e = run_with(&p, &fake, &store, &req()).unwrap_err();
@@ -1217,10 +1217,10 @@ mod tests {
         let fake = Fake::new();
         let state = p.state.clone();
         *fake.meanwhile.borrow_mut() = Some(Box::new(move || {
-            state.set_open_project(copy, copy_dir);
+            crate::open_project::set_open_project(&state, copy, copy_dir);
             assert!(original.upgrade().is_none(), "the old store is still held");
             let reopened = session::Store::open_shared(&project_dir).unwrap();
-            state.set_open_project(reopened, project_dir);
+            crate::open_project::set_open_project(&state, reopened, project_dir);
         }));
         let e = run_with(&p, &fake, &store, &req()).unwrap_err();
         assert!(e.contains("changed while"), "{e}");
@@ -1280,7 +1280,7 @@ mod tests {
         let (swap_done_tx, swap_done_rx) = mpsc::channel();
         let swap = std::thread::spawn(move || {
             started_tx.send(()).unwrap();
-            swap_state.set_open_project(copy, copy_dir);
+            crate::open_project::set_open_project(&swap_state, copy, copy_dir);
             swap_done_tx.send(()).unwrap();
         });
         started_rx.recv_timeout(Duration::from_secs(5)).unwrap();

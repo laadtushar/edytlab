@@ -266,7 +266,7 @@ fn preparing_a_long_punch_does_not_keep_multiple_full_length_audio_buffers() {
         }
     }
     let state = AppState::new();
-    state.set_open_project(live, project_dir);
+    edytlab_desktop_lib::open_project::set_open_project(&state, live, project_dir);
     let latency = LatencyStore::at(dir.path().join("latency.json"));
     latency.put_manual(&pair(), 45.0).unwrap();
     let request = punch::Request::new(0, 0.0, SECONDS as f64, Some(0.0), Some(0.0)).unwrap();
