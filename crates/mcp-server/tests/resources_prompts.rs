@@ -68,6 +68,10 @@ fn rich_project(dir: &Path) {
 }
 
 async fn connect(project: &Path, mode: &str, home: &Path) -> Client {
+    // Windows resolves the per-user data folder (where `edit` keeps its lock)
+    // from `%USERPROFILE%\AppData\Local` and refuses one that does not exist,
+    // so the stand-in home needs it, as a real profile has it.
+    std::fs::create_dir_all(home.join("AppData").join("Local")).expect("local app data");
     let transport = TokioChildProcess::new(tokio::process::Command::new(BIN).configure(|cmd| {
         cmd.args(["--project", &project.to_string_lossy(), "--mode", mode])
             .env("HOME", home)
@@ -212,6 +216,8 @@ async fn an_empty_project_has_empty_resources() {
 
 /// The text of a skill file after its frontmatter.
 fn body_of(file: &str) -> String {
+    // A Windows checkout writes the bundled skills with CRLF endings.
+    let file = file.replace("\r\n", "\n");
     let rest = file.strip_prefix("---\n").expect("frontmatter");
     let end = rest.find("\n---").expect("closing delimiter");
     rest[end + 4..].trim().to_string()
@@ -287,7 +293,11 @@ async fn the_prompts_are_the_files_in_the_skills_folder() {
             let ContentBlock::Text(text) = &got.messages[0].content else {
                 panic!("{name}: not text")
             };
-            assert_eq!(text.text.trim(), body_of(file), "{name}");
+            assert_eq!(
+                text.text.replace("\r\n", "\n").trim(),
+                body_of(file),
+                "{name}"
+            );
         }
         for unknown in ["off", "nothing", ".bundled"] {
             let denied = client
