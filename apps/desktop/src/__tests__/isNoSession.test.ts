@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { isNoSession } from "../lib/tauri-bridge";
 
 const commands = readFileSync(
-  resolve(__dirname, "../../src-tauri/src/commands.rs"),
+  resolve(__dirname, "../../src-tauri/src/commands/mod.rs"),
   "utf8",
 );
 

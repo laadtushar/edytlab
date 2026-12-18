@@ -51,7 +51,7 @@ export const byArg = (arg: string, answers: Record<string, SimpleAnswer>): Answe
 });
 
 /**
- * `CommandError::NoSession`'s `Display`, from `commands.rs`. Every
+ * `CommandError::NoSession`'s `Display`, from `commands/mod.rs`. Every
  * command's `CmdResult<T>` is `Result<T, String>`, so the frontend
  * receives exactly this string.
  */
@@ -59,7 +59,7 @@ export const NO_SESSION = "no session loaded; call open_project first";
 
 /**
  * `get_transcript` with no transcript: `TranscriptOut::none()` in
- * `commands.rs`. No words, and a source that allows no cut (#384).
+ * `commands/transcript.rs`. No words, and a source that allows no cut (#384).
  */
 export const NO_TRANSCRIPT = { words: [], source: { kind: "unknown" } };
 
@@ -97,7 +97,7 @@ function bundledSkillCount(): number {
 export const SPEECH_MODEL_BYTES = 138_644_904;
 
 /**
- * `MlModelStatusDto` (`commands.rs`) for `whisper-base`: a flat object
+ * `MlModelStatusDto` (`commands/ml.rs`) for `whisper-base`: a flat object
  * tagged by `state`, with `bytes` on disk and the pinned `size`. Override
  * the fields a state carries (`received` and `total`, or `reason`).
  */
@@ -131,7 +131,7 @@ export function speechModelStatus(
 export const SPEAKER_MODEL_BYTES = 32_517_217;
 
 /**
- * `MlModelStatusDto` (`commands.rs`) for `speaker-diarization` (#168): the
+ * `MlModelStatusDto` (`commands/ml.rs`) for `speaker-diarization` (#168): the
  * same flat object as {@link speechModelStatus}, for the model whose two
  * files add up to 5,986,908 + 26,530,309 bytes in `models.json`.
  */
@@ -167,7 +167,7 @@ export function speakerModelCommands({ received = 0 }: { received?: number } = {
 export const STEM_MODEL_BYTES = 170_747_491;
 
 /**
- * `MlModelStatusDto` (`commands.rs`) for `htdemucs` (#385): the same flat
+ * `MlModelStatusDto` (`commands/ml.rs`) for `htdemucs` (#385): the same flat
  * object as {@link speechModelStatus}, for the model whose two files add up to
  * 2,385,507 + 168,361,984 bytes in `models.json`.
  */
@@ -320,7 +320,7 @@ export function chatgptCommands(
 
 /**
  * `list_models_for("chatgpt")` for a signed-in account: `ModelCatalogueDto`
- * of `ChatGptHandle::list_models` (`commands.rs`), the account's own list as
+ * of `ChatGptHandle::list_models` (`commands/settings.rs`), the account's own list as
  * `/v1/models` answered it, with each model's `reasoning_levels` (always
  * serialised). `source` is "live" and there is no notice.
  */
@@ -349,7 +349,7 @@ export function chatgptModelList(): Record<string, unknown> {
 
 /**
  * The devices `get_recording_latency` names, as `devices_json`
- * (`commands.rs`) writes them: the default output and input by name and
+ * (`commands/recording.rs`) writes them: the default output and input by name and
  * rate, nothing else. These are what a Linux desktop on PulseAudio shows
  * through ALSA's `default`: cpal calls both `default`, and
  * `recorder::identify` adds the sink and source the sound server says they
@@ -412,7 +412,7 @@ export function recordingLatencyCommands(
 }
 
 /**
- * `set_recording_latency` (`set_recording_latency_with`, `commands.rs`) for
+ * `set_recording_latency` (`set_recording_latency_with`, `commands/recording.rs`) for
  * the spec that types a delay: the pair it was kept for and the entry it
  * stored, `Stored { latency_ms, measured_at, source: "manual" }` with no
  * `spread_ms` (it is skipped when absent), whatever number was typed. The
@@ -437,7 +437,7 @@ export const NOT_CALIBRATED_TEXT =
   "No recording latency is kept for these speakers and this microphone, so a take would land late by the delay between them. Open Settings, then Audio, and either press Measure or type the delay in milliseconds, then punch in again.";
 
 /**
- * `punch_record` and its Cancel (`commands.rs`, `punch::run`).
+ * `punch_record` and its Cancel (`commands/recording.rs`, `punch::run`).
  *
  * A punch that went in answers `{ cancelled: false, head, latency_ms,
  * latency_source, start_sec, end_sec, track }`, `head` being the new node
@@ -509,7 +509,7 @@ function providerCommands(): Backend {
       state: "missing",
       searched: ["/usr/lib/edytlab/libonnxruntime.so", "/usr/bin/libonnxruntime.so"],
     }),
-    // `third_party_notices` (`commands.rs`): the text of
+    // `third_party_notices` (`commands/diagnostics.rs`): the text of
     // `licenses/THIRD_PARTY_NOTICES.txt` from the resource directory, asked
     // for only when Show is pressed in the "Open source licences" row. The
     // stand-in is long enough to scroll in the panel and carries the same
@@ -529,7 +529,7 @@ function providerCommands(): Backend {
         "  * symphonia 0.6.1",
       ].join("\n"),
     ),
-    // `get_crash_reports` (`commands.rs`): `CrashReporter::status()`, read
+    // `get_crash_reports` (`commands/diagnostics.rs`): `CrashReporter::status()`, read
     // from memory, which the panel's Account tab asks for (the first-run card
     // does not). A fresh install has the choice off, and a build with no
     // `EDYTLAB_SENTRY_DSN` (every build from source, CI's included) is not
@@ -546,7 +546,7 @@ function providerCommands(): Backend {
     // 0, and the state is `NotDownloaded`. `size` is the sum of the three
     // pinned files in `crates/ml-pipeline/models.json`: 82,451,730 +
     // 53,712,708 + 2,480,466. Serialised through `MlModelStatusDto`
-    // (`commands.rs`): `state` is snake_case, the rest camelCase. The
+    // (`commands/ml.rs`): `state` is snake_case, the rest camelCase. The
     // buttons' commands (`download_ml_model`, `cancel_ml_model_download`,
     // `remove_ml_model`) are answered by `speechModelCommands` for the spec
     // that presses them; nothing here calls them.
@@ -558,7 +558,7 @@ function providerCommands(): Backend {
     // `list_models_at`'s Anthropic arm with no key saved, which is what a
     // fresh profile has: `anthropic_fallback_models()` in
     // `crates/ai/src/models.rs`, uncached, with the reason as the notice.
-    // Serialised through `ModelCatalogueDto` (`commands.rs`). After a
+    // Serialised through `ModelCatalogueDto` (`commands/settings.rs`). After a
     // startup the keychain refused, `catalogue_inputs` rejects with the
     // refusal's note before any of that.
     list_models_for: ok({
@@ -608,7 +608,7 @@ function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
     // `AppState::plan_first` starts from `~/.edytlab/settings.json`, and a
     // fresh install has none: off (#569).
     get_plan_first: ok(false),
-    // `report_webview_error` (`commands.rs`) answers `Ok(())` whatever it is
+    // `report_webview_error` (`commands/diagnostics.rs`) answers `Ok(())` whatever it is
     // handed: the window forwards an uncaught error to it (#958), and with
     // crash reports off it drops it. Answered here so an error a test
     // provokes is not also an unanswered command.
@@ -814,7 +814,7 @@ export function sessionWith(tracks: TrackSummary[]): Backend {
 /**
  * One entry of `get_render_warnings`' answer: a switched-on effect in a
  * stored chain that the render leaves out (`RenderWarning`,
- * `commands.rs`).
+ * `commands/render.rs`).
  *
  * `reason` is `not_yet_streamable` for the kinds `NOT_YET_STREAMING` lists
  * in `effect_chain.rs` (reverb, echo, eq, ...) and `unknown` for a kind
@@ -871,7 +871,7 @@ export function acceptingB(b: string): Backend {
  * `lib.rs` reopens the default project at every launch and
  * `Store::open` restores `HEAD` from disk, so whatever they loaded last
  * time is there at boot. `get_session_head` answers with that head —
- * `commands.rs` returns `head.to_hex()` whenever the store has one.
+ * `commands/history.rs` returns `head.to_hex()` whenever the store has one.
  * They have set a key, so onboarding stays out of the way.
  */
 export function projectWith(tracks: TrackSummary[], head: string): Backend {

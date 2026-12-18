@@ -13,7 +13,7 @@
 //!
 //! Neither half of that is visible from either side alone, which is why
 //! the check lives here, in the crate that owns the tool list. The
-//! sibling mapping on the Rust side (`category_for` in `commands.rs`)
+//! sibling mapping on the Rust side (`category_for` in `commands/agent.rs`)
 //! stayed correct through the same renames precisely because it sits
 //! next to the dispatcher.
 //!

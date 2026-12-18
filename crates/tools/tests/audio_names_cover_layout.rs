@@ -485,9 +485,14 @@ const MAY_DELETE: &[(&str, usize, &str)] = &[
         "a cached preview that does not decode",
     ),
     (
-        "desktop/commands.rs",
-        2,
-        "a skill or an agent profile the user deletes",
+        "desktop/commands/skill_library.rs",
+        1,
+        "a skill the user deletes",
+    ),
+    (
+        "desktop/commands/agent_profiles.rs",
+        1,
+        "an agent profile the user deletes",
     ),
     ("desktop/state.rs", 1, "the active agent profile's sidecar"),
 ];
@@ -598,9 +603,14 @@ const MAY_PUT: &[(&str, usize, &str)] = &[
         "a transcript export to the destination the user chose",
     ),
     (
-        "desktop/commands.rs",
-        2,
-        "a skill or an agent profile the user saves",
+        "desktop/commands/skill_library.rs",
+        1,
+        "a skill the user saves",
+    ),
+    (
+        "desktop/commands/agent_profiles.rs",
+        1,
+        "an agent profile the user saves",
     ),
     ("desktop/settings.rs", 1, "the settings file"),
     (

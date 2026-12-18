@@ -89,7 +89,7 @@ fn only_ml_pipeline_builds_production_sessions() {
     assert!(
         files
             .iter()
-            .any(|p| p.ends_with("apps/desktop/src-tauri/src/commands.rs")),
+            .any(|p| p.ends_with("apps/desktop/src-tauri/src/commands/ml.rs")),
         "desktop backend was not scanned"
     );
     assert!(

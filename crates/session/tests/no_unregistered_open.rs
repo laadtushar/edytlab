@@ -155,7 +155,7 @@ fn nothing_that_ships_calls_the_raw_open() {
     let session_src = repo.join("crates").join("session").join("src");
     let mut offenders = Vec::new();
     let mut scanned = 0;
-    let mut commands_rs = false;
+    let mut commands_dir = false;
     for root in source_roots(&repo) {
         let mut files = Vec::new();
         rust_files(&root, &mut files);
@@ -164,7 +164,7 @@ fn nothing_that_ships_calls_the_raw_open() {
                 continue;
             }
             scanned += 1;
-            commands_rs |= file.ends_with("src-tauri/src/commands.rs");
+            commands_dir |= file.ends_with("src-tauri/src/commands/mod.rs");
             let source = fs::read_to_string(&file).unwrap();
             for (line, what) in unregistered_opens(&source) {
                 let rel = file.strip_prefix(&repo).unwrap_or(&file);
@@ -177,8 +177,8 @@ fn nothing_that_ships_calls_the_raw_open() {
         "the scan found only {scanned} files: wrong roots?"
     );
     assert!(
-        commands_rs,
-        "the desktop app's commands.rs, the largest file, was not scanned: wrong roots?"
+        commands_dir,
+        "the desktop app's commands/ (its Tauri command files) was not scanned: wrong roots?"
     );
     assert!(
         offenders.is_empty(),

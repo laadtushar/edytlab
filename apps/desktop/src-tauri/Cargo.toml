@@ -35,7 +35,7 @@ ai = { path = "../../../crates/ai" }
 agent_profiles = { path = "../../../crates/agent_profiles" }
 audio-engine = { path = "../../../crates/audio-engine" }
 mcp = { path = "../../../crates/mcp" }
-# `ml_runtime_status` (commands.rs) reports which ONNX Runtime library the
+# `ml_runtime_status` (commands/ml.rs) reports which ONNX Runtime library the
 # loader found, and `lib.rs` tells the loader where the installer put it.
 # `download`: the model downloader and its HTTP client. The desktop app is the
 # one crate that downloads a model (`download_ml_model`); `tools` and
