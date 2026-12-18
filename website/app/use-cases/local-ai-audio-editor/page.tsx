@@ -137,7 +137,7 @@ export default function LocalAiUseCasePage() {
             </tr>
             <tr>
               <td>Usage data from the app</td>
-              <td>None. The app sends no telemetry.</td>
+              <td>None. The app sends no telemetry. The one opt-in exception is Send crash reports in Settings (off by default): an error report with paths, quoted text and keys taken out, and never any audio. See the <Link href="/privacy#crash-reports">privacy page</Link>.</td>
             </tr>
             <tr>
               <td>Visits to this website</td>

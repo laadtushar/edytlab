@@ -29,11 +29,13 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy" path="/privacy" updated="2026-11-02">
+    <LegalShell title="Privacy" path="/privacy" updated="2026-12-18">
       <p>
         edytlab is a local-first desktop application. It has no server of ours
         behind it, it sends no telemetry, and we do not handle your audio. The
-        website is separate from the app and does use analytics, described
+        one thing it can send that is not your chat is an error report, and only
+        if you turn on &ldquo;Send crash reports&rdquo; (off by default; see
+        &ldquo;Crash reports&rdquo; below). The website is separate from the app and does use analytics, described
         under &ldquo;Telemetry and analytics&rdquo; below.
       </p>
 
@@ -91,7 +93,7 @@ export default function PrivacyPage() {
         ChatGPT&rdquo; below). Beyond that, the app connects only where you tell
         it to: a plugin you install from a URL is downloaded from that URL, an
         MCP server you add is contacted at the address you gave it, and the speech, speaker and stem models are each downloaded from
-        Hugging Face when you click their Download (below). Your OS network tools show every request.
+        Hugging Face when you click their Download (below). If you turn on Send crash reports in Settings, an error report goes to <code>sentry.io</code> when the app crashes or hits an unexpected error (see &ldquo;Crash reports&rdquo; below); it is off by default. Your OS network tools show every request.
       </p>
       <p>
         <strong>The speech model download.</strong> Settings &rarr; Account has a Download button for the
@@ -323,7 +325,8 @@ export default function PrivacyPage() {
       <h2 id="telemetry-and-analytics">Telemetry and analytics</h2>
       <p>
         <strong>The desktop app</strong> does not send telemetry or usage
-        analytics.
+        analytics. Its opt-in crash reports, which are off until you turn them
+        on, are described under &ldquo;Crash reports&rdquo; below.
       </p>
       <p>
         <strong>This website</strong> uses two Vercel products, which are
@@ -391,9 +394,25 @@ export default function PrivacyPage() {
 
       <h2 id="crash-reports">Crash reports</h2>
       <p>
-        Future builds may include opt-in crash reporting for stability
-        debugging. If we add it, it will be off by default, surfaced in
-        settings, and limited to stack traces with no user content attached.
+        <strong>The desktop app.</strong> Settings &rarr; Account has a Send
+        crash reports switch. It is off on a fresh install, and the app makes
+        no request for it while it is off. When you turn it on, a crash or an
+        unexpected error in the app sends a report to Sentry
+        (<code>sentry.io</code>): the error and its message, where in
+        edytlab&apos;s code it happened, the app version, and your operating
+        system and processor. Before a report leaves your computer, your home
+        folder and project folders and any other file path, anything in
+        quotation marks (which is how chat text, the assistant&apos;s tool
+        calls and tool results can reach an error message), API keys and
+        tokens, email addresses and the computer&apos;s host name are taken
+        out. A report never contains audio, and carries no session replay, no
+        performance traces and no record of what you did before the error.
+        Sentry sees the IP address a report comes from, as with any request.
+        Turning the switch off stops reports at once, without a restart, and
+        the choice is saved in <code>~/.edytlab/settings.json</code>, not in
+        the keychain. A build can send only if it was given a reporting
+        address when it was built; a build without one (every build from
+        source) says so beside the switch and cannot send.
       </p>
       {SENTRY_DSN ? (
         <p>
