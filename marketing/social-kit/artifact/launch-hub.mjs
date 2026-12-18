@@ -36,15 +36,16 @@ function fenced(rel) {
   const ls = lines(rel);
   const out = [];
   let h1 = "", h2 = "", h3 = "", label = "";
-  for (let i = 0; i < ls.length; i++) {
-    const l = ls[i];
+  let i = 0;
+  while (i < ls.length) {
+    const l = ls[i++];
     if (/^# /.test(l)) { h1 = l.slice(2); }
     else if (/^## /.test(l)) { h2 = l.slice(3); h3 = ""; label = ""; }
     else if (/^### /.test(l)) { h3 = l.slice(4).replace(/`/g, ""); label = ""; }
     else if (/^```/.test(l)) {
       const body = [];
-      i++;
       while (i < ls.length && !/^```/.test(ls[i])) body.push(ls[i++]);
+      i++;
       out.push({ h1, h2, h3, label, text: body.join("\n").trim() });
     } else if (/^\*\*[^*]+\*\*/.test(l)) {
       label = l.replace(/\*\*/g, "").trim();
