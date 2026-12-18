@@ -1,4 +1,4 @@
-//! The server links no agent, no keychain and no HTTP stack of its own
+//! The server links no agent, no keychain and no HTTP stack at all
 //! (ADR 0010, "Where it lives").
 
 use std::process::Command;
@@ -27,11 +27,10 @@ fn crates(listing: &str) -> Vec<String> {
 }
 
 #[test]
-fn no_agent_no_client_no_keychain_no_http_of_the_servers_own() {
+fn no_agent_no_client_no_keychain_no_tls_stack() {
     let all = crates(&tree(&["-e", "normal"]));
     // `ai` (providers, keychain, HTTP) and `mcp` (the client half) are not
-    // dependencies; nor is a keychain, a websocket or a TLS stack of its own. (`hyper` is not
-    // banned: `reqwest` brings it, and the next test pins how `reqwest` arrives.)
+    // dependencies; nor is a keychain, a websocket or a TLS stack of its own.
     for banned in [
         "ai",
         "mcp",
@@ -45,21 +44,15 @@ fn no_agent_no_client_no_keychain_no_http_of_the_servers_own() {
     }
 }
 
-/// `tools` links `ml-pipeline`, which carries the model downloader and so
-/// `reqwest` 0.12. No tool downloads (`local_model.rs`: "Nothing here
-/// downloads anything"), and the server never calls the downloader, but the
-/// crate is linked. What the test pins is that nothing else brings an HTTP
-/// client: `reqwest` is reached only through `ml-pipeline`, and rmcp's own
-/// (0.13) is not enabled.
+/// No HTTP client at all. `tools` links `ml-pipeline` for the model catalog
+/// and `models::cached`, but its model downloader (and so `reqwest`) is behind
+/// `ml-pipeline`'s `download` feature, which only the desktop app turns on. No
+/// tool downloads (`local_model.rs`: "Nothing here downloads anything"). rmcp's
+/// own HTTP client (`reqwest` 0.13) is not enabled either.
 #[test]
-fn reqwest_is_reached_only_through_the_model_downloader() {
-    let reverse = tree(&["-e", "normal", "-i", "reqwest", "--depth", "1"]);
-    let mut names = crates(&reverse);
-    names.sort();
-    names.dedup();
-    assert_eq!(names, ["ml-pipeline", "reqwest"], "{reverse}");
-    assert!(
-        !reverse.contains("reqwest v0.13"),
-        "rmcp's HTTP client is linked:\n{reverse}"
-    );
+fn no_http_client_is_linked() {
+    let all = crates(&tree(&["-e", "normal"]));
+    for banned in ["reqwest", "hyper", "hyper-util", "rustls", "tokio-rustls"] {
+        assert!(!all.iter().any(|c| c == banned), "{banned} is in the tree");
+    }
 }

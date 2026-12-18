@@ -3234,6 +3234,7 @@ dependencies = [
  "blake3",
  "libc",
  "libloading 0.9.1",
+ "ml-pipeline",
  "ort",
  "reqwest 0.12.28",
  "serde",
@@ -3243,6 +3244,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
