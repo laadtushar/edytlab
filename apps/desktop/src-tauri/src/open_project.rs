@@ -1,5 +1,5 @@
 //! The project the window has open: opening it, switching to another, and
-//! letting go of one whose folder was replaced (ADR 0006, stage 1 of 4).
+//! letting go of one whose folder was replaced (ADR 0006, stages 1 and 2 of 4).
 //!
 //! The open path is one sequence. [`open_project_with`] is what the
 //! `open_project` command and the Save As reopen run, and
@@ -36,6 +36,15 @@
 //! `run_track_tool_at_project` (and the punch apply path) take the captured
 //! store then the `store` slot for the identity check, releasing the slot
 //! before engine and dispatcher.
+//!
+//! **Reads** (stage 2): [`head_hex`], [`node`], [`head_node_if_open`],
+//! [`head_nodes`], [`head_annotations`], [`head_node_and_dir`] and [`trail`]
+//! are what the read commands ask for, so none of them takes the `store` or
+//! `project_dir` slot itself. Each locks the store alone, copies out what it
+//! returns and lets the lock go before it answers: no read holds the store
+//! across the engine, the dispatcher or any file work that is not the read
+//! itself. They wait for the store's lock, which a running tool can hold for
+//! its whole length, so a command calls them on the blocking pool.
 //!
 //! **The type gate** (#566): [`set_open_project`] takes a [`LiveStore`], whose
 //! field is private to `session::live`, so only a store the registry made can
@@ -324,6 +333,87 @@ fn repair_in_background(plan: tools::repair::RepairPlan, staged: Store) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Reads (stage 2). Each takes the store's lock alone, copies out, lets go.
+// ---------------------------------------------------------------------------
+
+/// The open project's store, or [`CommandError::NoSession`].
+fn open_store(state: &AppState) -> Result<Arc<std::sync::Mutex<Store>>, CommandError> {
+    state.store_handle().ok_or(CommandError::NoSession)
+}
+
+/// The open project's folder, or [`CommandError::NoSession`].
+pub(crate) fn project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+    let dir = lock_std(&state.project_dir, "project_dir")?;
+    dir.clone().ok_or(CommandError::NoSession)
+}
+
+/// The head, as hex. `NoSession` with no project open or no head.
+pub(crate) fn head_hex(state: &AppState) -> Result<String, CommandError> {
+    let handle = open_store(state)?;
+    let store = lock_std(&handle, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    Ok(head.to_hex())
+}
+
+/// The node named by the hex `id`.
+pub(crate) fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandError> {
+    let handle = open_store(state)?;
+    let node_id =
+        session::NodeId::from_hex(id).map_err(|_| CommandError::InvalidNodeId(id.to_owned()))?;
+    let store = lock_std(&handle, "store")?;
+    Ok(store.get(node_id)?)
+}
+
+/// The node at the head and the store's folder, read under one lock (a
+/// caller that writes into the folder does so after the lock is let go).
+pub(crate) fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBuf), CommandError> {
+    let handle = open_store(state)?;
+    let store = lock_std(&handle, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    let node = store.get(head)?;
+    Ok((node, store.project_dir().to_path_buf()))
+}
+
+/// The node at the head, or `None` when no project is open or it has no head:
+/// for a reader whose answer to both is an empty one.
+pub(crate) fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>, CommandError> {
+    let Some(handle) = state.store_handle() else {
+        return Ok(None);
+    };
+    let store = lock_std(&handle, "store")?;
+    let Some(head) = store.head() else {
+        return Ok(None);
+    };
+    Ok(Some(store.get(head)?))
+}
+
+/// Every node, and the head as hex (`None` when there is none).
+pub(crate) fn head_nodes(
+    state: &AppState,
+) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
+    let handle = open_store(state)?;
+    let store = lock_std(&handle, "store")?;
+    let nodes = store.list_nodes()?;
+    let head = store.head().map(|id| id.to_hex());
+    Ok((nodes, head))
+}
+
+/// The annotations (markers and region labels) visible at the head.
+pub(crate) fn head_annotations(state: &AppState) -> Result<Vec<session::Annotation>, CommandError> {
+    let handle = open_store(state)?;
+    let store = lock_std(&handle, "store")?;
+    let head = store.head().ok_or(CommandError::NoSession)?;
+    Ok(store.annotations_for(head)?)
+}
+
+/// The path the user has taken through the project's nodes. Reads files, and
+/// takes no store lock: only the folder's slot, for an instant.
+pub(crate) fn trail(state: &AppState) -> Result<session::trail::HeadTrail, CommandError> {
+    let dir = project_dir(state)?;
+    Ok(session::trail::read_trail(&dir))
+}
+
 #[cfg(test)]
 mod tests {
     //! The open path without Tauri `State`: an `AppState` and a folder.
@@ -472,6 +562,111 @@ mod tests {
         drop(turn);
 
         assert!(Arc::ptr_eq(&before, &state.store_handle().unwrap()));
+    }
+
+    /// Append a node to the open project's store (it becomes the head) and
+    /// answer its id as hex.
+    fn append_node(state: &AppState) -> String {
+        let handle = state.store_handle().expect("a project is open");
+        let id = handle
+            .lock()
+            .unwrap()
+            .append(SessionNode {
+                id: session::NodeId([0u8; 32]),
+                parent: None,
+                created_at: chrono::Utc::now(),
+                label: Some("test".into()),
+                reasoning: None,
+                state: session::SessionState {
+                    tracks: Vec::new(),
+                    bus_routing: session::BusGraph::default(),
+                    master_chain: Vec::new(),
+                    tempo_map: session::TempoMap::default(),
+                    key_map: None,
+                    transcript: None,
+                    sample_rate: 48_000,
+                    length_samples: 0,
+                    annotations: Vec::new(),
+                    sync_lock: false,
+                },
+                op: None,
+            })
+            .unwrap();
+        id.to_hex()
+    }
+
+    /// Every read, on a project opened without Tauri `State`.
+    #[test]
+    fn the_reads_answer_from_the_open_project() {
+        let tmp = tempdir().unwrap();
+        let dir = open_dir(tmp.path(), "p");
+        let state = AppState::new();
+
+        // Nothing open: the reads that need a project say so, and the
+        // transcript's reader answers with nothing.
+        assert!(matches!(head_hex(&state), Err(CommandError::NoSession)));
+        assert!(matches!(
+            head_node_and_dir(&state),
+            Err(CommandError::NoSession)
+        ));
+        assert!(matches!(head_nodes(&state), Err(CommandError::NoSession)));
+        assert!(matches!(
+            head_annotations(&state),
+            Err(CommandError::NoSession)
+        ));
+        assert!(matches!(trail(&state), Err(CommandError::NoSession)));
+        assert!(head_node_if_open(&state).unwrap().is_none());
+
+        let info = open(&state, &dir).unwrap();
+        // A project that has no node yet has no head: the same answers.
+        assert!(info.head.is_none());
+        assert!(matches!(head_hex(&state), Err(CommandError::NoSession)));
+        assert!(head_node_if_open(&state).unwrap().is_none());
+        let head = append_node(&state);
+
+        assert_eq!(head_hex(&state).unwrap(), head);
+        assert_eq!(node(&state, &head).unwrap().id.to_hex(), head);
+        assert!(matches!(
+            node(&state, "not hex"),
+            Err(CommandError::InvalidNodeId(_))
+        ));
+        let (at_head, folder) = head_node_and_dir(&state).unwrap();
+        assert_eq!(at_head.id.to_hex(), head);
+        assert_eq!(folder, state.project_dir.lock().unwrap().clone().unwrap());
+        assert_eq!(
+            head_node_if_open(&state).unwrap().unwrap().id.to_hex(),
+            head
+        );
+        let (nodes, graph_head) = head_nodes(&state).unwrap();
+        assert_eq!(graph_head.as_deref(), Some(head.as_str()));
+        assert!(nodes.iter().any(|n| n.id.to_hex() == head));
+        assert!(head_annotations(&state).unwrap().is_empty());
+        assert!(trail(&state).unwrap().trail.is_empty());
+    }
+
+    /// A read waits for the store's lock and takes nothing else: with a tool
+    /// holding the store it answers once the tool lets go, and the engine's
+    /// and the dispatcher's locks are free to take meanwhile.
+    #[test]
+    fn a_read_waits_only_on_the_store_lock() {
+        let tmp = tempdir().unwrap();
+        let dir = open_dir(tmp.path(), "p");
+        let state = Arc::new(AppState::new());
+        open(&state, &dir).unwrap();
+        append_node(&state);
+        let handle = state.store_handle().unwrap();
+        let held = handle.lock().unwrap();
+
+        let reader = {
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || head_hex(&state))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!reader.is_finished(), "the read did not wait for the store");
+        assert!(state.engine.try_lock().is_ok());
+        assert!(state.dispatcher.try_lock().is_ok());
+        drop(held);
+        assert!(reader.join().unwrap().is_ok());
     }
 
     #[test]

@@ -373,8 +373,7 @@ pub(crate) fn edytlab_home() -> PathBuf {
 
 /// The project currently open, or an error naming what to do instead.
 fn current_project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
-    let dir = lock_std(&state.project_dir, "project_dir")?;
-    dir.clone().ok_or(CommandError::NoSession)
+    crate::open_project::project_dir(state)
 }
 
 /// Metadata for the open project: its name, when it was created, notes.
@@ -462,11 +461,7 @@ pub fn save_view_state(
 /// hold one of the runtime's few workers for the reads.
 #[tauri::command]
 pub async fn get_head_trail(state: State<'_, AppState>) -> CmdResult<session::trail::HeadTrail> {
-    blocking(&state, |state| {
-        let dir = current_project_dir(state)?;
-        Ok(session::trail::read_trail(&dir))
-    })
-    .await
+    blocking(&state, |state| Ok(crate::open_project::trail(state)?)).await
 }
 
 /// Keep the path the user has taken with the project, replacing the last.
@@ -2438,13 +2433,7 @@ mod commands_tests {
 
 #[tauri::command]
 pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
-    blocking(&state, |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let store = lock_std(&store_handle, "store")?;
-        let head = store.head().ok_or(CommandError::NoSession)?;
-        Ok(head.to_hex())
-    })
-    .await
+    blocking(&state, |state| Ok(crate::open_project::head_hex(state)?)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -2454,11 +2443,7 @@ pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
 #[tauri::command]
 pub async fn get_node(state: State<'_, AppState>, id: String) -> CmdResult<SessionNode> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let node_id = NodeId::from_hex(&id).map_err(|_| CommandError::InvalidNodeId(id.clone()))?;
-        let store = lock_std(&store_handle, "store")?;
-        let node = store.get(node_id).map_err(CommandError::from)?;
-        Ok(node)
+        Ok(crate::open_project::node(state, &id)?)
     })
     .await
 }
@@ -2502,10 +2487,7 @@ pub struct GraphSummary {
 #[tauri::command]
 pub async fn get_graph(state: State<'_, AppState>) -> CmdResult<GraphSummary> {
     blocking(&state, |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let store = lock_std(&store_handle, "store")?;
-        let nodes = store.list_nodes().map_err(CommandError::from)?;
-        let head = store.head().map(|id| id.to_hex());
+        let (nodes, head) = crate::open_project::head_nodes(state)?;
 
         let graph_nodes = nodes
             .into_iter()
@@ -3558,15 +3540,10 @@ pub async fn get_transcript(state: State<'_, AppState>) -> CmdResult<TranscriptO
 }
 
 fn get_transcript_inner(state: &AppState) -> CmdResult<TranscriptOut> {
-    let Some(store_arc) = state.store_handle() else {
-        return Ok(TranscriptOut::none());
-    };
-    let store = lock_std(&store_arc, "store")?;
-    let Some(head) = store.head() else {
-        return Ok(TranscriptOut::none());
-    };
-    let node = store.get(head).map_err(CommandError::from)?;
-    Ok(transcript_out(&node.state))
+    Ok(match crate::open_project::head_node_if_open(state)? {
+        Some(node) => transcript_out(&node.state),
+        None => TranscriptOut::none(),
+    })
 }
 
 /// [`TranscriptOut`] for `state`'s transcript.
@@ -3639,11 +3616,7 @@ pub async fn list_markers(state: State<'_, AppState>) -> CmdResult<Vec<serde_jso
 }
 
 fn list_markers_inner(state: &AppState) -> CmdResult<Vec<serde_json::Value>> {
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let annotations = store.annotations_for(head).map_err(CommandError::from)?;
-    drop(store);
+    let annotations = crate::open_project::head_annotations(state)?;
     Ok(annotations
         .into_iter()
         .map(|a| serde_json::to_value(a).expect("Annotation always serialises"))
@@ -3769,14 +3742,10 @@ fn list_tracks_inner<R: Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
 ) -> CmdResult<Vec<TrackSummary>> {
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let node = store.get(head).map_err(CommandError::from)?;
-    // Read before the lock drops: flattening a multi-clip track writes
-    // its result into the project's own derived directory (#156).
-    let project_dir_for_flatten = store.project_dir().to_path_buf();
-    drop(store);
+    // The folder is read with the node, under the store's lock: flattening a
+    // multi-clip track writes its result into the project's own derived
+    // directory (#156), after the lock is let go.
+    let (node, project_dir_for_flatten) = crate::open_project::head_node_and_dir(state)?;
     let sr = node.state.sample_rate.max(1) as f64;
     let tracks: Vec<TrackSummary> = node
         .state
