@@ -23,7 +23,7 @@
 
 set -euo pipefail
 
-if [ $# -ne 1 ]; then
+if [[ $# -ne 1 ]]; then
   echo "usage: $0 <target-triple | universal-apple-darwin>" >&2
   exit 2
 fi
@@ -39,7 +39,7 @@ build_one() {
   case "$triple" in *windows*) ext=".exe" ;; esac
   (cd "$repo" && cargo build --locked --release -p mcp-server --bin edytlab-mcp --target "$triple" >&2)
   local built="${CARGO_TARGET_DIR:-$repo/target}/$triple/release/edytlab-mcp$ext"
-  if [ ! -f "$built" ]; then
+  if [[ ! -f "$built" ]]; then
     echo "stage-mcp-sidecar: cargo did not produce $built" >&2
     exit 1
   fi
@@ -53,7 +53,7 @@ print_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi
 }
 
-if [ "$target" = "universal-apple-darwin" ]; then
+if [[ "$target" = "universal-apple-darwin" ]]; then
   build_one aarch64-apple-darwin
   build_one x86_64-apple-darwin
   lipo -create \
