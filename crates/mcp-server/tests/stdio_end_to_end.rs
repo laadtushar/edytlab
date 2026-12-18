@@ -14,8 +14,9 @@ use rmcp::{
         CallToolRequestParams, ClientCapabilities, Implementation, ProtocolVersion,
         RequestMetaObject,
     },
+    service::{ClientLifecycleMode, ClientServiceExt},
     transport::{ConfigureCommandExt, TokioChildProcess},
-    ClientHandler, ServiceExt,
+    ClientHandler,
 };
 use serde_json::{json, Value};
 
@@ -91,9 +92,19 @@ async fn a_modern_client_discovers_lists_and_calls_the_read_tools() {
         cmd.args(args(dir.path())).stderr(Stdio::null());
     }))
     .expect("spawn edytlab-mcp");
-    let client = Probe.serve(transport).await.expect("connect");
+    // The modern era: `server/discover`, no `initialize`. (`ServiceExt::serve`
+    // would send `initialize`.)
+    let client = Probe
+        .serve_with_lifecycle(
+            transport,
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await
+        .expect("connect with server/discover");
 
-    // The modern probe, sent by hand so the test names the era it drives.
+    // The discovery result again, asked for by hand.
     let mut meta = RequestMetaObject::new();
     meta.set_protocol_version(ProtocolVersion::V_2026_07_28);
     meta.set_client_info(Implementation::new("e2e", "0"));
