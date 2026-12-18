@@ -467,12 +467,17 @@ pub(crate) fn args_and_head<T: DeserializeOwned>(
 /// shaped for [`crate::ToolResult::Error`] when there is no head or the
 /// store can't materialise the node.
 pub(crate) fn load_head_state(ctx: &ToolContext) -> Result<SessionState, String> {
-    let head = ctx
-        .store
+    head_state(ctx.store)
+}
+
+/// [`load_head_state`] for a caller that holds a store and no tool context:
+/// what the `edytlab-mcp` resources read (ADR 0010, stage 4), so a resource
+/// and `list_session` describe the same state.
+pub fn head_state(store: &session::Store) -> Result<SessionState, String> {
+    let head = store
         .head()
         .ok_or_else(|| "no session loaded; call `load` first".to_string())?;
-    let node = ctx
-        .store
+    let node = store
         .get(head)
         .map_err(|e| format!("failed to read head node: {e}"))?;
     let mut state = node.state;

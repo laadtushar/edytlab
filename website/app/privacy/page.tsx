@@ -96,6 +96,19 @@ export default function PrivacyPage() {
         Hugging Face when you click their Download (below). If you turn on Send crash reports in Settings, an error report goes to <code>sentry.io</code> when the app crashes or hits an unexpected error (see &ldquo;Crash reports&rdquo; below); it is off by default. Your OS network tools show every request.
       </p>
       <p>
+        <strong>The MCP server.</strong> The <code>edytlab-mcp</code> program
+        lets another program on your computer, such as Claude Code, Claude
+        Desktop or Cursor, edit a project you name. It makes no network
+        request of its own and holds no API key. It talks to the program that
+        launched it over standard input and output, and reads and writes only
+        the project folder, the folders you name with{" "}
+        <code>--import-dir</code> and <code>--export-dir</code>, and the lock
+        and skills files in your user folders. What the program that started
+        it does with a result, including sending it to an AI provider, is
+        governed by that program&apos;s own terms and privacy policy, not by
+        this page.
+      </p>
+      <p>
         <strong>The speech model download.</strong> Settings &rarr; Account has a Download button for the
         speech model (Whisper base, about 139 MB). The app contacts Hugging
         Face only when you click Download. It does not download anything at

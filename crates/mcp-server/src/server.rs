@@ -16,9 +16,11 @@ use std::sync::{Arc, Mutex};
 
 use rmcp::{
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
-        ToolAnnotations,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
+        ListPromptsResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ServerCapabilities,
+        ServerConfig, Tool, ToolAnnotations,
     },
     service::{RequestContext, RoleServer},
     ErrorData, ServerHandler,
@@ -29,6 +31,7 @@ use tools::{DispatchError, Shared, ToolDispatcher, ToolResult};
 use crate::paths::Roots;
 use crate::progress;
 use crate::tier::{Mode, FULL};
+use crate::{prompts, resources};
 
 /// What the host is told about the server, once, per mode.
 const READ_INSTRUCTIONS: &str = "Read-only access to one edytlab project: its tracks, buses and \
@@ -65,6 +68,9 @@ struct Inner {
     dispatcher: Mutex<ToolDispatcher>,
     allowed: HashSet<String>,
     listed: Vec<Tool>,
+    /// Where the prompts come from (`~/.edytlab/skills/`); `None` when the
+    /// home folder cannot be found.
+    skills_dir: Option<PathBuf>,
 }
 
 impl EdytlabServer {
@@ -101,6 +107,48 @@ impl EdytlabServer {
         dispatcher: ToolDispatcher,
         extra: &[&str],
     ) -> Result<Self, String> {
+        Self::build(
+            mode,
+            project,
+            import_dirs,
+            export_dirs,
+            dispatcher,
+            extra,
+            prompts::default_dir(),
+        )
+    }
+
+    /// [`Self::new`] serving the prompts from `skills_dir` instead of
+    /// `~/.edytlab/skills/`. A seam for tests (the binary has no flag for
+    /// it: the folder is the window's).
+    #[doc(hidden)]
+    pub fn with_skills_dir(
+        mode: Mode,
+        project: PathBuf,
+        import_dirs: &[PathBuf],
+        export_dirs: &[PathBuf],
+        skills_dir: PathBuf,
+    ) -> Result<Self, String> {
+        Self::build(
+            mode,
+            project,
+            import_dirs,
+            export_dirs,
+            ToolDispatcher::default_dispatcher(),
+            &[],
+            Some(skills_dir),
+        )
+    }
+
+    fn build(
+        mode: Mode,
+        project: PathBuf,
+        import_dirs: &[PathBuf],
+        export_dirs: &[PathBuf],
+        dispatcher: ToolDispatcher,
+        extra: &[&str],
+        skills_dir: Option<PathBuf>,
+    ) -> Result<Self, String> {
         let roots = Roots::new(&project, import_dirs, export_dirs)?;
         let live =
             if mode.writes() {
@@ -125,6 +173,7 @@ impl EdytlabServer {
                 dispatcher: Mutex::new(dispatcher),
                 allowed,
                 listed,
+                skills_dir,
             }),
         })
     }
@@ -137,6 +186,22 @@ impl EdytlabServer {
     /// The tools served, in the order they are listed (alphabetical).
     pub fn tools(&self) -> &[Tool] {
         &self.inner.listed
+    }
+
+    /// Run `f` on the project's store: the shared one in `edit` and `full`,
+    /// one opened read-only for the call in `read` (as a tool call does).
+    fn with_store<T>(&self, f: impl FnOnce(&session::Store) -> T) -> Result<T, String> {
+        match &self.inner.live {
+            Some(live) => {
+                let store = live.lock().map_err(|_| "the project's store is poisoned")?;
+                Ok(f(&store))
+            }
+            None => {
+                let store = session::Store::open_read_only(self.inner.roots.project())
+                    .map_err(|e| format!("the project could not be opened: {e}"))?;
+                Ok(f(&store))
+            }
+        }
     }
 
     /// Run one call on the calling thread: resolve its paths and dispatch.
@@ -240,13 +305,19 @@ fn list(
 
 impl ServerHandler for EdytlabServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("edytlab", env!("CARGO_PKG_VERSION")))
-            .with_instructions(match self.inner.mode {
-                Mode::Read => READ_INSTRUCTIONS,
-                Mode::Edit => EDIT_INSTRUCTIONS,
-                Mode::Full => FULL_INSTRUCTIONS,
-            })
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new("edytlab", env!("CARGO_PKG_VERSION")))
+        .with_instructions(match self.inner.mode {
+            Mode::Read => READ_INSTRUCTIONS,
+            Mode::Edit => EDIT_INSTRUCTIONS,
+            Mode::Full => FULL_INSTRUCTIONS,
+        })
     }
 
     async fn list_tools(
@@ -258,6 +329,80 @@ impl ServerHandler for EdytlabServer {
             tools: self.inner.listed.clone(),
             ..Default::default()
         })
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult {
+            resources: resources::list(),
+            ..Default::default()
+        })
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let uri = request.uri;
+        let server = self.clone();
+        let read = tokio::task::spawn_blocking({
+            let uri = uri.clone();
+            move || server.with_store(|store| resources::read(store, &uri))
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(format!("the read panicked: {e}"), None))?
+        .map_err(|e| ErrorData::internal_error(e, None))?;
+        match read {
+            None => Err(ErrorData::resource_not_found(
+                format!("unknown resource: {uri}"),
+                None,
+            )),
+            Some(Err(why)) => Err(ErrorData::internal_error(why, None)),
+            Some(Ok(contents)) => Ok(ReadResourceResult::new(vec![contents]).into()),
+        }
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        let dir = self.inner.skills_dir.clone();
+        let prompts = tokio::task::spawn_blocking(move || prompts::list(dir.as_deref()))
+            .await
+            .map_err(|e| ErrorData::internal_error(format!("the listing panicked: {e}"), None))?;
+        Ok(ListPromptsResult {
+            prompts,
+            ..Default::default()
+        })
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        let dir = self.inner.skills_dir.clone();
+        let name = request.name;
+        let found = tokio::task::spawn_blocking({
+            let name = name.clone();
+            move || prompts::get(dir.as_deref(), &name)
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(format!("the read panicked: {e}"), None))?;
+        match found {
+            None => Err(ErrorData::invalid_params(
+                format!("unknown prompt: {name}"),
+                None,
+            )),
+            Some((description, message)) => Ok(GetPromptResult::new(vec![message])
+                .with_description(description)
+                .into()),
+        }
     }
 
     async fn call_tool(

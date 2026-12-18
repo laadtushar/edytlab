@@ -4,7 +4,7 @@ sidebarTitle: "0010 MCP server mode"
 ---
 
 Status: Accepted, 2026-11-16, with three questions still open (Questions). The owner decided the
-default mode, distribution, the SDK and live editing; nothing here is built yet.
+default mode, distribution, the SDK and live editing. Stages 1 to 4 and the documentation half of stage 5 are built; packaging is not.
 
 ## Context
 
@@ -261,7 +261,7 @@ edytlab's own agent, it lives in `ai`, and a host brings its own prompt.
 The 12 bundled skills are markdown with a name and a description. They are templates a person
 starts on purpose ("clean up this podcast"), which is what a prompt is, and Claude Code shows them
 as slash commands. The server serves the files of `~/.edytlab/skills/` through
-`skills::SkillLibrary::load_from`, as the window's agent does, in stage 4. If the folder is absent
+`skills::SkillLibrary::load_from`, as the window's agent does (stage 4, built). If the folder is absent
 (the window never ran) there are no prompts. It does not carry its own copy of the skills, so
 there is one text to keep current (`bundled_skills.rs`).
 
@@ -335,17 +335,31 @@ Each stage is one PR that leaves `main` working.
   Conservative choices: the older-windows note on stderr is printed in `full` as well as `edit`
   (both hold the lock); a cancel that arrives before the tool calls `progress::begin` is cleared
   by it, as `begin` documents.
-- **Stage 4, resources and prompts.** The four resources and the skill prompts above, each with
-  a stdio test that lists and reads them, and a test that the prompts equal the files in the
-  skills folder.
-- **Stage 5, documentation and packaging** (acceptance 4): README, `docs/architecture.md`, the
-  developer guide on the site, the privacy page (no new outbound request; a new local entry
-  point), `docs/agents/mcp-server.md` and its row in `CLAUDE.md`, and how the binary reaches the
-  user. **Both ways (the owner, 2026-11-16):** the installers put `edytlab-mcp` next to the app
-  (inside the `.app` bundle on macOS; the docs give each platform's path for `claude mcp add`), and
-  each release also carries a standalone `edytlab-mcp` archive per platform. `release-dev.yml`,
-  `docs/agents/ci-release.md` and the release-day asset count in `CLAUDE.md` (6 today) change with
-  it. Documentation for each stage lands in that stage.
+- **Stage 4, resources and prompts (built).** The four resources and the skill prompts above, each
+  with a stdio test that lists and reads them, and a test that the prompts equal the files in the
+  skills folder (`tests/resources_prompts.rs`). Served in every mode; the handler advertises the
+  `resources` and `prompts` capabilities. A resource is the whole list (`session_lines` lines,
+  read through `tools::head_state`, a new public wrapper of the tools' own head loader), not a
+  page; the history is one line per node, oldest first, with the whole hex id (what `fork_node`
+  and `revert_to` take), its parent and `(head)` on the head. An unknown URI is a protocol error
+  (resource not found); a project with no node reads as empty lists. Prompts are loaded from the
+  folder at each request (so an edit shows without a restart), one per skill whose `enabled` is
+  not false, the skill's text as one user message and its description as the prompt's; they take
+  no arguments. A prompt name no enabled skill has is an invalid-params error. The folder is
+  `<home>/.edytlab/skills` with `std::env::home_dir`, the window's own resolution (`HOME`,
+  `USERPROFILE`); the tests set both, and there is no flag. `edytlab-mcp` gains the `skills`
+  crate as a dependency (no new crate in the tree; `dependency_tree.rs` still holds).
+- **Stage 5, documentation and packaging** (acceptance 4). **Documentation (built):** README
+  ("Use edytlab from another agent"), `docs/architecture.md` (section 10), the developer guide and
+  the privacy page on the site (no new outbound request; a new local entry point),
+  `docs/agents/mcp-server.md` and its row in `CLAUDE.md`. The docs say the binary ships "from the
+  release after v0.9.5" and leave each platform's install path to the packaging change.
+  **Packaging (not built):** how the binary reaches the user. **Both ways (the owner,
+  2026-11-16):** the installers put `edytlab-mcp` next to the app (inside the `.app` bundle on
+  macOS; the docs give each platform's path for `claude mcp add`), and each release also carries a
+  standalone `edytlab-mcp` archive per platform. `release-dev.yml`, `docs/agents/ci-release.md`
+  and the release-day asset count in `CLAUDE.md` (6 today) change with it. Documentation for each
+  stage lands in that stage.
 
 ### How we will know
 
@@ -374,8 +388,8 @@ Each stage is one PR that leaves `main` working.
 5. ~~**Older windows.**~~ Decided 2026-12-18: acceptable, and the server says so once on stderr
    when it starts in `edit` mode: the lock only protects against windows from v0.9.6 or later.
 6. ~~**Distribution.**~~ Decided 2026-11-16: both, bundled and a standalone asset (stage 5).
-7. **Skills as prompts.** Serve only the bundled skills, or the user's own skills too (the folder
-   is shared)?
+7. ~~**Skills as prompts.**~~ Decided 2026-12-18: both, the bundled skills and the user's own,
+   from the shared folder.
 8. ~~**Live editing.**~~ Decided 2026-11-16: yes, as the planned target after ADR 0006, in its
    own record (section 2).
 9. ~~**The SDK.**~~ Decided 2026-11-16: `rmcp`, an exact 3.x pin at least two weeks old.
