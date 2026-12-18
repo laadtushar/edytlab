@@ -30,6 +30,7 @@ use crate::events::{
 use crate::open_project::open_project_with;
 #[cfg(test)]
 use crate::open_project::release_replaced_project;
+use crate::open_project::run_track_tool;
 use crate::state::AppState;
 
 /// Information about an opened project, returned by `open_project` to
@@ -202,17 +203,6 @@ impl From<CommandError> for String {
 }
 
 pub(crate) type CmdResult<T> = std::result::Result<T, String>;
-
-/// Put back any of `node`'s audio the history sweep removed, before a
-/// command renders the node or moves the head to it (#98).
-///
-/// A no-op when everything is on disk, which is every node until
-/// something sweeps. See `tools::rederive::materialize`.
-fn materialize(store: &session::Store, node: NodeId) -> Result<(), CommandError> {
-    tools::rederive::materialize(store, node)
-        .map(|_| ())
-        .map_err(CommandError::MissingAudio)
-}
 
 /// Convenience: lock a `std::sync::Mutex` and turn poisoning into a
 /// `CommandError` so we never `unwrap()` outside test code.
@@ -518,34 +508,14 @@ pub async fn save_project_as<R: Runtime>(
     state: State<'_, AppState>,
     dest: String,
 ) -> CmdResult<crate::project::CopyReport> {
-    let src = current_project_dir(&state)?;
     let dest_path = PathBuf::from(&dest);
-    if !dest_path.is_absolute() {
-        return Err(
-            CommandError::InvalidPath(format!("expected absolute path, got `{dest}`")).into(),
-        );
-    }
-    if dest_path == src {
-        return Err(
-            CommandError::InvalidPath("that is where the project already is".into()).into(),
-        );
-    }
-
     // The copy can be gigabytes, and it waits on the store's lock: on the
-    // blocking pool, not a worker.
+    // blocking pool, not a worker. The checks of `dest` are in
+    // `open_project::save_as`, which then continues in the copy.
     let report = {
         let dest_path = dest_path.clone();
         blocking(&state, move |state| {
-            let store = state.store_handle().ok_or(CommandError::NoSession)?;
-            let report =
-                crate::project::copy_project(&store, &dest_path).map_err(CommandError::Io)?;
-            drop(store);
-
-            // Continue in the copy. Leaving the original open would make
-            // Save As a backup button, which is a different feature with a
-            // different name.
-            open_project_inner(state, dest_path)?;
-            Ok(report)
+            Ok(crate::open_project::save_as(state, dest_path)?)
         })
         .await?
     };
@@ -2822,14 +2792,7 @@ pub async fn accept_b<R: Runtime>(
     state: State<'_, AppState>,
 ) -> CmdResult<String> {
     blocking(&state, move |state| {
-        let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-        let b_id = NodeId::from_hex(&b).map_err(|_| CommandError::InvalidNodeId(b.clone()))?;
-        {
-            let mut store = lock_std(&store_handle, "store")?;
-            materialize(&store, b_id)?;
-            store.set_head(b_id).map_err(CommandError::from)?;
-        }
-        Ok(b_id.to_hex())
+        Ok(crate::open_project::accept_head(state, &b)?)
     })
     .await
 }
@@ -3320,32 +3283,12 @@ pub async fn add_marker(
     time: f64,
     name: String,
 ) -> CmdResult<String> {
-    let head = blocking(&state, move |state| add_marker_inner(state, time, name)).await?;
+    let head = blocking(&state, move |state| {
+        Ok(crate::open_project::add_marker(state, time, name)?)
+    })
+    .await?;
     let _ = app.emit("marker-changed", ());
     Ok(head)
-}
-
-fn add_marker_inner(state: &AppState, time: f64, name: String) -> CmdResult<String> {
-    // A marker outside the timeline cannot be rendered, selected or
-    // removed — it is simply stuck in the session. The ruler used to
-    // send negative times for a click on its sidebar spacer; that is
-    // fixed, but the command should not have accepted them either.
-    //
-    // The rule is `session::check_marker_time`, the one the agent's
-    // marker tools (#766) apply too.
-    session::check_marker_time(time).map_err(CommandError::InvalidMarker)?;
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let annotation = session::Annotation {
-        id: session::AnnotationId::new(),
-        name: name.clone(),
-        kind: session::AnnotationKind::Marker { time_sec: time },
-    };
-    let new_head = store
-        .add_annotation(head, annotation)
-        .map_err(CommandError::from)?;
-    Ok(new_head.to_hex())
 }
 
 /// Remove the annotation identified by `id` (a UUID string). Appends a
@@ -3362,22 +3305,12 @@ pub async fn remove_marker(
     state: State<'_, AppState>,
     id: String,
 ) -> CmdResult<String> {
-    let head = blocking(&state, move |state| remove_marker_inner(state, id)).await?;
+    let head = blocking(&state, move |state| {
+        Ok(crate::open_project::remove_marker(state, id)?)
+    })
+    .await?;
     let _ = app.emit("marker-changed", ());
     Ok(head)
-}
-
-fn remove_marker_inner(state: &AppState, id: String) -> CmdResult<String> {
-    let annotation_id = session::AnnotationId(
-        uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
-    );
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    let new_head = store
-        .remove_annotation(head, annotation_id)
-        .map_err(CommandError::from)?;
-    Ok(new_head.to_hex())
 }
 
 /// Ask a running long tool to stop at its next checkpoint (#169 §1).
@@ -3417,67 +3350,13 @@ pub async fn update_marker(
     end: Option<f64>,
 ) -> CmdResult<String> {
     let head = blocking(&state, move |state| {
-        update_marker_inner(state, id, name, time, start, end)
+        Ok(crate::open_project::update_marker(
+            state, id, name, time, start, end,
+        )?)
     })
     .await?;
     let _ = app.emit("marker-changed", ());
     Ok(head)
-}
-
-fn update_marker_inner(
-    state: &AppState,
-    id: String,
-    name: Option<String>,
-    time: Option<f64>,
-    start: Option<f64>,
-    end: Option<f64>,
-) -> CmdResult<String> {
-    let annotation_id = session::AnnotationId(
-        uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
-    );
-
-    // The shape rules (a marker or a region, not both; a time that is a
-    // place on the timeline; edges that make a region) are
-    // `session::AnnotationEdit`'s, shared with the agent's `edit_markers`
-    // (#766). The lane always sends both edges, so a lone one is a caller
-    // bug and is refused here, where the tool allows it to resize a region.
-    let edit = session::AnnotationEdit {
-        name,
-        time,
-        start,
-        end,
-    };
-    edit.validate().map_err(CommandError::InvalidMarker)?;
-    if start.is_some() != end.is_some() {
-        return Err(
-            CommandError::InvalidMarker("a region needs both `start` and `end`".into()).into(),
-        );
-    }
-
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut store = lock_std(&*store_arc, "store")?;
-    let head = store.head().ok_or(CommandError::NoSession)?;
-    // A drag names one time. A marker goes there; a region goes there
-    // with its length, so its end is not dropped (it used to come back a
-    // point marker, and `export_labels` then wrote a label the user never
-    // made). A label that is not there is left for `update_annotation` to
-    // ignore, as before.
-    let kind = match store
-        .annotations_for(head)
-        .map_err(CommandError::from)?
-        .iter()
-        .find(|a| a.id == annotation_id)
-    {
-        Some(existing) => edit
-            .resolve(&existing.kind)
-            .map_err(CommandError::InvalidMarker)?,
-        None => None,
-    };
-    let session::AnnotationEdit { name, .. } = edit;
-    let new_head = store
-        .update_annotation(head, annotation_id, name, kind)
-        .map_err(CommandError::from)?;
-    Ok(new_head.to_hex())
 }
 
 /// One transcribed word, as the transcript pane needs it.
@@ -3634,19 +3513,10 @@ fn list_markers_inner(state: &AppState) -> CmdResult<Vec<serde_json::Value>> {
 /// neither should hold one of the runtime's workers.
 #[tauri::command]
 pub async fn set_head_to(state: State<'_, AppState>, node_id: String) -> CmdResult<String> {
-    blocking(&state, move |state| set_head_to_inner(state, node_id)).await
-}
-
-fn set_head_to_inner(state: &AppState, node_id: String) -> CmdResult<String> {
-    let id = session::NodeId::from_hex(&node_id).map_err(CommandError::from)?;
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut store = lock_std(&*store_arc, "store")?;
-    // Undo and the history view land on older nodes, whose audio a sweep
-    // may have removed. The head's audio is always on disk; this keeps it
-    // so, and refuses the move if it cannot.
-    materialize(&store, id)?;
-    store.set_head(id).map_err(CommandError::from)?;
-    Ok(id.to_hex())
+    blocking(&state, move |state| {
+        Ok(crate::open_project::set_head_to(state, &node_id)?)
+    })
+    .await
 }
 
 /// Set or clear a human-readable label on a node. Pass an empty
@@ -3661,22 +3531,9 @@ pub async fn rename_node(
     label: String,
 ) -> CmdResult<()> {
     blocking(&state, move |state| {
-        rename_node_inner(state, node_id, label)
+        Ok(crate::open_project::rename_node(state, &node_id, label)?)
     })
     .await
-}
-
-fn rename_node_inner(state: &AppState, node_id: String, label: String) -> CmdResult<()> {
-    let id = session::NodeId::from_hex(&node_id).map_err(CommandError::from)?;
-    let label_opt = if label.trim().is_empty() {
-        None
-    } else {
-        Some(label)
-    };
-    let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut store = lock_std(&*store_arc, "store")?;
-    store.set_label(id, label_opt).map_err(CommandError::from)?;
-    Ok(())
 }
 
 /// One track at the current session head.
@@ -3853,128 +3710,6 @@ fn list_tracks_inner<R: Runtime>(
 /// would render as a wall of clipping.
 const GAIN_LIMIT_DB: f32 = 24.0;
 const GAIN_FLOOR_DB: f32 = -60.0;
-
-/// Invoke `tool` with `args` and return the new session head.
-///
-/// The store, engine and dispatcher locks are taken together and
-/// dropped together, matching `open_multiple`: a tool needs all three
-/// for the duration of one call, and the head has to be read while the
-/// store lock is still held or another caller could append in between.
-pub(crate) fn run_track_tool(
-    state: &AppState,
-    tool: &str,
-    args: serde_json::Value,
-) -> CmdResult<String> {
-    run_track_tool_at(state, tool, args, None).map_err(|e| match e {
-        ApplyError::Failed(message) => message,
-        // Only a caller that asked for a head can be told this.
-        ApplyError::HeadMoved => "the session changed before the edit was made".to_string(),
-    })
-}
-
-/// Why [`run_track_tool_at`] did not make its edit.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ApplyError {
-    /// The head or project was not the one the caller named; nothing changed.
-    HeadMoved,
-    /// The tool refused, or failed; the text is what the window shows.
-    Failed(String),
-}
-
-/// [`run_track_tool`] that makes its edit only if the head, read under the
-/// same hold of the store's lock the tool then runs in, is `expected`
-/// (when one is given).
-///
-/// A caller that prepared something against one head (a punch-in's take,
-/// recorded against the mix the performer heard) cannot check the head and
-/// then call [`run_track_tool`]: an edit by the user, or an off-lock tool's
-/// commit, can land between the two reads, and the edit would go onto a
-/// session it was not made for. Here there is no between.
-pub(crate) fn run_track_tool_at(
-    state: &AppState,
-    tool: &str,
-    args: serde_json::Value,
-    expected: Option<NodeId>,
-) -> Result<String, ApplyError> {
-    run_track_tool_at_inner(state, tool, args, expected, None)
-}
-
-/// Apply a punch to the store and head it was recorded on, provided that
-/// store is still open at the identity check. A later switch cannot redirect
-/// dispatch, which stays on the captured store.
-pub(crate) fn run_track_tool_at_project(
-    state: &AppState,
-    tool: &str,
-    args: serde_json::Value,
-    expected_store: &std::sync::Weak<Mutex<Store>>,
-    expected_head: NodeId,
-) -> Result<String, ApplyError> {
-    let captured = expected_store.upgrade().ok_or(ApplyError::HeadMoved)?;
-    run_track_tool_at_inner(state, tool, args, Some(expected_head), Some(&captured))
-}
-
-fn run_track_tool_at_inner(
-    state: &AppState,
-    tool: &str,
-    args: serde_json::Value,
-    expected: Option<NodeId>,
-    expected_store: Option<&Arc<Mutex<Store>>>,
-) -> Result<String, ApplyError> {
-    let failed = |m: String| ApplyError::Failed(m);
-    let store_arc = match expected_store {
-        Some(store) => Arc::clone(store),
-        None => state
-            .store_handle()
-            .ok_or_else(|| failed(CommandError::NoSession.to_string()))?,
-    };
-    let head_hex = {
-        let mut store = lock_std(&store_arc, "store").map_err(|e| failed(e.to_string()))?;
-        // Store before slot, matching `release_replaced_project`. Once the
-        // identity check passes, dispatch stays on this captured store even
-        // if another project opens; release the global slot before waiting
-        // for the engine or dispatcher.
-        if let Some(want) = expected_store {
-            let slot = lock_std(&state.store, "store slot").map_err(|e| failed(e.to_string()))?;
-            if !slot
-                .as_ref()
-                .is_some_and(|live| Arc::ptr_eq(live.as_arc(), want))
-            {
-                return Err(ApplyError::HeadMoved);
-            }
-        }
-        if let Some(want) = expected {
-            if store.head() != Some(want) {
-                return Err(ApplyError::HeadMoved);
-            }
-        }
-        let mut engine = lock_std(&state.engine, "engine").map_err(|e| failed(e.to_string()))?;
-        let dispatcher =
-            lock_std(&state.dispatcher, "dispatcher").map_err(|e| failed(e.to_string()))?;
-        let mut clipboard: Option<tools::Clipboard> = None;
-        let mut ctx = tools::ToolContext {
-            store: &mut store,
-            engine: &mut engine,
-            user_message: "",
-            clipboard: &mut clipboard,
-            allowed_tools: None,
-        };
-        // A tool that fails validation returns `ToolResult::Error`
-        // rather than `Err` — that is the dispatcher contract, and it
-        // is where "track index 7 out of range" comes from. Surfacing
-        // it as a command error is what puts the message in front of
-        // the user instead of silently reporting the unchanged head.
-        match dispatcher.invoke(tool, args, &mut ctx).map_err(|e| {
-            failed(CommandError::InvalidTrackControl(format!("{tool}: {e}")).to_string())
-        })? {
-            tools::ToolResult::Ok(_) => {}
-            tools::ToolResult::Error(msg) => {
-                return Err(failed(CommandError::InvalidTrackControl(msg).to_string()))
-            }
-        }
-        store.head().map(|id| id.to_hex())
-    };
-    head_hex.ok_or_else(|| failed(CommandError::NoSession.to_string()))
-}
 
 /// Set a track's gain in dB. Returns the new session head.
 // Through `run_track_tool` it takes the store, engine and dispatcher
@@ -4455,19 +4190,8 @@ fn apply_template_inner(
         }
         let session_state: session::SessionState =
             serde_json::from_value(v["state"].clone()).map_err(|e| e.to_string())?;
-        let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
-        let mut store = lock_std(&store_arc, "store")?;
-        let node = session::SessionNode {
-            id: session::NodeId([0u8; 32]),
-            parent: store.head(),
-            created_at: chrono::Utc::now(),
-            label: Some(format!("Template: {name}")),
-            reasoning: None,
-            state: session_state,
-            op: None,
-        };
-        let new_id = store.append(node).map_err(|e| e.to_string())?;
-        return Ok(new_id.to_hex());
+        return crate::open_project::append_template(state, &name, session_state)
+            .map_err(|e| e.to_string());
     }
     Err(format!("template '{name}' not found"))
 }
@@ -5359,66 +5083,10 @@ pub async fn batch_load(
 ) -> CmdResult<BatchLoadResult> {
     // Decoding each file with the store, engine and dispatcher locks held
     // is the longest wait of any command here; it is on the blocking pool.
-    blocking(&state, move |state| batch_load_inner(state, &paths)).await
-}
-
-pub(crate) fn batch_load_inner(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
-    if paths.is_empty() {
-        return Err("no files provided".into());
-    }
-
-    let store_handle = state.store_handle().ok_or(CommandError::NoSession)?;
-    let mut loaded = 0usize;
-    let mut failures = Vec::new();
-
-    for path in paths {
-        let args = serde_json::json!({ "path": path });
-
-        // Acquire store, engine, and dispatcher in separate scopes so we
-        // don't hold all three locks simultaneously (avoids double-borrow
-        // panics and keeps the lock windows narrow).
-        let outcome = {
-            let mut store = lock_std(&store_handle, "store")?;
-            let mut engine = lock_std(&state.engine, "engine")?;
-            let dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
-
-            // The clipboard is not used by `load` but `ToolContext` requires
-            // it. A local `None` suffices.
-            let mut clipboard: Option<tools::Clipboard> = None;
-            let mut ctx = tools::ToolContext {
-                store: &mut store,
-                engine: &mut engine,
-                user_message: "",
-                clipboard: &mut clipboard,
-                allowed_tools: None,
-            };
-
-            dispatcher
-                .invoke("load", args, &mut ctx)
-                .map_err(|e| format!("load tool error: {e}"))?
-        };
-
-        match outcome {
-            tools::ToolResult::Ok(_) => loaded += 1,
-            tools::ToolResult::Error(error) => failures.push(BatchLoadFailure {
-                path: path.clone(),
-                error,
-            }),
-        }
-    }
-
-    // The head is read once, after the last file, so it is the session's
-    // real head whatever mix of files loaded — `None` only when nothing
-    // ever has.
-    let last_node_id = lock_std(&store_handle, "store")?
-        .head()
-        .map(|id| id.to_hex());
-
-    Ok(BatchLoadResult {
-        tracks_loaded: loaded,
-        last_node_id,
-        failures,
+    blocking(&state, move |state| {
+        crate::open_project::load_files(state, &paths)
     })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -6353,7 +6021,7 @@ mod batch_load_tests {
     #[test]
     fn empty_paths_is_err() {
         let (_tmp, state) = project();
-        assert!(batch_load_inner(&state, &[]).is_err());
+        assert!(crate::open_project::load_files(&state, &[]).is_err());
     }
 
     #[test]
@@ -6361,7 +6029,7 @@ mod batch_load_tests {
         let (tmp, state) = project();
         let missing = tmp.path().join("nope.wav").to_string_lossy().into_owned();
 
-        let out = batch_load_inner(&state, std::slice::from_ref(&missing)).unwrap();
+        let out = crate::open_project::load_files(&state, std::slice::from_ref(&missing)).unwrap();
 
         assert_eq!(out.tracks_loaded, 0);
         assert_eq!(out.last_node_id, None);
@@ -6378,7 +6046,7 @@ mod batch_load_tests {
         std::fs::write(&bad, "this is not a wav file\n").unwrap();
         let bad = bad.to_string_lossy().into_owned();
 
-        let out = batch_load_inner(&state, std::slice::from_ref(&bad)).unwrap();
+        let out = crate::open_project::load_files(&state, std::slice::from_ref(&bad)).unwrap();
 
         assert_eq!(out.tracks_loaded, 0);
         assert_eq!(out.failures.len(), 1);
@@ -6400,7 +6068,7 @@ mod batch_load_tests {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
 
-        let out = batch_load_inner(&state, &paths).unwrap();
+        let out = crate::open_project::load_files(&state, &paths).unwrap();
 
         assert_eq!(out.tracks_loaded, 2);
         assert_eq!(out.failures.len(), 1);
@@ -6419,7 +6087,8 @@ mod batch_load_tests {
         let a = tmp.path().join("a.wav");
         write_wav(&a, 4_800);
 
-        let out = batch_load_inner(&state, &[a.to_string_lossy().into_owned()]).unwrap();
+        let out =
+            crate::open_project::load_files(&state, &[a.to_string_lossy().into_owned()]).unwrap();
 
         assert_eq!(out.tracks_loaded, 1);
         assert!(out.failures.is_empty());
@@ -6529,21 +6198,29 @@ mod label_lane_tests {
         }
 
         fn add(&self, time: f64, name: &str) -> String {
-            add_marker_inner(&self.state, time, name.into()).unwrap()
+            crate::open_project::add_marker(&self.state, time, name.into()).unwrap()
         }
 
         fn rename(&self, id: &str, name: &str) -> String {
-            update_marker_inner(&self.state, id.into(), Some(name.into()), None, None, None)
-                .unwrap()
+            crate::open_project::update_marker(
+                &self.state,
+                id.into(),
+                Some(name.into()),
+                None,
+                None,
+                None,
+            )
+            .unwrap()
         }
 
         /// What a drag in the lane sends: one time.
         fn drag(&self, id: &str, time: f64) -> String {
-            update_marker_inner(&self.state, id.into(), None, Some(time), None, None).unwrap()
+            crate::open_project::update_marker(&self.state, id.into(), None, Some(time), None, None)
+                .unwrap()
         }
 
         fn delete(&self, id: &str) -> String {
-            remove_marker_inner(&self.state, id.into()).unwrap()
+            crate::open_project::remove_marker(&self.state, id.into()).unwrap()
         }
 
         fn head(&self) -> String {
@@ -6608,25 +6285,25 @@ mod label_lane_tests {
 
         // Undo walks them back, one gesture at a time. The app does it
         // with `set_head_to`, and the lane re-reads on the head moving.
-        set_head_to_inner(&p.state, heads[3].clone()).unwrap();
+        crate::open_project::set_head_to(&p.state, &heads[3]).unwrap();
         assert_eq!(
             p.chips(),
             ["intro@1.5", "Chapter 2@12.0"],
             "the delete is undone"
         );
-        set_head_to_inner(&p.state, heads[2].clone()).unwrap();
+        crate::open_project::set_head_to(&p.state, &heads[2]).unwrap();
         assert_eq!(
             p.chips(),
             ["intro@1.5", "Chapter 2@10.0"],
             "the move is undone"
         );
-        set_head_to_inner(&p.state, heads[1].clone()).unwrap();
+        crate::open_project::set_head_to(&p.state, &heads[1]).unwrap();
         assert_eq!(
             p.chips(),
             ["intro@1.5", "chapter two@10.0"],
             "the rename is undone"
         );
-        set_head_to_inner(&p.state, heads[0].clone()).unwrap();
+        crate::open_project::set_head_to(&p.state, &heads[0]).unwrap();
         assert_eq!(p.chips(), ["intro@1.5"], "and the add");
     }
 
