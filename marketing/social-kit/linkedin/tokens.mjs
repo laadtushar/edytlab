@@ -101,7 +101,7 @@ function declarations(body) {
 
 /** One property's value out of a rule body. */
 function property(body, name, what) {
-  const m = new RegExp(`(?:^|[\\s;{])${name}\\s*:\\s*([^;]+);`).exec(body);
+  const m = new RegExp(`(?:^|[\\s;{])${name}\\s*:([^;]+);`).exec(body);
   if (!m) throw new Error(`could not read \`${name}\` of ${what} in website/app/globals.css`);
   return m[1].replace(/\s+/g, " ").trim();
 }
