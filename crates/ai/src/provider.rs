@@ -521,7 +521,7 @@ pub trait LlmProvider: Send + Sync + Debug {
     /// Anthropic-Messages-compatible endpoint (Anthropic, OpenRouter).
     /// OpenAI overrides this to emit chat-completions JSON.
     fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        serde_json::to_value(req).expect("MessagesRequest serialisation must not fail")
+        crate::wire::AnthropicWire::serialize(req)
     }
 
     /// Parse one SSE `data:` payload into zero or more canonical
@@ -532,9 +532,7 @@ pub trait LlmProvider: Send + Sync + Debug {
     /// Returns `Ok(vec![])` for chunks the provider does not surface
     /// (e.g. OpenAI's `[DONE]` sentinel).
     fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        let ev: StreamEvent =
-            serde_json::from_str(raw).map_err(|e| ProviderError::Parse(e.to_string()))?;
-        Ok(vec![ev])
+        crate::wire::AnthropicWire::parse(raw)
     }
 
     /// Human-readable label for the Settings UI.

@@ -4,7 +4,7 @@
 //! one reply, not streamed step by step. What such a request looks like, and
 //! how its text is read back, depends on the provider's wire format
 //! (Anthropic messages, chat completions, the Responses API). That knowledge
-//! lives here, behind [`crate::exchange::ModelExchange::one_shot`], so the
+//! lives in the wire codecs ([`crate::wire`]), reached from here and behind [`crate::exchange::ModelExchange::one_shot`], so the
 //! turn's policy asks for text and never matches on [`WireFormat`].
 
 use std::future::Future;
@@ -12,12 +12,10 @@ use std::pin::Pin;
 
 use serde_json::Value;
 
-use crate::anthropic::{max_tokens_for, OutputConfig};
 use crate::chatgpt::PlanUsageError;
-use crate::models::clamp_max_tokens;
 use crate::provider::ProviderFailure;
 use crate::responses;
-use crate::{Effort, Error, LlmConfig, WireFormat};
+use crate::{Effort, Error, LlmConfig};
 
 /// What a one-shot call asks of the model, before it is put in a wire
 /// format.
@@ -159,68 +157,15 @@ pub(crate) fn one_shot_body(
     effort: Option<Effort>,
     thinking_off: bool,
 ) -> serde_json::Value {
-    match cfg.provider.wire_format() {
-        WireFormat::ChatCompletions => {
-            // OpenAI's newer models reject `max_tokens`; the compatible
-            // servers know only that name.
-            let limit_key = if cfg.provider.id() == crate::OPENAI_ID {
-                "max_completion_tokens"
-            } else {
-                "max_tokens"
-            };
-            let max_tokens = clamp_max_tokens(cfg.provider.id(), &model, max_tokens);
-            let mut body = serde_json::json!({
-                "model": model,
-                limit_key: max_tokens,
-                "messages": std::iter::once(serde_json::json!({
-                        "role": "system",
-                        "content": system.join("\n\n"),
-                    }))
-                    .chain(messages)
-                    .collect::<Vec<_>>(),
-                "stream": false
-            });
-            // OpenAI's default model takes tools only with this set, and the
-            // plan is asked for with the tools off but on the same model, so
-            // the rule is the one a streamed step follows. Only OpenAI's own
-            // endpoint: the other chat-completions providers would not know
-            // the field.
-            if cfg.provider.id() == crate::OPENAI_ID {
-                if let Some(effort) = crate::provider::openai_reasoning_effort(&model) {
-                    body["reasoning_effort"] = serde_json::json!(effort);
-                }
-            }
-            body
-        }
-        WireFormat::AnthropicMessages => {
-            let system = match system {
-                [one] => serde_json::json!(one),
-                many => serde_json::Value::Array(
-                    many.iter()
-                        .map(|t| serde_json::json!({ "type": "text", "text": t }))
-                        .collect(),
-                ),
-            };
-            let mut body = serde_json::json!({
-                "model": model,
-                "max_tokens": max_tokens_for(max_tokens, effort),
-                "system": system,
-                "messages": messages,
-                "stream": false
-            });
-            if let Some(effort) = effort {
-                body["output_config"] = serde_json::json!(OutputConfig::effort(effort));
-            }
-            if thinking_off {
-                body["thinking"] = serde_json::json!({ "type": "disabled" });
-            }
-            body
-        }
-        WireFormat::Responses => {
-            let effort = cfg.provider.effort_for_model(&model, effort);
-            responses::one_shot_body(&model, system, &messages, effort)
-        }
-    }
+    crate::wire::codec_for(cfg).one_shot_body(
+        cfg,
+        model,
+        max_tokens,
+        system,
+        messages,
+        effort,
+        thinking_off,
+    )
 }
 
 /// Why a one-shot reply could not be read.
@@ -252,30 +197,7 @@ pub(crate) async fn read_one_shot_text(
     cfg: &LlmConfig,
     resp: reqwest::Response,
 ) -> std::result::Result<Option<String>, OneShotFailure> {
-    if cfg.provider.wire_format() == WireFormat::Responses {
-        return responses::collect_text(resp).await.map_err(|failure| {
-            let blocked = failure.kind.as_deref().and_then(|kind| {
-                blocked_by(
-                    cfg,
-                    &ProviderFailure::Stream {
-                        kind,
-                        message: &failure.message,
-                        param: failure.param.as_deref(),
-                        request_id: failure.request_id.as_deref(),
-                    },
-                )
-            });
-            OneShotFailure {
-                message: failure.message,
-                blocked,
-            }
-        });
-    }
-    let body: Value = resp.json().await.map_err(|e| OneShotFailure {
-        message: e.to_string(),
-        blocked: None,
-    })?;
-    Ok(extract_response_text(cfg, &body))
+    crate::wire::codec_for(cfg).read_reply(cfg, resp).await
 }
 
 /// Extract the assistant's text reply from a non-streaming response
@@ -284,25 +206,7 @@ pub(crate) async fn read_one_shot_text(
 ///
 /// A Responses reply is never one body: it is read from its stream by
 /// [`responses::collect_text`], so this finds nothing in one.
+#[cfg(test)]
 pub(crate) fn extract_response_text(cfg: &LlmConfig, body: &Value) -> Option<String> {
-    match cfg.provider.wire_format() {
-        WireFormat::ChatCompletions => body
-            .get("choices")
-            .and_then(|c| c.as_array())
-            .and_then(|a| a.first())
-            .and_then(|c| c.get("message"))
-            .and_then(|m| m.get("content"))
-            .and_then(|t| t.as_str())
-            .map(|s| s.to_string()),
-        // The first block carrying text, not the first block: a reply to
-        // a request with a reasoning effort leads with a `thinking`
-        // block, which has no `text`.
-        WireFormat::AnthropicMessages => body
-            .get("content")
-            .and_then(|c| c.as_array())
-            .and_then(|arr| arr.iter().find_map(|b| b.get("text")))
-            .and_then(|t| t.as_str())
-            .map(|s| s.to_string()),
-        WireFormat::Responses => None,
-    }
+    crate::wire::codec_for(cfg).reply_text(body)
 }
