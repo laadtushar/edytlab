@@ -13,9 +13,10 @@
 //! * [`ScriptedExchange`] answers from a list the test wrote, with no HTTP and
 //!   no SSE, so a policy rule is tested with plain steps.
 //!
-//! What is *not* behind the port yet: the one-shot requests (the classifier
-//! and the plan), which still match on [`crate::WireFormat`] in `agent_loop`.
-//! Moving them into per-wire codecs is the next stage of ADR 0007.
+//! The one-shot requests (the classifier and the plan) are behind the port
+//! too: [`ModelExchange::one_shot`] takes a [`OneShotRequest`] and gives back
+//! text. The HTTP adapter puts it in the provider's wire format and reads the
+//! reply back (`one_shot.rs`); the scripted one answers from a list.
 //!
 //! The history is not the port's business. A step comes back, and the loop
 //! writes it through [`crate::conversation::Conversation`].
@@ -32,6 +33,7 @@ use serde_json::Value;
 
 use crate::agent_loop::error_message;
 use crate::anthropic::{ContentBlockDelta, ContentBlockStart, MessagesRequest, StreamEvent};
+use crate::one_shot::{OneShotError, OneShotFuture, OneShotReply, OneShotRequest};
 use crate::provider::{Adaptation, ProviderFailure};
 use crate::{context_window, responses, AgentEvent, Error, LlmConfig, Result};
 
@@ -161,6 +163,11 @@ pub trait ModelExchange: Send + Sync {
     /// tool calls as they arrive, in order. Use [`step_streaming`] to call it
     /// with a plain callback.
     fn step<'a>(&'a self, body: &'a Value, events: EventSink) -> ExchangeFuture<'a>;
+
+    /// A one-shot call: send `request` and give back the reply's text. Used
+    /// for the classifier and the plan, which want a few words rather than a
+    /// streamed step.
+    fn one_shot<'a>(&'a self, request: &'a OneShotRequest) -> OneShotFuture<'a>;
 
     /// Whether the exchange can ask for something else after `refusal`
     /// (the ChatGPT plan's ladder of tool layouts). If it answers, the same
@@ -423,6 +430,10 @@ impl ModelExchange for HttpExchange<'_> {
         Box::pin(self.exchange(body, events))
     }
 
+    fn one_shot<'a>(&'a self, request: &'a OneShotRequest) -> OneShotFuture<'a> {
+        Box::pin(crate::one_shot::send(self.cfg, self.http, request))
+    }
+
     fn adapt(&self, refusal: &Refusal) -> Option<Adaptation> {
         self.cfg.provider.adapt_after_refusal(&refusal.as_failure())
     }
@@ -511,6 +522,8 @@ pub struct ScriptedExchange {
     script: Mutex<VecDeque<Scripted>>,
     requests: Mutex<Vec<Value>>,
     adaptations: Mutex<VecDeque<Adaptation>>,
+    one_shots: Mutex<VecDeque<OneShotReply>>,
+    one_shot_requests: Mutex<Vec<OneShotRequest>>,
     replays_thinking: bool,
 }
 
@@ -520,6 +533,8 @@ impl ScriptedExchange {
             script: Mutex::new(script.into_iter().collect()),
             requests: Mutex::new(Vec::new()),
             adaptations: Mutex::new(VecDeque::new()),
+            one_shots: Mutex::new(VecDeque::new()),
+            one_shot_requests: Mutex::new(Vec::new()),
             replays_thinking: false,
         }
     }
@@ -543,6 +558,23 @@ impl ScriptedExchange {
         *self.adaptations.lock().expect("script mutex poisoned") =
             adaptations.into_iter().collect();
         self
+    }
+
+    /// The replies [`ModelExchange::one_shot`] gives, one per call, in order.
+    /// Once they are spent (or with none) a one-shot call fails as a request
+    /// to a provider that is down does: the classifier falls back to
+    /// `general` and the plan is unavailable.
+    pub fn answering_one_shots(self, replies: impl IntoIterator<Item = OneShotReply>) -> Self {
+        *self.one_shots.lock().expect("script mutex poisoned") = replies.into_iter().collect();
+        self
+    }
+
+    /// Every one-shot request sent so far, in order.
+    pub fn one_shot_requests(&self) -> Vec<OneShotRequest> {
+        self.one_shot_requests
+            .lock()
+            .expect("script mutex poisoned")
+            .clone()
     }
 
     /// The body of every request sent so far, in order.
@@ -599,6 +631,24 @@ impl ModelExchange for ScriptedExchange {
                 }
             }
         })
+    }
+
+    fn one_shot<'a>(&'a self, request: &'a OneShotRequest) -> OneShotFuture<'a> {
+        self.one_shot_requests
+            .lock()
+            .expect("script mutex poisoned")
+            .push(request.clone());
+        let reply = self
+            .one_shots
+            .lock()
+            .expect("script mutex poisoned")
+            .pop_front()
+            .unwrap_or_else(|| {
+                Err(OneShotError::Transport(
+                    "the scripted model has no one-shot answer".into(),
+                ))
+            });
+        Box::pin(async move { reply })
     }
 
     fn adapt(&self, _refusal: &Refusal) -> Option<Adaptation> {
