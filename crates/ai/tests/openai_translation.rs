@@ -14,14 +14,15 @@
 //!
 //! 2. **Stream parsing** — feed a sequence of OpenAI SSE chunk JSONs
 //!    (representative of a real tool-calling round-trip) through
-//!    `parse_stream_chunk` and assert the canonical [`StreamEvent`]
+//!    the codec's `parse_stream_chunk` and assert the canonical [`StreamEvent`]
 //!    sequence reconstructs to what the agent loop expects.
 
 use ai::anthropic::{
     ContentBlock, ContentBlockDelta, ContentBlockStart, Message, MessagesRequest, Role,
     StreamEvent, SystemBlock,
 };
-use ai::provider::{LlmProvider, OpenAIProvider};
+use ai::provider::OpenAIProvider;
+use ai::stream_codec_for;
 use serde_json::{json, Value};
 
 #[test]
@@ -86,8 +87,9 @@ fn round_trip_system_user_assistant_tool_result() {
         output_config: None,
     };
 
-    let p = OpenAIProvider::default();
-    let body = p.serialize_request(&req);
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
+    let body = p.serialize_request(&provider, &req);
 
     // Top-level chat-completions schema.
     assert_eq!(body["model"], "gpt-4o-mini");
@@ -170,8 +172,9 @@ fn round_trip_user_with_tool_result_emits_tool_role_message() {
         stream: false,
         output_config: None,
     };
-    let p = OpenAIProvider::default();
-    let body = p.serialize_request(&req);
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
+    let body = p.serialize_request(&provider, &req);
     let messages = body["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0]["role"], "tool");
@@ -182,7 +185,8 @@ fn round_trip_user_with_tool_result_emits_tool_role_message() {
 fn stream_parsing_reconstructs_text_only_response() {
     // Representative SSE chunks for a plain text response with three
     // text deltas and a stop.
-    let p = OpenAIProvider::default();
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
     let chunks = [
         r#"{"id":"c1","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"}}]}"#,
         r#"{"id":"c1","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":", "}}]}"#,
@@ -192,7 +196,7 @@ fn stream_parsing_reconstructs_text_only_response() {
 
     let mut events = Vec::new();
     for c in chunks {
-        events.extend(p.parse_stream_chunk(c).unwrap());
+        events.extend(p.parse_stream_chunk(&provider, c).unwrap());
     }
 
     // Reconstruct the streamed text from TextDelta events only.
@@ -225,7 +229,8 @@ fn stream_parsing_reconstructs_tool_use_response() {
     // Represents OpenAI streaming a single tool call: id+name on the
     // first delta, arguments fragmented across three deltas, finishing
     // with finish_reason=tool_calls.
-    let p = OpenAIProvider::default();
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
     let chunks = [
         r#"{"id":"c2","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_z","type":"function","function":{"name":"analyze_track","arguments":""}}]}}]}"#,
         r#"{"id":"c2","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":"}}]}}]}"#,
@@ -235,7 +240,7 @@ fn stream_parsing_reconstructs_tool_use_response() {
 
     let mut events = Vec::new();
     for c in chunks {
-        events.extend(p.parse_stream_chunk(c).unwrap());
+        events.extend(p.parse_stream_chunk(&provider, c).unwrap());
     }
 
     // Find the tool_use ContentBlockStart.
@@ -279,17 +284,20 @@ fn stream_parsing_reconstructs_tool_use_response() {
 
 #[test]
 fn stream_parsing_done_sentinel_yields_message_stop() {
-    let p = OpenAIProvider::default();
-    let events = p.parse_stream_chunk("[DONE]").unwrap();
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
+    let events = p.parse_stream_chunk(&provider, "[DONE]").unwrap();
     assert_eq!(events.len(), 1);
     assert!(matches!(events[0], StreamEvent::MessageStop));
 }
 
 #[test]
 fn stream_parsing_surfaces_error_envelopes() {
-    let p = OpenAIProvider::default();
+    let provider = OpenAIProvider;
+    let p = stream_codec_for(&provider);
     let events = p
         .parse_stream_chunk(
+            &provider,
             r#"{"error":{"message":"context length exceeded","type":"invalid_request_error"}}"#,
         )
         .unwrap();

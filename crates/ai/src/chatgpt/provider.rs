@@ -43,12 +43,12 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::anthropic::{Effort, MessagesRequest, StreamEvent};
+use crate::anthropic::{Effort, MessagesRequest};
 use crate::models::ModelInfo;
 use crate::provider::{
-    Adaptation, CredentialKind, LlmProvider, ProviderError, ProviderFailure, ToolSet, WireFormat,
+    Adaptation, CredentialKind, LlmProvider, ProviderFailure, ToolSet, WireFormat,
 };
-use crate::responses::{RequestOptions, ResponsesCodec, ToolGrouping};
+use crate::responses::{RequestOptions, ToolGrouping};
 
 use super::errors::{is_retryable_stream_code, renews_on_401, PlanUsageError};
 
@@ -195,7 +195,6 @@ struct State {
 pub struct ChatGptProvider {
     api_base: String,
     state: Mutex<State>,
-    codec: ResponsesCodec,
     stream_retry_delay: Duration,
 }
 
@@ -213,7 +212,6 @@ impl Clone for ChatGptProvider {
         Self {
             api_base: self.api_base.clone(),
             state: Mutex::new(self.lock().clone()),
-            codec: self.codec.clone(),
             stream_retry_delay: self.stream_retry_delay,
         }
     }
@@ -228,7 +226,6 @@ impl ChatGptProvider {
                 reasoning,
                 levels: HashMap::new(),
             }),
-            codec: ResponsesCodec::new(ToolGrouping::Namespace(CHATGPT_NAMESPACE.to_string())),
             stream_retry_delay: STREAM_RETRY_DELAY,
         }
     }
@@ -447,20 +444,13 @@ impl LlmProvider for ChatGptProvider {
         self.lock().reasoning == ReasoningReplay::Echo
     }
 
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        let options = {
-            let state = self.lock();
-            RequestOptions {
-                grouping: state.rung.grouping(),
-                reasoning: state.reasoning == ReasoningReplay::Echo,
-                effort: effort_in(&state, req.model, req.output_config.map(|o| o.effort)),
-            }
-        };
-        self.codec.serialize_with(req, &options)
-    }
-
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.codec.parse_stream_chunk(raw)
+    fn responses_options(&self, req: &MessagesRequest<'_>) -> RequestOptions {
+        let state = self.lock();
+        RequestOptions {
+            grouping: state.rung.grouping(),
+            reasoning: state.reasoning == ReasoningReplay::Echo,
+            effort: effort_in(&state, req.model, req.output_config.map(|o| o.effort)),
+        }
     }
 
     fn effort_for_model(&self, model: &str, effort: Option<Effort>) -> Option<Effort> {
@@ -587,7 +577,7 @@ fn effort_in(state: &State, model: &str, effort: Option<Effort>) -> Option<Effor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anthropic::{ContentBlock, Message, OutputConfig, Role, SystemBlock};
+    use crate::anthropic::{ContentBlock, Message, OutputConfig, Role, StreamEvent, SystemBlock};
     use crate::chatgpt::PlanUsageKind;
     use serde_json::json;
 
@@ -697,8 +687,9 @@ mod tests {
     #[test]
     fn every_rung_lays_the_tools_out_its_own_way() {
         let messages = hi();
-        let tool_in =
-            |p: &ChatGptProvider| p.serialize_request(&request(&messages, Some(one_tool()), None));
+        let tool_in = |p: &ChatGptProvider| {
+            crate::wire::serialize_once(p, &request(&messages, Some(one_tool()), None))
+        };
 
         let ns = tool_in(&ChatGptProvider::default());
         assert_eq!(ns["tools"][0]["type"], "namespace");
@@ -871,7 +862,7 @@ mod tests {
         );
         assert!(!p.replays_thinking());
         assert_eq!(p.reasoning_choice(), ReasoningReplay::Off);
-        let body = p.serialize_request(&request(&hi(), None, None));
+        let body = crate::wire::serialize_once(&p, &request(&hi(), None, None));
         assert!(body.get("include").is_none(), "{body}");
         // Already off: a second refusal is not adapted to.
         assert_eq!(
@@ -920,11 +911,13 @@ mod tests {
             .to_string()
         };
         // The turn's request is built, and its response is half way through.
-        let before = p.serialize_request(&request(&hi(), None, Some(Effort::High)));
-        let first = p.parse_stream_chunk(&delta("cut here")).unwrap();
+        let codec = crate::wire::stream_codec_for(&p);
+        let before = codec.serialize_request(&p, &request(&hi(), None, Some(Effort::High)));
+        let first = codec.parse_stream_chunk(&p, &delta("cut here")).unwrap();
         assert!(first.len() > 1, "the first chunk starts the block");
 
         let copy = p.clone();
+        let copy_codec = crate::wire::stream_codec_for(&copy);
         assert_eq!(
             copy.adapt_after_refusal(&http(400, &refusal("tools"))),
             Some(Adaptation::ToolLayout)
@@ -934,19 +927,21 @@ mod tests {
             Some(Adaptation::Reasoning)
         );
         copy.note_catalogue(&[model("gpt-x", &[])]);
-        copy.serialize_request(&request(&hi(), None, Some(Effort::High)));
-        copy.parse_stream_chunk(&delta("the copy's own")).unwrap();
+        copy_codec.serialize_request(&copy, &request(&hi(), None, Some(Effort::High)));
+        copy_codec
+            .parse_stream_chunk(&copy, &delta("the copy's own"))
+            .unwrap();
         copy.reset_adaptations();
 
         assert_eq!(p.tool_rung(), ToolRung::NamespaceFull);
         assert_eq!(p.reasoning_choice(), ReasoningReplay::Echo);
         assert_eq!(p.reasoning_levels("gpt-x"), ["low", "high"]);
         // The response goes on from where it was: one delta, not a restart.
-        let more = p.parse_stream_chunk(&delta("more")).unwrap();
+        let more = codec.parse_stream_chunk(&p, &delta("more")).unwrap();
         assert_eq!(more.len(), 1, "{more:?}");
         assert!(matches!(more[0], StreamEvent::ContentBlockDelta { .. }));
         assert_eq!(
-            p.serialize_request(&request(&hi(), None, Some(Effort::High))),
+            codec.serialize_request(&p, &request(&hi(), None, Some(Effort::High))),
             before,
             "the next request: the same tools and reasoning layout"
         );
@@ -985,13 +980,13 @@ mod tests {
     #[test]
     fn reasoning_is_asked_for_by_default_and_can_be_turned_off() {
         let on = ChatGptProvider::default();
-        let body = on.serialize_request(&request(&hi(), None, None));
+        let body = crate::wire::serialize_once(&on, &request(&hi(), None, None));
         assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
         assert_eq!(body["store"], json!(false));
         assert_eq!(body["stream"], json!(true));
         let off = ChatGptProvider::default().with_reasoning(ReasoningReplay::Off);
         assert!(!off.replays_thinking());
-        let body = off.serialize_request(&request(&hi(), None, None));
+        let body = crate::wire::serialize_once(&off, &request(&hi(), None, None));
         assert!(body.get("include").is_none(), "{body}");
     }
 
@@ -1010,7 +1005,7 @@ mod tests {
         let p = ChatGptProvider::default();
         let messages = hi();
         let effort_in = |p: &ChatGptProvider, e: Effort| {
-            p.serialize_request(&request(&messages, None, Some(e)))
+            crate::wire::serialize_once(p, &request(&messages, None, Some(e)))
                 .get("reasoning")
                 .cloned()
         };
@@ -1033,7 +1028,7 @@ mod tests {
         );
         assert_eq!(p.reasoning_levels("other"), ["max"]);
         // None chosen: none sent, and the body is otherwise the same.
-        let none = p.serialize_request(&request(&messages, None, None));
+        let none = crate::wire::serialize_once(&p, &request(&messages, None, None));
         assert!(none.get("reasoning").is_none());
         // The one-shot path asks the same question.
         assert_eq!(

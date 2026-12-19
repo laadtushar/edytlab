@@ -2797,7 +2797,7 @@ mod tests {
                 ToolChoice::AUTO,
                 None,
             );
-            provider.serialize_request(&req)["max_completion_tokens"].clone()
+            crate::wire::serialize_once(&*provider, &req)["max_completion_tokens"].clone()
         };
         for (model, limit) in LEGACY_OPENAI {
             assert_eq!(cap_for(model), json!(limit), "{model}");
@@ -3011,7 +3011,7 @@ mod tests {
                 ToolChoice::AUTO,
                 cfg.effective_effort(),
             );
-            let body = cfg.provider.serialize_request(&req);
+            let body = crate::wire::serialize_once(&*cfg.provider, &req);
             let text = body.to_string();
             if *id == crate::ANTHROPIC_ID {
                 assert_eq!(body["output_config"], json!({ "effort": "high" }));
@@ -3030,7 +3030,7 @@ mod tests {
                 ToolChoice::AUTO,
                 unset.effective_effort(),
             );
-            let text = unset.provider.serialize_request(&req).to_string();
+            let text = crate::wire::serialize_once(&*unset.provider, &req).to_string();
             assert!(!text.contains("output_config"), "{id}: {text}");
         }
         // Unset also keeps the token cap it always had.

@@ -32,12 +32,12 @@
 //! item and event shapes.
 //!
 //! The ChatGPT plan provider ([`crate::chatgpt::provider`]) speaks this format.
-//! A provider that does holds a [`ResponsesCodec`] and hands it
-//! `serialize_request` and `parse_stream_chunk`, the way Groq hands them to
-//! `OpenAIProvider`.
+//! The format's codec ([`crate::wire`]) writes its request from
+//! [`request_body_for`] and reads its stream with a [`ResponsesStream`]; a
+//! provider that speaks it only says how a request is laid out
+//! ([`LlmProvider::responses_options`](crate::LlmProvider::responses_options)).
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
@@ -970,84 +970,6 @@ fn output_index(event: &Value) -> Result<u64, ProviderError> {
 }
 
 // ---------------------------------------------------------------------
-// The two hooks a provider needs
-// ---------------------------------------------------------------------
-
-/// A provider's half of the format: the tool grouping it was set up with and
-/// the parser state for the response in flight. A provider speaking
-/// [`WireFormat::Responses`](crate::provider::WireFormat::Responses) holds one and hands it
-/// [`LlmProvider::serialize_request`](crate::LlmProvider::serialize_request)
-/// and [`LlmProvider::parse_stream_chunk`](crate::LlmProvider::parse_stream_chunk).
-///
-/// Like `OpenAIProvider`'s, the stream state is reset by each request: the
-/// loop makes one request per round trip, and the stream that follows is the
-/// one the state is for.
-#[derive(Debug)]
-pub struct ResponsesCodec {
-    grouping: ToolGrouping,
-    reasoning: bool,
-    stream: Mutex<ResponsesStream>,
-}
-
-impl ResponsesCodec {
-    pub fn new(grouping: ToolGrouping) -> Self {
-        Self::with_reasoning(grouping, false)
-    }
-
-    /// A codec that asks for reasoning items, keeps them and replays them
-    /// within a turn (see [`request_body_with`]).
-    pub fn with_reasoning(grouping: ToolGrouping, reasoning: bool) -> Self {
-        Self {
-            grouping,
-            reasoning,
-            stream: Mutex::new(ResponsesStream::with_reasoning(reasoning)),
-        }
-    }
-
-    /// The body for `req` as `options` say (see [`request_body_for`]), and a
-    /// fresh parser, keeping reasoning items or not as the options say, for
-    /// the stream it will get. For a provider whose layout changes while it
-    /// runs.
-    pub fn serialize_with(&self, req: &MessagesRequest<'_>, options: &RequestOptions) -> Value {
-        if let Ok(mut stream) = self.stream.lock() {
-            *stream = ResponsesStream::with_reasoning(options.reasoning);
-        }
-        request_body_for(req, options)
-    }
-
-    /// The body for `req` (see [`request_body`]), and a fresh parser for the
-    /// stream it will get.
-    pub fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        if let Ok(mut stream) = self.stream.lock() {
-            *stream = ResponsesStream::with_reasoning(self.reasoning);
-        }
-        request_body_with(req, &self.grouping, self.reasoning)
-    }
-
-    /// One SSE payload of the stream (see [`ResponsesStream::feed`]).
-    pub fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.stream
-            .lock()
-            .map_err(|_| ProviderError::Parse("responses stream state poisoned".into()))?
-            .feed(raw)
-    }
-
-    /// The usage the response in flight reported at `response.completed`, if
-    /// it has and did (see [`ResponsesStream::usage`]). The canonical stream
-    /// carries none, so this is where a provider reads it from.
-    pub fn usage(&self) -> Option<Usage> {
-        self.stream.lock().ok().and_then(|stream| stream.usage())
-    }
-}
-
-impl Clone for ResponsesCodec {
-    /// A copy starts with no response in flight.
-    fn clone(&self) -> Self {
-        Self::with_reasoning(self.grouping.clone(), self.reasoning)
-    }
-}
-
-// ---------------------------------------------------------------------
 // What the agent loop asks of the format
 // ---------------------------------------------------------------------
 
@@ -1187,13 +1109,13 @@ pub(crate) mod testing {
     /// What a provider on this format looks like to the agent loop.
     #[derive(Debug)]
     pub(crate) struct ResponsesProvider {
-        codec: ResponsesCodec,
+        grouping: ToolGrouping,
     }
 
     impl ResponsesProvider {
         pub(crate) fn new() -> Self {
             Self {
-                codec: ResponsesCodec::new(ToolGrouping::Namespace("edytlab".into())),
+                grouping: ToolGrouping::Namespace("edytlab".into()),
             }
         }
     }
@@ -1227,11 +1149,12 @@ pub(crate) mod testing {
         fn wire_format(&self) -> WireFormat {
             WireFormat::Responses
         }
-        fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-            self.codec.serialize_request(req)
-        }
-        fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-            self.codec.parse_stream_chunk(raw)
+        fn responses_options(&self, _req: &MessagesRequest<'_>) -> RequestOptions {
+            RequestOptions {
+                grouping: self.grouping.clone(),
+                reasoning: false,
+                effort: None,
+            }
         }
     }
 
@@ -1271,6 +1194,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::provider::WireFormat;
+    use crate::wire::StreamCodec;
 
     /// One line per canonical event, so a sequence reads at a glance.
     fn render(events: &[StreamEvent]) -> Vec<String> {
@@ -1851,14 +1775,15 @@ mod tests {
 
     #[test]
     fn a_request_starts_the_codecs_parser_afresh() {
-        let codec = ResponsesCodec::new(ToolGrouping::Flat);
+        let provider = testing::ResponsesProvider::new();
+        let codec = crate::wire::ResponsesWire::default();
         let first = codec
-            .parse_stream_chunk(&text_delta(0, 0, "cut here").to_string())
+            .parse_stream_chunk(&provider, &text_delta(0, 0, "cut here").to_string())
             .unwrap();
         assert_eq!(render(&first)[0], "start responses-msg");
         // Mid-stream, the same parser does not start again.
         let more = codec
-            .parse_stream_chunk(&text_delta(0, 0, "more").to_string())
+            .parse_stream_chunk(&provider, &text_delta(0, 0, "more").to_string())
             .unwrap();
         assert_eq!(render(&more), ["text 0 \"more\""]);
 
@@ -1874,18 +1799,18 @@ mod tests {
             stream: true,
             output_config: None,
         };
-        codec.serialize_request(&request);
+        codec.serialize_request(&provider, &request);
         let again = codec
-            .parse_stream_chunk(&text_delta(0, 0, "fresh").to_string())
+            .parse_stream_chunk(&provider, &text_delta(0, 0, "fresh").to_string())
             .unwrap();
         assert_eq!(
             render(&again),
             ["start responses-msg", "text# 0", "text 0 \"fresh\""]
         );
-        // A clone has no response in flight either.
-        let copy = codec.clone();
+        // A codec of its own has no response in flight either.
+        let copy = crate::wire::ResponsesWire::default();
         let copied = copy
-            .parse_stream_chunk(&text_delta(0, 0, "x").to_string())
+            .parse_stream_chunk(&provider, &text_delta(0, 0, "x").to_string())
             .unwrap();
         assert_eq!(render(&copied)[0], "start responses-msg");
     }
@@ -1961,10 +1886,12 @@ mod tests {
 
     #[test]
     fn the_codec_reports_the_usage_of_the_response_in_flight() {
-        let codec = ResponsesCodec::new(ToolGrouping::Flat);
+        let provider = testing::ResponsesProvider::new();
+        let codec = crate::wire::ResponsesWire::default();
         assert_eq!(codec.usage(), None);
         codec
             .parse_stream_chunk(
+                &provider,
                 &json!({ "type": "response.completed", "response": {
                     "usage": { "input_tokens": 7, "output_tokens": 3 } } })
                 .to_string(),
@@ -1979,16 +1906,19 @@ mod tests {
         );
         // The next request starts a new response, with none yet.
         let messages: [Message; 0] = [];
-        codec.serialize_request(&MessagesRequest {
-            model: "m",
-            max_tokens: 1,
-            system: Vec::new(),
-            messages: &messages,
-            tools: None,
-            tool_choice: None,
-            stream: true,
-            output_config: None,
-        });
+        codec.serialize_request(
+            &provider,
+            &MessagesRequest {
+                model: "m",
+                max_tokens: 1,
+                system: Vec::new(),
+                messages: &messages,
+                tools: None,
+                tool_choice: None,
+                stream: true,
+                output_config: None,
+            },
+        );
         assert_eq!(codec.usage(), None);
     }
 

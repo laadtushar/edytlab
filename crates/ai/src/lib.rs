@@ -37,6 +37,7 @@
 pub mod agent_loop;
 pub mod anthropic;
 mod approval;
+mod chat_completions;
 pub mod chatgpt;
 mod context_window;
 mod conversation;
@@ -54,6 +55,8 @@ pub mod session_context;
 pub mod tool_selection;
 pub mod validate;
 mod wire;
+
+pub use wire::{stream_codec_for, StreamCodec};
 
 pub use session_context::{
     render_block as render_session_block, BusBrief, SendBrief, SessionContext, TrackBrief,
@@ -210,7 +213,7 @@ impl LlmConfig {
 
     /// Construct an OpenAI-flavoured config from just the API key.
     pub fn new_openai(api_key: impl Into<String>) -> Self {
-        Self::new(Arc::new(OpenAIProvider::default()), api_key)
+        Self::new(Arc::new(OpenAIProvider), api_key)
     }
 
     /// Construct a ChatGPT-plan config from the signed-in session: no key,

@@ -22,9 +22,9 @@ mod common;
 
 use std::sync::Arc;
 
-use ai::anthropic::{MessagesRequest, StreamEvent};
-use ai::provider::{ProviderError, WireFormat};
-use ai::responses::{ResponsesCodec, ToolGrouping};
+use ai::anthropic::MessagesRequest;
+use ai::provider::WireFormat;
+use ai::responses::{RequestOptions, ToolGrouping};
 use ai::{AgentEvent, Error, LlmConfig, LlmProvider};
 use common::{ok, Entry};
 use serde_json::{json, Value};
@@ -35,13 +35,13 @@ const NAMESPACE: &str = "edytlab";
 /// What the ChatGPT provider will be, minus the credentials.
 #[derive(Debug)]
 struct ResponsesProvider {
-    codec: ResponsesCodec,
+    grouping: ToolGrouping,
 }
 
 impl ResponsesProvider {
     fn new() -> Self {
         Self {
-            codec: ResponsesCodec::new(ToolGrouping::Namespace(NAMESPACE.to_string())),
+            grouping: ToolGrouping::Namespace(NAMESPACE.to_string()),
         }
     }
 }
@@ -72,11 +72,12 @@ impl LlmProvider for ResponsesProvider {
     fn wire_format(&self) -> WireFormat {
         WireFormat::Responses
     }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        self.codec.serialize_request(req)
-    }
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.codec.parse_stream_chunk(raw)
+    fn responses_options(&self, _req: &MessagesRequest<'_>) -> RequestOptions {
+        RequestOptions {
+            grouping: self.grouping.clone(),
+            reasoning: false,
+            effort: None,
+        }
     }
 }
 
