@@ -121,6 +121,29 @@ pub struct LlmConfig {
     /// default. Read through [`LlmConfig::effective_effort`], which
     /// drops it for a provider that cannot take it.
     pub effort: Option<Effort>,
+    /// A test's hook on each streamed request body, run after the wire
+    /// codec has built it ([`LlmConfig::with_body_tap`]). `None` in every
+    /// production config: nothing in the app sets it.
+    #[doc(hidden)]
+    pub body_tap: Option<BodyTap>,
+}
+
+/// A hook that adjusts, and may record, a streamed request body once the
+/// wire codec has built it. Test-only seam, see [`LlmConfig::with_body_tap`].
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct BodyTap(Arc<dyn Fn(&mut serde_json::Value) + Send + Sync>);
+
+impl BodyTap {
+    pub(crate) fn apply(&self, body: &mut serde_json::Value) {
+        (self.0)(body);
+    }
+}
+
+impl std::fmt::Debug for BodyTap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BodyTap")
+    }
 }
 
 impl LlmConfig {
@@ -139,6 +162,7 @@ impl LlmConfig {
             model,
             base_url_override: None,
             effort: None,
+            body_tap: None,
         }
     }
 
@@ -158,6 +182,18 @@ impl LlmConfig {
     /// [`supports it`](LlmProvider::supports_effort) ever sends it.
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = Some(effort);
+        self
+    }
+
+    /// Test seam: run `tap` on every streamed request body after the wire
+    /// codec has built it, so a test can add to the body and record what was
+    /// sent (`tests/live_thinking_binding.rs`). Production never calls it.
+    #[doc(hidden)]
+    pub fn with_body_tap(
+        mut self,
+        tap: impl Fn(&mut serde_json::Value) + Send + Sync + 'static,
+    ) -> Self {
+        self.body_tap = Some(BodyTap(Arc::new(tap)));
         self
     }
 
