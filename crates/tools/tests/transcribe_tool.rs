@@ -351,7 +351,6 @@ fn the_schema_is_validated_before_the_tool_runs() {
     ] {
         let mut ctx = tools::ToolContext {
             store: &mut p.store,
-            engine: &mut p.engine,
             user_message: "",
             clipboard: &mut p.clipboard,
             allowed_tools: None,

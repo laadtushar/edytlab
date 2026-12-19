@@ -85,12 +85,10 @@ fn derived_count(dir: &Path) -> usize {
 
 fn load_both(a: &Path, b: &Path, project: &Path) {
     let mut store = session::Store::open(project).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

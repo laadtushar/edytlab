@@ -21,7 +21,7 @@ const THIRD_PARTY_NOTICES_RESOURCE: &str = "licenses/THIRD_PARTY_NOTICES.txt";
 /// directory (the window passes nothing, so it cannot name a path) and
 /// returns its text. The file is made from the lockfiles by
 /// `scripts/third-party-notices/generate.mjs`, and CI fails when it is stale.
-/// It takes none of the store, engine or dispatcher locks and is file work,
+/// It takes none of the store or dispatcher locks and is file work,
 /// so it runs on the blocking pool.
 #[tauri::command]
 pub async fn third_party_notices(app: tauri::AppHandle) -> CmdResult<String> {

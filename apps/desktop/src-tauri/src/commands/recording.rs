@@ -441,8 +441,8 @@ fn begin_punch_with<'g>(
 /// begun or cancelled from here. It excludes a measurement, `start_recording`
 /// and `timer_record` through the same gate.
 ///
-/// The store and engine locks are taken apart, and for the two renders and
-/// the final `punch_in` only (`punch::run`): the take itself is recorded
+/// The store lock and the render permit are taken apart, and for the two
+/// renders and the final `punch_in` only (`punch::run`): the take itself is recorded
 /// with none held.
 #[tauri::command]
 pub async fn punch_record(

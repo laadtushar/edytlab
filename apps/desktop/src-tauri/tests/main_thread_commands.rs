@@ -2,7 +2,7 @@
 //! thread (#421).
 //!
 //! Tauri 2 runs a command declared without `async` on the main thread,
-//! and a running agent tool can hold the store, engine, dispatcher and
+//! and a running agent tool can hold the store, dispatcher and
 //! clipboard locks for the whole of its call. A main-thread command that
 //! waits on one of them freezes the window for as long as the tool runs:
 //! no repaint, no input, no transport. A time-stretch of a 32 s track
@@ -16,14 +16,14 @@
 //! functions and its `impl` methods, as far as they go.
 //!
 //! It matches on what holds a lock, not on how a lock is spelt. A body
-//! counts when it names the `engine`, `dispatcher` or `clipboard` field
-//! of `AppState` (`state.engine.lock()`, `lock_std(&state.engine, ..)`,
-//! `let e = &state.engine`, `Arc::clone(&state.dispatcher)` all do), or
+//! counts when it names the `dispatcher` or `clipboard` field
+//! of `AppState` (`state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`,
+//! `let d = &state.dispatcher`, `Arc::clone(&state.dispatcher)` all do), or
 //! reaches the session store (`store_handle()`, `lock_std(&store ..)`), or
 //! calls a function or method that does. What it does not see: a function
 //! reached through a name it does not match (a call through a closure or a
 //! trait object), `AppState` taken apart by a pattern
-//! (`let AppState { engine, .. } = ..`). It reads every `.rs` file under
+//! (`let AppState { dispatcher, .. } = ..`). It reads every `.rs` file under
 //! `src/`, `src/commands/` (the commands, one file per concern) included, so
 //! a command moved into a new file is still found. Functions are matched by name, not
 //! by type, so a lock-taking method and an unrelated method of the same
@@ -47,7 +47,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// The `AppState` fields whose lock a running agent tool can hold for the
-/// whole of its call: the engine, the dispatcher and the clipboard. A body
+/// whole of its call: the dispatcher and the clipboard. A body
 /// that names one either locks it or takes a handle to it that the caller
 /// locks next, so the field is matched wherever it appears rather than in
 /// any one spelling of the lock.
@@ -55,7 +55,7 @@ use std::path::PathBuf;
 /// That includes `clipboard_handle()`, which only clones the `Arc` and
 /// takes no lock itself. It is counted, and so are its callers, because
 /// the handle is handed out to be locked: this errs on the safe side.
-const TURN_LOCK_FIELDS: [&str; 3] = ["engine", "dispatcher", "clipboard"];
+const TURN_LOCK_FIELDS: [&str; 2] = ["dispatcher", "clipboard"];
 
 /// How the session store is reached. It has no field to match:
 /// `AppState::store` holds only the outer `Option` that is swapped when a
@@ -78,9 +78,9 @@ fn is_ident_char(c: char) -> bool {
 }
 
 /// Whether `body` names the field `field`: `.field` not continued into a
-/// longer name and not a method call, so `state.engine` and
-/// `&state.engine.lock()` count, `audio_engine::` and `.engine_id` and
-/// `.engine()` do not.
+/// longer name and not a method call, so `state.dispatcher` and
+/// `&state.dispatcher.lock()` count, `.dispatcher_id` and
+/// `.dispatcher()` do not.
 fn names_field(body: &str, field: &str) -> bool {
     let needle = format!(".{field}");
     let mut from = 0;
@@ -344,7 +344,7 @@ fn main_thread_offenders(sources: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// Functions that name the engine, the dispatcher and the store only to
+/// Functions that name the dispatcher and the store only to
 /// clone their `Arc`s into a new agent, and wait on none of the locks a
 /// tool holds. `rebuild_agent_from` (which `rebuild_agent_into` calls with the
 /// real keychain reads) hands the handles to `Agent::new`. The
@@ -496,7 +496,7 @@ fn no_main_thread_command_waits_on_a_lock_a_tool_holds() {
         (
             Kind::Free,
             "run_track_tool",
-            "a free function that locks the store, the engine and the dispatcher",
+            "a free function that locks the store and the dispatcher",
         ),
         (
             Kind::Method,
@@ -560,7 +560,7 @@ pub async fn waits_directly(state: State<'_, AppState>) -> CmdResult<()> {
 
 #[tauri::command(async)]
 pub fn waits_directly_but_is_async_by_attribute(state: State<'_, AppState>) -> CmdResult<()> {
-    let _engine = lock_std(&state.engine, "engine")?;
+    let _dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
     Ok(())
 }
 
@@ -577,7 +577,7 @@ pub async fn waits_outside_the_one_call_it_moved(state: State<'_, AppState>) -> 
     })
     .await?;
     // A second wait, left where it was.
-    let _engine = lock_std(&state.engine, "engine")?;
+    let _dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
     Ok(())
 }
 
@@ -597,7 +597,7 @@ pub async fn waits_on_the_blocking_pool(state: State<'_, AppState>) -> CmdResult
 pub async fn waits_on_the_blocking_pool_directly(state: State<'_, AppState>) -> CmdResult<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _engine = lock_std(&state.engine, "engine").unwrap();
+        let _dispatcher = lock_std(&state.dispatcher, "dispatcher").unwrap();
     })
     .await
     .unwrap();
@@ -612,7 +612,7 @@ pub async fn rebuilds_the_agent(state: State<'_, AppState>) -> CmdResult<()> {
 
 async fn rebuild_agent(state: &AppState) -> Result<(), CommandError> {
     let _store = state.store_handle();
-    let _engine = Arc::clone(&state.engine);
+    let _dispatcher = Arc::clone(&state.dispatcher);
     Ok(())
 }
 
@@ -694,8 +694,8 @@ pub fn through_a_free_function_and_a_method(state: State<'_, AppState>) -> usize
 }
 
 #[tauri::command]
-pub fn engine_lock_called_directly(state: State<'_, AppState>) -> CmdResult<()> {
-    let _engine = state.engine.lock().map_err(|_| "poisoned")?;
+pub fn dispatcher_lock_called_directly(state: State<'_, AppState>) -> CmdResult<()> {
+    let _dispatcher = state.dispatcher.lock().map_err(|_| "poisoned")?;
     Ok(())
 }
 
@@ -706,15 +706,15 @@ pub fn clipboard_lock_called_directly(state: State<'_, AppState>) -> CmdResult<(
 }
 
 #[tauri::command]
-pub fn engine_lock_through_a_binding(state: State<'_, AppState>) -> CmdResult<()> {
-    let e = &state.engine;
-    let _engine = lock_std(e, "engine")?;
+pub fn dispatcher_lock_through_a_binding(state: State<'_, AppState>) -> CmdResult<()> {
+    let d = &state.dispatcher;
+    let _dispatcher = lock_std(d, "dispatcher")?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn engine_lock_through_lock_std(state: State<'_, AppState>) -> CmdResult<()> {
-    let _engine = lock_std(&state.engine, "engine")?;
+pub fn dispatcher_lock_through_lock_std(state: State<'_, AppState>) -> CmdResult<()> {
+    let _dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
     Ok(())
 }
 
@@ -743,10 +743,10 @@ fn the_scan_names_every_way_of_reaching_a_lock_that_it_once_missed() {
     for must in [
         "through_a_method",
         "through_a_free_function_and_a_method",
-        "engine_lock_called_directly",
+        "dispatcher_lock_called_directly",
         "clipboard_lock_called_directly",
-        "engine_lock_through_a_binding",
-        "engine_lock_through_lock_std",
+        "dispatcher_lock_through_a_binding",
+        "dispatcher_lock_through_lock_std",
         "store_lock_through_the_registry",
     ] {
         assert!(
@@ -799,17 +799,19 @@ fn the_call_check_tells_a_call_from_a_lookalike() {
 
 #[test]
 fn the_field_check_tells_a_field_from_a_lookalike() {
-    assert!(names_field("state.engine.lock()", "engine"));
-    assert!(names_field("lock_std(&state.engine, \"engine\")", "engine"));
-    assert!(names_field("let e = &state.engine;", "engine"));
+    assert!(names_field("state.dispatcher.lock()", "dispatcher"));
+    assert!(names_field(
+        "lock_std(&state.dispatcher, \"dispatcher\")",
+        "dispatcher"
+    ));
+    assert!(names_field("let d = &state.dispatcher;", "dispatcher"));
     assert!(names_field("Arc::clone(&state.dispatcher)", "dispatcher"));
     assert!(names_field("self.clipboard\n.lock()", "clipboard"));
-    assert!(names_field("a.engine_id; b.engine", "engine"));
-    assert!(!names_field("audio_engine::Error", "engine"));
-    assert!(!names_field("state.engine_id", "engine"));
-    assert!(!names_field("state.engine()", "engine"));
-    assert!(!names_field("engine: &mut engine", "engine"));
-    assert!(!names_field("lock_std(&state.dispatcher)", "engine"));
+    assert!(names_field("a.dispatcher_id; b.dispatcher", "dispatcher"));
+    assert!(!names_field("state.dispatcher_id", "dispatcher"));
+    assert!(!names_field("state.dispatcher()", "dispatcher"));
+    assert!(!names_field("dispatcher: &mut dispatcher", "dispatcher"));
+    assert!(!names_field("lock_std(&state.clipboard)", "dispatcher"));
 }
 
 #[test]
@@ -819,7 +821,7 @@ use std::sync::Mutex;
 
 impl AppState {
     pub fn locks(&self) {
-        self.engine.lock();
+        self.dispatcher.lock();
     }
 
     fn one_line(&self) -> u8 { 1 }
@@ -850,7 +852,7 @@ mod tests {
     assert_eq!(by_name("later").kind, Kind::Method);
     assert_eq!(by_name("free_one").kind, Kind::Free);
     // Each body stops at its own closing brace.
-    assert!(by_name("locks").body.contains("self.engine.lock()"));
+    assert!(by_name("locks").body.contains("self.dispatcher.lock()"));
     assert!(!by_name("locks").body.contains("one_line"));
     assert_eq!(
         by_name("one_line").body.trim(),
@@ -876,12 +878,11 @@ const THROUGH_OPEN_PROJECT: [&str; 6] = [
 
 /// What a command that goes through `open_project` must not do itself: reach
 /// a slot or a lock of `AppState` by name.
-const OWNED_BY_OPEN_PROJECT: [&str; 9] = [
+const OWNED_BY_OPEN_PROJECT: [&str; 8] = [
     "store_handle()",
     "lock_std(",
     "state.store",
     "state.project_dir",
-    "state.engine",
     "state.dispatcher",
     "state.window_mix",
     "state.compare",

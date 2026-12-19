@@ -243,13 +243,11 @@ mod one_format {
     /// Every line of every page of `what`, two to a page.
     fn tool_lines(store: &mut Store, what: &str) -> Vec<String> {
         let dispatcher = ToolDispatcher::default_dispatcher();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let (mut lines, mut offset, mut pages) = (Vec::new(), 0, 0);
         loop {
             let mut ctx = ToolContext {
                 store: &mut *store,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,

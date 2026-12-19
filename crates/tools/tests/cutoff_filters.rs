@@ -77,7 +77,6 @@ fn a_tool_called_directly_with_bad_arguments_answers_with_the_parse_error() {
         let mut s = tone(1_000.0);
         let mut ctx = ToolContext {
             store: &mut s.store,
-            engine: &mut s.engine,
             user_message: "",
             clipboard: &mut s.clipboard,
             allowed_tools: None,

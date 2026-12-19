@@ -87,7 +87,6 @@ fn podcast_cleanup_deterministic() {
     let store = Arc::new(Mutex::new(
         session::Store::open(project.path()).expect("open store"),
     ));
-    let engine = Arc::new(Mutex::new(audio_engine::Engine::new()));
     let mut clipboard: Option<tools::Clipboard> = None;
 
     // Run the pipeline. Each block reacquires the locks to mirror the
@@ -97,10 +96,8 @@ fn podcast_cleanup_deterministic() {
     // 1. load
     let load_result = {
         let mut s = store.lock().unwrap();
-        let mut e = engine.lock().unwrap();
         let mut ctx = ToolContext {
             store: &mut s,
-            engine: &mut e,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -125,10 +122,8 @@ fn podcast_cleanup_deterministic() {
     // 2. cut_range — remove the head silence: [0, silence_frames).
     {
         let mut s = store.lock().unwrap();
-        let mut e = engine.lock().unwrap();
         let mut ctx = ToolContext {
             store: &mut s,
-            engine: &mut e,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -148,10 +143,8 @@ fn podcast_cleanup_deterministic() {
     // 3. normalize to -1 dBFS.
     let normalize_result = {
         let mut s = store.lock().unwrap();
-        let mut e = engine.lock().unwrap();
         let mut ctx = ToolContext {
             store: &mut s,
-            engine: &mut e,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -178,10 +171,8 @@ fn podcast_cleanup_deterministic() {
     let out_path = project.path().join("out.wav");
     let render_result = {
         let mut s = store.lock().unwrap();
-        let mut e = engine.lock().unwrap();
         let mut ctx = ToolContext {
             store: &mut s,
-            engine: &mut e,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

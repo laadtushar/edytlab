@@ -16,13 +16,11 @@
 //! let api_key = ai::keychain::load_api_key(ai::ANTHROPIC_ID).expect("api key not configured");
 //! let dispatcher = Arc::new(Mutex::new(tools::ToolDispatcher::default_dispatcher()));
 //! let store = session::Store::open_shared(std::path::Path::new("/tmp/proj"))?.handle();
-//! let engine = Arc::new(Mutex::new(audio_engine::Engine::new()));
 //!
 //! let mut agent = Agent::new(
 //!     LlmConfig::new_anthropic(api_key),
 //!     dispatcher,
 //!     store,
-//!     engine,
 //!     ai::PlanGate::new(),
 //!     Arc::new(std::sync::Mutex::new(None)),
 //! );
@@ -501,8 +499,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The agent. Owns the HTTP client and conversation history; takes
-/// shared references to the tool dispatcher, session store, and audio
-/// engine so multiple agents (or other callers) can share them.
+/// shared references to the tool dispatcher, session store so multiple agents (or other callers) can share them.
 pub struct Agent {
     cfg: LlmConfig,
     http: reqwest::Client,
@@ -511,7 +508,6 @@ pub struct Agent {
     exchange: Option<Arc<dyn exchange::ModelExchange>>,
     dispatcher: Arc<Mutex<tools::ToolDispatcher>>,
     store: Arc<Mutex<session::Store>>,
-    engine: Arc<Mutex<audio_engine::Engine>>,
     /// In-memory audio clipboard for copy_region / paste_region. Shared
     /// with `AppState` so the same clipboard persists across turns.
     pub(crate) clipboard: Arc<Mutex<Option<tools::Clipboard>>>,
@@ -567,7 +563,7 @@ impl Agent {
         self.plan_first
     }
 
-    /// Build a new agent. `dispatcher`, `store`, `engine`, and `clipboard`
+    /// Build a new agent. `dispatcher`, `store` and `clipboard`
     /// are reference-counted so the caller can keep using them concurrently
     /// (under their respective mutexes). `plan_gate` is a handle on the
     /// gate the caller answers plans through. A caller with no UI to answer
@@ -577,7 +573,6 @@ impl Agent {
         cfg: LlmConfig,
         dispatcher: Arc<Mutex<tools::ToolDispatcher>>,
         store: Arc<Mutex<session::Store>>,
-        engine: Arc<Mutex<audio_engine::Engine>>,
         plan_gate: PlanGate,
         clipboard: Arc<Mutex<Option<tools::Clipboard>>>,
     ) -> Self {
@@ -587,7 +582,6 @@ impl Agent {
             exchange: None,
             dispatcher,
             store,
-            engine,
             clipboard,
             conversation: conversation::Conversation::default(),
             plan_gate,
@@ -683,7 +677,6 @@ impl Agent {
             exchange,
             &self.dispatcher,
             &self.store,
-            &self.engine,
             &self.clipboard,
             &mut self.conversation,
             &self.plan_gate,
@@ -744,7 +737,7 @@ impl Agent {
     }
 
     /// Reset the conversation history. The next [`Agent::turn`] starts
-    /// from a clean slate; the dispatcher / store / engine are
+    /// from a clean slate; the dispatcher / store are
     /// untouched.
     pub fn reset(&mut self) {
         self.conversation.reset();

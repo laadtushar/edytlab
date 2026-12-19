@@ -228,8 +228,8 @@ pub(crate) fn lock_std<'a, T>(
 /// Run a command's blocking work on Tokio's blocking pool, and wait for it
 /// (#498).
 ///
-/// The session commands wait on `std::sync::Mutex` locks (the store, the
-/// engine, the dispatcher) that a running tool can hold for a long time. A
+/// The session commands wait on `std::sync::Mutex` locks (the store and
+/// the dispatcher) that a running tool can hold for a long time. A
 /// `std` lock blocks the thread rather than the task, so a command that
 /// waited inside its async task held one of the runtime's few workers until
 /// the lock came free: about as many waiting fader clicks as there are
@@ -241,7 +241,7 @@ pub(crate) fn lock_std<'a, T>(
 /// is a bundle of `Arc`s, so the clone it runs on costs a few reference
 /// counts and shares every lock with the original. Keep the rule in
 /// CLAUDE.md inside `body`: take the store lock, drop it, then take the
-/// engine's.
+/// dispatcher's (or a render permit).
 ///
 /// A panic in `body` (a poisoned mutex that is `expect`ed, say) comes back
 /// as an error; without this it would end the command's task and the

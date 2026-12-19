@@ -801,7 +801,7 @@ fn tool_names(schemas: &Value) -> Vec<&str> {
 ///
 /// This is a free function (rather than an `Agent` method) so the
 /// borrow checker can hold a `&mut Conversation` for the conversation
-/// while keeping the dispatcher / store / engine in the
+/// while keeping the dispatcher / store in the
 /// `Arc<Mutex<_>>`s the spec mandates. Mixing `&mut self` on `Agent`
 /// with the mutex guards leads to awkward lifetimes.
 #[allow(clippy::too_many_arguments)]
@@ -811,7 +811,6 @@ pub(crate) async fn run_turn<F>(
     exchange: &dyn ModelExchange,
     dispatcher: &Arc<Mutex<ToolDispatcher>>,
     store: &Arc<Mutex<session::Store>>,
-    engine: &Arc<Mutex<audio_engine::Engine>>,
     clipboard: &Arc<Mutex<Option<tools::Clipboard>>>,
     conversation: &mut crate::conversation::Conversation,
     plan_gate: &PlanGate,
@@ -1404,12 +1403,11 @@ where
             // with no lock held at all, so the window's reads of the
             // session are not parked behind a time-stretch, and its result
             // is published only if the session did not change meanwhile
-            // (#421); every other tool runs under the store, engine and
+            // (#421); every other tool runs under the store and
             // clipboard locks as before. See `tools::shared`.
             let tools::Dispatched { result, moved_head } = tools::Shared {
                 dispatcher: dispatcher.as_ref(),
                 store: store.as_ref(),
-                engine: engine.as_ref(),
                 clipboard: clipboard.as_ref(),
             }
             .dispatch(name, args, &user_msg_saved, allowed_tools.as_ref());
@@ -3310,12 +3308,10 @@ mod tests {
         w.finalize().unwrap();
 
         let mut store = session::Store::open(tmp.path()).expect("open store");
-        let mut engine = audio_engine::Engine::new();
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3466,12 +3462,10 @@ mod tests {
         w.finalize().unwrap();
 
         let mut store = session::Store::open(tmp.path()).expect("open store");
-        let mut engine = audio_engine::Engine::new();
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3542,12 +3536,10 @@ mod tests {
         w.finalize().unwrap();
 
         let mut store = session::Store::open(tmp.path()).expect("open store");
-        let mut engine = audio_engine::Engine::new();
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3685,11 +3677,9 @@ mod tests {
         w.finalize().unwrap();
 
         let mut store = session::Store::open(tmp.path()).expect("open store");
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

@@ -61,7 +61,6 @@ fn write_quiet_then_loud(dir: &Path, frames_per_third: usize) -> PathBuf {
 struct Session {
     _tmp: TempDir,
     store: session::Store,
-    engine: audio_engine::Engine,
     dispatcher: ToolDispatcher,
 }
 
@@ -70,7 +69,6 @@ struct Session {
 fn split_session(frames_per_third: usize) -> Session {
     let tmp = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(tmp.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let src = write_quiet_then_loud(tmp.path(), frames_per_third);
 
@@ -78,7 +76,6 @@ fn split_session(frames_per_third: usize) -> Session {
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -101,7 +98,6 @@ fn split_session(frames_per_third: usize) -> Session {
 
     Session {
         store,
-        engine,
         dispatcher,
         _tmp: tmp,
     }
@@ -118,7 +114,6 @@ fn normalize_measures_the_whole_track() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -162,7 +157,6 @@ fn silence_finder_reports_positions_on_the_track() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -196,7 +190,6 @@ fn plot_spectrum_windows_the_track_not_the_source_file() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -231,7 +224,6 @@ fn copy_region_reads_the_track() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

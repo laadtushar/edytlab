@@ -838,7 +838,6 @@ fn the_schema_refuses_an_unknown_check_a_negative_time_and_too_many_clip_times()
     ] {
         let mut ctx = ToolContext {
             store: &mut p.store,
-            engine: &mut p.engine,
             user_message: "",
             clipboard: &mut p.clipboard,
             allowed_tools: None,

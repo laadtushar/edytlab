@@ -441,7 +441,6 @@ fn run_one(
     {
         let mut sub = ToolContext {
             store: &mut store,
-            engine: &mut *ctx.engine,
             user_message: "",
             clipboard: &mut clipboard,
             // Inherit, never reset: this sub-context is exactly where
@@ -591,11 +590,9 @@ mod tests {
         };
         std::fs::create_dir_all(dir.path().join("host")).unwrap();
         let mut host = session::Store::open(&dir.path().join("host")).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard: Option<Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut host,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

@@ -132,7 +132,7 @@ impl Tool for RenderPreviewTool {
                 verify: true,
             },
         };
-        let rendered = match render::node(&*ctx.store, &*ctx.engine, request) {
+        let rendered = match render::node(&*ctx.store, request) {
             Ok(r) => r,
             Err(render::Error::Node(e)) => {
                 return Ok(ToolResult::Error(format!("node lookup failed: {e}")))

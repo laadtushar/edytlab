@@ -2,7 +2,7 @@
 //!
 //! Pure test/infrastructure entry point. Wires the same core stack as
 //! the Tauri shell (`ai::Agent` + `tools::ToolDispatcher` +
-//! `session::Store` + `audio_engine::Engine`) and runs ONE
+//! `session::Store`) and runs ONE
 //! [`Agent::turn`](ai::Agent::turn) against a user-supplied message,
 //! streaming events as JSON-lines on stdout. Used by the M16 E2E
 //! podcast-cleanup smoke test and for ad-hoc headless reproductions on
@@ -101,7 +101,6 @@ async fn main() -> anyhow::Result<()> {
     // (`batch_apply`) is refused this one.
     let store = session::Store::open_shared(&project_dir)?.handle();
     let dispatcher = Arc::new(Mutex::new(tools::ToolDispatcher::default_dispatcher()));
-    let engine = Arc::new(Mutex::new(audio_engine::Engine::new()));
 
     let provider = ai::validate::provider_for(&args.provider);
     let mut cfg = ai::LlmConfig::new(provider, args.api_key);
@@ -117,7 +116,7 @@ async fn main() -> anyhow::Result<()> {
     // so nothing ever answers this gate. A turn that asks (a request the
     // classifier calls a mashup) waits out the timeout, as it always has.
     let plan_gate = ai::PlanGate::new();
-    let mut agent = ai::Agent::new(cfg, dispatcher, store, engine, plan_gate, clipboard);
+    let mut agent = ai::Agent::new(cfg, dispatcher, store, plan_gate, clipboard);
 
     let result = agent
         .turn(args.message, |ev| {

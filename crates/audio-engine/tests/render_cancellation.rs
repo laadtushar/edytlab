@@ -4,8 +4,7 @@ use std::cell::Cell;
 use std::path::Path;
 
 use audio_engine::{
-    render_state_range_to_wav_cancellable, render_state_to_wav, Engine, Error, RenderOutcome,
-    TimeRange,
+    render_state_range_to_wav_cancellable, render_state_to_wav, Error, RenderOutcome, TimeRange,
 };
 use hound::WavReader;
 use session::SessionState;
@@ -55,9 +54,7 @@ fn pre_cancel_leaves_absent_and_existing_outputs_untouched_before_graph_build() 
     let existing = dir.path().join("existing.wav");
     std::fs::write(&existing, b"keep this output").unwrap();
     assert!(matches!(
-        Engine::new()
-            .render_range_to_wav_cancellable(&state, &existing, span, &|| true)
-            .unwrap(),
+        render_state_range_to_wav_cancellable(&state, &existing, span, &|| true).unwrap(),
         RenderOutcome::Cancelled
     ));
     assert_eq!(std::fs::read(existing).unwrap(), b"keep this output");
@@ -146,9 +143,8 @@ fn uncancelled_non_aligned_resampled_filtered_range_preserves_bytes_and_report()
     let controlled = dir.path().join("controlled.wav");
     let span = range(PROJECT_RATE as u64 + 17, (PROJECT_RATE * 4) as u64 + 123);
     let expected = render_state_to_wav(&state, &legacy, Some(span)).unwrap();
-    let RenderOutcome::Complete(actual) = Engine::new()
-        .render_range_to_wav_cancellable(&state, &controlled, span, &|| false)
-        .unwrap()
+    let RenderOutcome::Complete(actual) =
+        render_state_range_to_wav_cancellable(&state, &controlled, span, &|| false).unwrap()
     else {
         panic!("a false cancellation callback must complete");
     };

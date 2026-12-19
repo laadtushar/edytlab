@@ -109,11 +109,9 @@ pub fn invoke_tool(
     name: &str,
     args: Value,
 ) -> Value {
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = tools::ToolDispatcher::default_dispatcher();
     let mut ctx = tools::ToolContext {
         store,
-        engine: &mut engine,
         user_message: "",
         clipboard,
         allowed_tools: None,
@@ -131,12 +129,10 @@ pub fn silence_history(project: &Path, starts: &[f64], len_sec: f64) -> Vec<Node
     let take = project.join("take.wav");
     write_wav(&take, 16_000);
     let mut store = session::Store::open(project).expect("store");
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard = None;
     let dispatcher = tools::ToolDispatcher::default_dispatcher();
     let mut ctx = tools::ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

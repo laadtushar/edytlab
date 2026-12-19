@@ -59,11 +59,9 @@ fn session_with_a_track() -> (tempfile::TempDir, session::Store) {
     }
     w.finalize().unwrap();
     let mut store = session::Store::open(dir.path()).expect("store");
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

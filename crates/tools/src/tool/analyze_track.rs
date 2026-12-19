@@ -251,11 +251,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wav = dir.path().join("click.wav");
         write_click_wav(&wav, 44_100, 8.0, 120.0);
-        let (mut store, mut engine) = ctx_parts(dir.path());
+        let mut store = ctx_parts(dir.path());
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -293,11 +292,10 @@ mod tests {
 
     fn analyse_path(path: &Path) -> Value {
         let dir = path.parent().unwrap();
-        let (mut store, mut engine) = ctx_parts(dir);
+        let mut store = ctx_parts(dir);
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -400,11 +398,8 @@ mod tests {
         );
     }
 
-    fn ctx_parts(dir: &Path) -> (session::Store, audio_engine::Engine) {
-        (
-            session::Store::open(dir).unwrap(),
-            audio_engine::Engine::new(),
-        )
+    fn ctx_parts(dir: &Path) -> session::Store {
+        session::Store::open(dir).unwrap()
     }
 
     /// The question a person asks: "what tempo is track 0?", with no
@@ -414,11 +409,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wav = dir.path().join("click.wav");
         write_click_wav(&wav, 44_100, 8.0, 120.0);
-        let (mut store, mut engine) = ctx_parts(dir.path());
+        let mut store = ctx_parts(dir.path());
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -448,11 +442,10 @@ mod tests {
     #[test]
     fn neither_or_both_is_refused_with_what_to_give() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut store, mut engine) = ctx_parts(dir.path());
+        let mut store = ctx_parts(dir.path());
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -484,11 +477,9 @@ mod tests {
         write_click_wav(&wav, 44_100, 8.0, 120.0);
 
         let mut store = session::Store::open(dir.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -517,11 +508,9 @@ mod tests {
     fn missing_file_returns_tool_error() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = session::Store::open(dir.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard: Option<crate::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

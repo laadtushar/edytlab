@@ -127,11 +127,9 @@ mod label_lane_tests {
         tool: &str,
         args: serde_json::Value,
     ) -> serde_json::Value {
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let mut ctx = tools::ToolContext {
             store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

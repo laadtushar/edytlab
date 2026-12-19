@@ -184,7 +184,7 @@ const GAIN_LIMIT_DB: f32 = 24.0;
 const GAIN_FLOOR_DB: f32 = -60.0;
 
 /// Set a track's gain in dB. Returns the new session head.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -225,7 +225,7 @@ pub(crate) fn set_track_gain_inner(
 /// tool clamps because a model can reasonably say "pan it to 1.5" and
 /// mean "hard right"; a slider that sends 1.5 is broken, and quietly
 /// accepting it hides that.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -257,7 +257,7 @@ pub(crate) fn set_track_pan_inner(state: &AppState, track: usize, pan: f32) -> C
 /// The name is the one thing on a track head that a user expects to be
 /// able to change directly; until now it could only be changed by
 /// asking the agent in a sentence.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -296,7 +296,7 @@ pub(crate) fn rename_track_inner(
 /// Destructive in the ordinary sense — the node it appends can be
 /// undone like any other, which is why this does not ask for
 /// confirmation down here. Whether to ask is the UI's decision.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -311,7 +311,7 @@ pub(crate) fn remove_track_inner(state: &AppState, track: usize) -> CmdResult<St
 
 /// Duplicate a track, clips and mixer settings included. Returns the
 /// new session head.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -329,7 +329,7 @@ pub(crate) fn duplicate_track_inner(state: &AppState, track: usize) -> CmdResult
 }
 
 /// Mute or unmute a track. Returns the new session head.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -388,7 +388,7 @@ fn get_sync_lock_inner(state: &AppState) -> CmdResult<bool> {
 /// travels with the project and the agent can read it before deciding
 /// whether a cut is safe (#170 §3). Setting it to what it already is
 /// appends no node, and the head comes back unchanged.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -406,7 +406,7 @@ pub(crate) fn set_sync_lock_inner(state: &AppState, enabled: bool) -> CmdResult<
 }
 
 /// Solo or un-solo a track. Returns the new session head.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -455,7 +455,7 @@ const ENVELOPE_MAX_DB: f32 = 12.0;
 ///
 /// Sorting is the tool's job and it already does it, so a caller that
 /// drags a point past its neighbour does not have to reorder first.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -521,7 +521,7 @@ pub(crate) fn set_clip_envelope_inner(
 /// its neighbour comes back at a different index than it went in with.
 /// Callers re-read `list_tracks` rather than assuming their index
 /// survived — which the UI does anyway to reconcile.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
@@ -558,7 +558,7 @@ pub(crate) fn move_clip_inner(
 }
 
 /// Remove one clip from a track. Returns the new head.
-// Through `run_track_tool` it takes the store, engine and dispatcher
+// Through `run_track_tool` it takes the store and dispatcher
 // locks, which a running tool can hold for its whole length, so the wait is
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).

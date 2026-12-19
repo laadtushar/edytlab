@@ -141,11 +141,9 @@ impl Tool for Hooked {
 /// `tool` under the store the caller holds, with an engine and clipboard of
 /// its own: a command's edit.
 fn user_edit(store: &mut Store, tool: &str, args: Value) {
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard = None;
     let mut ctx = ToolContext {
         store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -168,7 +166,6 @@ struct Booth {
     voice: PathBuf,
     dispatcher: Mutex<ToolDispatcher>,
     store: Arc<Mutex<Store>>,
-    engine: Mutex<audio_engine::Engine>,
     clipboard: Mutex<Option<tools::Clipboard>>,
     script: Arc<Script>,
 }
@@ -203,7 +200,6 @@ impl Booth {
             voice,
             dispatcher: Mutex::new(dispatcher),
             store,
-            engine: Mutex::new(audio_engine::Engine::new()),
             clipboard: Mutex::new(None),
             script,
         };
@@ -222,7 +218,6 @@ impl Booth {
         Shared {
             dispatcher: &self.dispatcher,
             store: &self.store,
-            engine: &self.engine,
             clipboard: &self.clipboard,
         }
         .dispatch(tool, args, "", None)
@@ -561,8 +556,8 @@ mod during_the_analysis {
     }
 
     impl Booth {
-        /// A fader move as the mixer makes one (`run_track_tool`): the store,
-        /// the engine and the dispatcher, in that order, then the edit.
+        /// A fader move as the mixer makes one (`run_track_tool`): the store
+        /// and the dispatcher, in that order, then the edit.
         /// Tried until [`FADER_PATIENCE`] runs out; the new head, or `None`
         /// if a lock stayed taken.
         fn fader_move(&self, track: usize, db: f32) -> Option<NodeId> {
@@ -580,7 +575,6 @@ mod during_the_analysis {
 
         fn try_fader_move(&self, track: usize, db: f32) -> Option<NodeId> {
             let mut store = self.store.try_lock().ok()?;
-            let _engine = self.engine.try_lock().ok()?;
             let _dispatcher = self.dispatcher.try_lock().ok()?;
             user_edit(
                 &mut store,
@@ -630,10 +624,10 @@ mod during_the_analysis {
     }
 
     /// **The issue's case.** While `select_region` reads a voice track, the
-    /// mixer gets the store, the engine and the dispatcher at once.
+    /// mixer gets the store and the dispatcher at once.
     ///
     /// RED on main: the fader move waited for the whole analysis, holding
-    /// out past `FADER_PATIENCE`, because the store and engine locks were
+    /// out past `FADER_PATIENCE`, because the store lock was
     /// held for it.
     #[test]
     fn a_fader_moves_while_select_region_reads_a_voice_track() {
@@ -674,7 +668,7 @@ mod during_the_analysis {
 
         let user = user.expect(
             "the fader move waited for duck_under_speech's analysis of the voice track: the \
-             store, engine or dispatcher lock was held while it read the audio",
+             store or dispatcher lock was held while it read the audio",
         );
         let v = ok(&call.result);
         assert_eq!(v["passages"], 2, "{v}");

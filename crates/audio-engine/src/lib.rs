@@ -1,4 +1,4 @@
-//! Offline rendering for edytlab: builds a render graph from a [`session::SessionState`] and renders it to WAV ([`render_state_to_wav`] / [`Engine`]), with WAV, AIFF, FLAC, MP3 and Ogg Opus encoders and tag writers alongside.
+//! Offline rendering for edytlab: builds a render graph from a [`session::SessionState`] and renders it to WAV ([`render_state_to_wav`]), with WAV, AIFF, FLAC, MP3 and Ogg Opus encoders and tag writers alongside.
 //!
 //! There is no native playback. The app plays audio in the webview — WaveSurfer and `<audio>` elements reading rendered files over the asset protocol — so this crate opens no output device and links no audio backend (#388; `tests/no_native_output.rs` holds that).
 
@@ -116,42 +116,4 @@ pub fn render_state_range_to_wav_cancellable(
     cancel: &dyn Fn() -> bool,
 ) -> Result<RenderOutcome> {
     render::render_range_cancellable(state, out, range, cancel)
-}
-
-/// Stateless wrapper around the engine entry points so callers can hold a
-/// single object instead of free functions.
-///
-/// Phase 1 deliberately keeps this empty: there is no internal cache, no
-/// thread pool, no preallocated buffer, and no decoder pool. Phase 2's
-/// effects graph and Phase 3's mix pipelines are expected to grow this
-/// type with owned state, so call sites — including the M07 tool
-/// dispatcher — should reach for `Engine` rather than the bare functions.
-#[derive(Debug, Default)]
-pub struct Engine;
-
-impl Engine {
-    pub fn new() -> Self {
-        Self
-    }
-
-    /// See [`render_state_to_wav`].
-    pub fn render_to_wav(
-        &self,
-        state: &SessionState,
-        out: &Path,
-        range: Option<TimeRange>,
-    ) -> Result<RenderReport> {
-        render_state_to_wav(state, out, range)
-    }
-
-    /// See [`render_state_range_to_wav_cancellable`].
-    pub fn render_range_to_wav_cancellable(
-        &self,
-        state: &SessionState,
-        out: &Path,
-        range: TimeRange,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<RenderOutcome> {
-        render_state_range_to_wav_cancellable(state, out, range, cancel)
-    }
 }

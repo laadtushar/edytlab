@@ -2,7 +2,7 @@
 //!
 //! Phase 1 design notes:
 //!
-//! * The store, dispatcher, and engine each live behind their own
+//! * The store and dispatcher each live behind their own
 //!   `Arc<Mutex<_>>` so individual commands can lock for the shortest
 //!   possible scope. The same `Arc<Mutex<_>>` handles are passed to
 //!   [`ai::Agent::new`] when the agent is constructed, which lets the
@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 
 use agent_profiles::ProfileLibrary;
 use ai::Agent;
-use audio_engine::Engine;
 use mcp::{McpConfig, McpRegistry};
 use memory::MemoryStore;
 use session::{LiveStore, Store};
@@ -50,9 +49,6 @@ pub struct AppState {
     /// as the one a running turn keeps after the window has moved to another
     /// project (#501).
     pub store: Arc<Mutex<Option<LiveStore>>>,
-    /// Audio engine. Stateless in Phase 1 but wrapped in `Arc<Mutex<_>>`
-    /// to match the type the agent and tools expect.
-    pub engine: Arc<Mutex<Engine>>,
     /// Currently-open project directory, if any.
     pub project_dir: Arc<Mutex<Option<PathBuf>>>,
     /// What the agent is built from: the active provider and its key, every
@@ -92,13 +88,13 @@ pub struct AppState {
     /// The A/B compare the window has open, which holds both sides'
     /// preview-cache entries out of eviction, and out of the cap, until
     /// `end_compare` (#575). Its lock is taken alone, never with the store,
-    /// engine, dispatcher or agent locks; letting a pair go takes the preview
+    /// dispatcher or agent locks; letting a pair go takes the preview
     /// cache's hold lock under it, which is the last lock there is.
     pub compare: Arc<Mutex<crate::compare::CompareHolds>>,
     /// The mix the window plays, whose preview-cache entry is held out of
     /// eviction, and out of the cap, until the window's next `render_preview`
     /// or a project change (#607). Filled only by that command, never by the
-    /// agent's tools. Its lock is taken alone, never with the store, engine,
+    /// agent's tools. Its lock is taken alone, never with the store,
     /// dispatcher or agent locks; a hold is dropped after the lock is let go.
     pub window_mix: Arc<Mutex<crate::window_mix::WindowMix>>,
     /// In-memory audio clipboard for `copy_region` / `paste_region`.
@@ -156,14 +152,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Build a fresh `AppState` with the default Phase-1 dispatcher and
-    /// a new audio engine. The agent, store, and api key start empty.
+    /// Build a fresh `AppState` with the default Phase-1 dispatcher. The agent, store, and api key start empty.
     pub fn new() -> Self {
         Self {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
             dispatcher: Arc::new(Mutex::new(ToolDispatcher::default_dispatcher())),
             store: Arc::new(Mutex::new(None)),
-            engine: Arc::new(Mutex::new(Engine::new())),
             project_dir: Arc::new(Mutex::new(None)),
             agent_settings: crate::agent_settings::AgentSettings::default(),
             plan_gate: ai::PlanGate::new(),

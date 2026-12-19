@@ -4,7 +4,7 @@
 //! rules (CLAUDE.md, and the plan on #383, finding 3) are that no tool, no
 //! agent path and no startup path downloads anything: the one way in is
 //! the `download_ml_model` command, which the Settings row calls when the
-//! user presses Download. The downloader holds no store, engine, agent or
+//! user presses Download. The downloader holds no store, agent or
 //! dispatcher lock, and a tool runs holding all four, so a download from a
 //! tool would also freeze the app for minutes.
 //!

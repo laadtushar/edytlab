@@ -25,7 +25,7 @@ use std::process::Command;
 use std::sync::Barrier;
 use std::time::Instant;
 
-use audio_engine::{Engine, RenderReport};
+use audio_engine::{render_state_to_wav, RenderReport};
 use session::{
     Annotation, AnnotationId, AnnotationKind, Bus, BusGraph, Clip, EffectInstance, Send,
     SessionState, TempoMap, Track, TrackId,
@@ -457,12 +457,9 @@ fn measure_render_concurrency() {
                 let path = &paths[n];
                 let barrier = &barrier;
                 scope.spawn(move || {
-                    let engine = Engine::new();
                     barrier.wait();
                     let start = Instant::now();
-                    let report = engine
-                        .render_to_wav(state, path, None)
-                        .expect("render failed");
+                    let report = render_state_to_wav(state, path, None).expect("render failed");
                     (start.elapsed(), report)
                 })
             })

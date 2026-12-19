@@ -12,14 +12,14 @@
 //!
 //! The registry's lock (`session::live::Registry`) is a leaf: nothing is taken
 //! while it is held, no store is dropped under it, and it may itself be taken
-//! while a store or engine lock is held (`batch_apply` and `tools::rederive`
+//! while a store lock is held (`batch_apply` and `tools::rederive`
 //! open folders of their own from inside a tool that holds the project's
 //! store). It cannot deadlock because the registry never waits for anything
 //! under its lock.
 //!
 //! **Opening** ([`open_project_with`]): the store's lock is taken alone, before
 //! the sweep, and kept until the store is in place; nothing in between takes
-//! the registry, the engine or the dispatcher. [`set_open_project`] then writes
+//! the registry or the dispatcher. [`set_open_project`] then writes
 //! the `store` and `project_dir` slots together (the `store` slot's lock, then
 //! `project_dir`'s), after the store's is released, and last releases the
 //! window's mix, alone.
@@ -37,14 +37,14 @@
 //! (`store_handle()` drops it before its caller locks the store), and
 //! `run_track_tool_at_project` (and the punch apply path) take the captured
 //! store then the `store` slot for the identity check, releasing the slot
-//! before engine and dispatcher.
+//! before the dispatcher.
 //!
 //! **Reads** (stage 2): [`head_hex`], [`node`], [`head_node_if_open`],
 //! [`head_nodes`], [`head_annotations`], [`head_node_and_dir`] and [`trail`]
 //! are what the read commands ask for, so none of them takes the `store` or
 //! `project_dir` slot itself. Each locks the store alone, copies out what it
 //! returns and lets the lock go before it answers: no read holds the store
-//! across the engine, the dispatcher or any file work that is not the read
+//! across the dispatcher or any file work that is not the read
 //! itself. They wait for the store's lock, which a running tool can hold for
 //! its whole length, so a command calls them on the blocking pool.
 //!
@@ -54,13 +54,13 @@
 //! [`remove_marker`], [`update_marker`], [`rename_node`], [`append_template`],
 //! [`set_head_to`] (undo, redo, Set as head) and [`accept_head`] (Accept B).
 //! Each takes the store's lock, does its write under it and lets go; a tool
-//! takes **the store, then the engine, then the dispatcher**, all three held
-//! together for one call and let go together (a tool needs all three, and the
-//! head is read while the store is still held so no caller can append in
-//! between). The engine and the dispatcher are never waited for while the
-//! window's `store` or `project_dir` slot is held, and the store's lock is
-//! never taken while a slot is held. [`load_files`] takes the three afresh for
-//! each file. Where an edit is made only if the head is still `expected`, the
+//! takes **the store, then the dispatcher**, both held together for
+//! one call and let go together (a tool needs both, and the head is read while
+//! the store is still held so no caller can append in between). The dispatcher
+//! is never waited for while the window's `store` or `project_dir` slot is
+//! held, and the store's lock is never taken while a slot is held.
+//! [`load_files`] takes both afresh for each file. A tool that renders takes a
+//! render permit for the renderer call only (ADR 0011). Where an edit is made only if the head is still `expected`, the
 //! check is made under the same hold of the store's lock the tool then runs
 //! in. [`save_as`] holds the store for the length of the history copy only,
 //! lets go, and then opens the copy through [`open_project_with`], whose order
@@ -74,19 +74,20 @@
 //!
 //! **Renders** (stage 4): [`render_preview`], [`prepare_compare`],
 //! [`end_compare`] and [`render_range`]. A render is `tools::render::node`
-//! (ADR 0003), which takes **the store's lock, lets it go, then takes the
-//! engine's** and lets that go (it never holds the store across a mix), so a
+//! (ADR 0003), which takes **the store's lock, lets it go, then takes a render
+//! permit** (`tools::render::RenderPermit`, one render at a time, ADR 0011)
+//! for the renderer call only (it never holds the store across a mix), so a
 //! render holds neither across the other and no dispatcher. The window's mix
 //! (`AppState::window_mix`) and the compare's holds (`AppState::compare`) are
 //! leaves: each is taken **alone**, after the renders have let the store and
-//! the engine go (`render_preview` replaces the mix's hold, `prepare_compare`
+//! their permit go (`render_preview` replaces the mix's hold, `prepare_compare`
 //! begins the compare before its renders and opens it after them), and a hold
 //! that is replaced or ended is dropped after its lock is let go, because
-//! dropping one evicts files. Nothing takes the store, the engine, a slot or
-//! the dispatcher while holding either. The window mix is also let go, alone,
+//! dropping one evicts files. Nothing takes the store, a slot or the
+//! dispatcher while holding either. The window mix is also let go, alone,
 //! by [`set_open_project`] and `release_replaced_project`. Every render waits
-//! for the store's or the engine's lock, which a running tool can hold for its
-//! whole length, and [`end_compare`] evicts files, so a command calls them on
+//! for the store's lock, which a running tool can hold for its whole length,
+//! and for the render permit, and [`end_compare`] evicts files, so a command calls them on
 //! the blocking pool.
 //!
 //! **The type gate** (#566): [`set_open_project`] takes a [`LiveStore`], whose
@@ -462,14 +463,14 @@ pub(crate) fn trail(state: &AppState) -> Result<session::trail::HeadTrail, Comma
 
 // ---------------------------------------------------------------------------
 // Edits and head moves (stage 3). Each locks the store, then (a tool) the
-// engine and the dispatcher; none takes the `store` or `project_dir` slot
+// dispatcher; none takes the `store` or `project_dir` slot
 // itself, except the identity check of `run_track_tool_at_project`.
 // ---------------------------------------------------------------------------
 
 /// Invoke `tool` with `args` and return the new session head.
 ///
-/// The store, engine and dispatcher locks are taken together and
-/// dropped together, matching `open_multiple`: a tool needs all three
+/// The store and dispatcher locks are taken together and
+/// dropped together, matching `open_multiple`: a tool needs both
 /// for the duration of one call, and the head has to be read while the
 /// store lock is still held or another caller could append in between.
 pub(crate) fn run_track_tool(
@@ -542,7 +543,7 @@ fn run_tool_at(
         // Store before slot, matching `release_replaced_project`. Once the
         // identity check passes, dispatch stays on this captured store even
         // if another project opens; release the global slot before waiting
-        // for the engine or dispatcher.
+        // for the dispatcher.
         if let Some(want) = expected_store {
             let slot = lock_std(&state.store, "store slot").map_err(|e| failed(e.to_string()))?;
             if !slot
@@ -557,13 +558,11 @@ fn run_tool_at(
                 return Err(ApplyError::HeadMoved);
             }
         }
-        let mut engine = lock_std(&state.engine, "engine").map_err(|e| failed(e.to_string()))?;
         let dispatcher =
             lock_std(&state.dispatcher, "dispatcher").map_err(|e| failed(e.to_string()))?;
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = tools::ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -786,7 +785,7 @@ pub(crate) fn save_as(
 /// each, with a file the tool refuses reported and the rest loaded.
 /// `batch_load`'s command documents the answer.
 ///
-/// The store, the engine and the dispatcher are taken for one file's call and
+/// The store and the dispatcher are taken for one file's call and
 /// let go before the next file.
 pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
     if paths.is_empty() {
@@ -800,12 +799,11 @@ pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchL
     for path in paths {
         let args = serde_json::json!({ "path": path });
 
-        // Acquire store, engine, and dispatcher in separate scopes so we
+        // Acquire store, and dispatcher in separate scopes so we
         // don't hold all three locks simultaneously (avoids double-borrow
         // panics and keeps the lock windows narrow).
         let outcome = {
             let mut store = lock_std(&store_handle, "store")?;
-            let mut engine = lock_std(&state.engine, "engine")?;
             let dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
 
             // The clipboard is not used by `load` but `ToolContext` requires
@@ -813,7 +811,6 @@ pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchL
             let mut clipboard: Option<tools::Clipboard> = None;
             let mut ctx = tools::ToolContext {
                 store: &mut store,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,
@@ -849,7 +846,7 @@ pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchL
 
 // ---------------------------------------------------------------------------
 // Renders (stage 4). Each goes through `tools::render::node`, which takes the
-// store's lock and the engine's in separate scopes of its own; the window's mix
+// store's lock and then a render permit, apart; the window's mix
 // and the compare's holds are taken alone.
 // ---------------------------------------------------------------------------
 
@@ -901,7 +898,6 @@ pub(crate) fn render_preview(state: &AppState, node: &str) -> CmdResult<String> 
     // entry is looked up (`tools::render::node`).
     let rendered = tools::render::node(
         &*store_handle,
-        &*state.engine,
         tools::render::Request {
             node: node_id,
             span: tools::render::Span::Whole,
@@ -960,7 +956,6 @@ pub(crate) fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<s
     let side = |node| {
         tools::render::node(
             &*store_handle,
-            &*state.engine,
             tools::render::Request {
                 node,
                 span: tools::render::Span::Whole,
@@ -1056,7 +1051,6 @@ pub(crate) fn render_range(
     // export's error.
     let rendered = tools::render::node(
         &*store_handle,
-        &*state.engine,
         tools::render::Request {
             node: id,
             span: tools::render::Span::Frames(range),
@@ -1317,8 +1311,8 @@ mod tests {
     }
 
     /// A read waits for the store's lock and takes nothing else: with a tool
-    /// holding the store it answers once the tool lets go, and the engine's
-    /// and the dispatcher's locks are free to take meanwhile.
+    /// holding the store it answers once the tool lets go, and the
+    /// dispatcher's lock is free to take meanwhile.
     #[test]
     fn a_read_waits_only_on_the_store_lock() {
         let tmp = tempdir().unwrap();
@@ -1335,7 +1329,6 @@ mod tests {
         };
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!reader.is_finished(), "the read did not wait for the store");
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.dispatcher.try_lock().is_ok());
         drop(held);
         assert!(reader.join().unwrap().is_ok());
@@ -1552,12 +1545,12 @@ mod tests {
     }
 
     /// An edit waits for the store, and for nothing else before it has it:
-    /// the engine and the dispatcher stay free while a tool holds the store.
-    /// Once it has the store it takes the engine and waits for it with the
-    /// store held (store, then engine, never the reverse), and the window's
-    /// slots stay free throughout.
+    /// the dispatcher stays free while a tool holds the store. Once it has
+    /// the store it takes the dispatcher and waits for it with the store held
+    /// (store, then dispatcher, never the reverse), and the window's slots
+    /// stay free throughout.
     #[test]
-    fn an_edit_takes_the_store_then_the_engine_and_never_a_slot_while_waiting() {
+    fn an_edit_takes_the_store_then_the_dispatcher_and_never_a_slot_while_waiting() {
         let (_tmp, _dir, state) = opened("p");
         append_node(&state);
         let handle = state.store_handle().unwrap();
@@ -1581,30 +1574,28 @@ mod tests {
             !waiting.is_finished(),
             "the edit did not wait for the store"
         );
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.dispatcher.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.project_dir.try_lock().is_ok());
         drop(held);
         assert!(waiting.join().unwrap().is_ok());
 
-        // The engine is held: the edit takes the store first and waits on
-        // the engine holding it; no slot is held, and no later lock is.
-        let engine = state.engine.lock().unwrap();
+        // The dispatcher is held: the edit takes the store first and waits on
+        // the dispatcher holding it; no slot is held.
+        let dispatcher = state.dispatcher.lock().unwrap();
         let waiting = edit(&state);
         wait();
         assert!(
             !waiting.is_finished(),
-            "the edit did not wait for the engine"
+            "the edit did not wait for the dispatcher"
         );
         assert!(
             handle.try_lock().is_err(),
             "the edit did not hold the store"
         );
-        assert!(state.dispatcher.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.project_dir.try_lock().is_ok());
-        drop(engine);
+        drop(dispatcher);
         assert!(waiting.join().unwrap().is_ok());
     }
 
@@ -1628,7 +1619,6 @@ mod tests {
         };
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!mover.is_finished() && !marker.is_finished());
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.dispatcher.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         drop(held);
@@ -1713,8 +1703,8 @@ mod tests {
         );
         assert_eq!(render_error(Error::Refused("no".into())), "no");
         assert_eq!(
-            render_error(Error::Poisoned("engine")),
-            CommandError::Poisoned("engine").to_string()
+            render_error(Error::Poisoned("store")),
+            CommandError::Poisoned("store").to_string()
         );
     }
 
@@ -1750,7 +1740,6 @@ mod tests {
         let dir = tempdir().unwrap();
         {
             let mut store = Store::open(dir.path()).unwrap();
-            let mut engine = audio_engine::Engine::new();
             let mut clipboard = None;
             let dispatcher = tools::ToolDispatcher::default_dispatcher();
             for (tool, args) in [
@@ -1759,7 +1748,6 @@ mod tests {
             ] {
                 let mut ctx = tools::ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -1919,11 +1907,11 @@ mod tests {
     }
 
     /// A render waits for the store's lock and for nothing else before it has
-    /// it. The store's lock is let go before the engine's is taken, so with
-    /// the engine held the render waits on it with the store free; and the
-    /// window's mix is taken alone, last, with neither held.
+    /// it. The store's lock is let go before the render permit is taken, so with
+    /// the permit held elsewhere the render waits on it with the store free;
+    /// and the window's mix is taken alone, last, with neither held.
     #[test]
-    fn a_render_takes_the_store_and_the_engine_apart_and_the_window_mix_alone() {
+    fn a_render_takes_the_store_and_the_permit_apart_and_the_window_mix_alone() {
         let music = tempdir().unwrap();
         let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
         let handle = state.store_handle().unwrap();
@@ -1940,7 +1928,6 @@ mod tests {
             !waiting.is_finished(),
             "the render did not wait for the store"
         );
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.dispatcher.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.project_dir.try_lock().is_ok());
@@ -1949,25 +1936,24 @@ mod tests {
         drop(held);
         waiting.join().unwrap().unwrap();
 
-        // The engine is held (the node before the head, not rendered yet, so
-        // the engine is needed): the
-        // render waits on it with the store let go.
-        let engine = state.engine.lock().unwrap();
+        // The permit is held (the node before the head, not rendered yet, so
+        // a render is needed): the render waits on it with the store let go.
+        let permit = tools::render::RenderPermit::acquire();
         let waiting = preview(&state, &before);
         std::thread::sleep(WAIT);
         assert!(
             !waiting.is_finished(),
-            "the render did not wait for the engine"
+            "the render did not wait for a render permit"
         );
         assert!(handle.try_lock().is_ok(), "the render held the store");
         assert!(state.dispatcher.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.window_mix.try_lock().is_ok());
-        drop(engine);
+        drop(permit);
         waiting.join().unwrap().unwrap();
 
         // The window's mix is held by someone: the render has finished with
-        // the store and the engine and waits on the mix alone.
+        // the store and its permit and waits on the mix alone.
         let mix = state.window_mix.lock().unwrap();
         let waiting = preview(&state, &head);
         std::thread::sleep(WAIT);
@@ -1976,18 +1962,13 @@ mod tests {
             "the render did not wait for the mix"
         );
         assert!(handle.try_lock().is_ok(), "the render held the store");
-        assert!(
-            state.engine.try_lock().is_ok(),
-            "the render held the engine"
-        );
         assert!(state.dispatcher.try_lock().is_ok());
         drop(mix);
         waiting.join().unwrap().unwrap();
     }
 
-    /// A compare takes the compare's lock alone, with the store and the
-    /// engine let go; an export waits on the store and the engine as a
-    /// preview does and takes no slot.
+    /// A compare takes the compare's lock alone, with the store let go;
+    /// an export waits on the store as a preview does and takes no slot.
     #[test]
     fn a_compare_and_an_export_take_no_slot_and_the_compare_lock_alone() {
         let music = tempdir().unwrap();
@@ -2005,7 +1986,6 @@ mod tests {
             "the compare did not wait for its lock"
         );
         assert!(handle.try_lock().is_ok(), "the compare held the store");
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.window_mix.try_lock().is_ok());
         drop(compare);
@@ -2023,7 +2003,6 @@ mod tests {
             !export.is_finished(),
             "the export did not wait for the store"
         );
-        assert!(state.engine.try_lock().is_ok());
         assert!(state.store.try_lock().is_ok());
         assert!(state.window_mix.try_lock().is_ok());
         assert!(state.compare.try_lock().is_ok());

@@ -157,7 +157,6 @@ pub fn tone(seconds: f32, hz: f32) -> Vec<f32> {
 pub struct Project {
     pub dir: TempDir,
     pub store: Store,
-    pub engine: audio_engine::Engine,
     pub clipboard: Option<tools::Clipboard>,
     pub dispatcher: ToolDispatcher,
 }
@@ -172,7 +171,6 @@ impl Project {
         Self {
             dir,
             store,
-            engine: audio_engine::Engine::new(),
             clipboard: None,
             dispatcher,
         }
@@ -191,7 +189,6 @@ impl Project {
     pub fn call(&mut self, tool: &str, args: Value) -> ToolResult {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

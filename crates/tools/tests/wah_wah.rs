@@ -5,7 +5,6 @@ use tools::{ToolContext, ToolDispatcher, ToolResult};
 fn wah_wah_appends_a_filtered_node() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = session::Store::open(dir.path()).unwrap();
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard = None;
     let dispatcher = ToolDispatcher::default_dispatcher();
     for (name, args) in [
@@ -24,7 +23,6 @@ fn wah_wah_appends_a_filtered_node() {
                 args,
                 &mut ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -62,7 +60,6 @@ fn wah_wah_clamps_the_base_and_names_the_clamped_value() {
     for (base, shown) in [(1e39, "base=5000.0Hz"), (1.0, "base=200.0Hz")] {
         let dir = tempfile::tempdir().unwrap();
         let mut store = session::Store::open(dir.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut summary = String::new();
@@ -79,7 +76,6 @@ fn wah_wah_clamps_the_base_and_names_the_clamped_value() {
                     args,
                     &mut ToolContext {
                         store: &mut store,
-                        engine: &mut engine,
                         user_message: "",
                         clipboard: &mut clipboard,
                         allowed_tools: None,

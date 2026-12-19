@@ -159,7 +159,6 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
         Arc::new(Mutex::new(
             session::Store::open(dir.path()).expect("open store"),
         )),
-        Arc::new(Mutex::new(audio_engine::Engine::new())),
         ai::PlanGate::new(),
         Arc::new(Mutex::new(None::<tools::Clipboard>)),
     );

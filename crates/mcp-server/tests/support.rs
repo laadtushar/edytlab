@@ -12,12 +12,10 @@ use tools::{Shared, ToolDispatcher, ToolResult};
 pub fn fixture_project(dir: &Path) {
     let store = Mutex::new(session::Store::open(dir).expect("open fixture store"));
     let dispatcher = Mutex::new(ToolDispatcher::default_dispatcher());
-    let engine = Mutex::new(audio_engine::Engine::new());
     let clipboard = Mutex::new(None);
     let made = Shared {
         dispatcher: &dispatcher,
         store: &store,
-        engine: &engine,
         clipboard: &clipboard,
     }
     .dispatch(

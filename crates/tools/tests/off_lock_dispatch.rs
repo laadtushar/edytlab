@@ -212,7 +212,6 @@ struct App {
     _dir: TempDir,
     dispatcher: Arc<Mutex<ToolDispatcher>>,
     store: Arc<Mutex<Store>>,
-    engine: Mutex<audio_engine::Engine>,
     clipboard: Mutex<Option<tools::Clipboard>>,
     base: NodeId,
     probe: Arc<Probe>,
@@ -266,7 +265,6 @@ impl App {
             _dir: dir,
             dispatcher,
             store,
-            engine: Mutex::new(audio_engine::Engine::new()),
             clipboard: Mutex::new(None),
             base,
             probe,
@@ -282,7 +280,6 @@ impl App {
         Shared {
             dispatcher: &self.dispatcher,
             store: &self.store,
-            engine: &self.engine,
             clipboard: &self.clipboard,
         }
         .dispatch("probe", json!({}), "", None)
@@ -576,7 +573,6 @@ fn concurrent_user_edits_and_tool_runs_lose_nothing() {
         }));
         Mutex::new(d)
     };
-    let engine = Mutex::new(audio_engine::Engine::new());
     let clipboard = Mutex::new(None::<tools::Clipboard>);
 
     std::thread::scope(|scope| {
@@ -598,7 +594,6 @@ fn concurrent_user_edits_and_tool_runs_lose_nothing() {
             let result = Shared {
                 dispatcher: &dispatcher,
                 store: &store,
-                engine: &engine,
                 clipboard: &clipboard,
             }
             .dispatch("slow", json!({ "i": i }), "", None)
@@ -674,7 +669,6 @@ fn a_panic_in_an_off_lock_tool_poisons_no_lock() {
     assert_eq!(store.staged_in_flight(), 0);
     drop(store);
     assert!(app.dispatcher.lock().is_ok());
-    assert!(app.engine.lock().is_ok());
     assert!(app.clipboard.lock().is_ok());
 }
 
@@ -685,7 +679,6 @@ fn dispatch_reports_what_invoke_reports() {
     let shared = || Shared {
         dispatcher: &app.dispatcher,
         store: &app.store,
-        engine: &app.engine,
         clipboard: &app.clipboard,
     };
 
@@ -852,7 +845,6 @@ struct Real {
     _dir: TempDir,
     dispatcher: Mutex<ToolDispatcher>,
     store: Mutex<Store>,
-    engine: Mutex<audio_engine::Engine>,
     clipboard: Mutex<Option<tools::Clipboard>>,
 }
 
@@ -864,7 +856,6 @@ impl Real {
             _dir: dir,
             dispatcher: Mutex::new(ToolDispatcher::default_dispatcher()),
             store: Mutex::new(store),
-            engine: Mutex::new(audio_engine::Engine::new()),
             clipboard: Mutex::new(None),
         }
     }
@@ -874,7 +865,6 @@ impl Real {
         let result = Shared {
             dispatcher: &self.dispatcher,
             store: &self.store,
-            engine: &self.engine,
             clipboard: &self.clipboard,
         }
         .dispatch(tool, args, message, None)
@@ -891,11 +881,9 @@ impl Real {
     fn locked(&self, tool: &str, args: Value, message: &str) -> Value {
         let d = self.dispatcher.lock().unwrap();
         let mut store = self.store.lock().unwrap();
-        let mut engine = self.engine.lock().unwrap();
         let mut clipboard = self.clipboard.lock().unwrap();
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: message,
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -1025,11 +1013,9 @@ fn a_real_tool_reruns_on_top_of_a_marker_added_while_it_ran() {
         .unwrap()
         .prepare("time_stretch", &json!({ "track": 0, "factor": 1.25 }), None)
         .unwrap();
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard = None;
     let mut ctx = ToolContext {
         store: &mut staged,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1126,11 +1112,9 @@ impl Tool for Hooked {
                 .expect("the store is free while an off-lock tool runs");
             match edit {
                 UserEdit::Tool(name, args) => {
-                    let mut engine = audio_engine::Engine::new();
                     let mut clipboard = None;
                     let mut user_ctx = ToolContext {
                         store: &mut app,
-                        engine: &mut engine,
                         user_message: "",
                         clipboard: &mut clipboard,
                         allowed_tools: None,
@@ -1157,7 +1141,6 @@ struct Studio {
     dir: TempDir,
     dispatcher: Mutex<ToolDispatcher>,
     store: Arc<Mutex<Store>>,
-    engine: Mutex<audio_engine::Engine>,
     clipboard: Mutex<Option<tools::Clipboard>>,
     script: Arc<Script>,
 }
@@ -1174,12 +1157,10 @@ impl Studio {
         let setup = ToolDispatcher::default_dispatcher();
         for name in ["drums", "vocals", "bass"] {
             let take = write_tone(&dir.path().join(format!("{name}.wav")));
-            let mut engine = audio_engine::Engine::new();
             let mut clipboard = None;
             let mut guard = store.lock().unwrap();
             let mut ctx = ToolContext {
                 store: &mut guard,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,
@@ -1205,7 +1186,6 @@ impl Studio {
             dir,
             dispatcher: Mutex::new(dispatcher),
             store,
-            engine: Mutex::new(audio_engine::Engine::new()),
             clipboard: Mutex::new(None),
             script,
         };
@@ -1225,11 +1205,9 @@ impl Studio {
     fn user_now(&self, tool: &str, args: Value) {
         let d = ToolDispatcher::default_dispatcher();
         let mut store = self.store.lock().unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -1242,7 +1220,6 @@ impl Studio {
         Shared {
             dispatcher: &self.dispatcher,
             store: &self.store,
-            engine: &self.engine,
             clipboard: &self.clipboard,
         }
         .dispatch(tool, args, message, None)

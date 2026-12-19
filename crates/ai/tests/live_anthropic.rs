@@ -47,18 +47,15 @@ async fn live_round_trip() {
 
     let dispatcher = Arc::new(Mutex::new(tools::ToolDispatcher::default_dispatcher()));
     let store = Arc::new(Mutex::new(session::Store::open(project.path()).unwrap()));
-    let engine = Arc::new(Mutex::new(audio_engine::Engine::new()));
 
     let clipboard = Arc::new(Mutex::new(None::<tools::Clipboard>));
 
     {
         let d = dispatcher.lock().unwrap();
         let mut s = store.lock().unwrap();
-        let mut e = engine.lock().unwrap();
         let mut cb = clipboard.lock().unwrap();
         let mut ctx = tools::ToolContext {
             store: &mut s,
-            engine: &mut e,
             user_message: "",
             clipboard: &mut cb,
             allowed_tools: None,
@@ -73,7 +70,7 @@ async fn live_round_trip() {
 
     let cfg = ai::LlmConfig::new_anthropic(api_key);
     let plan_gate = ai::PlanGate::new();
-    let mut agent = ai::Agent::new(cfg, dispatcher, store, engine, plan_gate, clipboard);
+    let mut agent = ai::Agent::new(cfg, dispatcher, store, plan_gate, clipboard);
 
     let mut events = 0usize;
     let result = agent

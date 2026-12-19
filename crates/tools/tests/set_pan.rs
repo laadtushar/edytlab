@@ -28,7 +28,6 @@ impl Session {
     fn call_tool_directly(&mut self, args: Value) -> tools::Result<ToolResult> {
         let mut context = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

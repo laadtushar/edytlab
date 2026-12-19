@@ -68,7 +68,6 @@ impl Project {
 
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut store = session::Store::open(dir.path()).expect("open store");
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard: Option<tools::Clipboard> = None;
         let loaded = dispatcher
             .invoke(
@@ -76,7 +75,6 @@ impl Project {
                 json!({ "path": wav.to_string_lossy() }),
                 &mut ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -96,7 +94,6 @@ impl Project {
             LlmConfig::new_anthropic("test-key").with_base_url(server.uri()),
             Arc::new(Mutex::new(dispatcher)),
             Arc::clone(&store),
-            Arc::new(Mutex::new(engine)),
             gate.clone(),
             Arc::new(Mutex::new(None::<tools::Clipboard>)),
         );

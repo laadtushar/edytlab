@@ -1520,7 +1520,6 @@ pub(crate) fn rebuild_agent_from(
                 cfg,
                 Arc::clone(&state.dispatcher),
                 store,
-                Arc::clone(&state.engine),
                 state.plan_gate.clone(),
                 state.clipboard_handle(),
             );
