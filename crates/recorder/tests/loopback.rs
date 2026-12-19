@@ -27,7 +27,10 @@
 //! monitor's own region (the target track muted) at a lag of 0, within 1 ms,
 //! and the same capture cut at the region's nominal time must not.
 
-use recorder::calibration::{calibrate, measure_once, mix_to_mono, Calibration, RunMeasurement};
+use recorder::calibration::{
+    calibrate, measure_once, mix_to_mono, CalibrateError, Calibration, CalibrationError,
+    RunMeasurement,
+};
 use recorder::duplex::{default_pair, play_and_capture, DevicePair};
 use recorder::latency::locate;
 use recorder::punch::{
@@ -115,8 +118,27 @@ fn calibration_is_steady_and_predicts_a_fresh_run() {
 #[ignore = "needs a looped-back device pair: scripts/audio-loopback.sh"]
 fn the_public_calibrate_agrees_with_its_runs() {
     let pair = setup();
-    let mut seen = Vec::new();
-    let cal = calibrate(&pair, &|| false, &mut |n, of| seen.push((n, of))).expect("calibrate");
+    // A run that the machine's load made unsteady is refused by `calibrate`
+    // itself (`CalibrationError::Unsteady`, at the product's 1 ms bound,
+    // which this test does not touch): it failed once at 7.6 ms under CPU
+    // load (#866). That refusal is the product working, so a busy host gets
+    // a few more tries; any other error, or an unsteady result every time,
+    // fails the test, and the answer that is kept is held to the same bound.
+    const TRIES: usize = 3;
+    let mut tried = 0;
+    let (cal, seen) = loop {
+        tried += 1;
+        let mut seen = Vec::new();
+        match calibrate(&pair, &|| false, &mut |n, of| seen.push((n, of))) {
+            Ok(cal) => break (cal, seen),
+            Err(CalibrateError::Refused(CalibrationError::Unsteady { spread_ms }))
+                if tried < TRIES =>
+            {
+                eprintln!("calibrate() try {tried}: unsteady by {spread_ms:.3} ms, trying again");
+            }
+            Err(e) => panic!("calibrate failed on try {tried} of {TRIES}: {e}"),
+        }
+    };
     assert_eq!(seen, vec![(1, 3), (2, 3), (3, 3)]);
     eprintln!(
         "calibrate(): {:.3} ms, spread {:.3} ms",
