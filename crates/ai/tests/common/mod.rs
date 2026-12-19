@@ -11,6 +11,8 @@
 // Each test binary uses a subset.
 #![allow(dead_code)]
 
+pub mod scripted;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
