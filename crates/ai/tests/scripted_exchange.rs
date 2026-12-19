@@ -2,9 +2,9 @@
 //!
 //! `ScriptedExchange` answers each step from a list, so these tests state
 //! what the model said as plain steps: no SSE bytes, no wire format, no mock
-//! server. The classifier request, which is not behind the port yet, goes to a
-//! closed port and falls back to `general`, as it does for a provider that is
-//! down. The wire-format tests (`request_size.rs`, `no_orphan_tool_use.rs`,
+//! server. The one-shot calls (the classifier and the plan) are behind the port
+//! too: a scripted model with no one-shot answers fails them as a provider that
+//! is down does, so the classifier falls back to `general`. The wire-format tests (`request_size.rs`, `no_orphan_tool_use.rs`,
 //! `prior_turn_thinking.rs`, ...) stay as they are and prove the HTTP adapter
 //! sends the same bytes.
 
@@ -28,7 +28,8 @@ impl Fixture {
     fn new(model: ScriptedExchange) -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         let (dispatcher, edits, _peeks) = common::edit_and_peek();
-        // Nothing listens here: the classifier fails and the turn is general.
+        // The scripted model has no one-shot answer: the classifier fails and
+        // the turn is general. The base URL is never used.
         let cfg = LlmConfig::new_anthropic("test-key").with_base_url("http://127.0.0.1:1");
         let model = Arc::new(model);
         let agent = common::agent_over(

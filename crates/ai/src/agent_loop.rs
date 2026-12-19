@@ -71,17 +71,16 @@ use crate::anthropic::{
 use crate::approval;
 use crate::chatgpt::PlanUsageError;
 use crate::exchange::{step_streaming, Exchanged, ModelExchange, Step, StepBlock};
-use crate::models::clamp_max_tokens;
+use crate::one_shot::{OneShotError, OneShotRequest};
 use crate::plan_gate::{Answer, PlanGate};
 use crate::prompt::{
     tool_budget_line, DEFAULT_MAX_TOKENS, MAX_TOOL_CALLS_PER_TURN, PLAN_MAX_TOKENS,
 };
-use crate::provider::{ProviderFailure, ToolSet};
-use crate::responses;
+use crate::provider::ToolSet;
 use crate::session_context::{block_budget, render_block_checked, SessionContext};
 use crate::tool_selection;
 use crate::tool_selection::is_not_implemented;
-use crate::{AgentEvent, Effort, Error, LlmConfig, Result, TurnResult, WireFormat};
+use crate::{AgentEvent, Effort, Error, LlmConfig, Result, TurnResult};
 
 // ---------------------------------------------------------------------------
 // Mode detection (M27)
@@ -144,122 +143,6 @@ fn one_shot_messages(
         .collect()
 }
 
-/// A one-shot request in the shape `cfg.provider` speaks, so the provider
-/// reads its system prompt and its reply can be read back by
-/// [`read_one_shot_text`]. It is a single JSON reply on the first two wire
-/// formats; the Responses API takes no non-streaming request at all, so on
-/// that one the body asks for a stream and carries no output cap, effort or
-/// `thinking` (see [`responses::one_shot_body`]).
-///
-/// This used to branch on the provider being OpenAI itself. Groq, Gemini
-/// and Ollama speak the same chat-completions API but got Anthropic's
-/// body — a top-level `system` their servers ignore, so neither the
-/// classifier nor the plan request carried its instructions — and their
-/// replies were read as Anthropic's, so every plan came back "carried no
-/// text" and every request classified as general (#399).
-///
-/// `effort` is the reasoning effort for the request, and only the
-/// Anthropic wire format has a place for it: chat-completions bodies are
-/// built without it whatever is passed. The caller decides whether the
-/// request wants it. The plan does, being the main model's own work. The
-/// classifier does not: its answer is one word, so the effort the user chose
-/// for the main model's work has nothing to do there, and a classifier model
-/// without the parameter (Haiku 4.5, which the one before the current one
-/// was) answers any `output_config.effort` with a 400 ("This model does not
-/// support the effort parameter"). `classify_mode` swallows errors, so that
-/// would quietly turn mode detection off. A set effort also raises
-/// `max_tokens` to what that effort needs (see [`Effort::min_max_tokens`]).
-///
-/// `thinking_off` sends `thinking: {"type": "disabled"}` on the Anthropic
-/// wire format, for a request that wants a few words and nothing else. The
-/// current Anthropic models think by default and what they write while
-/// thinking counts toward `max_tokens`, so a short cap can end before any
-/// text. The caller must be on a model that accepts `disabled`, which the
-/// Haiku models do at their default effort and Sonnet 5.5, Opus 5.5 and
-/// Fable 5.1 do not (400): that is why the plan, the main model's own work,
-/// never sets it. Chat completions bodies are built without it, as without
-/// an effort.
-///
-/// On a chat-completions body `max_tokens` is lowered to the output limit of
-/// `model` where [`crate::models::max_output_tokens`] knows one, since the
-/// plan asks for [`PLAN_MAX_TOKENS`] of every provider and OpenAI is reported
-/// to reject a request above a model's limit (see
-/// [`DEFAULT_MAX_TOKENS`](crate::prompt::DEFAULT_MAX_TOKENS)). The
-/// Anthropic-format body is not clamped: the models it is sent for
-/// (Anthropic's current ones, and OpenRouter's defaults) allow 128K.
-fn one_shot_body(
-    cfg: &LlmConfig,
-    model: String,
-    max_tokens: u32,
-    system: &[&str],
-    messages: Vec<serde_json::Value>,
-    effort: Option<Effort>,
-    thinking_off: bool,
-) -> serde_json::Value {
-    match cfg.provider.wire_format() {
-        WireFormat::ChatCompletions => {
-            // OpenAI's newer models reject `max_tokens`; the compatible
-            // servers know only that name.
-            let limit_key = if cfg.provider.id() == crate::OPENAI_ID {
-                "max_completion_tokens"
-            } else {
-                "max_tokens"
-            };
-            let max_tokens = clamp_max_tokens(cfg.provider.id(), &model, max_tokens);
-            let mut body = serde_json::json!({
-                "model": model,
-                limit_key: max_tokens,
-                "messages": std::iter::once(serde_json::json!({
-                        "role": "system",
-                        "content": system.join("\n\n"),
-                    }))
-                    .chain(messages)
-                    .collect::<Vec<_>>(),
-                "stream": false
-            });
-            // OpenAI's default model takes tools only with this set, and the
-            // plan is asked for with the tools off but on the same model, so
-            // the rule is the one a streamed step follows. Only OpenAI's own
-            // endpoint: the other chat-completions providers would not know
-            // the field.
-            if cfg.provider.id() == crate::OPENAI_ID {
-                if let Some(effort) = crate::provider::openai_reasoning_effort(&model) {
-                    body["reasoning_effort"] = serde_json::json!(effort);
-                }
-            }
-            body
-        }
-        WireFormat::AnthropicMessages => {
-            let system = match system {
-                [one] => serde_json::json!(one),
-                many => serde_json::Value::Array(
-                    many.iter()
-                        .map(|t| serde_json::json!({ "type": "text", "text": t }))
-                        .collect(),
-                ),
-            };
-            let mut body = serde_json::json!({
-                "model": model,
-                "max_tokens": max_tokens_for(max_tokens, effort),
-                "system": system,
-                "messages": messages,
-                "stream": false
-            });
-            if let Some(effort) = effort {
-                body["output_config"] = serde_json::json!(OutputConfig::effort(effort));
-            }
-            if thinking_off {
-                body["thinking"] = serde_json::json!({ "type": "disabled" });
-            }
-            body
-        }
-        WireFormat::Responses => {
-            let effort = cfg.provider.effort_for_model(&model, effort);
-            responses::one_shot_body(&model, system, &messages, effort)
-        }
-    }
-}
-
 /// `max_tokens` for the classifier. The answer is one word, but the
 /// classifier model may think first and that counts toward the cap: at the
 /// 10 this used to be, a model that opens with a thinking block ends
@@ -283,7 +166,7 @@ const CLASSIFIER_MAX_TOKENS: u32 = 256;
 /// not asked: every message is general, and no request is made.
 pub(crate) async fn classify_mode(
     cfg: &LlmConfig,
-    http: &reqwest::Client,
+    exchange: &dyn ModelExchange,
     user_message: &str,
     conversation: &[Message],
 ) -> Mode {
@@ -296,28 +179,17 @@ pub(crate) async fn classify_mode(
     // message so the classifier sees the full intent.
     let messages = one_shot_messages(conversation, Some(6), user_message);
 
-    // No effort (see `one_shot_body`), and no thinking: the answer is one
+    // No effort (see `one_shot::one_shot_body`), and no thinking: the answer is one
     // word and nothing here is worth reasoning about.
-    let request_body = one_shot_body(
-        cfg,
-        cfg.wire_classifier_model(),
-        CLASSIFIER_MAX_TOKENS,
-        &[system_text],
+    let request = OneShotRequest {
+        model: cfg.wire_classifier_model(),
+        max_tokens: CLASSIFIER_MAX_TOKENS,
+        system: vec![system_text.to_string()],
         messages,
-        None,
-        true,
-    );
-
-    let resp = match cfg.post_json(http, &request_body).await {
-        Ok(r) => r,
-        Err(_) => return Mode::General,
+        effort: None,
+        thinking_off: true,
     };
-
-    if !resp.status().is_success() {
-        return Mode::General;
-    }
-
-    let answer = match read_one_shot_text(cfg, resp).await {
+    let answer = match exchange.one_shot(&request).await {
         Ok(text) => text.unwrap_or_default(),
         Err(_) => return Mode::General,
     };
@@ -703,7 +575,7 @@ impl std::fmt::Display for PlanUnavailable {
 /// holds the first edit for approval instead (#415).
 async fn fetch_plan(
     cfg: &LlmConfig,
-    http: &reqwest::Client,
+    exchange: &dyn ModelExchange,
     system_prompt: &str,
     conversation: &[Message],
     user_message: &str,
@@ -712,54 +584,22 @@ async fn fetch_plan(
     let messages = one_shot_messages(conversation, None, user_message);
 
     let plan_instruction = plan_instruction(tool_schemas);
-    let request_body = one_shot_body(
-        cfg,
-        cfg.wire_model(),
-        PLAN_MAX_TOKENS,
-        &[system_prompt, &plan_instruction],
+    let request = OneShotRequest {
+        model: cfg.wire_model(),
+        max_tokens: PLAN_MAX_TOKENS,
+        system: vec![system_prompt.to_string(), plan_instruction],
         messages,
-        cfg.effective_effort(),
-        false,
-    );
-
-    let resp = cfg
-        .post_json(http, &request_body)
+        effort: cfg.effective_effort(),
+        thinking_off: false,
+    };
+    let text = exchange
+        .one_shot(&request)
         .await
-        .map_err(|e| match e {
-            // The credential could not be had: not a connection problem.
-            Error::PlanUsage(blocked) if !blocked.is_temporary() => {
-                PlanUnavailable::Blocked(blocked)
-            }
-            other => PlanUnavailable::Transport(other.to_string()),
-        })?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        // A failure the provider names (the ChatGPT plan's usage limit, an
-        // account that cannot use it) is not "the planning request failed":
-        // it stops the turn, as the request after it would.
-        let request_id = responses::request_id_of(resp.headers());
-        let body = resp.text().await.unwrap_or_default();
-        return Err(
-            match blocked_by(
-                cfg,
-                &ProviderFailure::Http {
-                    status: status.as_u16(),
-                    body: &body,
-                    request_id: request_id.as_deref(),
-                },
-            ) {
-                Some(blocked) => PlanUnavailable::Blocked(blocked),
-                None => PlanUnavailable::Status(status.as_u16()),
-            },
-        );
-    }
-
-    let text = read_one_shot_text(cfg, resp)
-        .await
-        .map_err(|failure| match failure.blocked {
-            Some(blocked) => PlanUnavailable::Blocked(blocked),
-            None => PlanUnavailable::BodyParse(failure.message),
+        .map_err(|error| match error {
+            OneShotError::Transport(e) => PlanUnavailable::Transport(e),
+            OneShotError::Status(code) => PlanUnavailable::Status(code),
+            OneShotError::Body(e) => PlanUnavailable::BodyParse(e),
+            OneShotError::Blocked(blocked) => PlanUnavailable::Blocked(blocked),
         })?
         .ok_or(PlanUnavailable::NoResponseText)?;
 
@@ -807,7 +647,6 @@ fn tool_names(schemas: &Value) -> Vec<&str> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_turn<F>(
     cfg: &LlmConfig,
-    http: &reqwest::Client,
     exchange: &dyn ModelExchange,
     dispatcher: &Arc<Mutex<ToolDispatcher>>,
     store: &Arc<Mutex<session::Store>>,
@@ -828,7 +667,7 @@ where
 {
     // M27: classify the user message to select the system prompt and
     // decide whether to gate on plan approval.
-    let mode = classify_mode(cfg, http, &user_message, conversation.messages()).await;
+    let mode = classify_mode(cfg, exchange, &user_message, conversation.messages()).await;
     let base_prompt = base_prompt_with_budget(mode);
 
     let memory_block = memory_store.map(|m| m.render()).unwrap_or_default();
@@ -911,7 +750,7 @@ where
     if plan_first || mode == Mode::Mashup {
         match fetch_plan(
             cfg,
-            http,
+            exchange,
             system_prompt,
             conversation.messages(),
             &user_message,
@@ -1638,90 +1477,6 @@ pub(crate) fn error_message(err: &ApiError) -> String {
     err.message.clone()
 }
 
-/// Why a one-shot reply could not be read.
-struct OneShotFailure {
-    /// What went wrong, in words.
-    message: String,
-    /// The provider's own name for it, when it has one that waiting will not
-    /// fix (see [`blocked_by`]).
-    blocked: Option<PlanUsageError>,
-}
-
-/// The failure `cfg`'s provider names for `failure`, if it names one that is
-/// not temporary. Today only the ChatGPT plan does, and only [`PlanUsageError`]s.
-fn blocked_by(cfg: &LlmConfig, failure: &ProviderFailure<'_>) -> Option<PlanUsageError> {
-    match cfg.provider.classify_failure(failure) {
-        Some(Error::PlanUsage(error)) if !error.is_temporary() => Some(error),
-        _ => None,
-    }
-}
-
-/// The text of a one-shot reply (`resp` is a success), read the way
-/// `cfg.provider`'s wire format sends it.
-///
-/// `Ok(None)` is a reply that is there and has no text. `Err` is one that
-/// could not be read: on the first two formats a body that is not JSON, on
-/// Responses a stream that failed or stopped before `response.completed`
-/// (with the provider's name for it, if it has one).
-async fn read_one_shot_text(
-    cfg: &LlmConfig,
-    resp: reqwest::Response,
-) -> std::result::Result<Option<String>, OneShotFailure> {
-    if cfg.provider.wire_format() == WireFormat::Responses {
-        return responses::collect_text(resp).await.map_err(|failure| {
-            let blocked = failure.kind.as_deref().and_then(|kind| {
-                blocked_by(
-                    cfg,
-                    &ProviderFailure::Stream {
-                        kind,
-                        message: &failure.message,
-                        param: failure.param.as_deref(),
-                        request_id: failure.request_id.as_deref(),
-                    },
-                )
-            });
-            OneShotFailure {
-                message: failure.message,
-                blocked,
-            }
-        });
-    }
-    let body: Value = resp.json().await.map_err(|e| OneShotFailure {
-        message: e.to_string(),
-        blocked: None,
-    })?;
-    Ok(extract_response_text(cfg, &body))
-}
-
-/// Extract the assistant's text reply from a non-streaming response
-/// body, handling both Anthropic-shape (`content[0].text`) and
-/// OpenAI-shape (`choices[0].message.content`).
-///
-/// A Responses reply is never one body: it is read from its stream by
-/// [`responses::collect_text`], so this finds nothing in one.
-fn extract_response_text(cfg: &LlmConfig, body: &Value) -> Option<String> {
-    match cfg.provider.wire_format() {
-        WireFormat::ChatCompletions => body
-            .get("choices")
-            .and_then(|c| c.as_array())
-            .and_then(|a| a.first())
-            .and_then(|c| c.get("message"))
-            .and_then(|m| m.get("content"))
-            .and_then(|t| t.as_str())
-            .map(|s| s.to_string()),
-        // The first block carrying text, not the first block: a reply to
-        // a request with a reasoning effort leads with a `thinking`
-        // block, which has no `text`.
-        WireFormat::AnthropicMessages => body
-            .get("content")
-            .and_then(|c| c.as_array())
-            .and_then(|arr| arr.iter().find_map(|b| b.get("text")))
-            .and_then(|t| t.as_str())
-            .map(|s| s.to_string()),
-        WireFormat::Responses => None,
-    }
-}
-
 /// Pull the drawable part out of a tool result, for the tools that have
 /// one. See [`crate::ToolView`].
 ///
@@ -1816,6 +1571,9 @@ fn strip_view_only_fields(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exchange::HttpExchange;
+    use crate::one_shot::{extract_response_text, one_shot_body};
+    use crate::WireFormat;
     use serde_json::json;
     use tools::ToolContext;
 
@@ -2027,7 +1785,13 @@ mod tests {
     async fn the_classifier_reads_its_answer_from_the_stream() {
         let (server, cfg) =
             serve_responses(&crate::responses::testing::text_stream(&["mash", "up"])).await;
-        let mode = classify_mode(&cfg, &reqwest::Client::new(), "mash these up", &[]).await;
+        let mode = classify_mode(
+            &cfg,
+            &HttpExchange::new(&cfg, &reqwest::Client::new()),
+            "mash these up",
+            &[],
+        )
+        .await;
         assert_eq!(mode, Mode::Mashup);
 
         let sent = server.received_requests().await.expect("recorded");
@@ -2068,7 +1832,13 @@ mod tests {
             ("empty", empty),
         ] {
             let (_server, cfg) = serve_responses(&reply).await;
-            let mode = classify_mode(&cfg, &reqwest::Client::new(), "mash these up", &[]).await;
+            let mode = classify_mode(
+                &cfg,
+                &HttpExchange::new(&cfg, &reqwest::Client::new()),
+                "mash these up",
+                &[],
+            )
+            .await;
             assert_eq!(mode, Mode::General, "{what}");
         }
     }
@@ -2083,7 +1853,7 @@ mod tests {
         .await;
         let steps = fetch_plan(
             &cfg,
-            &reqwest::Client::new(),
+            &HttpExchange::new(&cfg, &reqwest::Client::new()),
             "SYSTEM-PROMPT",
             &[],
             "make it louder",
@@ -2110,7 +1880,7 @@ mod tests {
             let (_server, cfg) = serve_responses(&reply).await;
             fetch_plan(
                 &cfg,
-                &reqwest::Client::new(),
+                &HttpExchange::new(&cfg, &reqwest::Client::new()),
                 "SYSTEM-PROMPT",
                 &[],
                 "make it louder",
@@ -2157,7 +1927,7 @@ mod tests {
             let (steps, body) = serve_one_shot(id, plan, |cfg, http| async move {
                 fetch_plan(
                     &cfg,
-                    &http,
+                    &HttpExchange::new(&cfg, &http),
                     "SYSTEM-PROMPT",
                     &[],
                     "make it louder",
@@ -2223,7 +1993,7 @@ mod tests {
             let (result, _) = serve_one_shot(id, "<plan>[]</plan>", |cfg, http| async move {
                 fetch_plan(
                     &cfg,
-                    &http,
+                    &HttpExchange::new(&cfg, &http),
                     "SYSTEM-PROMPT",
                     &[],
                     "make it louder",
@@ -2275,7 +2045,15 @@ mod tests {
         for id in crate::SUPPORTED_PROVIDER_IDS {
             let tools = tools.clone();
             let (result, body) = serve_one_shot(id, reply, |cfg, http| async move {
-                fetch_plan(&cfg, &http, "SYSTEM-PROMPT", &[], "make it louder", &tools).await
+                fetch_plan(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "SYSTEM-PROMPT",
+                    &[],
+                    "make it louder",
+                    &tools,
+                )
+                .await
             })
             .await;
             match &agreed {
@@ -2560,7 +2338,13 @@ mod tests {
     async fn the_classifier_reads_its_answer_for_every_provider() {
         for id in classifying_ids() {
             let (mode, body) = serve_one_shot(id, "mashup", |cfg, http| async move {
-                classify_mode(&cfg, &http, "mash these two songs up", &[]).await
+                classify_mode(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "mash these two songs up",
+                    &[],
+                )
+                .await
             })
             .await;
 
@@ -2581,7 +2365,13 @@ mod tests {
         for id in classifying_ids() {
             for &(answer, expected) in cases {
                 let (mode, _) = serve_one_shot(id, answer, |cfg, http| async move {
-                    classify_mode(&cfg, &http, "what can you do?", &[]).await
+                    classify_mode(
+                        &cfg,
+                        &HttpExchange::new(&cfg, &http),
+                        "what can you do?",
+                        &[],
+                    )
+                    .await
                 })
                 .await;
                 if mode != expected {
@@ -2737,7 +2527,15 @@ mod tests {
             let (steps, body) = serve_one_shot(crate::OPENAI_ID, plan, |cfg, http| async move {
                 let cfg = cfg.with_model(model);
                 let tools = registry(&["set_track_gain"]);
-                fetch_plan(&cfg, &http, "SYSTEM-PROMPT", &[], "make it louder", &tools).await
+                fetch_plan(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "SYSTEM-PROMPT",
+                    &[],
+                    "make it louder",
+                    &tools,
+                )
+                .await
             })
             .await;
             assert!(steps.is_ok(), "{model}: {steps:?}");
@@ -2749,7 +2547,15 @@ mod tests {
             let (steps, body) = serve_one_shot(crate::OPENAI_ID, plan, |cfg, http| async move {
                 let cfg = cfg.with_model(model);
                 let tools = registry(&["set_track_gain"]);
-                fetch_plan(&cfg, &http, "SYSTEM-PROMPT", &[], "make it louder", &tools).await
+                fetch_plan(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "SYSTEM-PROMPT",
+                    &[],
+                    "make it louder",
+                    &tools,
+                )
+                .await
             })
             .await;
             assert!(steps.is_ok(), "{model}: {steps:?}");
@@ -2801,7 +2607,13 @@ mod tests {
         // And the classifier's own request keeps its 256 for every provider.
         for id in classifying_ids() {
             let (mode, sent) = serve_one_shot(id, "mashup", |cfg, http| async move {
-                classify_mode(&cfg, &http, "mash these two songs up", &[]).await
+                classify_mode(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "mash these two songs up",
+                    &[],
+                )
+                .await
             })
             .await;
             assert_eq!(mode, Mode::Mashup, "{id}");
@@ -2941,7 +2753,13 @@ mod tests {
         for id in classifying_ids() {
             let (mode, body) = serve_one_shot(id, "mashup", |cfg, http| async move {
                 let cfg = cfg.with_effort(Effort::Max);
-                classify_mode(&cfg, &http, "mash these two songs up", &[]).await
+                classify_mode(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "mash these two songs up",
+                    &[],
+                )
+                .await
             })
             .await;
             assert_eq!(mode, Mode::Mashup, "{id}");
@@ -2971,14 +2789,28 @@ mod tests {
         for id in crate::SUPPORTED_PROVIDER_IDS {
             let (_, planned) = serve_one_shot(id, plan, |cfg, http| async move {
                 let tools = registry(&["set_track_gain"]);
-                fetch_plan(&cfg, &http, "SYSTEM-PROMPT", &[], "make it louder", &tools).await
+                fetch_plan(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "SYSTEM-PROMPT",
+                    &[],
+                    "make it louder",
+                    &tools,
+                )
+                .await
             })
             .await;
             let mut sent = vec![("plan", planned)];
             // A provider that skips the classifier sends none.
             if classifying_ids().any(|c| c == id) {
                 let (_, classified) = serve_one_shot(id, "mashup", |cfg, http| async move {
-                    classify_mode(&cfg, &http, "mash these two songs up", &[]).await
+                    classify_mode(
+                        &cfg,
+                        &HttpExchange::new(&cfg, &http),
+                        "mash these two songs up",
+                        &[],
+                    )
+                    .await
                 })
                 .await;
                 sent.push(("classifier", classified));
@@ -3006,7 +2838,7 @@ mod tests {
                 let cfg = cfg.with_effort(Effort::XHigh);
                 fetch_plan(
                     &cfg,
-                    &http,
+                    &HttpExchange::new(&cfg, &http),
                     "SYSTEM-PROMPT",
                     &[],
                     "make it louder",
@@ -3040,7 +2872,7 @@ mod tests {
             let (steps, body) = serve_one_shot(id, plan, |cfg, http| async move {
                 fetch_plan(
                     &cfg,
-                    &http,
+                    &HttpExchange::new(&cfg, &http),
                     "SYSTEM-PROMPT",
                     &[],
                     "make it louder",
@@ -3101,7 +2933,13 @@ mod tests {
     async fn the_classifier_turns_thinking_off_and_has_headroom() {
         for id in classifying_ids() {
             let (mode, body) = serve_one_shot(id, "mashup", |cfg, http| async move {
-                classify_mode(&cfg, &http, "mash these two songs up", &[]).await
+                classify_mode(
+                    &cfg,
+                    &HttpExchange::new(&cfg, &http),
+                    "mash these two songs up",
+                    &[],
+                )
+                .await
             })
             .await;
             assert_eq!(mode, Mode::Mashup, "{id}");
@@ -3837,7 +3675,13 @@ No other text."#;
         let key = std::env::var("ANTHROPIC_API_KEY").expect("ANTHROPIC_API_KEY must be set");
         let cfg = crate::LlmConfig::new_anthropic(key);
         let http = reqwest::Client::new();
-        let mode = classify_mode(&cfg, &http, "make a mashup of these two tracks", &[]).await;
+        let mode = classify_mode(
+            &cfg,
+            &HttpExchange::new(&cfg, &http),
+            "make a mashup of these two tracks",
+            &[],
+        )
+        .await;
         assert_eq!(
             mode,
             Mode::Mashup,
@@ -4141,5 +3985,115 @@ No other text."#;
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0]["tool"], json!("analyze_track"));
         assert_eq!(parsed[1]["description"], json!("Stretch B"));
+    }
+
+    // ------------------------------------------------------------------
+    // The one-shot calls against the scripted model (ADR 0007)
+    //
+    // The policy around the classifier and the plan (what falls back to
+    // general, what a plan failure is called, what is asked for) with no
+    // HTTP and no wire format. The wire shapes stay tested above.
+    // ------------------------------------------------------------------
+
+    use crate::exchange::ScriptedExchange;
+    use crate::one_shot::OneShotError;
+
+    fn scripted_one_shots(
+        replies: impl IntoIterator<Item = crate::one_shot::OneShotReply>,
+    ) -> ScriptedExchange {
+        ScriptedExchange::of_steps([]).answering_one_shots(replies)
+    }
+
+    #[tokio::test]
+    async fn the_classifier_reads_the_scripted_label_and_asks_for_no_thinking() {
+        let cfg = LlmConfig::new_anthropic("key");
+        let model = scripted_one_shots([Ok(Some("Mashup.".into()))]);
+        let mode = classify_mode(&cfg, &model, "mash these up", &[]).await;
+        assert_eq!(mode, Mode::Mashup);
+        let sent = model.one_shot_requests();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].model, cfg.wire_classifier_model());
+        assert_eq!(sent[0].max_tokens, CLASSIFIER_MAX_TOKENS);
+        assert!(sent[0].thinking_off);
+        assert_eq!(sent[0].effort, None);
+        assert_eq!(sent[0].messages.last().unwrap()["content"], "mash these up");
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_empty_classifier_call_is_general() {
+        let cfg = LlmConfig::new_anthropic("key");
+        for reply in [
+            Err(OneShotError::Transport("down".into())),
+            Err(OneShotError::Status(500)),
+            Err(OneShotError::Body("not json".into())),
+            Ok(None),
+        ] {
+            let model = scripted_one_shots([reply]);
+            assert_eq!(
+                classify_mode(&cfg, &model, "mash these up", &[]).await,
+                Mode::General
+            );
+        }
+        // Nothing scripted at all is a provider that is down.
+        let model = scripted_one_shots([]);
+        assert_eq!(
+            classify_mode(&cfg, &model, "mash these up", &[]).await,
+            Mode::General
+        );
+    }
+
+    #[tokio::test]
+    async fn the_plan_request_carries_the_prompt_the_instruction_and_the_effort() {
+        let cfg = LlmConfig::new_anthropic("key").with_effort(Effort::High);
+        let plan = r#"<plan>[{"step":1,"tool":"set_track_gain","description":"Louder"}]</plan>"#;
+        let model = scripted_one_shots([Ok(Some(plan.into()))]);
+        let tools = registry(&["set_track_gain"]);
+        let steps = fetch_plan(&cfg, &model, "SYSTEM-PROMPT", &[], "louder", &tools)
+            .await
+            .expect("a plan");
+        assert_eq!(steps.len(), 1);
+        let sent = &model.one_shot_requests()[0];
+        assert_eq!(sent.model, cfg.wire_model());
+        assert_eq!(sent.max_tokens, PLAN_MAX_TOKENS);
+        assert_eq!(sent.system.len(), 2);
+        assert_eq!(sent.system[0], "SYSTEM-PROMPT");
+        assert!(sent.system[1].contains("<plan>"));
+        assert_eq!(sent.effort, cfg.effective_effort());
+        assert!(!sent.thinking_off);
+    }
+
+    #[tokio::test]
+    async fn each_way_a_one_shot_fails_is_its_own_plan_failure() {
+        let cfg = LlmConfig::new_anthropic("key");
+        let tools = registry(&["set_track_gain"]);
+        let ask = |reply| {
+            let model = scripted_one_shots([reply]);
+            let (cfg, tools) = (cfg.clone(), tools.clone());
+            async move { fetch_plan(&cfg, &model, "S", &[], "louder", &tools).await }
+        };
+        assert!(matches!(
+            ask(Err(OneShotError::Transport("reset".into()))).await,
+            Err(PlanUnavailable::Transport(m)) if m == "reset"
+        ));
+        assert!(matches!(
+            ask(Err(OneShotError::Status(503))).await,
+            Err(PlanUnavailable::Status(503))
+        ));
+        assert!(matches!(
+            ask(Err(OneShotError::Body("eof".into()))).await,
+            Err(PlanUnavailable::BodyParse(m)) if m == "eof"
+        ));
+        assert!(matches!(
+            ask(Ok(None)).await,
+            Err(PlanUnavailable::NoResponseText)
+        ));
+        assert!(matches!(
+            ask(Ok(Some("no block here".into()))).await,
+            Err(PlanUnavailable::NoPlanBlock)
+        ));
+        assert!(matches!(
+            ask(Ok(Some("<plan>[]</plan>".into()))).await,
+            Err(PlanUnavailable::EmptyPlan)
+        ));
     }
 }

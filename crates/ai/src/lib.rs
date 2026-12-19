@@ -45,6 +45,7 @@ pub mod exchange;
 pub mod keychain;
 pub mod models;
 pub mod oauth;
+pub mod one_shot;
 pub mod plan_gate;
 pub mod prompt;
 pub mod provider;
@@ -673,7 +674,6 @@ impl Agent {
         };
         let result = agent_loop::run_turn(
             &self.cfg,
-            &self.http,
             exchange,
             &self.dispatcher,
             &self.store,
