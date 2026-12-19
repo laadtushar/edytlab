@@ -154,11 +154,13 @@ pub struct DemucsStems;
 /// The loaded model, kept for the next call. One slot.
 static LOADED: LoadedSlot<DemucsModel> = LoadedSlot::new();
 
-/// Return unused glibc heap pages after inference (#868). This is only a
-/// request: live model allocations stay cached and the allocator may return
-/// nothing. glibc inspects process-wide arenas, so this can briefly contend
-/// with other threads, including another run of the model; do it once after
-/// this run has released its network lock, and not on a cache hit.
+/// Return unused allocator pages after inference (#868): glibc's
+/// `malloc_trim(0)` on Linux, libmalloc's `malloc_zone_pressure_relief(NULL, 0)`
+/// on macOS. Windows hands the memory back on its own. This is only a request:
+/// live model allocations stay cached and the allocator may return nothing. It
+/// inspects process-wide arenas or zones, so this can briefly contend with
+/// other threads, including another run of the model; do it once after this run
+/// has released its network lock, and not on a cache hit.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn release_allocator_pages() {
     unsafe extern "C" {
@@ -170,7 +172,21 @@ fn release_allocator_pages() {
     let _ = unsafe { malloc_trim(0) };
 }
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+#[cfg(target_os = "macos")]
+fn release_allocator_pages() {
+    unsafe extern "C" {
+        // `size_t malloc_zone_pressure_relief(malloc_zone_t *zone, size_t goal)`
+        // from <malloc/malloc.h>; the zone is only ever passed as NULL.
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+
+    // SAFETY: libmalloc provides malloc_zone_pressure_relief on this target; a
+    // NULL zone means every zone and a zero goal means as much as possible, and
+    // the function is thread-safe and only releases free allocator pages.
+    let _ = unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+}
+
+#[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
 fn release_allocator_pages() {}
 
 impl DemucsStems {
