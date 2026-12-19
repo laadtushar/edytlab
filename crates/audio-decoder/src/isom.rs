@@ -67,9 +67,9 @@ fn read_at<R: Read + Seek, const N: usize>(r: &mut R, at: u64) -> Option<[u8; N]
     Some(buf)
 }
 
-/// The sample-entry type (`alac`, `mp4a`, ...) of the first audio track, or
-/// `None` when the boxes cannot be read or there is no audio track.
-fn first_audio_codec<R: Read + Seek>(r: &mut R) -> Option<FourCc> {
+/// The first audio track's `trak` and `mdia` boxes, or `None` when the boxes
+/// cannot be read or there is no audio track.
+fn first_audio_track<R: Read + Seek>(r: &mut R) -> Option<(BoxInfo, BoxInfo)> {
     let len = r.seek(SeekFrom::End(0)).ok()?;
     let top = children(r, 0, len);
     let moov = top.iter().find(|b| &b.kind == b"moov")?;
@@ -84,17 +84,58 @@ fn first_audio_codec<R: Read + Seek>(r: &mut R) -> Option<FourCc> {
             continue;
         };
         // version/flags (4), pre_defined (4), then the handler type.
-        if read_at::<_, 4>(r, hdlr.start + 8) != Some(*b"soun") {
-            continue;
+        if read_at::<_, 4>(r, hdlr.start + 8) == Some(*b"soun") {
+            return Some((trak, mdia));
         }
-        let entry = child(r, &mdia, b"minf")
-            .and_then(|minf| child(r, &minf, b"stbl"))
-            .and_then(|stbl| child(r, &stbl, b"stsd"))
-            // version/flags (4), entry count (4), entry size (4), entry type.
-            .and_then(|stsd| read_at::<_, 4>(r, stsd.start + 12));
-        return entry;
     }
     None
+}
+
+/// The sample-entry type (`alac`, `mp4a`, ...) of the first audio track, or
+/// `None` when the boxes cannot be read or there is no audio track.
+fn first_audio_codec<R: Read + Seek>(r: &mut R) -> Option<FourCc> {
+    let (_, mdia) = first_audio_track(r)?;
+    child(r, &mdia, b"minf")
+        .and_then(|minf| child(r, &minf, b"stbl"))
+        .and_then(|stbl| child(r, &stbl, b"stsd"))
+        // version/flags (4), entry count (4), entry size (4), entry type.
+        .and_then(|stsd| read_at::<_, 4>(r, stsd.start + 12))
+}
+
+/// Where the first audio track's edit list starts the audio, in the track's
+/// own time units: the media time of the first edit that is not empty, and
+/// the track's timescale (`mdhd`). The encoder's priming is the usual start;
+/// an edit list made by trimming starts later. `None` when the track has no
+/// edit list or its boxes cannot be read.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn audio_edit_start<R: Read + Seek>(r: &mut R) -> Option<(u64, u32)> {
+    let (trak, mdia) = first_audio_track(r)?;
+    let mdhd = child(r, &mdia, b"mdhd")?;
+    // version/flags (4), then creation and modification times (4 or 8 each),
+    // then the timescale.
+    let version = read_at::<_, 1>(r, mdhd.start)?[0];
+    let timescale =
+        u32::from_be_bytes(read_at(r, mdhd.start + if version == 1 { 20 } else { 12 })?);
+    let elst = child(r, &trak, b"edts").and_then(|edts| child(r, &edts, b"elst"))?;
+    let version = read_at::<_, 1>(r, elst.start)?[0];
+    let count = u32::from_be_bytes(read_at(r, elst.start + 4)?);
+    // Each entry: segment duration and media time (4 bytes each in version
+    // 0, 8 in version 1), then the rate (4). A media time of -1 is an empty
+    // edit (a delay before the audio), not a start.
+    let entry = if version == 1 { 20 } else { 12 };
+    (0..u64::from(count.min(16)))
+        .map(|i| elst.start + 8 + i * entry)
+        .take_while(|&at| at + entry <= elst.end)
+        .find_map(|at| {
+            let media_time = if version == 1 {
+                i64::from_be_bytes(read_at(r, at + 8)?)
+            } else {
+                i64::from(i32::from_be_bytes(read_at(r, at + 4)?))
+            };
+            u64::try_from(media_time).ok()
+        })
+        .filter(|_| timescale > 0)
+        .map(|media_time| (media_time, timescale))
 }
 
 /// Whether the M4A/MP4 data in `r` has ALAC as its first audio track.
@@ -135,12 +176,36 @@ mod tests {
         assert!(!is_alac(&mut Cursor::new(file(b"mp4a"))));
     }
 
+    /// The fixture whose edit list starts 0.25 s in, and the plain one.
+    #[test]
+    fn reads_where_the_edit_list_starts_the_audio() {
+        let fixture = |name: &str| {
+            std::fs::File::open(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures")
+                    .join(name),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            audio_edit_start(&mut fixture("tones_440_880_stereo_48000.m4a")),
+            Some((1_024, 48_000))
+        );
+        assert_eq!(
+            audio_edit_start(&mut fixture("tones_440_880_stereo_48000_long_edit.m4a")),
+            Some((13_024, 48_000))
+        );
+        // A track with no edit list.
+        assert_eq!(audio_edit_start(&mut Cursor::new(file(b"mp4a"))), None);
+    }
+
     #[test]
     fn garbage_and_truncation_are_not_alac() {
         assert!(!is_alac(&mut Cursor::new(vec![0xff; 100])));
         let f = file(b"alac");
         for cut in 0..f.len() {
             let _ = is_alac(&mut Cursor::new(f[..cut].to_vec()));
+            let _ = audio_edit_start(&mut Cursor::new(f[..cut].to_vec()));
         }
         assert!(!is_alac(&mut Cursor::new(Vec::new())));
     }

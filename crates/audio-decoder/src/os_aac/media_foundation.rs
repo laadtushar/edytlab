@@ -344,12 +344,25 @@ pub(crate) fn decode_path(path: &Path) -> Result<DecodedAudio> {
     let api = api()?;
     let wide = wide_path(path)?;
     let _session = Session::start(api)?;
-    decode_with(api, &wide)
+    // Media Foundation stamps the samples as if the audio started after one
+    // packet of priming, whatever the edit list says (measured in CI, #867),
+    // so where the edit list starts the audio is read from the file itself.
+    let edit_start = std::fs::File::open(path)
+        .ok()
+        .and_then(|mut f| crate::isom::audio_edit_start(&mut f));
+    decode_with(api, &wide, edit_start)
 }
 
 /// The decode proper. Its COM objects are all dropped when it returns, which
 /// is before the caller's `Session` shuts Media Foundation down.
-fn decode_with(api: &MfApi, wide_path: &[u16]) -> Result<DecodedAudio> {
+///
+/// `edit_start` is where the file's edit list starts the audio, in the
+/// track's time units and its timescale ([`crate::isom::audio_edit_start`]).
+fn decode_with(
+    api: &MfApi,
+    wide_path: &[u16],
+    edit_start: Option<(u64, u32)>,
+) -> Result<DecodedAudio> {
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: `wide_path` is NUL-terminated and lives through the call; no
     // attributes are passed; `raw` is a valid place for the interface.
@@ -500,6 +513,15 @@ fn decode_with(api: &MfApi, wide_path: &[u16]) -> Result<DecodedAudio> {
     // is the edit list's, so frames past it are the last packet's remainder).
     let wanted = presentation_duration(&reader)
         .map(|hns| ((u128::from(hns) * u128::from(rate) + 5_000_000) / 10_000_000) as usize);
+    // The edit list's start, at the output rate (HE-AAC's track timescale is
+    // its core rate, half the rate decoded), stands in for the timestamps'.
+    let lead_frames = edit_start
+        .map(|(media_time, timescale)| {
+            let frames = (u128::from(media_time) * u128::from(rate) + u128::from(timescale) / 2)
+                / u128::from(timescale);
+            usize::try_from(frames).unwrap_or(usize::MAX)
+        })
+        .or(lead_frames);
     let keep = super::trim::frames_to_keep(decoded_frames, lead_frames, wanted);
     samples.truncate(keep.end * ch);
     samples.drain(..keep.start * ch);
