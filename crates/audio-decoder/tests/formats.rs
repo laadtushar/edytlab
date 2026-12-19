@@ -241,6 +241,17 @@ mod os_aac {
         assert_eq!(probe_sample_rate(&path).unwrap(), 48_000);
     }
 
+    /// An edit list that starts the audio 0.25 s into the track (media time
+    /// 13,024 = 1,024 of priming + 12,000, duration 0.75 s): the skipped
+    /// frames are cut too, though they are more than a few packets (#867).
+    #[test]
+    fn m4a_edit_list_that_skips_audio_is_cut_to_its_duration() {
+        let path = fixture("tones_440_880_stereo_48000_long_edit.m4a");
+        let d = decode_file(&path).expect("decode m4a");
+        assert_eq!((d.sample_rate, d.channels), (48_000, 2));
+        assert_aac_length_and_level(&d, 36_000);
+    }
+
     /// A voice memo renamed `.wav`, and bytes handed over with no name, are
     /// still found to be M4A from their first bytes.
     #[test]

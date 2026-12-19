@@ -54,6 +54,32 @@ ffmpeg -y -f lavfi -i "aevalsrc=0.98*sgn(sin(2*PI*220*t)):s=44100:d=0.3" -c:a li
 ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t):s=44100:d=0.5" -c:a aac -b:a 64k -map_metadata -1 -fflags +bitexact -flags:a +bitexact tone_440_mono_44100.m4a
 ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.5*sin(2*PI*880*t):s=48000:d=0.5:c=stereo" -c:a aac -b:a 96k -aac_coder fast -aac_pns 0 -map_metadata -1 -fflags +bitexact -flags:a +bitexact tones_440_880_stereo_48000.m4a
 
+# The same stereo signal, 1 s long, with its edit list moved 0.25 s later (#867):
+# media time 1,024 + 12,000, edit and movie duration 750 ms. It is a file whose
+# edit list skips audio, more than the decoder's usual cut. ffmpeg writes no such
+# file, so the three boxes are patched in place.
+ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.5*sin(2*PI*880*t):s=48000:d=1:c=stereo" -c:a aac -b:a 96k -aac_coder fast -aac_pns 0 -map_metadata -1 -fflags +bitexact -flags:a +bitexact long.m4a
+python3 - long.m4a tones_440_880_stereo_48000_long_edit.m4a <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], "rb").read())
+def walk(o, e):
+    while o < e:
+        size, kind = struct.unpack(">I4s", d[o:o + 8])
+        if kind in (b"moov", b"trak", b"edts"):
+            walk(o + 8, o + size)
+        elif kind == b"mvhd":  # version 0: duration at 24, in ms
+            d[o + 24:o + 28] = struct.pack(">I", struct.unpack(">I", d[o + 24:o + 28])[0] - 250)
+        elif kind == b"tkhd":  # version 0: duration at 28, in ms
+            d[o + 28:o + 32] = struct.pack(">I", struct.unpack(">I", d[o + 28:o + 32])[0] - 250)
+        elif kind == b"elst":  # one version-0 entry: duration (ms), media time (frames)
+            seg, media = struct.unpack(">Ii", d[o + 16:o + 24])
+            d[o + 16:o + 24] = struct.pack(">Ii", seg - 250, media + 12_000)
+        o += size
+walk(0, len(d))
+open(sys.argv[2], "wb").write(d)
+PY
+rm long.m4a
+
 # ALAC in M4A (#867), decoded in the app on every platform (tests/alac.rs). Each
 # is made from a WAV of the same signal (`alac_source_*.wav`, the PCM the test
 # compares against bit for bit); 16- and 24-bit, mono 44.1 kHz and stereo 48 kHz.
