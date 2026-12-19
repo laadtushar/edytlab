@@ -430,7 +430,11 @@ impl ModelExchange for HttpExchange<'_> {
         // Provider-specific wire serialisation. Anthropic + OpenRouter
         // pass `MessagesRequest` through verbatim; OpenAI translates to
         // chat-completions JSON.
-        self.codec.serialize_request(&*self.cfg.provider, request)
+        let mut body = self.codec.serialize_request(&*self.cfg.provider, request);
+        if let Some(tap) = &self.cfg.body_tap {
+            tap.apply(&mut body);
+        }
+        body
     }
 
     fn step<'a>(&'a self, body: &'a Value, events: EventSink) -> ExchangeFuture<'a> {

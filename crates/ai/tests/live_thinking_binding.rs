@@ -44,18 +44,22 @@ use tools::{Tool, ToolContext, ToolDispatcher, ToolResult};
 
 const STRICT_BETA: &str = "thinking-binding-controls-2026-08-01";
 
-/// Anthropic's provider with the strict prefix check switched on, and a
-/// record of every streaming request body it serialised.
+/// The strict prefix check, as an edit to each streamed request body: the
+/// `thinking` block with its binding mode set to `error`. The `anthropic-beta`
+/// header that enables it is sent by [`StrictBinding`].
+fn strict_thinking(body: &mut Value) {
+    body["thinking"] = json!({
+        "type": "adaptive",
+        "block_binding": { "prefix_mismatch_behavior": "error" }
+    });
+}
+
+/// Anthropic's provider with the strict prefix check's beta header added.
+/// The `thinking` binding goes into each body through [`LlmConfig::with_body_tap`],
+/// which also records every streaming request body sent.
 #[derive(Debug)]
 struct StrictBinding {
     inner: AnthropicProvider,
-    // NOTE: nothing records into this since the wire codecs took over the
-    // request body (ADR 0007, #1095, #718): the provider no longer has a
-    // `serialize_request` to add the strict `thinking` block to and record
-    // from, so this live check needs a seam for that before it can be run
-    // again. It compiles; it does not do what its header says.
-    #[allow(dead_code)]
-    streamed: Arc<Mutex<Vec<Value>>>,
 }
 
 impl LlmProvider for StrictBinding {
@@ -133,14 +137,18 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
     };
     let model = std::env::var("ANTHROPIC_E2E_MODEL").unwrap_or_else(|_| "claude-sonnet-5-5".into());
 
-    let streamed = Arc::new(Mutex::new(Vec::new()));
+    let streamed: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let provider = StrictBinding {
         inner: AnthropicProvider,
-        streamed: Arc::clone(&streamed),
     };
+    let record = Arc::clone(&streamed);
     let mut cfg = LlmConfig::new(Arc::new(provider), key)
         .with_model(model.clone())
-        .with_effort(Effort::High);
+        .with_effort(Effort::High)
+        .with_body_tap(move |body| {
+            strict_thinking(body);
+            record.lock().unwrap().push(body.clone());
+        });
     // For a gateway, or a forwarder where the client cannot trust the
     // network's certificate authority.
     if let Ok(base) = std::env::var("ANTHROPIC_E2E_BASE_URL") {
