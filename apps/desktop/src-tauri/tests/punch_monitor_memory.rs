@@ -245,13 +245,11 @@ fn preparing_a_long_punch_does_not_keep_multiple_full_length_audio_buffers() {
     {
         let handle = live.handle();
         let mut store = handle.lock().unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let dispatcher = tools::ToolDispatcher::default_dispatcher();
         for path in [&lead, &bed] {
             let mut ctx = tools::ToolContext {
                 store: &mut store,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,

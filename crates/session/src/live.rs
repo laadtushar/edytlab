@@ -99,7 +99,7 @@
 //! The registry's lock is a leaf: nothing else is taken while it is held. It
 //! is taken for a lookup or an insertion and dropped before the caller does
 //! anything else. The identity is worked out (it touches the disk) before it
-//! is taken, a store is built after it is dropped, and no store, engine,
+//! is taken, a store is built after it is dropped, and no store,
 //! dispatcher or `AppState` lock is taken under it. The only thing asked of
 //! a store under it is [`Mutex::is_poisoned`], which does not lock, and no
 //! store is *dropped* under it either: what a lookup upgrades is kept in a
@@ -108,7 +108,7 @@
 //!
 //! That is a statement about what is held *while* the registry's lock is
 //! held, not about what may be held when it is asked for. The registry can
-//! be asked for under a store or engine lock, and is: `batch_apply` and the
+//! be asked for under a store lock, and is: `batch_apply` and the
 //! replay in `tools::rederive` open folders of their own from inside a tool
 //! that holds the project's store. That cannot deadlock, because the
 //! registry never waits for anything while it holds its lock.

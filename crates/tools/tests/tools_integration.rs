@@ -1,7 +1,7 @@
 //! Integration tests for the M08 tool set.
 //!
 //! These tests drive the dispatcher end-to-end against an on-disk
-//! [`session::Store`] and a real [`audio_engine::Engine`], the same way
+//! [`session::Store`], the same way
 //! the eventual AI loop will. Each `#[test]` covers one acceptance
 //! criterion from the M08 plan, plus the cross-tool sequence and the
 //! `gain` composition property.
@@ -15,17 +15,11 @@ use tools::{ToolContext, ToolDispatcher, ToolResult};
 
 const SAMPLE_RATE: u32 = 48_000;
 
-fn fresh() -> (
-    TempDir,
-    session::Store,
-    audio_engine::Engine,
-    ToolDispatcher,
-) {
+fn fresh() -> (TempDir, session::Store, ToolDispatcher) {
     let tmp = TempDir::new().expect("tempdir");
     let store = session::Store::open(tmp.path()).expect("open store");
-    let engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
-    (tmp, store, engine, dispatcher)
+    (tmp, store, dispatcher)
 }
 
 /// Synthesize a 1-second mono sine WAV at `peak_amp`. Returns the path.
@@ -81,14 +75,13 @@ fn err(result: ToolResult) -> String {
 
 #[test]
 fn gain_plus_6dbish_doubles_samples_after_render() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let out = tmp.path().join("out.wav");
 
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -143,7 +136,7 @@ fn gain_plus_6dbish_doubles_samples_after_render() {
 
 #[test]
 fn normalize_brings_peak_to_target_dbfs() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     // 0.5 amplitude == -6 dBFS peak.
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let out = tmp.path().join("normalized.wav");
@@ -151,7 +144,6 @@ fn normalize_brings_peak_to_target_dbfs() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -206,14 +198,13 @@ fn normalize_brings_peak_to_target_dbfs() {
 #[test]
 fn normalize_render_is_byte_deterministic() {
     let make = || -> Vec<u8> {
-        let (tmp, mut store, mut engine, dispatcher) = fresh();
+        let (tmp, mut store, dispatcher) = fresh();
         let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
         let out = tmp.path().join("normalized.wav");
 
         let mut clipboard: Option<tools::Clipboard> = None;
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -256,14 +247,13 @@ fn normalize_render_is_byte_deterministic() {
 
 #[test]
 fn cut_range_shortens_render_by_exact_duration() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let out = tmp.path().join("cut.wav");
 
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -322,14 +312,13 @@ fn cut_range_shortens_render_by_exact_duration() {
 /// track silently gone.
 #[test]
 fn interior_cut_range_keeps_both_halves_in_the_render() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let out = tmp.path().join("interior-cut.wav");
 
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -385,12 +374,11 @@ fn interior_cut_range_keeps_both_halves_in_the_render() {
 
 #[test]
 fn each_mutating_tool_creates_one_child_node() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -431,12 +419,11 @@ fn each_mutating_tool_creates_one_child_node() {
 
 #[test]
 fn unknown_track_index_returns_actionable_error() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -457,12 +444,11 @@ fn unknown_track_index_returns_actionable_error() {
 
 #[test]
 fn out_of_range_samples_return_actionable_error() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -499,11 +485,10 @@ fn out_of_range_samples_return_actionable_error() {
 
 #[test]
 fn no_session_loaded_returns_clear_error() {
-    let (_tmp, mut store, mut engine, dispatcher) = fresh();
+    let (_tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -521,13 +506,12 @@ fn no_session_loaded_returns_clear_error() {
 
 #[test]
 fn cross_tool_sequence_load_cut_normalize_render() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let out = tmp.path().join("seq.wav");
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -604,8 +588,8 @@ fn gain_composition_is_additive_in_db() {
     ];
 
     for (a, b) in cases {
-        let (tmp1, mut s1, mut e1, d1) = fresh();
-        let (tmp2, mut s2, mut e2, d2) = fresh();
+        let (tmp1, mut s1, d1) = fresh();
+        let (tmp2, mut s2, d2) = fresh();
         let src1 = write_sine_wav(tmp1.path(), "in.wav", 0.25);
         let src2 = write_sine_wav(tmp2.path(), "in.wav", 0.25);
 
@@ -614,7 +598,6 @@ fn gain_composition_is_additive_in_db() {
             let mut clipboard: Option<tools::Clipboard> = None;
             let mut ctx = ToolContext {
                 store: &mut s1,
-                engine: &mut e1,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,
@@ -636,7 +619,6 @@ fn gain_composition_is_additive_in_db() {
             let mut clipboard: Option<tools::Clipboard> = None;
             let mut ctx = ToolContext {
                 store: &mut s2,
-                engine: &mut e2,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,
@@ -670,12 +652,11 @@ fn gain_composition_is_additive_in_db() {
 
 #[test]
 fn render_preview_returns_path_without_creating_node() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -724,12 +705,11 @@ fn render_preview_returns_path_without_creating_node() {
 /// read it.
 #[test]
 fn render_final_rejects_a_bitrate_on_a_lossless_format() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -908,12 +888,11 @@ fn separate_stems_tells_the_agent_to_leave_the_setup_to_the_user_when_it_cannot_
         std::env::remove_var("DEMUCS_MODEL_PATH");
     }
 
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -960,7 +939,7 @@ fn separate_stems_tells_the_agent_to_leave_the_setup_to_the_user_when_it_cannot_
 /// agent reads to choose a model, and the dispatcher validates against it.
 #[test]
 fn separate_stems_offers_only_htdemucs() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
 
     let schema = dispatcher
@@ -980,7 +959,6 @@ fn separate_stems_offers_only_htdemucs() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -999,12 +977,11 @@ fn separate_stems_offers_only_htdemucs() {
 
 #[test]
 fn separate_stems_rejects_unknown_model_via_schema() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1032,11 +1009,10 @@ fn separate_stems_rejects_missing_input_file() {
         std::env::set_var("DEMUCS_MODEL_PATH", "/some/path/that/does/not/exist.onnx");
     }
 
-    let (_tmp, mut store, mut engine, dispatcher) = fresh();
+    let (_tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1072,12 +1048,11 @@ fn separate_stems_rejects_missing_input_file() {
 /// so the length of the rendered clip is what gets checked.
 #[test]
 fn time_stretch_changes_the_duration() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1121,12 +1096,11 @@ fn time_stretch_changes_the_duration() {
 
 #[test]
 fn time_stretch_rejects_non_positive_factor() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1155,12 +1129,11 @@ fn time_stretch_rejects_non_positive_factor() {
 /// `change_speed`, which can only raise pitch by shortening the audio.
 #[test]
 fn pitch_shift_keeps_the_duration() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1185,12 +1158,11 @@ fn pitch_shift_keeps_the_duration() {
 
 #[test]
 fn pitch_shift_rejects_out_of_range_semitones() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1218,12 +1190,11 @@ fn pitch_shift_rejects_out_of_range_semitones() {
 /// the audio actually moved, which is the whole ticket.
 #[test]
 fn align_to_beat_changes_the_audio() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1294,12 +1265,11 @@ fn no_tool_still_claims_it_is_unapplied() {
 
 #[test]
 fn align_to_beat_rejects_a_non_monotonic_grid() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1330,12 +1300,11 @@ fn align_to_beat_rejects_a_non_monotonic_grid() {
 /// caller can notice.
 #[test]
 fn align_to_beat_refuses_mismatched_grids() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1370,14 +1339,13 @@ fn align_to_beat_refuses_mismatched_grids() {
 /// first.
 #[test]
 fn load_then_load_appends_track() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let a = write_sine_wav(tmp.path(), "a.wav", 0.25);
     let b = write_sine_wav(tmp.path(), "b.wav", 0.10);
 
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1408,12 +1376,11 @@ fn load_then_load_appends_track() {
 
 #[test]
 fn add_track_creates_empty_track() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1439,11 +1406,10 @@ fn add_track_creates_empty_track() {
 
 #[test]
 fn add_track_without_session_returns_clear_error() {
-    let (_tmp, mut store, mut engine, dispatcher) = fresh();
+    let (_tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1454,7 +1420,7 @@ fn add_track_without_session_returns_clear_error() {
 
 #[test]
 fn remove_track_drops_clips_and_shifts_indices() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let a = write_sine_wav(tmp.path(), "a.wav", 0.25);
     let b = write_sine_wav(tmp.path(), "b.wav", 0.10);
     let c = write_sine_wav(tmp.path(), "c.wav", 0.05);
@@ -1462,7 +1428,6 @@ fn remove_track_drops_clips_and_shifts_indices() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1496,12 +1461,11 @@ fn remove_track_drops_clips_and_shifts_indices() {
 
 #[test]
 fn remove_track_rejects_out_of_range_index() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1520,7 +1484,7 @@ fn remove_track_rejects_out_of_range_index() {
 
 #[test]
 fn set_track_gain_changes_render_amplitude() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let out_loud = tmp.path().join("loud.wav");
     let out_quiet = tmp.path().join("quiet.wav");
@@ -1528,7 +1492,6 @@ fn set_track_gain_changes_render_amplitude() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1602,7 +1565,7 @@ fn set_track_gain_changes_render_amplitude() {
 /// where both tones are audible. End-to-end through the tool dispatcher.
 #[test]
 fn two_loads_then_render_produces_mixdown() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let a = write_sine_wav(tmp.path(), "a.wav", 0.4);
     let b = write_sine_wav(tmp.path(), "b.wav", 0.4);
     let out = tmp.path().join("mix.wav");
@@ -1610,7 +1573,6 @@ fn two_loads_then_render_produces_mixdown() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1660,12 +1622,11 @@ fn two_loads_then_render_produces_mixdown() {
 /// the parent's id.
 #[test]
 fn fork_node_creates_sibling_at_existing_head() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1706,12 +1667,11 @@ fn fork_node_creates_sibling_at_existing_head() {
 
 #[test]
 fn fork_node_defaults_to_head() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1726,11 +1686,10 @@ fn fork_node_defaults_to_head() {
 
 #[test]
 fn fork_node_without_session_returns_error() {
-    let (_tmp, mut store, mut engine, dispatcher) = fresh();
+    let (_tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1744,12 +1703,11 @@ fn fork_node_without_session_returns_error() {
 /// (transactional: head moves only after every branch is durable).
 #[test]
 fn apply_diff_with_three_branches_creates_three_nodes() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1827,11 +1785,10 @@ fn apply_diff_with_three_branches_creates_three_nodes() {
 
 #[test]
 fn apply_diff_rejects_unknown_parent() {
-    let (_tmp, mut store, mut engine, dispatcher) = fresh();
+    let (_tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1856,12 +1813,11 @@ fn apply_diff_rejects_unknown_parent() {
 /// when the two nodes differ.
 #[test]
 fn compare_nodes_returns_serialised_diff() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1901,12 +1857,11 @@ fn compare_nodes_returns_serialised_diff() {
 /// tool and `compare_nodes` is what reports on it.
 #[test]
 fn compare_nodes_sees_a_sync_lock_change() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1944,12 +1899,11 @@ fn compare_nodes_sees_a_sync_lock_change() {
 /// makes the new node id == target id when state is byte-equal.
 #[test]
 fn revert_to_moves_head_back() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -1978,12 +1932,11 @@ fn revert_to_moves_head_back() {
 /// `name_node` overwrites an existing label without changing the node id.
 #[test]
 fn name_node_overwrites_existing_label() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2033,7 +1986,6 @@ fn name_node_overwrites_existing_label() {
 fn render_final_writes_a_flac_that_decodes() {
     let tmp = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(tmp.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.6);
     let flac_out = tmp.path().join("out.flac");
@@ -2042,7 +1994,6 @@ fn render_final_writes_a_flac_that_decodes() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2089,12 +2040,11 @@ fn render_final_writes_a_flac_that_decodes() {
 /// broken, and passes when one is added and works.
 #[test]
 fn render_final_advertises_only_formats_it_supports() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.25);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2150,12 +2100,11 @@ fn render_final_advertises_only_formats_it_supports() {
 /// that an agent can actually reach it.
 #[test]
 fn an_agent_can_create_a_bus_and_route_a_track_to_it() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.2);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2224,12 +2173,11 @@ fn an_agent_can_create_a_bus_and_route_a_track_to_it() {
 /// point it is made, rather than only when the render later refuses.
 #[test]
 fn set_send_rejects_an_unknown_bus_and_says_what_exists() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.2);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2263,7 +2211,6 @@ fn set_send_rejects_an_unknown_bus_and_says_what_exists() {
 fn normalize_to_lufs(amp: f32, target: f32) -> (Value, PathBuf, TempDir) {
     let tmp = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(tmp.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let src = write_sine_wav(tmp.path(), "in.wav", amp);
     let out = tmp.path().join("out.wav");
@@ -2272,7 +2219,6 @@ fn normalize_to_lufs(amp: f32, target: f32) -> (Value, PathBuf, TempDir) {
     let res = {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2311,7 +2257,6 @@ fn normalize_to_lufs(amp: f32, target: f32) -> (Value, PathBuf, TempDir) {
 fn normalize_with(args: Value) -> (std::result::Result<ToolResult, String>, TempDir) {
     let tmp = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(tmp.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.02);
 
@@ -2319,7 +2264,6 @@ fn normalize_with(args: Value) -> (std::result::Result<ToolResult, String>, Temp
     let res = {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2480,13 +2424,11 @@ fn a_target_that_would_clip_is_capped_and_reports_the_shortfall() {
 fn loudness_is_measured_across_a_split_track() {
     let tmp = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(tmp.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.05);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2518,12 +2460,11 @@ fn loudness_is_measured_across_a_split_track() {
 
 #[test]
 fn normalize_loudness_rejects_absurd_targets() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.2);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2577,12 +2518,11 @@ fn clips_at_head(store: &session::Store) -> Vec<session::Clip> {
 
 #[test]
 fn move_clip_moves_one_clip_and_leaves_the_others() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2600,7 +2540,6 @@ fn move_clip_moves_one_clip_and_leaves_the_others() {
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2632,12 +2571,11 @@ fn move_clip_moves_one_clip_and_leaves_the_others() {
 /// render stop before the clip the user just placed.
 #[test]
 fn moving_a_clip_later_extends_the_session_length() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2668,12 +2606,11 @@ fn moving_a_clip_later_extends_the_session_length() {
 /// right and the waveform is wrong.
 #[test]
 fn a_clip_dragged_before_its_neighbour_is_reordered() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2700,11 +2637,10 @@ fn a_clip_dragged_before_its_neighbour_is_reordered() {
 
 #[test]
 fn move_clip_rejects_a_negative_start_and_a_bad_index() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2740,12 +2676,11 @@ fn move_clip_rejects_a_negative_start_and_a_bad_index() {
 
 #[test]
 fn remove_clip_drops_one_clip_and_keeps_the_rest() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2758,7 +2693,6 @@ fn remove_clip_drops_one_clip_and_keeps_the_rest() {
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -2782,11 +2716,10 @@ fn remove_clip_drops_one_clip_and_keeps_the_rest() {
 
 #[test]
 fn remove_clip_rejects_a_bad_index() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2819,12 +2752,11 @@ fn remove_clip_rejects_a_bad_index() {
 /// would fail on a perfect codec.
 #[test]
 fn mp3_export_round_trips_within_tolerance() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2913,12 +2845,11 @@ fn mp3_export_round_trips_within_tolerance() {
 /// the round-trip test above passes either way.
 #[test]
 fn mp3_bitrate_argument_reaches_the_encoder() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.5);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -2958,12 +2889,11 @@ fn mp3_bitrate_argument_reaches_the_encoder() {
 /// what they got.
 #[test]
 fn mp3_reports_the_default_bitrate_when_none_is_given() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "in.wav", 0.3);
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -3002,12 +2932,11 @@ fn mp3_reports_the_default_bitrate_when_none_is_given() {
 /// The round trip the acceptance asks for: +0.5s, −2.0s, +2.0s.
 #[test]
 fn an_over_shift_does_not_destroy_the_gap_between_clips() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3025,7 +2954,6 @@ fn an_over_shift_does_not_destroy_the_gap_between_clips() {
     for offset in [0.5f64, -2.0, 2.0] {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3052,12 +2980,11 @@ fn an_over_shift_does_not_destroy_the_gap_between_clips() {
 /// puts the *earliest* clip at 0 and moves the rest by the same amount.
 #[test]
 fn an_over_shift_backwards_lands_the_earliest_clip_at_zero() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3078,7 +3005,6 @@ fn an_over_shift_backwards_lands_the_earliest_clip_at_zero() {
     let res = {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -3122,11 +3048,10 @@ fn an_over_shift_backwards_lands_the_earliest_clip_at_zero() {
 /// appear on every ordinary move.
 #[test]
 fn a_shift_that_fits_is_not_reported_as_clamped() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

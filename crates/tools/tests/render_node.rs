@@ -1,6 +1,6 @@
 //! `tools::render::node`, the one way to render a node (ADR 0003, #714).
 //!
-//! These drive the module itself, with the store and engine the tools hold
+//! These drive the module itself, with the store the tools hold
 //! and, for the window's way in, with the `Mutex`es it holds:
 //!
 //! * a node whose audio a sweep removed renders, and one that cannot be put
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use audio_engine::{Engine, TimeRange};
+use audio_engine::TimeRange;
 use serde_json::json;
 use session::{EffectInstance, NodeId, Store};
 use tools::render::{self, Request, Span, Target};
@@ -77,7 +77,6 @@ impl Sandbox {
     ) -> Result<render::Rendered, render::Error> {
         render::node(
             &self.s.store,
-            &self.s.engine,
             Request {
                 node,
                 span: Span::Whole,
@@ -259,14 +258,14 @@ fn an_excerpt_is_an_entry_of_its_own_and_never_the_mix() {
         end_frame: 1_000,
     });
 
-    let excerpt = render::node(&sb.s.store, &sb.s.engine, request(span)).unwrap();
+    let excerpt = render::node(&sb.s.store, request(span)).unwrap();
     assert_eq!(excerpt.audio.unwrap().frames, 1_000);
     assert_ne!(excerpt.path, sb.entry(node));
     assert!(!sb.entry(node).exists(), "the mix was never made");
 
-    let again = render::node(&sb.s.store, &sb.s.engine, request(span)).unwrap();
+    let again = render::node(&sb.s.store, request(span)).unwrap();
     assert!(again.cached && again.path == excerpt.path);
-    let whole = render::node(&sb.s.store, &sb.s.engine, request(Span::Whole)).unwrap();
+    let whole = render::node(&sb.s.store, request(Span::Whole)).unwrap();
     assert!(!whole.cached && whole.path == sb.entry(node));
 }
 
@@ -298,7 +297,6 @@ fn a_render_the_engine_refuses_is_a_render_error() {
 
     let to_cache = render::node(
         &sb.s.store,
-        &sb.s.engine,
         Request {
             node,
             span: backwards,
@@ -314,7 +312,6 @@ fn a_render_the_engine_refuses_is_a_render_error() {
     let out = sb.s.dir.path().join("out.wav");
     let to_file = render::node(
         &sb.s.store,
-        &sb.s.engine,
         Request {
             node,
             span: backwards,
@@ -352,7 +349,6 @@ fn a_file_target_writes_the_file_and_reports_what_it_left_out() {
 
     let got = render::node(
         &sb.s.store,
-        &sb.s.engine,
         Request {
             node,
             span: Span::Frames(TimeRange {
@@ -384,7 +380,6 @@ fn a_destination_that_is_audio_the_project_reads_is_refused_untouched() {
 
     let err = render::node(
         &sb.s.store,
-        &sb.s.engine,
         Request {
             node: sb.nodes[1],
             span: Span::Whole,
@@ -407,15 +402,13 @@ fn a_destination_that_is_audio_the_project_reads_is_refused_untouched() {
 // ---------------------------------------------------------------------
 
 #[test]
-fn the_windows_locks_are_taken_one_at_a_time_and_released() {
+fn the_windows_store_lock_is_taken_for_one_step_and_released() {
     let sb = Sandbox::new();
     let node = sb.nodes[1];
     let store: Mutex<Store> = Mutex::new(Store::open(sb.s.store.project_dir()).unwrap());
-    let engine = Mutex::new(Engine::new());
 
     let got = render::node(
         &store,
-        &engine,
         Request {
             node,
             span: Span::Whole,
@@ -425,30 +418,22 @@ fn the_windows_locks_are_taken_one_at_a_time_and_released() {
             },
         },
     )
-    .expect("renders through the mutexes");
+    .expect("renders through the mutex");
 
     assert!(got.hold.is_some() && got.path == sb.entry(node));
-    // Neither lock is still taken once it has returned.
-    assert!(store.try_lock().is_ok() && engine.try_lock().is_ok());
+    // The lock is not still taken once it has returned.
+    assert!(store.try_lock().is_ok());
 }
 
 #[test]
-fn a_poisoned_lock_is_named() {
+fn a_poisoned_store_lock_is_named() {
     let sb = Sandbox::new();
     let node = sb.nodes[1];
     let poisoned_store = Mutex::new(Store::open(sb.s.store.project_dir()).unwrap());
-    let poisoned_engine = Mutex::new(Engine::new());
     let _ = std::thread::scope(|s| {
         s.spawn(|| {
             let _guard = poisoned_store.lock().unwrap();
             panic!("poison the store");
-        })
-        .join()
-    });
-    let _ = std::thread::scope(|s| {
-        s.spawn(|| {
-            let _guard = poisoned_engine.lock().unwrap();
-            panic!("poison the engine");
         })
         .join()
     });
@@ -461,34 +446,97 @@ fn a_poisoned_lock_is_named() {
         },
     };
 
-    let store_err =
-        render::node(&poisoned_store, &sb.s.engine, request).expect_err("poisoned store");
+    let store_err = render::node(&poisoned_store, request).expect_err("poisoned store");
     assert!(matches!(store_err, render::Error::Poisoned("store")));
     assert!(store_err.to_string().contains("poisoned"), "{store_err}");
-
-    // A render that has to run takes the engine's lock; a hit does not.
-    let engine_err =
-        render::node(&sb.s.store, &poisoned_engine, request).expect_err("poisoned engine");
-    assert!(matches!(engine_err, render::Error::Poisoned("engine")));
     assert!(!sb.entry(node).exists(), "a failed render leaves no entry");
-    drop(sb.mix(node, false, true).unwrap());
-    assert!(render::node(&sb.s.store, &poisoned_engine, request).is_ok());
+}
 
-    let out = sb.s.dir.path().join("poisoned.wav");
-    let file_err = render::node(
-        &sb.s.store,
-        &poisoned_engine,
-        Request {
-            node,
-            span: Span::Whole,
-            target: Target::File {
-                path: &out,
-                destination: &out,
-            },
+// ---------------------------------------------------------------------
+// The render permit (ADR 0011, #721)
+// ---------------------------------------------------------------------
+
+/// Whether `f` finishes on its own thread within a generous bound.
+fn finishes<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(Duration::from_secs(20)).is_ok()
+}
+
+#[test]
+fn only_the_named_number_of_renders_hold_a_permit_at_once() {
+    assert_eq!(render::MAX_CONCURRENT_RENDERS, 1);
+    let permit = render::RenderPermit::acquire();
+    assert!(render::RenderPermit::held_by_this_thread());
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let _second = render::RenderPermit::acquire();
+        tx.send(()).unwrap();
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "a second permit was given while the first was held"
+    );
+    drop(permit);
+    assert!(!render::RenderPermit::held_by_this_thread());
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("the waiter was woken by the release");
+    waiter.join().unwrap();
+}
+
+#[test]
+fn a_permit_is_released_when_its_holder_panics_and_poisoning_is_ignored() {
+    let panicked = std::thread::spawn(|| {
+        let _permit = render::RenderPermit::acquire();
+        panic!("a render panicked holding its permit");
+    })
+    .join();
+    assert!(panicked.is_err());
+    assert!(
+        finishes(|| drop(render::RenderPermit::acquire())),
+        "the permit was not released by the panic"
+    );
+}
+
+#[test]
+fn a_node_render_waits_for_a_permit_and_takes_none_while_cached() {
+    let sb = Sandbox::new();
+    let node = sb.nodes[1];
+    let request = Request {
+        node,
+        span: Span::Whole,
+        target: Target::Cache {
+            hold: false,
+            verify: false,
         },
-    )
-    .expect_err("poisoned engine");
-    assert!(matches!(file_err, render::Error::Poisoned("engine")));
+    };
+
+    let permit = render::RenderPermit::acquire();
+    let store = Mutex::new(Store::open(sb.s.store.project_dir()).unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let rendered = render::node(&store, request).map(|r| r.cached);
+            tx.send(rendered.is_ok()).unwrap();
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "a render ran while another held the permit"
+        );
+        // It waits with the store free: the lock is taken for one step only.
+        assert!(store.try_lock().is_ok(), "the render held the store");
+        drop(permit);
+        assert!(rx.recv_timeout(Duration::from_secs(20)).unwrap());
+    });
+
+    // A hit needs no renderer, so it needs no permit.
+    let permit = render::RenderPermit::acquire();
+    let hit = render::node(&sb.s.store, request).expect("a cache hit");
+    assert!(hit.cached);
+    drop(permit);
 }
 
 // ---------------------------------------------------------------------

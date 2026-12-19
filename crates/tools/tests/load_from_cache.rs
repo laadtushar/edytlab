@@ -38,7 +38,6 @@ struct Project {
     saved_cap: Option<OsString>,
     dir: TempDir,
     store: session::Store,
-    engine: audio_engine::Engine,
     dispatcher: ToolDispatcher,
     clipboard: Option<tools::Clipboard>,
 }
@@ -57,7 +56,6 @@ impl Project {
             saved_cap,
             dir,
             store,
-            engine: audio_engine::Engine::new(),
             dispatcher: ToolDispatcher::default_dispatcher(),
             clipboard: None,
         };
@@ -68,7 +66,6 @@ impl Project {
     fn call(&mut self, tool: &str, args: Value) -> ToolResult {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,
@@ -394,12 +391,10 @@ fn a_user_file_still_renders_to_its_own_bytes() {
     let wav = write_sine(&root.path().join("take.wav"), 330.0);
 
     let mut store = session::Store::open(&project).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

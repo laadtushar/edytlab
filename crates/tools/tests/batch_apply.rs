@@ -236,7 +236,6 @@ fn call_restricted(
     let allowed: HashSet<String> = allowed.iter().map(|t| (*t).to_string()).collect();
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut s.clipboard,
         allowed_tools: Some(&allowed),
@@ -355,11 +354,9 @@ fn batch_apply_cannot_reach_a_tool_its_caller_may_not_use() {
 /// Run `tool` against `store` as the agent does: with the project's store as
 /// the context's.
 fn call_on(store: &mut session::Store, tool: &str, args: Value) -> ToolResult {
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

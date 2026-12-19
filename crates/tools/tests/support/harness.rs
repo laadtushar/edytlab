@@ -1,7 +1,7 @@
 //! The session every tool test drives, and the WAVs it loads.
 //!
-//! A tool test needs the same four things the app has: a project folder, a
-//! `Store` over it, an `Engine` and a `ToolDispatcher`. Each test used to
+//! A tool test needs the same things the app has: a project folder, a
+//! `Store` over it and a `ToolDispatcher`. Each test used to
 //! build them itself, with a `call` that wrapped them in a `ToolContext`.
 //! [`Session`] is that one copy. A test binary includes it with
 //! `#[path = "support/harness.rs"] mod harness;` and uses a subset.
@@ -26,13 +26,12 @@ use session::{
 use tempfile::TempDir;
 use tools::{Clipboard, Tool, ToolContext, ToolDispatcher, ToolResult};
 
-/// A project in a temp folder, with the engine and dispatcher the app uses.
+/// A project in a temp folder, with the dispatcher the app uses.
 pub struct Session {
     /// Kept alive for the whole test: dropping it deletes the project the
     /// store is writing into. Tests also write their source audio here.
     pub dir: TempDir,
     pub store: Store,
-    pub engine: audio_engine::Engine,
     pub dispatcher: ToolDispatcher,
     pub clipboard: Option<Clipboard>,
 }
@@ -59,7 +58,6 @@ impl Session {
         Self {
             dir,
             store,
-            engine: audio_engine::Engine::new(),
             dispatcher: ToolDispatcher::default_dispatcher(),
             clipboard: None,
         }
@@ -168,7 +166,6 @@ impl Session {
     ) -> tools::Result<ToolResult> {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: message,
             clipboard: &mut self.clipboard,
             allowed_tools: None,

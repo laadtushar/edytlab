@@ -206,7 +206,6 @@ fn invalid_tool_arguments_are_rejected_before_any_effect() {
     ] {
         let mut context = tools::ToolContext {
             store: &mut project.store,
-            engine: &mut project.engine,
             user_message: "",
             clipboard: &mut project.clipboard,
             allowed_tools: None,

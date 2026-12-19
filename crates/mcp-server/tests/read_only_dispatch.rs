@@ -22,12 +22,10 @@ fn an_off_lock_read_tool_runs_on_a_read_only_store_and_changes_nothing() {
         dispatcher.lock().unwrap().get("measure").is_some(),
         "measure is registered"
     );
-    let engine = Mutex::new(audio_engine::Engine::new());
     let clipboard = Mutex::new(None);
     let dispatched = Shared {
         dispatcher: &dispatcher,
         store: &store,
-        engine: &engine,
         clipboard: &clipboard,
     }
     .dispatch("measure", json!({}), "", None);

@@ -142,7 +142,7 @@ cargo fmt --all
 - Trait methods that are not yet implemented: `todo!("reason")` — never `unimplemented!()`
 
 **Concurrency:**
-- Acquire and drop the Store lock before opening the Engine lock (prevents double-borrow panics)
+- Acquire and drop the Store lock before a render takes its permit (`tools::render::RenderPermit`, ADR 0011): never wait for a render with the store held
 - Pattern:
   ```rust
   let state = {
@@ -150,7 +150,7 @@ cargo fmt --all
       store.get(id)?
   };
   // store lock released here
-  let engine = lock_std(&state.engine, "engine")?;
+  let dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
   ```
 
 **Documentation:**
@@ -327,7 +327,7 @@ pub use my_tool::MyTool;
 d.register(Box::new(MyTool));
 ```
 
-**4. Write tests.** Integration tests in `crates/tools/tests/` drive tools through a real dispatcher, store and engine; `tools_integration.rs` is the model:
+**4. Write tests.** Integration tests in `crates/tools/tests/` drive tools through a real dispatcher and store; `tools_integration.rs` is the model:
 
 ```rust
 use serde_json::json;
@@ -338,12 +338,10 @@ use tools::{ToolContext, ToolDispatcher, ToolResult};
 fn rejects_out_of_range_amount() {
     let tmp = TempDir::new().unwrap();
     let mut store = session::Store::open(tmp.path()).unwrap();
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -360,7 +358,7 @@ fn rejects_out_of_range_amount() {
 
 The website's tool reference, `website/lib/docs/tools-data.ts`, must list every registered tool: `crates/tools/tests/website_tool_docs.rs` fails until it does.
 
-A new tool runs under the store, engine and clipboard locks, as every tool did before, and the window's reads of the session wait while it does. A slow, pure edit of the head's audio can opt out by overriding `runs_off_the_lock` to return `true` (see [architecture.md](./architecture.md#off-lock-tools) for what that promises and what it costs). It then runs on a staged store handle and is run again if the user edits meanwhile, so it may use only `head`, `get`, `project_dir`, `append` and `set_op` on its own node, and never the clipboard, the engine or a nested dispatcher. Opting in is a reviewed decision: add the name to `OFF_LOCK` in `crates/tools/tests/off_lock_tools.rs`, which also scans the tool's source for what a staged run cannot do.
+A new tool runs under the store and clipboard locks, as every tool did before, and the window's reads of the session wait while it does. A slow, pure edit of the head's audio can opt out by overriding `runs_off_the_lock` to return `true` (see [architecture.md](./architecture.md#off-lock-tools) for what that promises and what it costs). It then runs on a staged store handle and is run again if the user edits meanwhile, so it may use only `head`, `get`, `project_dir`, `append` and `set_op` on its own node, and never the clipboard or a nested dispatcher. Opting in is a reviewed decision: add the name to `OFF_LOCK` in `crates/tools/tests/off_lock_tools.rs`, which also scans the tool's source for what a staged run cannot do.
 
 An opted-in tool must name its tracks with integer `track*` arguments: a whole number, or a list of them, in a top-level argument whose name contains `track` (`track`, `source_track`, `track_indices`). The re-run guard depends on it. Before the tool is run again on a head the user has changed, `Shared::dispatch` checks that each of those positions still holds the track the first run saw (by id, with its clips), and refuses the call if not; it finds them by reading those arguments (`tools::shared::addressed_tracks`) and nothing else. A track named another way (by its name, inside an object or a list of objects like `segments: [{track}]`, or as an integer called `source`) is invisible to the check, and the call would be run again on whichever track then sits at that position, with no error. `off_lock_tools.rs` fails for each of those, at every depth of the tool's schema. A whole number that is not a track (`stages`, `times`, `target_sample_rate`) goes in `NOT_TRACKS` there, with what it is. If the tool also edits tracks it does not name, say so in the [off-lock section of architecture.md](./architecture.md#off-lock-tools) (`insert_silence` does with sync-lock on), and why a re-run is still right.
 

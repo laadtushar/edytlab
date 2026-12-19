@@ -2,8 +2,8 @@
 //!
 //! Tauri runs every `async` command as a task on the async runtime, and a
 //! command declared `#[tauri::command(async)]` the same way. The session
-//! commands do their work with `std::sync::Mutex` locks (the store, the
-//! engine, the dispatcher), which a running tool can hold for a long
+//! commands do their work with `std::sync::Mutex` locks (the store and
+//! the dispatcher), which a running tool can hold for a long
 //! time, and a `std` lock blocks the thread rather than the task. Run
 //! inside the task, each waiting command held a worker until the lock was
 //! free: about as many fader clicks as there are cores, during one long
@@ -11,7 +11,7 @@
 //! no lock. The blocking work belongs on the blocking pool.
 //!
 //! The runtime here has a single worker, so one command left waiting on
-//! its worker is enough to show it. The test holds the three locks,
+//! its worker is enough to show it. The test holds the two locks,
 //! sends a command for each way in, and then one that takes no lock; the
 //! last must answer while the others are still waiting.
 //!
@@ -109,7 +109,6 @@ fn commands_waiting_on_a_lock_leave_the_worker_free() {
     // What a running tool holds, for as long as it runs.
     let store = state.store_handle().expect("a project is open");
     let store_guard = store.lock().expect("store");
-    let engine_guard = state.engine.lock().expect("engine");
     let dispatcher_guard = state.dispatcher.lock().expect("dispatcher");
 
     let waiting: Vec<(&str, Receiver<InvokeResponse>)> = [
@@ -136,13 +135,12 @@ fn commands_waiting_on_a_lock_leave_the_worker_free() {
     // Let go before asserting, so a failure here cannot leave the others
     // waiting for ever.
     drop(dispatcher_guard);
-    drop(engine_guard);
     drop(store_guard);
 
     assert!(
         probe_answer.is_ok(),
         "a command that takes no lock was not answered in 5 s while others \
-         waited on the store, engine and dispatcher: they are holding the \
+         waited on the store and dispatcher: they are holding the \
          runtime's only worker"
     );
 

@@ -52,7 +52,6 @@ fn tone(freq: f32, amp: f32, frame: usize) -> f32 {
 struct Session {
     _dir: TempDir,
     store: session::Store,
-    engine: audio_engine::Engine,
     dispatcher: ToolDispatcher,
     clipboard: Option<tools::Clipboard>,
 }
@@ -66,7 +65,6 @@ impl Session {
         let mut s = Self {
             _dir: dir,
             store,
-            engine: audio_engine::Engine::new(),
             dispatcher: ToolDispatcher::default_dispatcher(),
             clipboard: None,
         };
@@ -83,7 +81,6 @@ impl Session {
     fn try_call(&mut self, tool: &str, args: Value) -> tools::Result<ToolResult> {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,
@@ -96,7 +93,6 @@ impl Session {
     fn call_tool_directly(&mut self, args: Value) -> ToolResult {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

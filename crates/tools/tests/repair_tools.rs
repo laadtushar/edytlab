@@ -7,7 +7,6 @@ const SR: u32 = 44_100;
 struct Rig {
     dir: tempfile::TempDir,
     store: session::Store,
-    engine: audio_engine::Engine,
     clipboard: Option<tools::Clipboard>,
 }
 impl Rig {
@@ -31,7 +30,6 @@ impl Rig {
         let mut rig = Self {
             store: session::Store::open(dir.path()).unwrap(),
             dir,
-            engine: audio_engine::Engine::new(),
             clipboard: None,
         };
         rig.ok("load", json!({"path": path}));
@@ -44,7 +42,6 @@ impl Rig {
                 args,
                 &mut ToolContext {
                     store: &mut self.store,
-                    engine: &mut self.engine,
                     user_message: "",
                     clipboard: &mut self.clipboard,
                     allowed_tools: None,

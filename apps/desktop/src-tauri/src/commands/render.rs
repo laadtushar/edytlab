@@ -110,7 +110,7 @@ pub(crate) fn render_warnings(left_out: &[tools::render::LeftOutEffect]) -> Vec<
 /// state, so the answer for an id never changes; after the effect is
 /// removed or bypassed the head is another node and the answer is empty.
 ///
-/// Reads the node and nothing else: no render, no audio, no engine lock.
+/// Reads the node and nothing else: no render, no audio, no render permit.
 #[tauri::command]
 pub async fn get_render_warnings(
     state: State<'_, AppState>,

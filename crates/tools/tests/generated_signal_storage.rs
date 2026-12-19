@@ -20,7 +20,6 @@ fn generated_audio_is_content_addressed_reused_and_renderable() {
     for (name, args) in generators() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = session::Store::open(directory.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let dispatcher = ToolDispatcher::default_dispatcher();
         for expected_index in 0..2 {
@@ -30,7 +29,6 @@ fn generated_audio_is_content_addressed_reused_and_renderable() {
                     args.clone(),
                     &mut ToolContext {
                         store: &mut store,
-                        engine: &mut engine,
                         user_message: "",
                         clipboard: &mut clipboard,
                         allowed_tools: None,
@@ -82,7 +80,6 @@ fn generated_audio_is_content_addressed_reused_and_renderable() {
                 }),
                 &mut ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -113,7 +110,6 @@ fn a_publication_failure_does_not_create_a_session_head() {
     for (name, args) in generators() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = session::Store::open(directory.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         std::fs::write(directory.path().join("generated"), b"not a directory").unwrap();
         let result = ToolDispatcher::default_dispatcher()
@@ -122,7 +118,6 @@ fn a_publication_failure_does_not_create_a_session_head() {
                 args,
                 &mut ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -140,12 +135,10 @@ fn staged_dispatch_publishes_the_generated_track_and_reports_its_committed_head(
         let directory = tempfile::tempdir().unwrap();
         let store = Mutex::new(session::Store::open(directory.path()).unwrap());
         let dispatcher = Mutex::new(ToolDispatcher::default_dispatcher());
-        let engine = Mutex::new(audio_engine::Engine::new());
         let clipboard = Mutex::new(None);
         let dispatched = tools::Shared {
             dispatcher: &dispatcher,
             store: &store,
-            engine: &engine,
             clipboard: &clipboard,
         }
         .dispatch(name, args, "", None);
@@ -174,7 +167,6 @@ fn a_discarded_staged_generation_leaves_its_file_in_the_unswept_generated_folder
         let directory = tempfile::tempdir().unwrap();
         let store = session::Store::open(directory.path()).unwrap();
         let mut staged = store.stage().unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let result = ToolDispatcher::default_dispatcher()
             .invoke(
@@ -182,7 +174,6 @@ fn a_discarded_staged_generation_leaves_its_file_in_the_unswept_generated_folder
                 args,
                 &mut ToolContext {
                     store: &mut staged,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -213,7 +204,6 @@ fn committed_generated_audio_is_never_reclaimed() {
     for (name, args) in generators() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = session::Store::open(directory.path()).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let dispatcher = ToolDispatcher::default_dispatcher();
         for (tool, args) in [(name, args), ("remove_track", json!({ "track": 0 }))] {
@@ -223,7 +213,6 @@ fn committed_generated_audio_is_never_reclaimed() {
                     args,
                     &mut ToolContext {
                         store: &mut store,
-                        engine: &mut engine,
                         user_message: "",
                         clipboard: &mut clipboard,
                         allowed_tools: None,

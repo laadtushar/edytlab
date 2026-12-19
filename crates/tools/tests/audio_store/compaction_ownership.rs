@@ -43,7 +43,6 @@ struct World {
     /// The user's file, outside the project.
     outside: PathBuf,
     store: session::Store,
-    engine: audio_engine::Engine,
     dispatcher: ToolDispatcher,
     clipboard: Option<tools::Clipboard>,
 }
@@ -59,7 +58,6 @@ impl World {
             _user: user,
             outside,
             store,
-            engine: audio_engine::Engine::new(),
             dispatcher: ToolDispatcher::default_dispatcher(),
             clipboard: None,
         };
@@ -71,7 +69,6 @@ impl World {
     fn call(&mut self, tool: &str, args: Value) -> ToolResult {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

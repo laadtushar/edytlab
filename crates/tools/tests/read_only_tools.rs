@@ -220,14 +220,12 @@ fn files_under(dir: &Path) -> BTreeMap<String, u64> {
 fn invoke(
     dispatcher: &ToolDispatcher,
     store: &mut session::Store,
-    engine: &mut audio_engine::Engine,
     clipboard: &mut Option<tools::Clipboard>,
     name: &str,
     args: Value,
 ) -> ToolResult {
     let mut ctx = ToolContext {
         store,
-        engine,
         user_message: "",
         clipboard,
         allowed_tools: None,
@@ -312,7 +310,6 @@ fn every_read_only_tool_leaves_the_session_untouched() {
     write_clicks(&src);
 
     let mut store = session::Store::open(dir.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let mut dispatcher = ToolDispatcher::default_dispatcher();
     // The real model is not in CI; the tool's own behaviour is what is checked.
     assert!(dispatcher.unregister("diarize"));
@@ -324,7 +321,6 @@ fn every_read_only_tool_leaves_the_session_untouched() {
     {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -346,7 +342,6 @@ fn every_read_only_tool_leaves_the_session_untouched() {
         let edited = invoke(
             &dispatcher,
             &mut store,
-            &mut engine,
             &mut clipboard,
             "silence_region",
             json!({ "track": 0, "start_sec": start, "end_sec": start + 0.2 }),
@@ -435,7 +430,6 @@ fn every_read_only_tool_leaves_the_session_untouched() {
     for (name, args) in calls {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,
@@ -526,12 +520,10 @@ fn would_mutate_is_false_for_refused_calls() {
     // And invoke refuses each of them, for the reason the gate relied on.
     let dir = TempDir::new().expect("tempdir");
     let mut store = session::Store::open(dir.path()).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut call = |name: &str, args: Value, allowed: Option<&HashSet<String>>| {
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: allowed,

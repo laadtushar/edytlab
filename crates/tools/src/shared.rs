@@ -12,14 +12,16 @@
 //! 1. **Admit** under the dispatcher's lock, alone, and drop it. The lock
 //!    is held for a hash lookup and a schema check, never while waiting on
 //!    another lock, which is also what removes the order inversion with the
-//!    commands that lock the store, then the engine, then the dispatcher.
+//!    commands that lock the store, then the dispatcher.
 //! 2. A tool that does not say [`crate::Tool::runs_off_the_lock`] takes the
-//!    store, engine and clipboard locks, in that order, for the whole call.
+//!    store and clipboard locks, in that order, for the whole call. Renders
+//!    inside it are serialised by a [`crate::render::RenderPermit`] taken
+//!    around the renderer call only (ADR 0011).
 //!    This is what every tool did before, and what a new tool does until
 //!    someone opts it in.
 //! 3. A tool that says so is run on a staged store handle
-//!    (`session::Store::stage`) with no lock held, a fresh engine and an
-//!    empty clipboard of its own. Whatever it appends stays in memory. Then
+//!    (`session::Store::stage`) with no lock held and an empty clipboard of
+//!    its own. Whatever it appends stays in memory. Then
 //!    the store's lock is taken for [`session::Store::commit`], which
 //!    writes it only if the head is still where the run started:
 //!    * **published** — the tool's result is returned;
@@ -300,12 +302,11 @@ fn moved(before: Option<NodeId>, after: Option<NodeId>) -> Option<NodeId> {
 /// run is worse than holding the lock once.
 pub const OFF_LOCK_ATTEMPTS: usize = 2;
 
-/// The four pieces of app state a tool call touches, as the app shares
+/// The three pieces of app state a tool call touches, as the app shares
 /// them. Borrowed, so the app keeps owning them.
 pub struct Shared<'a> {
     pub dispatcher: &'a Mutex<ToolDispatcher>,
     pub store: &'a Mutex<session::Store>,
-    pub engine: &'a Mutex<audio_engine::Engine>,
     pub clipboard: &'a Mutex<Option<Clipboard>>,
 }
 
@@ -419,14 +420,12 @@ impl Shared<'_> {
         // The handle's own head, before and after: a user's edit moves the
         // shared store's, never this one.
         let before = staged.head();
-        // Nothing the tool may use is shared. `Engine` holds no state, and
-        // the tools that opt in never read the clipboard.
-        let mut engine = audio_engine::Engine::new();
+        // Nothing the tool may use is shared: the tools that opt in never
+        // read the clipboard.
         let mut clipboard: Option<Clipboard> = None;
         let result = {
             let mut ctx = ToolContext {
                 store: &mut staged,
-                engine: &mut engine,
                 user_message,
                 clipboard: &mut clipboard,
                 allowed_tools: allowed,
@@ -465,8 +464,8 @@ impl Shared<'_> {
         }
     }
 
-    /// The tool, under the store, engine and clipboard locks — in that
-    /// order, as every other caller takes them.
+    /// The tool, under the store and clipboard locks — in that order, as
+    /// every other caller takes them.
     ///
     /// `named` is what an earlier off-lock run of the same call saw, if
     /// there was one. The head is checked against it under the lock, where
@@ -486,11 +485,9 @@ impl Shared<'_> {
         // Read under the lock the tool runs under, so a move between the
         // two is the tool's.
         let before = store.head();
-        let mut engine = self.engine.lock().expect("engine mutex poisoned");
         let mut clipboard = self.clipboard.lock().expect("clipboard mutex poisoned");
         let mut ctx = ToolContext {
             store: &mut store,
-            engine: &mut engine,
             user_message,
             clipboard: &mut clipboard,
             allowed_tools: allowed,

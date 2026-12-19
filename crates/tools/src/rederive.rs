@@ -187,14 +187,12 @@ pub fn replay(store: &session::Store, node: session::NodeId) -> Result<Replay, S
             })
             .map_err(|e| format!("could not seed the scratch project: {e}"))?;
     }
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard: Option<crate::Clipboard> = None;
 
     let dispatcher = ToolDispatcher::default_dispatcher();
     {
         let mut ctx = ToolContext {
             store: &mut scratch_store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

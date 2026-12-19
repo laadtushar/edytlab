@@ -2063,7 +2063,7 @@ mod abort_tests {
 
     /// A session with track 0 split into two clips by an interior cut.
     macro_rules! split_session {
-        ($tmp:ident, $store:ident, $engine:ident, $clipboard:ident, $ctx:ident) => {
+        ($tmp:ident, $store:ident, $clipboard:ident, $ctx:ident) => {
             let $tmp = tempfile::TempDir::new().expect("tempdir");
             let src = $tmp.path().join("in.wav");
             let spec = WavSpec {
@@ -2080,12 +2080,10 @@ mod abort_tests {
             w.finalize().unwrap();
 
             let mut $store = session::Store::open($tmp.path()).expect("open store");
-            let mut $engine = audio_engine::Engine::new();
             let mut $clipboard: Option<crate::Clipboard> = None;
             let dispatcher = ToolDispatcher::default_dispatcher();
             let mut $ctx = ToolContext {
                 store: &mut $store,
-                engine: &mut $engine,
                 user_message: "",
                 clipboard: &mut $clipboard,
                 allowed_tools: None,
@@ -2115,7 +2113,7 @@ mod abort_tests {
 
     #[test]
     fn a_failing_edit_appends_no_node_and_leaves_the_clips_split() {
-        split_session!(_tmp, store, engine, clipboard, ctx);
+        split_session!(_tmp, store, clipboard, ctx);
         let before = session_shape(&mut ctx);
         assert_eq!(before.1, 2, "setup did not split the track");
 
@@ -2159,7 +2157,7 @@ mod abort_tests {
     /// did nothing at all would satisfy the test above.
     #[test]
     fn a_succeeding_edit_still_appends_its_node() {
-        split_session!(_tmp, store, engine, clipboard, ctx);
+        split_session!(_tmp, store, clipboard, ctx);
         let (head_before, clips_before) = session_shape(&mut ctx);
         assert_eq!(clips_before, 2);
 
@@ -2363,11 +2361,9 @@ mod effect_edit_order_tests {
             let mono = wav($tmp.path(), "mono.wav", 1);
             let stereo = wav($tmp.path(), "stereo.wav", 2);
             let mut store = session::Store::open($tmp.path()).unwrap();
-            let mut engine = audio_engine::Engine::new();
             let mut clipboard: Option<crate::Clipboard> = None;
             let mut $ctx = ToolContext {
                 store: &mut store,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,

@@ -44,7 +44,7 @@ pub async fn batch_load(
     state: tauri::State<'_, AppState>,
     paths: Vec<String>,
 ) -> CmdResult<BatchLoadResult> {
-    // Decoding each file with the store, engine and dispatcher locks held
+    // Decoding each file with the store and dispatcher locks held
     // is the longest wait of any command here; it is on the blocking pool.
     blocking(&state, move |state| {
         crate::open_project::load_files(state, &paths)

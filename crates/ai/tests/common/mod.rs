@@ -444,7 +444,6 @@ pub fn agent_over(
         cfg,
         Arc::new(Mutex::new(dispatcher)),
         store,
-        Arc::new(Mutex::new(audio_engine::Engine::new())),
         gate,
         Arc::new(Mutex::new(None::<tools::Clipboard>)),
     )

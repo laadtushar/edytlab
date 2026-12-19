@@ -17,8 +17,8 @@
 //! place, the `download_ml_model` command, which the Settings row's
 //! Download button invokes; `tests/only_the_user_downloads.rs` fails if a
 //! tool, the agent loop or the launch code can reach it. Tools never
-//! download: a model is about 139 MB, a tool runs holding the session and
-//! engine locks, and the request goes to a third party.
+//! download: a model is about 139 MB, a tool can run holding the session
+//! lock, and the request goes to a third party.
 //!
 //! ## Threads and locks
 //!

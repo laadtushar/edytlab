@@ -667,7 +667,6 @@ fn an_empty_voice_tracks_list_is_refused() {
     s.with_transcript(&transcript());
     let mut ctx = ToolContext {
         store: &mut s.store,
-        engine: &mut s.engine,
         user_message: "",
         clipboard: &mut s.clipboard,
         allowed_tools: None,

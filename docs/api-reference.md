@@ -717,7 +717,7 @@ warnings are asked for by node rather than returned here.
 
 What a render of `node` leaves out: every switched-on effect in a stored chain
 (a track's, a bus's, the master's) that the renderer cannot run. Read from the
-node's chains alone, so it renders nothing and takes no audio or engine lock.
+node's chains alone, so it renders nothing and takes no audio or render permit.
 Empty when nothing is left out.
 
 A node id hashes the state, so the answer for an id never changes. After the
@@ -1529,7 +1529,7 @@ made into a path from it.
 click on Download calls.** Nothing downloads at launch, when Settings opens, or
 from a tool or the agent, and `crates/ml-pipeline/tests/only_the_user_downloads.rs`
 and `speechModelOnlyOnClick.test.ts` fail if another path could. None of these
-commands takes the store, engine, dispatcher or agent lock: a download runs on a
+commands takes the store, dispatcher or agent lock: a download runs on a
 thread of its own and never waits for, or stalls, a turn. The request goes to
 huggingface.co and carries no audio. A model on disk is what the `transcribe`
 tool uses (#384): it finds the files with `ml_pipeline::models::cached`, never
@@ -1606,7 +1606,7 @@ app's resource directory (`bundle.resources` in `tauri.conf.json`), and takes
 no argument, so the window cannot name a path. The file is generated from
 `Cargo.lock` and `pnpm-lock.yaml` by `scripts/third-party-notices/generate.mjs`
 and the `Notices` workflow fails when it is stale. It is file work, so it runs
-on the blocking pool and takes none of the store, engine or dispatcher locks.
+on the blocking pool and takes none of the store or dispatcher locks.
 
 **Rejects with** a sentence, never a path: the file is not in this build (a
 build that was not made from the repository), or it could not be read.

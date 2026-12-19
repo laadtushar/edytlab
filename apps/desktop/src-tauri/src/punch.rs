@@ -16,12 +16,13 @@
 //! 2. Reads the head: its state, the track's format (the rate its clips are
 //!    counted in, its channel count), and makes the files the render needs.
 //!    The store's lock is held for that and let go.
-//! 3. Renders the head over `[start - pre-roll, end + post-roll)` twice, on
-//!    the engine: the mix as it is, and the same state with the target
-//!    track muted, which is a clone in memory and never a node. The engine's
-//!    lock is held for the two renders and let go. Cancel is checked at
-//!    render-block boundaries under that lock, then once more after it is
-//!    released and before either monitor file is read.
+//! 3. Renders the head over `[start - pre-roll, end + post-roll)` twice: the
+//!    mix as it is, and the same state with the target track muted, which is
+//!    a clone in memory and never a node. One render permit
+//!    (`tools::render::RenderPermit`, ADR 0011) is held for the two renders
+//!    and let go. Cancel is checked at render-block boundaries under that
+//!    permit, then once more after it is released and before either monitor
+//!    file is read.
 //! 4. Plays them to the performer (as-is outside the region, muted inside)
 //!    while recording the microphone, and cuts the take out at the pair's
 //!    latency (`recorder::punch`). Neither lock is held: this is the long
@@ -191,7 +192,7 @@ fn snapshot(state: &AppState, req: &Request) -> Result<Snapshot, String> {
     let handle = state
         .store_handle()
         .ok_or_else(|| "open a project before punching in".to_string())?;
-    // Store first, engine later and apart: see the lock order in CLAUDE.md.
+    // Store first, the render permit later and apart: see the lock order in CLAUDE.md.
     let store = lock(&handle, "store")?;
     let head = store
         .head()
@@ -231,7 +232,6 @@ fn snapshot(state: &AppState, req: &Request) -> Result<Snapshot, String> {
 
 /// The mix as it is and the mix without the target, over the same frames.
 fn render_pair(
-    state: &AppState,
     snap: &Snapshot,
     req: &Request,
     dir: &std::path::Path,
@@ -252,13 +252,19 @@ fn render_pair(
     if cancel() {
         return Ok(None);
     }
-    let engine = lock(&state.engine, "engine")?;
+    // One permit for both renders, so another render cannot come between
+    // them; the store is not held (ADR 0011).
+    let permit = tools::render::RenderPermit::acquire();
     if cancel() {
         return Ok(None);
     }
-    match engine
-        .render_range_to_wav_cancellable(&snap.state, &as_is_path, range, cancel)
-        .map_err(could_not)?
+    match audio_engine::render_state_range_to_wav_cancellable(
+        &snap.state,
+        &as_is_path,
+        range,
+        cancel,
+    )
+    .map_err(could_not)?
     {
         audio_engine::RenderOutcome::Complete(_) => {}
         audio_engine::RenderOutcome::Cancelled => return Ok(None),
@@ -266,14 +272,15 @@ fn render_pair(
     if cancel() {
         return Ok(None);
     }
-    let muted_render = engine.render_range_to_wav_cancellable(&muted, &muted_path, range, cancel);
+    let muted_render =
+        audio_engine::render_state_range_to_wav_cancellable(&muted, &muted_path, range, cancel);
     let muted_render = match muted_render {
         Ok(audio_engine::RenderOutcome::Complete(_)) => Ok(()),
         Ok(audio_engine::RenderOutcome::Cancelled) => return Ok(None),
         Err(audio_engine::Error::InvalidRange) => Err(audio_engine::Error::InvalidRange),
         Err(e) => return Err(could_not(e)),
     };
-    drop(engine);
+    drop(permit);
     if cancel() {
         return Ok(None);
     }
@@ -356,7 +363,6 @@ pub fn run(
             .tempdir()
             .map_err(|e| format!("could not make a folder for the renders: {e}"))?;
         let rendered = render_pair(
-            state,
             &snap,
             req,
             dir.path(),
@@ -661,7 +667,6 @@ mod tests {
         std::fs::create_dir_all(&proj).unwrap();
         {
             let mut store = session::Store::open(&proj).unwrap();
-            let mut engine = audio_engine::Engine::new();
             let mut clipboard = None;
             let dispatcher = tools::ToolDispatcher::default_dispatcher();
             let paths: Vec<_> = if band_sec.is_some() {
@@ -672,7 +677,6 @@ mod tests {
             for path in paths {
                 let mut ctx = tools::ToolContext {
                     store: &mut store,
-                    engine: &mut engine,
                     user_message: "",
                     clipboard: &mut clipboard,
                     allowed_tools: None,
@@ -913,12 +917,7 @@ mod tests {
             &fake,
             &store,
             &req(),
-            &|| {
-                matches!(
-                    p.state.engine.try_lock(),
-                    Err(std::sync::TryLockError::WouldBlock)
-                )
-            },
+            &|| tools::render::RenderPermit::held_by_this_thread(),
             &|_| {},
         )
         .expect("render-time cancel is not an error");
@@ -929,8 +928,8 @@ mod tests {
         assert_eq!(p.nodes(), before_nodes);
         assert_eq!(take_blob_inventory(&p), blobs_before);
         assert!(
-            p.state.engine.try_lock().is_ok(),
-            "engine lock was released"
+            !tools::render::RenderPermit::held_by_this_thread(),
+            "the render permit was released"
         );
         let store_handle = p.state.store_handle().unwrap();
         assert!(store_handle.try_lock().is_ok(), "store lock was released");
@@ -950,10 +949,7 @@ mod tests {
         let saw_cancel = Cell::new(false);
         let store_handle = p.state.store_handle().unwrap();
         let cancel = || {
-            let during_render = matches!(
-                p.state.engine.try_lock(),
-                Err(std::sync::TryLockError::WouldBlock)
-            );
+            let during_render = tools::render::RenderPermit::held_by_this_thread();
             if during_render {
                 assert!(store_handle.try_lock().is_ok(), "store lock stays separate");
             }
@@ -963,7 +959,6 @@ mod tests {
         };
 
         let result = render_pair(
-            &p.state,
             &snap,
             &request,
             dir.path(),
@@ -990,8 +985,8 @@ mod tests {
         assert_eq!(p.nodes(), before_nodes);
         assert_eq!(take_blob_inventory(&p), blobs_before);
         assert!(
-            p.state.engine.try_lock().is_ok(),
-            "engine lock was released"
+            !tools::render::RenderPermit::held_by_this_thread(),
+            "the render permit was released"
         );
         assert!(store_handle.try_lock().is_ok(), "store lock was released");
     }
@@ -1010,10 +1005,7 @@ mod tests {
         let saw_cancel = Cell::new(false);
         let store_handle = p.state.store_handle().unwrap();
         let cancel = || {
-            let during_render = matches!(
-                p.state.engine.try_lock(),
-                Err(std::sync::TryLockError::WouldBlock)
-            );
+            let during_render = tools::render::RenderPermit::held_by_this_thread();
             if during_render {
                 assert!(store_handle.try_lock().is_ok(), "store lock stays separate");
             }
@@ -1023,7 +1015,6 @@ mod tests {
         };
 
         let result = render_pair(
-            &p.state,
             &snap,
             &request,
             dir.path(),
@@ -1046,8 +1037,8 @@ mod tests {
         assert_eq!(p.nodes(), before_nodes);
         assert_eq!(take_blob_inventory(&p), blobs_before);
         assert!(
-            p.state.engine.try_lock().is_ok(),
-            "engine lock was released"
+            !tools::render::RenderPermit::held_by_this_thread(),
+            "the render permit was released"
         );
         assert!(store_handle.try_lock().is_ok(), "store lock was released");
     }
@@ -1245,9 +1236,9 @@ mod tests {
         crate::project::copy_project(&original, &copy_dir).unwrap();
         let copy = session::Store::open_shared(&copy_dir).unwrap();
 
-        // Hold the engine so the guarded edit cannot finish. Once the edit
+        // Hold the dispatcher so the guarded edit cannot finish. Once the edit
         // has its store lock, a project switch must not wait for dispatch.
-        let engine = p.state.engine.lock().unwrap();
+        let dispatcher = p.state.dispatcher.lock().unwrap();
         let edit_state = p.state.clone();
         let edit_store = std::sync::Arc::downgrade(&original);
         let (edit_done_tx, edit_done_rx) = mpsc::channel();
@@ -1285,7 +1276,7 @@ mod tests {
         });
         started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let swapped_before_dispatch = swap_done_rx.recv_timeout(Duration::from_secs(2)).is_ok();
-        drop(engine);
+        drop(dispatcher);
         edit_done_rx
             .recv_timeout(Duration::from_secs(5))
             .unwrap()

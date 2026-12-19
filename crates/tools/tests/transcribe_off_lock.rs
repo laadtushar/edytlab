@@ -29,11 +29,9 @@ const TARGET: usize = 0;
 const OTHER: usize = 1;
 
 fn user_edit(store: &mut Store, tool: &str, args: Value) {
-    let mut engine = audio_engine::Engine::new();
     let mut clipboard = None;
     let mut ctx = ToolContext {
         store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -49,7 +47,6 @@ struct Booth {
     fake: Arc<Fake>,
     dispatcher: Mutex<ToolDispatcher>,
     store: Arc<Mutex<Store>>,
-    engine: Mutex<audio_engine::Engine>,
     clipboard: Mutex<Option<tools::Clipboard>>,
 }
 
@@ -75,7 +72,6 @@ impl Booth {
             fake,
             dispatcher: Mutex::new(dispatcher),
             store,
-            engine: Mutex::new(audio_engine::Engine::new()),
             clipboard: Mutex::new(None),
         }
     }
@@ -101,7 +97,6 @@ impl Booth {
         Shared {
             dispatcher: &self.dispatcher,
             store: &self.store,
-            engine: &self.engine,
             clipboard: &self.clipboard,
         }
         .dispatch("transcribe", args, "", None)

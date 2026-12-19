@@ -100,7 +100,6 @@ fn reduced(input: &[f32], args: Value) -> Vec<f32> {
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
     let mut store = session::Store::open(&project).expect("open store");
-    let mut engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
     let mut clipboard = None;
 
@@ -111,7 +110,6 @@ fn reduced(input: &[f32], args: Value) -> Vec<f32> {
     let mut call = |store: &mut session::Store, tool: &str, args: Value| {
         let mut ctx = ToolContext {
             store,
-            engine: &mut engine,
             user_message: "",
             clipboard: &mut clipboard,
             allowed_tools: None,

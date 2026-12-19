@@ -16,18 +16,24 @@
 //! ## Locks
 //!
 //! The window may not hold the store's lock while a mix renders (it would
-//! stop every other command for as long as the render takes), and takes the
-//! engine's lock alone. [`node`] therefore reaches the store and the engine
-//! through [`Access`]: a tool hands it the `Store` and `Engine` it already
-//! holds, the window hands it their `Mutex`es, and the module locks each for
-//! the one step that needs it and no longer. The store's lock is never held
-//! while the engine's is taken.
+//! stop every other command for as long as the render takes). [`node`]
+//! therefore reaches the store through [`Access`]: a tool hands it the `Store`
+//! it already holds, the window hands it the `Mutex`, and the module locks it
+//! for the one step that needs it and no longer.
+//!
+//! Renders are limited by [`MAX_CONCURRENT_RENDERS`], held as a
+//! [`RenderPermit`] for the renderer call only (ADR 0011, #721). Every caller
+//! of the renderer takes one, through [`render_to_wav`] or
+//! [`RenderPermit::acquire`]. This module never takes a permit while it holds
+//! the store.
 
+use std::cell::Cell;
 use std::io::Read;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, MutexGuard};
 
-use audio_engine::{Engine, TimeRange};
+use audio_engine::TimeRange;
 use session::{NodeId, SessionState, Store};
 
 use crate::preview_cache::{excerpt_key, Held, PreviewCache};
@@ -48,7 +54,77 @@ pub fn sentences(left_out: &[LeftOutEffect]) -> Vec<String> {
     left_out.iter().map(ToString::to_string).collect()
 }
 
-/// How a caller reaches a `T` (the store, the engine): by holding it, or by
+/// How many renders run at once. Measured in #960: peak memory grows about
+/// linearly with concurrent renders and four at once ran no faster than one,
+/// so the limit is one until there is a memory budget (ADR 0011).
+pub const MAX_CONCURRENT_RENDERS: usize = 1;
+
+/// Renders in flight.
+static RENDERS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+fn lock_count() -> MutexGuard<'static, usize> {
+    // The count only changes under the lock, so a panic elsewhere cannot
+    // leave it half-updated: poisoning is ignored.
+    RENDERS.0.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Permission to run one render. At most [`MAX_CONCURRENT_RENDERS`] exist at
+/// once; [`RenderPermit::acquire`] waits for one. Released on drop, so also on
+/// a panic or an early return.
+///
+/// A permit is not `Send`: it is released on the thread that took it, which is
+/// what lets [`RenderPermit::held_by_this_thread`] answer for a cancel
+/// callback that the renderer calls on its own thread.
+#[derive(Debug)]
+#[must_use = "the permit is released when this is dropped"]
+pub struct RenderPermit(PhantomData<*const ()>);
+
+thread_local! {
+    static HELD_HERE: Cell<usize> = const { Cell::new(0) };
+}
+
+impl RenderPermit {
+    /// Wait for a free permit.
+    pub fn acquire() -> Self {
+        let mut count = lock_count();
+        while *count >= MAX_CONCURRENT_RENDERS {
+            count = RENDERS.1.wait(count).unwrap_or_else(|p| p.into_inner());
+        }
+        *count += 1;
+        HELD_HERE.with(|h| h.set(h.get() + 1));
+        RenderPermit(PhantomData)
+    }
+
+    /// Whether the calling thread holds a permit, which is to say it is inside
+    /// a render. For a cancel callback or a test that must tell "during the
+    /// renderer call" from "between renders".
+    pub fn held_by_this_thread() -> bool {
+        HELD_HERE.with(|h| h.get() > 0)
+    }
+}
+
+impl Drop for RenderPermit {
+    fn drop(&mut self) {
+        HELD_HERE.with(|h| h.set(h.get().saturating_sub(1)));
+        let mut count = lock_count();
+        *count = count.saturating_sub(1);
+        drop(count);
+        RENDERS.1.notify_one();
+    }
+}
+
+/// Render `state` to a WAV at `out` under a [`RenderPermit`]: the call every
+/// caller of `audio_engine::render_state_to_wav` goes through.
+pub fn render_to_wav(
+    state: &SessionState,
+    out: &Path,
+    range: Option<TimeRange>,
+) -> Result<audio_engine::RenderReport, audio_engine::Error> {
+    let _permit = RenderPermit::acquire();
+    audio_engine::render_state_to_wav(state, out, range)
+}
+
+/// How a caller reaches a `T` (the store): by holding it, or by
 /// locking the `Mutex` that does. [`node`] reaches each only inside
 /// [`Access::with`].
 pub trait Access<T> {
@@ -173,10 +249,9 @@ pub enum Error {
 /// for the cache, the existing entry if there is one (holding it first when
 /// asked) and a render into it if not; for a file, the render itself.
 /// Always answers with what the render left out.
-pub fn node<S, E>(store: &S, engine: &E, request: Request<'_>) -> Result<Rendered, Error>
+pub fn node<S>(store: &S, request: Request<'_>) -> Result<Rendered, Error>
 where
     S: Access<Store>,
-    E: Access<Engine>,
 {
     let Request { node, span, target } = request;
     let range = match span {
@@ -199,9 +274,7 @@ where
 
     let (hold, verify) = match target {
         Target::File { path, .. } => {
-            let report = engine
-                .with("engine", |e| e.render_to_wav(&state, path, range))?
-                .map_err(Error::Render)?;
+            let report = render_to_wav(&state, path, range).map_err(Error::Render)?;
             return Ok(Rendered {
                 path: path.to_path_buf(),
                 hold: None,
@@ -242,10 +315,8 @@ where
 
     let mut report = None;
     let stored = cache.get_or_render::<_, Failure>(key, |staged| {
-        let rendered = engine
-            .with("engine", |e| e.render_to_wav(&state, staged, range))
-            .map_err(Failure::Module)?
-            .map_err(|e| Failure::Module(Error::Render(e)))?;
+        let rendered =
+            render_to_wav(&state, staged, range).map_err(|e| Failure::Module(Error::Render(e)))?;
         report = Some(rendered);
         Ok(())
     });

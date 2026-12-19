@@ -73,7 +73,6 @@ fn db(a: f32, b: f32) -> f32 {
 struct Rig {
     dir: TempDir,
     store: session::Store,
-    engine: audio_engine::Engine,
     dispatcher: ToolDispatcher,
     clipboard: Option<tools::Clipboard>,
 }
@@ -86,7 +85,6 @@ impl Rig {
         Rig {
             store: session::Store::open(&project).unwrap(),
             dir,
-            engine: audio_engine::Engine::new(),
             dispatcher: ToolDispatcher::default_dispatcher(),
             clipboard: None,
         }
@@ -95,7 +93,6 @@ impl Rig {
     fn call(&mut self, tool: &str, args: Value) -> ToolResult {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

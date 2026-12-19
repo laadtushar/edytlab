@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::{DispatchError, Result, ToolResult};
 
 /// Mutable references handed to tools for the duration of a single
-/// invocation. Phase 1 carries the session store and the audio engine;
+/// invocation. It carries the session store and the clipboard;
 /// later phases may add caches, logging sinks, etc.
 ///
 /// The lifetime parameter ties the borrows to the caller â€” tools must
@@ -18,12 +18,12 @@ use crate::{DispatchError, Result, ToolResult};
 /// What `store` is depends on how the call was dispatched. Under
 /// [`crate::Shared::dispatch`] a tool that says [`Tool::runs_off_the_lock`]
 /// is given a *staged* handle (`session::Store::stage`) and a fresh
-/// engine and clipboard of its own, and no lock is held while it runs;
-/// every other tool is given the app's store, engine and clipboard with
-/// their locks held for the whole call, as before (#421).
+/// clipboard of its own, and no lock is held while it runs; every other
+/// tool is given the app's store and clipboard with their locks held for
+/// the whole call, as before (#421). Renders are serialised by
+/// [`crate::render::RenderPermit`], not by a lock the call holds.
 pub struct ToolContext<'a> {
     pub store: &'a mut session::Store,
-    pub engine: &'a mut audio_engine::Engine,
     pub user_message: &'a str,
     /// In-memory audio clipboard shared between `copy_region` and
     /// `paste_region`. Held behind a mutable reference so both tools
@@ -118,7 +118,7 @@ pub trait Tool: Send + Sync {
     /// Whether this tool may run without the app's store lock held (#421).
     ///
     /// A long tool (a time-stretch of a 32 s stereo track takes ten
-    /// seconds in a debug build) used to hold the store, engine and
+    /// seconds in a debug build) used to hold the store and
     /// clipboard locks for all of it, and every UI read waited behind it.
     /// A tool that returns `true` here is run by [`crate::Shared::dispatch`]
     /// against a staged store handle with no lock held. Its appends are
@@ -140,9 +140,8 @@ pub trait Tool: Send + Sync {
     ///   plus `set_op` on a node it appended. A staged handle refuses
     ///   anything that rewrites history (`set_head`, `set_label`,
     ///   `remove_node`, `detach_parent`, `append_branches`, `fork`);
-    /// * it never touches `ctx.clipboard` or `ctx.engine`: in an off-lock
-    ///   run they are a local empty clipboard and a fresh engine, not the
-    ///   app's;
+    /// * it never touches `ctx.clipboard`: in an off-lock run it is a
+    ///   local empty clipboard, not the app's;
     /// * it builds no nested dispatcher, and reports no `progress` unless
     ///   `tests/off_lock_tools.rs` allows that spelling, with its reason: a
     ///   run that loses the race would have reported for nothing. A tool that

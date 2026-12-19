@@ -61,12 +61,11 @@ impl Tool for RecordingTool {
     }
 }
 
-/// Build a `(Store, Engine)` pair backed by a fresh tempdir for each test.
-fn fresh_state() -> (TempDir, session::Store, audio_engine::Engine) {
+/// Build a `(TempDir, Store)` pair backed by a fresh tempdir for each test.
+fn fresh_state() -> (TempDir, session::Store) {
     let tmp = TempDir::new().expect("tempdir");
     let store = session::Store::open(tmp.path()).expect("open store");
-    let engine = audio_engine::Engine::new();
-    (tmp, store, engine)
+    (tmp, store)
 }
 
 #[test]
@@ -74,11 +73,10 @@ fn registering_and_invoking_a_noop_tool_returns_ok() {
     let mut dispatcher = ToolDispatcher::new();
     dispatcher.register(Box::new(LoadTool));
 
-    let (_tmp, mut store, mut engine) = fresh_state();
+    let (_tmp, mut store) = fresh_state();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -99,11 +97,10 @@ fn registering_and_invoking_a_noop_tool_returns_ok() {
 #[test]
 fn invoking_unregistered_tool_returns_unknown_with_name() {
     let dispatcher = ToolDispatcher::new();
-    let (_tmp, mut store, mut engine) = fresh_state();
+    let (_tmp, mut store) = fresh_state();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -130,11 +127,10 @@ fn schema_validation_rejects_malformed_args_before_invoking() {
         called: flag.clone(),
     }));
 
-    let (_tmp, mut store, mut engine) = fresh_state();
+    let (_tmp, mut store) = fresh_state();
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

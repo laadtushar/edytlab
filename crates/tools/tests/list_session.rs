@@ -30,7 +30,6 @@ const STATED_PAGE_CAP: usize = 4_096;
 struct Fixture {
     _dir: TempDir,
     store: Store,
-    engine: audio_engine::Engine,
     clipboard: Option<tools::Clipboard>,
     dispatcher: ToolDispatcher,
 }
@@ -43,7 +42,6 @@ impl Fixture {
         Self {
             _dir: dir,
             store,
-            engine: audio_engine::Engine::new(),
             clipboard: None,
             dispatcher: ToolDispatcher::default_dispatcher(),
         }
@@ -73,7 +71,6 @@ impl Fixture {
     fn try_call(&mut self, args: Value) -> Result<ToolResult, DispatchError> {
         let mut ctx = ToolContext {
             store: &mut self.store,
-            engine: &mut self.engine,
             user_message: "",
             clipboard: &mut self.clipboard,
             allowed_tools: None,

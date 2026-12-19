@@ -23,17 +23,11 @@ const SAMPLE_RATE: u32 = 48_000;
 // Helpers (mirror tools_integration.rs so the two test files are consistent).
 // ---------------------------------------------------------------------------
 
-fn fresh() -> (
-    TempDir,
-    session::Store,
-    audio_engine::Engine,
-    ToolDispatcher,
-) {
+fn fresh() -> (TempDir, session::Store, ToolDispatcher) {
     let tmp = TempDir::new().expect("tempdir");
     let store = session::Store::open(tmp.path()).expect("open store");
-    let engine = audio_engine::Engine::new();
     let dispatcher = ToolDispatcher::default_dispatcher();
-    (tmp, store, engine, dispatcher)
+    (tmp, store, dispatcher)
 }
 
 /// Synthesize a mono sine WAV at `freq` Hz for `duration_s` seconds. Returns the path.
@@ -136,7 +130,7 @@ impl Drop for EnvGuard {
 /// from each other. (`crates/audio-analysis/tests/tempo.rs` pins the octave.)
 #[test]
 fn analyze_track_returns_sensible_bpm_and_key() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
 
     // --- mashup_a: 120 BPM click + C-major chord backdrop ---
     // Build a combined signal: click track (dominant for BPM) overlaid
@@ -241,7 +235,6 @@ fn analyze_track_returns_sensible_bpm_and_key() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -334,7 +327,7 @@ fn analyze_track_returns_sensible_bpm_and_key() {
 /// rendered audio duration or pitch.
 #[test]
 fn time_stretch_and_pitch_shift_produce_output() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
 
     // 2-second source at 440 Hz.
     let src2 = write_sine_wav(tmp.path(), "src2.wav", 440.0, 2.0, 0.5);
@@ -342,7 +335,6 @@ fn time_stretch_and_pitch_shift_produce_output() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -435,7 +427,7 @@ fn time_stretch_and_pitch_shift_produce_output() {
 /// number of frames (3 seconds × 48 kHz, ±5 %).
 #[test]
 fn mashup_synthesis_and_render() {
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
 
     let duration_s = 3.0f32;
     let expected_frames = (SAMPLE_RATE as f32 * duration_s) as u64;
@@ -448,7 +440,6 @@ fn mashup_synthesis_and_render() {
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,
@@ -565,13 +556,12 @@ fn separate_stems_returns_model_missing_gracefully() {
     // Save original values and unset; Drop restores them even if the test panics.
     let _guard = EnvGuard::remove("DEMUCS_MODEL_PATH");
 
-    let (tmp, mut store, mut engine, dispatcher) = fresh();
+    let (tmp, mut store, dispatcher) = fresh();
     let src = write_sine_wav(tmp.path(), "stem_input.wav", 440.0, 1.0, 0.25);
 
     let mut clipboard: Option<tools::Clipboard> = None;
     let mut ctx = ToolContext {
         store: &mut store,
-        engine: &mut engine,
         user_message: "",
         clipboard: &mut clipboard,
         allowed_tools: None,

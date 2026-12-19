@@ -239,11 +239,9 @@ impl EdytlabServer {
                     (store, &clipboard_local)
                 }
             };
-        let engine = Mutex::new(audio_engine::Engine::new());
         let dispatched = Shared {
             dispatcher: &inner.dispatcher,
             store,
-            engine: &engine,
             clipboard,
         }
         .dispatch(name, args, "", Some(&inner.allowed));

@@ -165,7 +165,7 @@ pub fn write_view(project_dir: &Path, view: &ViewState) -> std::io::Result<()> {
 ///    removes it when the copy is opened.
 ///
 /// So the window and the agent wait for the history to be copied, not
-/// the audio. No other lock is taken, the engine's included.
+/// the audio. No other lock is taken.
 ///
 /// The copy is checked before it is answered: its `head` is the head of
 /// part 1, that node is in the copy, and so is every file the head plays

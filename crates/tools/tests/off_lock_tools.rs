@@ -25,9 +25,9 @@ use tools::{Tool, ToolContext, ToolDispatcher, ToolResult};
 /// * `render_preview`, `audition_effect` and `render_final` are not opted
 ///   in. `render_preview` and `audition_effect` stage their output in the
 ///   preview caches under unique names (#535), so the shared
-///   `.{node}.partial` name that used to be a reason is gone. The engine is
-///   not the open question either: `audio_engine::Engine` holds no state, so
-///   a fresh one renders the same. What is open is `rederive::materialize`,
+///   `.{node}.partial` name that used to be a reason is gone. The renderer is
+///   not the open question either: a render takes a `render::RenderPermit`,
+///   not anything the context holds (ADR 0011). What is open is `rederive::materialize`,
 ///   which `render_preview` and `render_final` call before they render: it
 ///   opens a second store and writes `derived/` files for a node whose audio
 ///   a sweep removed, from what an off-lock run would hold as a staged

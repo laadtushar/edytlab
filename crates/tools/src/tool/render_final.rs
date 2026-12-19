@@ -338,7 +338,6 @@ impl Tool for RenderFinalTool {
 
         let rendered = match render::node(
             &*ctx.store,
-            &*ctx.engine,
             Request {
                 node: node_id,
                 span: range.map_or(Span::Whole, Span::Frames),

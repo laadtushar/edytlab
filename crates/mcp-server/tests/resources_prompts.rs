@@ -41,7 +41,6 @@ fn rich_project(dir: &Path) {
     support::fixture_project(dir);
     let store = Mutex::new(session::Store::open(dir).expect("open"));
     let dispatcher = Mutex::new(ToolDispatcher::default_dispatcher());
-    let engine = Mutex::new(audio_engine::Engine::new());
     let clipboard = Mutex::new(None);
     for (tool, args) in [
         ("create_bus", json!({ "name": "Reverb" })),
@@ -56,7 +55,6 @@ fn rich_project(dir: &Path) {
         let done = Shared {
             dispatcher: &dispatcher,
             store: &store,
-            engine: &engine,
             clipboard: &clipboard,
         }
         .dispatch(tool, args, "", None);

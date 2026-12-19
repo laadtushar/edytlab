@@ -252,10 +252,8 @@ impl Tool for AuditionEffectTool {
         let key = audition_key(&state, range.start_frame, range.end_frame);
         let cache = PreviewCache::in_dir(ctx.store.project_dir(), AUDITION_DIR);
 
-        let engine = &mut *ctx.engine;
         let rendered = cache.get_or_render::<_, std::io::Error>(key, |path| {
-            engine
-                .render_to_wav(&state, path, Some(range))
+            crate::render::render_to_wav(&state, path, Some(range))
                 .map(|_report| ())
                 .map_err(|e| std::io::Error::other(e.to_string()))
         });

@@ -112,14 +112,12 @@ impl World {
             .collect();
 
         let mut store = session::Store::open(&original).unwrap();
-        let mut engine = audio_engine::Engine::new();
         let mut clipboard = None;
         let dispatcher = ToolDispatcher::default_dispatcher();
         let mut nodes = Vec::new();
         {
             let mut ctx = ToolContext {
                 store: &mut store,
-                engine: &mut engine,
                 user_message: "",
                 clipboard: &mut clipboard,
                 allowed_tools: None,

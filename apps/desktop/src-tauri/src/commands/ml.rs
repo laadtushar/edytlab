@@ -105,7 +105,7 @@ fn ml_runtime_status_dto(
 /// hands it to `ort` once, so a missing, unsupported or broken library is an
 /// answer here and never a panic or a hang. That is file and library work,
 /// so it runs on the blocking pool, not on an async worker. It takes none
-/// of the store, engine or dispatcher locks.
+/// of the store or dispatcher locks.
 ///
 /// Nothing here says a model runs: a library that loads is not a model
 /// loaded. `transcribe` loads the speech model when it is asked, and stem
@@ -192,7 +192,7 @@ impl From<&ml_pipeline::ModelStatus> for MlModelStatusDto {
 }
 
 /// The model downloads, held in Tauri's managed state (`lib.rs` manages
-/// one at launch). It holds no store, engine, dispatcher or agent lock and
+/// one at launch). It holds no store, dispatcher or agent lock and
 /// is not part of [`AppState`]: a download must not be able to wait for, or
 /// make anything wait for, the session.
 pub struct MlModels {
@@ -321,7 +321,7 @@ pub fn ml_models_with_catalog_for_app<R: Runtime>(
 ///
 /// Reads the disk, and hashes the files when they are all there, so it runs
 /// on the blocking pool. Makes no network request and takes none of the
-/// store, engine, dispatcher or agent locks. An unknown `model` is an error.
+/// store, dispatcher or agent locks. An unknown `model` is an error.
 #[tauri::command]
 pub async fn ml_model_status(
     models: State<'_, MlModels>,
@@ -342,7 +342,7 @@ pub async fn ml_model_status(
 /// **The only way a model is downloaded.** The Settings row calls it when
 /// the user presses Download; no tool, agent path or launch code does
 /// (`ml-pipeline/tests/only_the_user_downloads.rs` reads the source and
-/// fails if one could). It waits for nothing and holds no store, engine,
+/// fails if one could). It waits for nothing and holds no store,
 /// dispatcher or agent lock, so a download never stalls a turn or the
 /// window. The request goes to huggingface.co and carries no audio. A
 /// partial file from an earlier attempt is resumed; one already running is

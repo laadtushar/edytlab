@@ -110,7 +110,7 @@ fn transcript_out(state: &session::SessionState) -> TranscriptOut {
 /// same code path the agent does — one node, same provenance, same
 /// timing fix-ups. A second implementation here is how the two would
 /// drift.
-// Through `run_track_tool` it takes the store, engine and dispatcher locks,
+// Through `run_track_tool` it takes the store and dispatcher locks,
 // which a running tool can hold for its whole length, so the wait is on the
 // blocking pool, off the main thread (#421) and off the runtime's workers
 // (#498).
