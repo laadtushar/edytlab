@@ -52,6 +52,14 @@ name: ML
 #     that went in, the realtime factor, and five minutes of audio through it
 #     with the peak memory. A second job (`stems`), so that its minutes run
 #     beside the first job's, not after them.
+#   - tools `stem_memory_probe` (#868): the process's resident and peak memory
+#     around a real `separate_stems` run. Linux runs it in `stems`; macOS and
+#     Windows, whose allocators differ, run it in `stems-memory`, which does
+#     nothing else. It reports and asserts no threshold.
+#
+# Everything else here runs on Linux only; `stems-memory` is the one job with
+# macOS and Windows legs, and it fetches the same pinned inputs through the
+# same scripts (the runtime's `osx-universal2` and `win-x64` entries).
 #
 # Both inputs are pinned in the repository, not here, and verified before use:
 #
@@ -342,4 +350,89 @@ jobs:
             echo ""
             echo "- ONNX Runtime cache hit: \`${{ steps.cache-runtime.outputs.cache-hit || 'false' }}\`"
             echo "- stem model cache hit: \`${{ steps.cache-stem-model.outputs.cache-hit || 'false' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The memory half of #868 on the two platforms whose allocators differ from
+  # glibc's. Report only: no threshold, nothing waits on it. The same pinned
+  # runtime and model as `stems`, fetched by the same scripts, which run on a
+  # cache hit too. Bash on the Windows leg is Git Bash, as in the release
+  # workflows.
+  stems-memory:
+    name: stem memory on ${{ matrix.platform.name }}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: macos-arm64
+            runner: macos-15
+            ml_runtime: osx-universal2
+            library: libonnxruntime.dylib
+          - name: windows-x86_64
+            runner: windows-latest
+            ml_runtime: win-x64
+            library: onnxruntime.dll
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain (rustup-shim honours rust-toolchain.toml)
+        # Pinned to a master commit with `toolchain:` given: the action's per-toolchain
+        # branches (`stable`, ...) are regenerated, so a commit pinned there can vanish.
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry & target (stem memory)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ml-${{ matrix.platform.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Cache ONNX Runtime (stem memory)
+        id: cache-runtime
+        uses: actions/cache@v6
+        with:
+          path: ml-runtime/${{ matrix.platform.ml_runtime }}
+          key: ml-runtime-${{ matrix.platform.ml_runtime }}-${{ hashFiles('apps/desktop/src-tauri/ml-runtime.json') }}
+
+      - name: Fetch ONNX Runtime (stem memory)
+        run: bash scripts/fetch-ml-runtime.sh ${{ matrix.platform.ml_runtime }} ml-runtime/${{ matrix.platform.ml_runtime }}
+
+      - name: Cache the stem model (stem memory)
+        id: cache-stem-model
+        uses: actions/cache@v6
+        with:
+          path: ml-models/htdemucs
+          key: ml-model-htdemucs-${{ hashFiles('crates/ml-pipeline/models.json') }}
+
+      - name: Fetch the stem model (stem memory)
+        run: bash scripts/fetch-ml-model.sh htdemucs ml-models/htdemucs
+
+      # Resident and peak memory before and after one separation, printed as a
+      # `stem RSS MiB (<os>): ...` line; the numbers go to the run's summary.
+      - name: Stem RSS measurement (stem memory)
+        env:
+          ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/${{ matrix.platform.ml_runtime }}/${{ matrix.platform.library }}
+          DEMUCS_MODEL_PATH: ${{ github.workspace }}/ml-models/htdemucs
+        run: |
+          set -o pipefail
+          cargo test -p tools --release --test stem_memory_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee probe.log
+
+      - name: Summary (stem memory)
+        if: always()
+        run: |
+          {
+            echo "### ML workflow: stem memory (${{ matrix.platform.name }})"
+            echo ""
+            echo "- ONNX Runtime cache hit: \`${{ steps.cache-runtime.outputs.cache-hit || 'false' }}\`"
+            echo "- stem model cache hit: \`${{ steps.cache-stem-model.outputs.cache-hit || 'false' }}\`"
+            echo ""
+            echo '```'
+            grep 'stem RSS MiB' probe.log || echo "no measurement line"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
