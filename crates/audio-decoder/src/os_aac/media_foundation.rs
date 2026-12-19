@@ -339,23 +339,30 @@ fn presentation_duration(reader: &IMFSourceReader) -> Option<u64> {
     }
 }
 
-/// Most frames of priming (before time zero) or of padding after the end that
-/// are taken off. An AAC frame is 1,024 samples (2,048 for HE-AAC), so more than
-/// a few frames means the timestamps are not what this assumes, and nothing
-/// is cut.
-const MAX_TRIM_FRAMES: usize = 8_192;
-
 /// Decode the M4A/MP4 file at `path` with Media Foundation.
 pub(crate) fn decode_path(path: &Path) -> Result<DecodedAudio> {
     let api = api()?;
     let wide = wide_path(path)?;
     let _session = Session::start(api)?;
-    decode_with(api, &wide)
+    // Media Foundation stamps the samples as if the audio started after one
+    // packet of priming, whatever the edit list says (measured in CI, #867),
+    // so where the edit list starts the audio is read from the file itself.
+    let edit_start = std::fs::File::open(path)
+        .ok()
+        .and_then(|mut f| crate::isom::audio_edit_start(&mut f));
+    decode_with(api, &wide, edit_start)
 }
 
 /// The decode proper. Its COM objects are all dropped when it returns, which
 /// is before the caller's `Session` shuts Media Foundation down.
-fn decode_with(api: &MfApi, wide_path: &[u16]) -> Result<DecodedAudio> {
+///
+/// `edit_start` is where the file's edit list starts the audio, in the
+/// track's time units and its timescale ([`crate::isom::audio_edit_start`]).
+fn decode_with(
+    api: &MfApi,
+    wide_path: &[u16],
+    edit_start: Option<(u64, u32)>,
+) -> Result<DecodedAudio> {
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: `wide_path` is NUL-terminated and lives through the call; no
     // attributes are passed; `raw` is a valid place for the interface.
@@ -472,10 +479,12 @@ fn decode_with(api: &MfApi, wide_path: &[u16]) -> Result<DecodedAudio> {
                 // between the frames already decoded and the time this sample
                 // starts at is the priming, and it is the same for every later
                 // sample, so it is read once, at the second (the first one's
-                // time is clamped to zero). Frames before time zero are
-                // dropped at the end.
+                // time may be clamped to zero). A second sample still before
+                // zero is an edit list that skips more than one packet, and
+                // counts in full. Frames before time zero are dropped at the
+                // end (`trim`).
                 if sample_index == 2 && lead_frames.is_none() {
-                    lead_frames = Some(before_frames.saturating_sub(start_frame.max(0) as usize));
+                    lead_frames = Some(super::trim::lead_from(before_frames, start_frame));
                 } else if sample_index == 1 && start_frame < 0 {
                     // A source that reports the priming as negative time.
                     lead_frames = Some(usize::try_from(-start_frame).unwrap_or(usize::MAX));
@@ -502,19 +511,20 @@ fn decode_with(api: &MfApi, wide_path: &[u16]) -> Result<DecodedAudio> {
 
     // Drop the priming, then the padding after the end (the MP4's duration
     // is the edit list's, so frames past it are the last packet's remainder).
-    let lead = lead_frames
-        .filter(|&lead| lead <= MAX_TRIM_FRAMES && lead < decoded_frames)
-        .unwrap_or(0);
-    samples.drain(..lead * ch);
-    let duration = presentation_duration(&reader);
-    let frames_after_lead = samples.len() / ch;
-    if let Some(hns) = duration {
-        let wanted = ((u128::from(hns) * u128::from(rate) + 5_000_000) / 10_000_000) as usize;
-        if wanted > 0 && wanted < frames_after_lead && frames_after_lead - wanted <= MAX_TRIM_FRAMES
-        {
-            samples.truncate(wanted * ch);
-        }
-    }
+    let wanted = presentation_duration(&reader)
+        .map(|hns| ((u128::from(hns) * u128::from(rate) + 5_000_000) / 10_000_000) as usize);
+    // The edit list's start, at the output rate (HE-AAC's track timescale is
+    // its core rate, half the rate decoded), stands in for the timestamps'.
+    let lead_frames = edit_start
+        .map(|(media_time, timescale)| {
+            let frames = (u128::from(media_time) * u128::from(rate) + u128::from(timescale) / 2)
+                / u128::from(timescale);
+            usize::try_from(frames).unwrap_or(usize::MAX)
+        })
+        .or(lead_frames);
+    let keep = super::trim::frames_to_keep(decoded_frames, lead_frames, wanted);
+    samples.truncate(keep.end * ch);
+    samples.drain(..keep.start * ch);
     Ok(DecodedAudio {
         samples,
         sample_rate: rate,
