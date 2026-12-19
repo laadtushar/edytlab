@@ -673,20 +673,24 @@ impl Agent {
             None => &http_exchange,
         };
         let result = agent_loop::run_turn(
-            &self.cfg,
-            exchange,
-            &self.dispatcher,
-            &self.store,
-            &self.clipboard,
+            &agent_loop::TurnContext {
+                cfg: &self.cfg,
+                exchange,
+                dispatcher: &self.dispatcher,
+                store: &self.store,
+                clipboard: &self.clipboard,
+                plan_gate: &self.plan_gate,
+            },
             &mut self.conversation,
-            &self.plan_gate,
-            self.plan_first,
-            user_message,
-            session_ctx,
-            self.memory.as_deref(),
-            self.skills.as_ref().map(Arc::as_ref),
-            self.profile_body.as_deref(),
-            self.tool_whitelist.as_deref(),
+            agent_loop::TurnRequest {
+                plan_first: self.plan_first,
+                user_message,
+                session_ctx,
+                memory_store: self.memory.as_deref(),
+                skill_library: self.skills.as_ref().map(Arc::as_ref),
+                profile_body: self.profile_body.as_deref(),
+                tool_whitelist: self.tool_whitelist.as_deref(),
+            },
             on_event,
         )
         .await;

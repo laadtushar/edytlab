@@ -69,7 +69,9 @@ use crate::anthropic::{
     Role, SystemBlock, ToolChoice,
 };
 use crate::approval;
+use crate::approval::Calls;
 use crate::chatgpt::PlanUsageError;
+use crate::conversation::{Conversation, PendingStep};
 use crate::exchange::{step_streaming, Exchanged, ModelExchange, Step, StepBlock};
 use crate::one_shot::{OneShotError, OneShotRequest};
 use crate::plan_gate::{Answer, PlanGate};
@@ -637,124 +639,177 @@ fn tool_names(schemas: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// Run a single agent turn. See [`crate::Agent::turn`] for behaviour.
-///
-/// This is a free function (rather than an `Agent` method) so the
-/// borrow checker can hold a `&mut Conversation` for the conversation
-/// while keeping the dispatcher / store in the
-/// `Arc<Mutex<_>>`s the spec mandates. Mixing `&mut self` on `Agent`
-/// with the mutex guards leads to awkward lifetimes.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_turn<F>(
-    cfg: &LlmConfig,
-    exchange: &dyn ModelExchange,
-    dispatcher: &Arc<Mutex<ToolDispatcher>>,
-    store: &Arc<Mutex<session::Store>>,
-    clipboard: &Arc<Mutex<Option<tools::Clipboard>>>,
-    conversation: &mut crate::conversation::Conversation,
-    plan_gate: &PlanGate,
-    plan_first: bool,
-    user_message: String,
-    session_ctx: Option<&SessionContext>,
-    memory_store: Option<&memory::MemoryStore>,
-    skill_library: Option<&Mutex<skills::SkillLibrary>>,
-    profile_body: Option<&str>,
-    tool_whitelist: Option<&[String]>,
-    mut on_event: F,
-) -> Result<TurnResult>
-where
-    F: FnMut(AgentEvent),
-{
-    // M27: classify the user message to select the system prompt and
-    // decide whether to gate on plan approval.
-    let mode = classify_mode(cfg, exchange, &user_message, conversation.messages()).await;
-    let base_prompt = base_prompt_with_budget(mode);
+/// What a turn works with: the model, the session it edits and the gate it
+/// waits at. Shared by every unit of the turn, and the same for each turn of
+/// an agent.
+pub(crate) struct TurnContext<'a> {
+    pub(crate) cfg: &'a LlmConfig,
+    pub(crate) exchange: &'a dyn ModelExchange,
+    pub(crate) dispatcher: &'a Arc<Mutex<ToolDispatcher>>,
+    pub(crate) store: &'a Arc<Mutex<session::Store>>,
+    pub(crate) clipboard: &'a Arc<Mutex<Option<tools::Clipboard>>>,
+    pub(crate) plan_gate: &'a PlanGate,
+}
 
-    let memory_block = memory_store.map(|m| m.render()).unwrap_or_default();
-    let skills_block = skill_library
-        .map(|lib| {
-            // Pull prior user turns out of `conversation` to form the
-            // history haystack. Skills stay sticky across follow-up
-            // turns even when the trigger keyword isn't repeated.
-            let history: Vec<String> = conversation
-                .messages()
-                .iter()
-                .filter(|m| m.role == Role::User)
-                .map(message_text)
-                .collect();
-            let ctx = skills::TriggerContext {
-                user_message: &user_message,
-                history: &history,
-                mode: Some(mode_as_str(mode)),
-            };
-            let guard = lib.lock().expect("skill library mutex poisoned");
-            guard.render(&ctx)
-        })
-        .unwrap_or_default();
-    // Within a budget for the provider (#573): a session too big to list
-    // in full is cut, the tracks and buses the message names kept first.
-    // Rendered once per turn, like the rest of `system`, so every step of
-    // the turn carries the same block.
-    let (ctx_block, block_cut) = session_ctx
-        .map(|ctx| {
-            let block =
-                render_block_checked(ctx, block_budget(cfg.provider.tool_set()), &user_message);
-            (block.text, block.cut)
-        })
-        .unwrap_or_default();
-    let profile_block = profile_body
-        .map(|b| {
-            let defanged = b.replace("</agent-profile", "</\u{200B}agent-profile");
-            format!("<agent-profile>\n{}\n</agent-profile>", defanged.trim_end())
-        })
-        .unwrap_or_default();
-    let combined_prompt = assemble_system_prompt(&SystemPromptParts {
-        base: &base_prompt,
-        profile: &profile_block,
-        skills: &skills_block,
-        memory: &memory_block,
-        context: &ctx_block,
-    });
-    let system_prompt: &str = &combined_prompt;
+/// What one turn is asked to do: the message and the per-turn inputs that
+/// shape the prompt and the tools.
+pub(crate) struct TurnRequest<'a> {
+    pub(crate) plan_first: bool,
+    pub(crate) user_message: String,
+    pub(crate) session_ctx: Option<&'a SessionContext>,
+    pub(crate) memory_store: Option<&'a memory::MemoryStore>,
+    pub(crate) skill_library: Option<&'a Mutex<skills::SkillLibrary>>,
+    pub(crate) profile_body: Option<&'a str>,
+    pub(crate) tool_whitelist: Option<&'a [String]>,
+}
 
-    // The tools this turn may call: every registered tool the whitelist
-    // permits, in full. Built once, before the plan is requested, because
-    // the plan is checked against this list (#482): a step can only name a
-    // tool the turn is allowed to run. A provider that is sent fewer tools
-    // (below) trims what is *sent* from this same list after the gate. It
-    // does not trim what is permitted, so the plan is vetted against the
-    // full set, not the slim one: a slim turn can still call any of them.
-    let tool_schemas = {
-        let d = dispatcher.lock().expect("dispatcher mutex poisoned");
-        let all = d.tool_schemas();
-        match tool_whitelist {
-            Some(whitelist) => filter_tool_schemas(all, whitelist),
-            None => all,
+/// The system prompt of a turn, and the parts the slim tool set reads.
+/// Rendered once per turn, so every step of the turn carries the same text.
+struct TurnPrompt {
+    mode: Mode,
+    base: String,
+    profile: String,
+    skills: String,
+    /// The session block's text, and whether a list in it was cut (#573).
+    session_block: String,
+    block_cut: bool,
+    combined: String,
+}
+
+impl TurnPrompt {
+    fn assemble(
+        cfg: &LlmConfig,
+        request: &TurnRequest<'_>,
+        mode: Mode,
+        conversation: &[Message],
+    ) -> Self {
+        let base = base_prompt_with_budget(mode);
+        let user_message = request.user_message.as_str();
+
+        let memory_block = request.memory_store.map(|m| m.render()).unwrap_or_default();
+        let skills = request
+            .skill_library
+            .map(|lib| {
+                // Pull prior user turns out of `conversation` to form the
+                // history haystack. Skills stay sticky across follow-up
+                // turns even when the trigger keyword isn't repeated.
+                let history: Vec<String> = conversation
+                    .iter()
+                    .filter(|m| m.role == Role::User)
+                    .map(message_text)
+                    .collect();
+                let ctx = skills::TriggerContext {
+                    user_message,
+                    history: &history,
+                    mode: Some(mode_as_str(mode)),
+                };
+                let guard = lib.lock().expect("skill library mutex poisoned");
+                guard.render(&ctx)
+            })
+            .unwrap_or_default();
+        // Within a budget for the provider (#573): a session too big to list
+        // in full is cut, the tracks and buses the message names kept first.
+        // Rendered once per turn, like the rest of `system`, so every step of
+        // the turn carries the same block.
+        let (session_block, block_cut) = request
+            .session_ctx
+            .map(|ctx| {
+                let block =
+                    render_block_checked(ctx, block_budget(cfg.provider.tool_set()), user_message);
+                (block.text, block.cut)
+            })
+            .unwrap_or_default();
+        let profile = request
+            .profile_body
+            .map(|b| {
+                let defanged = b.replace("</agent-profile", "</\u{200B}agent-profile");
+                format!("<agent-profile>\n{}\n</agent-profile>", defanged.trim_end())
+            })
+            .unwrap_or_default();
+        let combined = assemble_system_prompt(&SystemPromptParts {
+            base: &base,
+            profile: &profile,
+            skills: &skills,
+            memory: &memory_block,
+            context: &session_block,
+        });
+        Self {
+            mode,
+            base,
+            profile,
+            skills,
+            session_block,
+            block_cut,
+            combined,
         }
-    };
+    }
+}
 
-    // Plan first when the user asked for it, or when the request
-    // classified as a mashup — those are historically plan-gated and
-    // stay that way.
-    //
-    // The gate was previously reachable *only* through `Mode::Mashup`,
-    // so whether you got a plan depended on how a classifier read your
-    // sentence. From outside that is indistinguishable from arbitrary:
-    // the same phrasing sometimes planned and sometimes just acted, with
-    // nothing to explain why. `plan_first` makes it a choice.
+/// The tools this turn may call: every registered tool the whitelist
+/// permits, in full. Built once, before the plan is requested, because
+/// the plan is checked against this list (#482): a step can only name a
+/// tool the turn is allowed to run. A provider that is sent fewer tools
+/// trims what is *sent* from this same list after the gate. It does not
+/// trim what is permitted, so the plan is vetted against the full set, not
+/// the slim one: a slim turn can still call any of them.
+fn permitted_tools(
+    dispatcher: &Arc<Mutex<ToolDispatcher>>,
+    tool_whitelist: Option<&[String]>,
+) -> Value {
+    let d = dispatcher.lock().expect("dispatcher mutex poisoned");
+    let all = d.tool_schemas();
+    match tool_whitelist {
+        Some(whitelist) => filter_tool_schemas(all, whitelist),
+        None => all,
+    }
+}
+
+/// How the plan stage leaves the turn.
+enum PlanStage {
+    /// The turn is over: the user rejected the plan.
+    Ended(TurnResult),
+    /// Go on to the model's steps.
+    Go {
+        /// The user edited the plan steps before approving; their words join
+        /// the user message.
+        step_override: Option<String>,
+        /// The tools an approved plan names, for the slim tool set: a plan
+        /// that says to use `reverb` is no use if the model is then not
+        /// shown it.
+        plan_tool_names: String,
+        gate: Gate,
+    },
+}
+
+/// The plan policy: plan first when the user asked for it, or when the
+/// request classified as a mashup — those are historically plan-gated and
+/// stay that way.
+///
+/// The gate was previously reachable *only* through `Mode::Mashup`, so
+/// whether you got a plan depended on how a classifier read your sentence.
+/// From outside that is indistinguishable from arbitrary: the same phrasing
+/// sometimes planned and sometimes just acted, with nothing to explain why.
+/// `plan_first` makes it a choice.
+async fn plan_stage(
+    ctx: &TurnContext<'_>,
+    request: &TurnRequest<'_>,
+    prompt: &TurnPrompt,
+    permitted: &Value,
+    conversation: &Conversation,
+    on_event: &mut impl FnMut(AgentEvent),
+) -> Result<PlanStage> {
     let mut step_override: Option<String> = None;
     let mut gate = Gate::Open;
-    // The tools an approved plan names, for the slim tool set: a plan that
-    // says to use `reverb` is no use if the model is then not shown it.
     let mut plan_tool_names = String::new();
-    if plan_first || mode == Mode::Mashup {
+    let plan_first = request.plan_first;
+    if plan_first || prompt.mode == Mode::Mashup {
         match fetch_plan(
-            cfg,
-            exchange,
-            system_prompt,
+            ctx.cfg,
+            ctx.exchange,
+            &prompt.combined,
             conversation.messages(),
-            &user_message,
-            &tool_schemas,
+            &request.user_message,
+            permitted,
         )
         .await
         {
@@ -766,10 +821,10 @@ where
                     .join(" ");
                 // Block until the frontend answers via `approve_plan` or
                 // `reject_plan`, or time out after 5 minutes.
-                match approval::ask(&mut on_event, steps, plan_gate).await? {
+                match approval::ask(on_event, steps, ctx.plan_gate).await? {
                     Answer::Reject => {
                         on_event(AgentEvent::PlanRejected);
-                        return Ok(TurnResult::default());
+                        return Ok(PlanStage::Ended(TurnResult::default()));
                     }
                     Answer::Approve => {}
                     Answer::Revise(text) => step_override = Some(text),
@@ -798,7 +853,7 @@ where
                     reason = %reason,
                     plan_first,
                     first_edit_held,
-                    mode = mode_as_str(mode),
+                    mode = mode_as_str(prompt.mode),
                     "no plan was produced"
                 );
                 on_event(AgentEvent::PlanUnavailable {
@@ -811,6 +866,618 @@ where
             }
         }
     }
+    Ok(PlanStage::Go {
+        step_override,
+        plan_tool_names,
+        gate,
+    })
+}
+
+/// Which tools, and which system prompt, a request of this turn carries.
+///
+/// A provider for small-context models is sent a core plus the tools this
+/// message points at, in a shorter form (#395). Worked out once per turn so
+/// every round trip carries the same tools in the same order: a local server
+/// then keeps the prompt it has already processed. The full path is
+/// untouched, which is what keeps Anthropic's prompt cache valid.
+///
+/// The tools it was not sent are named in one line at the end of the system
+/// prompt, from the same selection, so the model knows they exist and can
+/// call them by name. Appended here, after the prompt the plan request used,
+/// because only now is the selection made.
+///
+/// Asked again when a provider that learns something from its server
+/// mid-turn changes how many tools it is sent (the ChatGPT plan's ladder,
+/// `LlmProvider::adapt_after_refusal`): the choice is made again then, from
+/// the same permitted list.
+struct ToolOffer<'a> {
+    cfg: &'a LlmConfig,
+    prompt: &'a TurnPrompt,
+    permitted: Value,
+    /// What the slim tool set reads to see which tools were asked for: the
+    /// words the user sent, an edited plan if they changed one, and the
+    /// tools an approved plan named.
+    mention_text: String,
+}
+
+impl ToolOffer<'_> {
+    fn select(&self, conversation: &[Message]) -> (Value, String) {
+        let prompt = self.prompt;
+        let (tools, note) = match self.cfg.provider.tool_set() {
+            ToolSet::Full => (self.permitted.clone(), None),
+            ToolSet::Slim => {
+                let selection = tool_selection::slim_tool_schemas(
+                    self.permitted.clone(),
+                    &self.mention_text,
+                    // Not the memory or session blocks: track names and effect
+                    // kinds there would pull in tools nobody asked for.
+                    &[
+                        prompt.base.as_str(),
+                        prompt.profile.as_str(),
+                        prompt.skills.as_str(),
+                    ],
+                    conversation,
+                    // A block that cut a list names `list_session` to reach
+                    // the rest (#618), so the model is sent that tool first.
+                    if prompt.block_cut {
+                        tool_selection::PINNED_WHEN_BLOCK_CUT
+                    } else {
+                        &[]
+                    },
+                    // The block and the tools share the request: what the
+                    // block takes past its allowance comes off the tools.
+                    tool_selection::slim_tools_budget(prompt.session_block.len()),
+                );
+                let note = selection.names_note();
+                (selection.tools, note)
+            }
+        };
+        let system = match note {
+            Some(note) => format!("{}\n\n{note}", prompt.combined),
+            None => prompt.combined.clone(),
+        };
+        (tools, system)
+    }
+
+    /// Slim with every tool in it is the full list with shorter words: the
+    /// same offer, not a smaller one.
+    fn is_everything(&self, tools: &Value) -> bool {
+        self.cfg.provider.tool_set() == ToolSet::Slim
+            && tool_names(tools) == tool_names(&self.permitted)
+    }
+}
+
+/// What the next request of the turn carries, and how often it has been
+/// changed or tried again.
+struct Sending {
+    tool_schemas: Value,
+    request_prompt: String,
+    /// How many times a refusal has changed the provider in this turn, and so
+    /// the request. Each change is a request that is different from the last,
+    /// and a provider has finitely many, so this ends; the bound is for a
+    /// provider that does not keep its promise.
+    adaptations: usize,
+    /// Whether the step being sent has already been tried a second time after
+    /// a transient failure in its stream. At most once.
+    step_retried: bool,
+}
+
+const MAX_ADAPTATIONS: usize = 6;
+
+/// One model step: build the request, send it, and handle a refusal or an
+/// interrupted stream. `Ok(None)` means the request was changed or the step
+/// is to be tried again: send the next request of `sending`.
+async fn next_step(
+    ctx: &TurnContext<'_>,
+    offer: &ToolOffer<'_>,
+    conversation: &mut Conversation,
+    summarising: bool,
+    sending: &mut Sending,
+    on_event: &mut impl FnMut(AgentEvent),
+) -> Result<Option<Step>> {
+    let cfg = ctx.cfg;
+    let exchange = ctx.exchange;
+    // 2. Build and send the streaming request.
+    let wire_model = cfg.wire_model();
+    let tool_choice = if summarising {
+        ToolChoice::NONE
+    } else {
+        ToolChoice::AUTO
+    };
+    let request_struct = build_request(
+        &wire_model,
+        &sending.request_prompt,
+        &sending.tool_schemas,
+        conversation.messages(),
+        tool_choice,
+        cfg.effective_effort(),
+    );
+    // Provider-specific wire serialisation. Anthropic + OpenRouter
+    // pass `MessagesRequest` through verbatim; OpenAI translates to
+    // chat-completions JSON.
+    let request_body = exchange.request_body(&request_struct);
+    match step_streaming(exchange, &request_body, on_event).await? {
+        Exchanged::Step(step) => {
+            sending.step_retried = false;
+            Ok(Some(step))
+        }
+        Exchanged::Refused(refusal) => {
+            // A provider that can ask for something else (the ChatGPT
+            // plan's ladder of tool layouts, its reasoning) is given the
+            // refusal first. If it changed itself, the same request built
+            // again is a different one: send that, never this body again.
+            // What it changed may be the `system` or the `tools` the
+            // thinking so far was produced under, so it is dropped
+            // (CLAUDE.md, the thinking rule), and the tools are chosen
+            // again for what it asks now.
+            if sending.adaptations < MAX_ADAPTATIONS {
+                if let Some(adaptation) = exchange.adapt(&refusal) {
+                    let mut adaptation = adaptation;
+                    // What the provider changed may leave the request as
+                    // it was (the slim tool list of a registry of one tool
+                    // is the full one). That is the body just refused, and
+                    // it is not sent again: the provider is asked to step
+                    // further, until the body differs or it has no step
+                    // left.
+                    let different = loop {
+                        sending.adaptations += 1;
+                        // Formatted here, not in the macro, which skips
+                        // its fields when nothing listens.
+                        let adaptation_name = format!("{adaptation:?}");
+                        let request_id = refusal.request_id.as_deref().unwrap_or("-");
+                        tracing::warn!(
+                            status = refusal.status,
+                            request_id = request_id,
+                            adaptation = %adaptation_name,
+                            "the provider refused the request; sending a different one"
+                        );
+                        conversation.invalidate_thinking();
+                        (sending.tool_schemas, sending.request_prompt) =
+                            offer.select(conversation.messages());
+                        let next = exchange.request_body(&build_request(
+                            &wire_model,
+                            &sending.request_prompt,
+                            &sending.tool_schemas,
+                            conversation.messages(),
+                            tool_choice,
+                            cfg.effective_effort(),
+                        ));
+                        if next != request_body && !offer.is_everything(&sending.tool_schemas) {
+                            break true;
+                        }
+                        match sending.adaptations < MAX_ADAPTATIONS {
+                            true => match exchange.adapt(&refusal) {
+                                Some(further) => adaptation = further,
+                                None => break false,
+                            },
+                            false => break false,
+                        }
+                    };
+                    if different {
+                        return Ok(None);
+                    }
+                }
+            }
+            Err(exchange.refusal_error(&refusal))
+        }
+        // A transient failure in the stream, before any of the step was
+        // shown or run: the same request, once, after a pause.
+        Exchanged::Interrupted(error) => {
+            if sending.step_retried {
+                return Err(error);
+            }
+            sending.step_retried = true;
+            tokio::time::sleep(exchange.retry_delay()).await;
+            Ok(None)
+        }
+    }
+}
+
+/// Append the assistant turn (with all its blocks) to history so the next
+/// API call sees it.
+///
+/// The model's thinking goes in with them, first where it came first,
+/// because a request that replays a tool call without the thinking that led
+/// to it loses that reasoning — and the API asks for the blocks back
+/// unmodified. Only for a provider whose server issued them, and only a
+/// thinking block that has a signature: without one the server cannot verify
+/// it.
+fn record_assistant(
+    conversation: &mut Conversation,
+    keep_thinking: bool,
+    blocks: &[StepBlock],
+    summarising: bool,
+) {
+    let assistant_blocks: Vec<ContentBlock> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            StepBlock::Text(t) if !t.is_empty() => Some(ContentBlock::Text { text: t.clone() }),
+            StepBlock::Thinking {
+                thinking,
+                signature,
+            } if keep_thinking && !signature.is_empty() => Some(ContentBlock::Thinking {
+                thinking: thinking.clone(),
+                signature: signature.clone(),
+            }),
+            StepBlock::RedactedThinking(data) if keep_thinking && !data.is_empty() => {
+                Some(ContentBlock::RedactedThinking { data: data.clone() })
+            }
+            // The last request offers no tools. A provider that
+            // ignores that and calls one anyway has the call left
+            // out of the history, since nothing will answer it.
+            StepBlock::ToolUse {
+                id,
+                name,
+                args_json,
+            } if !summarising => Some(ContentBlock::ToolUse {
+                id: id.clone(),
+                name: name.clone(),
+                // We re-serialise the parsed args (or empty object)
+                // so the conversation stores valid JSON regardless
+                // of what the model streamed.
+                input: serde_json::from_str::<Value>(args_json)
+                    .unwrap_or_else(|_| Value::Object(serde_json::Map::default())),
+            }),
+            _ => None,
+        })
+        .collect();
+    conversation.store_assistant(assistant_blocks);
+}
+
+/// What a turn has done so far, across its steps.
+#[derive(Default)]
+struct Progress {
+    total_tool_calls: usize,
+    /// Consecutive validation failures *for the same call site*, so the
+    /// model gets exactly one retry per tool_use before we bail.
+    consecutive_validation_errors: usize,
+    node_ids_emitted: Vec<session::NodeId>,
+    /// Assistant text across all loop iterations. The "final" assistant text
+    /// the user sees is the LAST iteration's text (after all tool calls), but
+    /// earlier iterations may also emit text the caller streamed; we
+    /// concatenate so `TurnResult` matches the rebuilt-from-events
+    /// reconstruction.
+    accumulated_text: String,
+}
+
+impl Progress {
+    fn into_result(self, stop_reason: Option<String>) -> TurnResult {
+        TurnResult {
+            text: self.accumulated_text,
+            stop_reason,
+            node_ids: self.node_ids_emitted,
+        }
+    }
+}
+
+/// The tool budget policy. The budget is checked on the whole step *before*
+/// anything in it dispatches, so a model that proposes a step that would go
+/// past it never gets the call that crosses it invoked. A step is refused
+/// whole rather than run part way: its calls were written to go together,
+/// and the budget is runaway protection, not a meter to spend to the last
+/// unit.
+///
+/// This is not an error. The edits already made stay as the undoable nodes
+/// they are, so ending the turn in `Err` after them told the user their
+/// request failed when most of it had been done, and left the model's reply
+/// unsaid (#439). Each call is answered "not run", so the history stays
+/// valid (a `tool_use` with no `tool_result` is a 400) and every badge
+/// resolves, and the next request, with tools off, is the model's account of
+/// what was done and what is left.
+///
+/// Returns the step back when it is within the budget.
+fn within_tool_budget<'h>(
+    on_event: &mut impl FnMut(AgentEvent),
+    pending: PendingStep<'h>,
+    total_tool_calls: usize,
+    step_calls: usize,
+) -> Option<PendingStep<'h>> {
+    if total_tool_calls + step_calls > MAX_TOOL_CALLS_PER_TURN {
+        approval::not_run(on_event, pending, &budget_reached_result(), None);
+        return None;
+    }
+    Some(pending)
+}
+
+/// The last request of a turn that spent its tool budget. Its text is the
+/// summary; this is where the turn ends.
+fn end_with_summary(
+    conversation: &mut Conversation,
+    on_event: &mut impl FnMut(AgentEvent),
+    tool_uses: &Calls,
+    text_this_message: &str,
+    progress: &mut Progress,
+) {
+    // Tools were off, so a call here means the provider ignored
+    // that. It was announced as it streamed, so its badge is
+    // resolved; it is not run and not in the history.
+    for (id, _, _) in tool_uses {
+        on_event(AgentEvent::ToolCallNotRun { id: id.clone() });
+    }
+    // A reply with no words would leave the user with neither
+    // the work they asked for nor a reason why.
+    if text_this_message.is_empty() {
+        let notice = budget_notice();
+        on_event(AgentEvent::TextDelta(notice.clone()));
+        progress.accumulated_text.push_str(&notice);
+        conversation.store_assistant(vec![ContentBlock::Text { text: notice }]);
+    }
+    on_event(AgentEvent::Done);
+}
+
+/// How the held-step policy leaves a step.
+enum HeldStep<'h> {
+    /// The step runs. `gate` is where the turn stands now: opened if the
+    /// user approved the held step.
+    Run {
+        pending: PendingStep<'h>,
+        gate: Gate,
+    },
+    /// The user rewrote the step; nothing runs and the model proposes again.
+    Revised,
+    /// The user declined it; its calls were answered and the turn ends.
+    Declined,
+}
+
+/// With Plan first on and no plan, the first step with a call that would
+/// change the session is held here: after the budget check, before anything
+/// in it dispatches, with the assistant message already recorded so the
+/// `tool_result`s can pair with it. The calls were announced as they
+/// streamed, so their badges already exist; every path out answers each one.
+async fn hold_first_edit<'h>(
+    ctx: &TurnContext<'_>,
+    tool_uses: &Calls,
+    allowed_tools: Option<&std::collections::HashSet<String>>,
+    user_message: &str,
+    mut pending: PendingStep<'h>,
+    on_event: &mut impl FnMut(AgentEvent),
+) -> Result<HeldStep<'h>> {
+    // Decided under the dispatcher lock, which is dropped before
+    // the await that waits for the user.
+    let held = {
+        let d = ctx.dispatcher.lock().expect("dispatcher mutex poisoned");
+        approval::held_step(&d, tool_uses, allowed_tools, user_message)
+    };
+    let Some(steps) = held else {
+        return Ok(HeldStep::Run {
+            pending,
+            gate: Gate::HoldFirstEdit,
+        });
+    };
+    let answer = {
+        let waiting = pending.awaiting_approval();
+        let answer = approval::ask(on_event, steps, ctx.plan_gate).await;
+        pending = waiting.resume();
+        answer
+    };
+    match answer {
+        // This step runs, and so does the rest of the turn,
+        // as after an approved plan.
+        Ok(Answer::Approve) => Ok(HeldStep::Run {
+            pending,
+            gate: Gate::Open,
+        }),
+        Ok(Answer::Reject) => {
+            approval::not_run(on_event, pending, approval::DECLINED, None);
+            on_event(AgentEvent::PlanRejected);
+            Ok(HeldStep::Declined)
+        }
+        // The user rewrote the step. Running the held calls
+        // would apply the very thing they just changed, so
+        // nothing runs: the model gets their words and
+        // proposes again, and that proposal is held in turn.
+        // Every edit that runs is one the user saw as shown.
+        Ok(Answer::Revise(guidance)) => {
+            approval::not_run(on_event, pending, approval::REVISED, Some(guidance));
+            Ok(HeldStep::Revised)
+        }
+        Err(e) => {
+            approval::not_run(on_event, pending, approval::TIMED_OUT, None);
+            Err(e)
+        }
+    }
+}
+
+/// Dispatch the calls of a step in order, answering each one, then finish
+/// the step. Explicit completion preserves actual results before any
+/// unreached calls.
+fn dispatch_step(
+    ctx: &TurnContext<'_>,
+    tool_uses: &Calls,
+    mut pending: PendingStep<'_>,
+    allowed_tools: Option<&std::collections::HashSet<String>>,
+    user_message: &str,
+    progress: &mut Progress,
+    on_event: &mut impl FnMut(AgentEvent),
+) -> Result<()> {
+    for (id, name, args_json) in tool_uses {
+        progress.total_tool_calls += 1;
+
+        let args: Value = match parse_tool_args(args_json) {
+            Ok(v) => v,
+            Err(e) => {
+                progress.consecutive_validation_errors += 1;
+                on_event(AgentEvent::ToolCallEnd {
+                    id: id.clone(),
+                    ok: false,
+                    view: None,
+                });
+                if progress.consecutive_validation_errors > 1 {
+                    close_failed_step(
+                        on_event,
+                        pending,
+                        format!("tool args were not valid JSON: {e}. {TURN_STOPPED}"),
+                    );
+                    return Err(Error::ToolValidation(format!(
+                        "tool {name} args malformed twice; bailing: {e}"
+                    )));
+                }
+                pending.answer(
+                    format!(
+                        "tool args were not valid JSON: {e}. retry once with a valid JSON object."
+                    ),
+                    Some(true),
+                );
+                continue;
+            }
+        };
+
+        // The dispatcher is locked only to admit the call. A tool that
+        // runs off the store lock (`Tool::runs_off_the_lock`) then runs
+        // with no lock held at all, so the window's reads of the
+        // session are not parked behind a time-stretch, and its result
+        // is published only if the session did not change meanwhile
+        // (#421); every other tool runs under the store and
+        // clipboard locks as before. See `tools::shared`.
+        let tools::Dispatched { result, moved_head } = tools::Shared {
+            dispatcher: ctx.dispatcher.as_ref(),
+            store: ctx.store.as_ref(),
+            clipboard: ctx.clipboard.as_ref(),
+        }
+        .dispatch(name, args, user_message, allowed_tools);
+
+        // The window moves its head, and the path undo walks, on this
+        // event, so it names the head the store is on after the call,
+        // as the dispatch read it, and only when the call moved it
+        // (#594). Not the tool's `node_id`: `name_node` returns the node
+        // it labelled, and `apply_diff` and `apply_recipe` move the head
+        // without returning one. Sent whatever the result, since a call
+        // that moved the head and then failed still moved it.
+        if let Some(head) = moved_head {
+            on_event(AgentEvent::NodeCreated(head));
+            progress.node_ids_emitted.push(head);
+        }
+
+        match result {
+            Err(tools::DispatchError::NotPermitted(tool)) => {
+                // A disabled capability, not a malformed call (#238).
+                //
+                // Deliberately outside the validation-retry budget:
+                // that budget exists because a model repeating the
+                // *same* bad arguments will not fix itself, and two
+                // strikes ends the turn. A refusal is different —
+                // the right response is to choose another tool, and
+                // a model that tried two disabled ones would
+                // otherwise have the whole turn aborted. The
+                // per-turn call budget still bounds a model that
+                // keeps asking.
+                on_event(AgentEvent::ToolCallEnd {
+                    id: id.clone(),
+                    ok: false,
+                    view: None,
+                });
+                pending.answer(
+                    format!(
+                        "`{tool}` is turned off for this turn. Do not try it again; \
+                         use one of the tools you were given, or say what you would \
+                         need enabled."
+                    ),
+                    Some(true),
+                );
+            }
+            Err(dispatch_err) => {
+                // Schema validation failure or unknown tool. Surface
+                // to the model as a tool_result error and let it
+                // retry once.
+                progress.consecutive_validation_errors += 1;
+                on_event(AgentEvent::ToolCallEnd {
+                    id: id.clone(),
+                    ok: false,
+                    view: None,
+                });
+                if progress.consecutive_validation_errors > 1 {
+                    close_failed_step(on_event, pending, format!("{dispatch_err}\n{TURN_STOPPED}"));
+                    return Err(Error::ToolValidation(format!(
+                        "tool {name} failed validation twice: {dispatch_err}"
+                    )));
+                }
+                pending.answer(format!("{dispatch_err}"), Some(true));
+            }
+            Ok(ToolResult::Ok(mut value)) => {
+                progress.consecutive_validation_errors = 0;
+                on_event(AgentEvent::ToolCallEnd {
+                    id: id.clone(),
+                    ok: true,
+                    view: extract_tool_view(&value),
+                });
+                // Order matters: the view has its copy now, so the
+                // chart's bulk can come out of the model's copy.
+                strip_view_only_fields(&mut value);
+                pending.answer(
+                    serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string()),
+                    None,
+                );
+            }
+            Ok(ToolResult::Error(msg)) => {
+                progress.consecutive_validation_errors = 0;
+                on_event(AgentEvent::ToolCallEnd {
+                    id: id.clone(),
+                    ok: false,
+                    view: extract_error_view(&msg),
+                });
+                pending.answer(msg, Some(true));
+            }
+        }
+    }
+
+    // The user-role message carrying tool_result blocks: per
+    // Anthropic's conversation shape, tool_result lives in a `user`
+    // message that immediately follows the assistant's tool_use.
+    pending.finish();
+    Ok(())
+}
+
+/// Run a single agent turn. See [`crate::Agent::turn`] for behaviour.
+///
+/// This is a free function (rather than an `Agent` method) so the
+/// borrow checker can hold a `&mut Conversation` for the conversation
+/// while keeping the dispatcher / store in the
+/// `Arc<Mutex<_>>`s the spec mandates. Mixing `&mut self` on `Agent`
+/// with the mutex guards leads to awkward lifetimes.
+///
+/// The turn is the order of its policies: classify and assemble the prompt,
+/// [`plan_stage`], then per model step [`next_step`], the summary request
+/// once the budget is spent ([`end_with_summary`]), [`within_tool_budget`],
+/// [`hold_first_edit`] and [`dispatch_step`]. Each writes the history through
+/// the conversation's operations.
+pub(crate) async fn run_turn<F>(
+    ctx: &TurnContext<'_>,
+    conversation: &mut Conversation,
+    request: TurnRequest<'_>,
+    mut on_event: F,
+) -> Result<TurnResult>
+where
+    F: FnMut(AgentEvent),
+{
+    // M27: classify the user message to select the system prompt and
+    // decide whether to gate on plan approval.
+    let mode = classify_mode(
+        ctx.cfg,
+        ctx.exchange,
+        &request.user_message,
+        conversation.messages(),
+    )
+    .await;
+    let prompt = TurnPrompt::assemble(ctx.cfg, &request, mode, conversation.messages());
+    let permitted = permitted_tools(ctx.dispatcher, request.tool_whitelist);
+
+    let (step_override, plan_tool_names, mut gate) = match plan_stage(
+        ctx,
+        &request,
+        &prompt,
+        &permitted,
+        conversation,
+        &mut on_event,
+    )
+    .await?
+    {
+        PlanStage::Ended(result) => return Ok(result),
+        PlanStage::Go {
+            step_override,
+            plan_tool_names,
+            gate,
+        } => (step_override, plan_tool_names, gate),
+    };
 
     // 1. Push the user turn onto the running conversation.
     //
@@ -820,84 +1487,34 @@ where
     // this one it is a 400 on the 5.x models. See `Conversation::invalidate_thinking`.
     conversation.invalidate_thinking();
     // Save a copy before `user_message` is consumed by the ContentBlock move.
-    let user_msg_saved = user_message.clone();
+    let user_msg_saved = request.user_message.clone();
     // If the user edited the plan steps before approving, merge the override
     // into the same user message to avoid consecutive Role::User turns, which
     // the Anthropic API rejects with 400 Bad Request.
     let user_text = if let Some(override_text) = step_override {
-        format!("{user_message}\n\n{override_text}")
+        format!("{}\n\n{override_text}", request.user_message)
     } else {
-        user_message
+        request.user_message
     };
-    // What the slim tool set reads to see which tools were asked for: the
-    // words the user sent, an edited plan if they changed one, and the
-    // tools an approved plan named.
     let mention_text = format!("{user_text} {plan_tool_names}");
     // Joins a trailing user message rather than following it: after a
     // declined step the conversation ends in the `tool_result`s that
     // answered it, and a second user message in a row is rejected.
     conversation.push_user_text(user_text);
 
-    // A provider for small-context models is sent a core plus the tools
-    // this message points at, in a shorter form (#395). Worked out once
-    // per turn, here, so every round trip carries the same tools in the
-    // same order: a local server then keeps the prompt it has already
-    // processed. The full path is untouched, which is what keeps
-    // Anthropic's prompt cache valid.
-    //
-    // The tools it was not sent are named in one line at the end of the
-    // system prompt, from the same selection, so the model knows they
-    // exist and can call them by name. Appended here, after the prompt
-    // the plan request used, because only now is the selection made.
-    //
-    // A function, not a value, because a provider that learns something from
-    // its server mid-turn can change how many tools it is sent (the ChatGPT
-    // plan's ladder, `LlmProvider::adapt_after_refusal`): the choice is made
-    // again then, from the same permitted list.
-    let permitted_schemas = tool_schemas;
-    let select_tools = |conversation: &[Message]| -> (Value, String) {
-        let (tools, note) = match cfg.provider.tool_set() {
-            ToolSet::Full => (permitted_schemas.clone(), None),
-            ToolSet::Slim => {
-                let selection = tool_selection::slim_tool_schemas(
-                    permitted_schemas.clone(),
-                    &mention_text,
-                    // Not the memory or session blocks: track names and effect
-                    // kinds there would pull in tools nobody asked for.
-                    &[
-                        base_prompt.as_str(),
-                        profile_block.as_str(),
-                        skills_block.as_str(),
-                    ],
-                    conversation,
-                    // A block that cut a list names `list_session` to reach
-                    // the rest (#618), so the model is sent that tool first.
-                    if block_cut {
-                        tool_selection::PINNED_WHEN_BLOCK_CUT
-                    } else {
-                        &[]
-                    },
-                    // The block and the tools share the request: what the
-                    // block takes past its allowance comes off the tools.
-                    tool_selection::slim_tools_budget(ctx_block.len()),
-                );
-                let note = selection.names_note();
-                (selection.tools, note)
-            }
-        };
-        let prompt = match note {
-            Some(note) => format!("{combined_prompt}\n\n{note}"),
-            None => combined_prompt.clone(),
-        };
-        (tools, prompt)
+    let offer = ToolOffer {
+        cfg: ctx.cfg,
+        prompt: &prompt,
+        permitted,
+        mention_text,
     };
-    let (mut tool_schemas, mut request_prompt) = select_tools(conversation.messages());
-    // How many times a refusal has changed the provider in this turn, and so
-    // the request. Each change is a request that is different from the last,
-    // and a provider has finitely many, so this ends; the bound is for a
-    // provider that does not keep its promise.
-    let mut adaptations = 0usize;
-    const MAX_ADAPTATIONS: usize = 6;
+    let (tool_schemas, request_prompt) = offer.select(conversation.messages());
+    let mut sending = Sending {
+        tool_schemas,
+        request_prompt,
+        adaptations: 0,
+        step_retried: false,
+    };
 
     // The same whitelist, as a set, for the dispatch-time check (#238).
     //
@@ -909,124 +1526,27 @@ where
     // unticking `render_final` did not stop `batch_apply` from calling
     // it with an unconstrained absolute `out_path`.
     let allowed_tools: Option<std::collections::HashSet<String>> =
-        tool_whitelist.map(|w| w.iter().cloned().collect());
+        request.tool_whitelist.map(|w| w.iter().cloned().collect());
 
-    let mut total_tool_calls = 0usize;
-    // Track consecutive validation failures *for the same call site* so
-    // the model gets exactly one retry per tool_use before we bail.
-    let mut consecutive_validation_errors = 0usize;
-    let mut node_ids_emitted: Vec<session::NodeId> = Vec::new();
-    // Accumulates assistant text across all loop iterations. The
-    // "final" assistant text the user sees is the LAST iteration's
-    // text (after all tool calls), but earlier iterations may also
-    // emit text the caller streamed; we concatenate so `TurnResult`
-    // matches the rebuilt-from-events reconstruction.
-    let mut accumulated_text = String::new();
+    let mut progress = Progress::default();
     // Set once a step has been refused for going past the tool budget.
     // The next request is the last of the turn: tools off, so the model
     // can only say what it did and what is left (#439).
     let mut summarising = false;
-    // Whether the step being sent has already been tried a second time after
-    // a transient failure in its stream. At most once.
-    let mut step_retried = false;
 
     loop {
-        // 2. Build and send the streaming request.
-        let system_prompt: &str = &request_prompt;
-        let wire_model = cfg.wire_model();
-        let tool_choice = if summarising {
-            ToolChoice::NONE
-        } else {
-            ToolChoice::AUTO
+        let Some(step) = next_step(
+            ctx,
+            &offer,
+            conversation,
+            summarising,
+            &mut sending,
+            &mut on_event,
+        )
+        .await?
+        else {
+            continue;
         };
-        let request_struct = build_request(
-            &wire_model,
-            system_prompt,
-            &tool_schemas,
-            conversation.messages(),
-            tool_choice,
-            cfg.effective_effort(),
-        );
-        // Provider-specific wire serialisation. Anthropic + OpenRouter
-        // pass `MessagesRequest` through verbatim; OpenAI translates to
-        // chat-completions JSON.
-        let request_body = exchange.request_body(&request_struct);
-        let step = match step_streaming(exchange, &request_body, &mut on_event).await? {
-            Exchanged::Step(step) => step,
-            Exchanged::Refused(refusal) => {
-                // A provider that can ask for something else (the ChatGPT
-                // plan's ladder of tool layouts, its reasoning) is given the
-                // refusal first. If it changed itself, the same request built
-                // again is a different one: send that, never this body again.
-                // What it changed may be the `system` or the `tools` the
-                // thinking so far was produced under, so it is dropped
-                // (CLAUDE.md, the thinking rule), and the tools are chosen
-                // again for what it asks now.
-                if adaptations < MAX_ADAPTATIONS {
-                    if let Some(adaptation) = exchange.adapt(&refusal) {
-                        let mut adaptation = adaptation;
-                        // What the provider changed may leave the request as
-                        // it was (the slim tool list of a registry of one tool
-                        // is the full one). That is the body just refused, and
-                        // it is not sent again: the provider is asked to step
-                        // further, until the body differs or it has no step
-                        // left.
-                        let different = loop {
-                            adaptations += 1;
-                            // Formatted here, not in the macro, which skips
-                            // its fields when nothing listens.
-                            let adaptation_name = format!("{adaptation:?}");
-                            let request_id = refusal.request_id.as_deref().unwrap_or("-");
-                            tracing::warn!(
-                                status = refusal.status,
-                                request_id = request_id,
-                                adaptation = %adaptation_name,
-                                "the provider refused the request; sending a different one"
-                            );
-                            conversation.invalidate_thinking();
-                            (tool_schemas, request_prompt) = select_tools(conversation.messages());
-                            let next = exchange.request_body(&build_request(
-                                &wire_model,
-                                &request_prompt,
-                                &tool_schemas,
-                                conversation.messages(),
-                                tool_choice,
-                                cfg.effective_effort(),
-                            ));
-                            // Slim with every tool in it is the full list with
-                            // shorter words: the same offer, not a smaller one.
-                            let slim_of_everything = cfg.provider.tool_set() == ToolSet::Slim
-                                && tool_names(&tool_schemas) == tool_names(&permitted_schemas);
-                            if next != request_body && !slim_of_everything {
-                                break true;
-                            }
-                            match adaptations < MAX_ADAPTATIONS {
-                                true => match exchange.adapt(&refusal) {
-                                    Some(further) => adaptation = further,
-                                    None => break false,
-                                },
-                                false => break false,
-                            }
-                        };
-                        if different {
-                            continue;
-                        }
-                    }
-                }
-                return Err(exchange.refusal_error(&refusal));
-            }
-            // A transient failure in the stream, before any of the step was
-            // shown or run: the same request, once, after a pause.
-            Exchanged::Interrupted(error) => {
-                if step_retried {
-                    return Err(error);
-                }
-                step_retried = true;
-                tokio::time::sleep(exchange.retry_delay()).await;
-                continue;
-            }
-        };
-        step_retried = false;
         let Step {
             blocks,
             stop_reason,
@@ -1035,50 +1555,13 @@ where
 
         // 4. Append the assistant turn (with all its blocks) to history
         //    so the next API call sees it.
-        //
-        //    The model's thinking goes in with them, first where it
-        //    came first, because a request that replays a tool call
-        //    without the thinking that led to it loses that reasoning
-        //    — and the API asks for the blocks back unmodified. Only
-        //    for a provider whose server issued them, and only a
-        //    thinking block that has a signature: without one the
-        //    server cannot verify it.
-        let keep_thinking = exchange.replays_thinking();
-        let assistant_blocks: Vec<ContentBlock> = blocks
-            .iter()
-            .filter_map(|b| match b {
-                StepBlock::Text(t) if !t.is_empty() => Some(ContentBlock::Text { text: t.clone() }),
-                StepBlock::Thinking {
-                    thinking,
-                    signature,
-                } if keep_thinking && !signature.is_empty() => Some(ContentBlock::Thinking {
-                    thinking: thinking.clone(),
-                    signature: signature.clone(),
-                }),
-                StepBlock::RedactedThinking(data) if keep_thinking && !data.is_empty() => {
-                    Some(ContentBlock::RedactedThinking { data: data.clone() })
-                }
-                // The last request offers no tools. A provider that
-                // ignores that and calls one anyway has the call left
-                // out of the history, since nothing will answer it.
-                StepBlock::ToolUse {
-                    id,
-                    name,
-                    args_json,
-                } if !summarising => Some(ContentBlock::ToolUse {
-                    id: id.clone(),
-                    name: name.clone(),
-                    // We re-serialise the parsed args (or empty object)
-                    // so the conversation stores valid JSON regardless
-                    // of what the model streamed.
-                    input: serde_json::from_str::<Value>(args_json)
-                        .unwrap_or_else(|_| Value::Object(serde_json::Map::default())),
-                }),
-                _ => None,
-            })
-            .collect();
-        conversation.store_assistant(assistant_blocks);
-        accumulated_text.push_str(&text_this_message);
+        record_assistant(
+            conversation,
+            ctx.exchange.replays_thinking(),
+            &blocks,
+            summarising,
+        );
+        progress.accumulated_text.push_str(&text_this_message);
 
         // 5. If the model used tools, dispatch them and iterate.
         let tool_uses: Vec<(String, String, String)> = blocks
@@ -1093,256 +1576,67 @@ where
             })
             .collect();
 
-        // The last request of a turn that spent its tool budget. Its
-        // text is the summary; this is where the turn ends.
         if summarising {
-            // Tools were off, so a call here means the provider ignored
-            // that. It was announced as it streamed, so its badge is
-            // resolved; it is not run and not in the history.
-            for (id, _, _) in &tool_uses {
-                on_event(AgentEvent::ToolCallNotRun { id: id.clone() });
-            }
-            // A reply with no words would leave the user with neither
-            // the work they asked for nor a reason why.
-            if text_this_message.is_empty() {
-                let notice = budget_notice();
-                on_event(AgentEvent::TextDelta(notice.clone()));
-                accumulated_text.push_str(&notice);
-                conversation.store_assistant(vec![ContentBlock::Text { text: notice }]);
-            }
-            on_event(AgentEvent::Done);
-            return Ok(TurnResult {
-                text: accumulated_text,
-                stop_reason,
-                node_ids: node_ids_emitted,
-            });
+            end_with_summary(
+                conversation,
+                &mut on_event,
+                &tool_uses,
+                &text_this_message,
+                &mut progress,
+            );
+            return Ok(progress.into_result(stop_reason));
         }
 
         if tool_uses.is_empty() {
             on_event(AgentEvent::Done);
-            return Ok(TurnResult {
-                text: accumulated_text,
-                stop_reason,
-                node_ids: node_ids_emitted,
-            });
+            return Ok(progress.into_result(stop_reason));
         }
 
-        // The budget is checked on the whole step *before* anything in
-        // it dispatches, so a model that proposes a step that would go
-        // past it never gets the call that crosses it invoked. A step
-        // is refused whole rather than run part way: its calls were
-        // written to go together, and the budget is runaway protection,
-        // not a meter to spend to the last unit.
-        //
-        // This is not an error. The edits already made stay as the
-        // undoable nodes they are, so ending the turn in `Err` after
-        // them told the user their request failed when most of it had
-        // been done, and left the model's reply unsaid (#439). Each call
-        // is answered "not run", so the history stays valid (a `tool_use`
-        // with no `tool_result` is a 400) and every badge resolves, and
-        // the next request, with tools off, is the model's account of
-        // what was done and what is left.
-        //
         // It sits before the held-step gate on purpose: a step that will
         // not run is not put to the user for approval.
-        let mut pending = conversation.pending_step(tool_uses.iter().map(|(id, _, _)| id.clone()));
-        if total_tool_calls + tool_uses.len() > MAX_TOOL_CALLS_PER_TURN {
-            approval::not_run(&mut on_event, pending, &budget_reached_result(), None);
+        let pending = conversation.pending_step(tool_uses.iter().map(|(id, _, _)| id.clone()));
+        let Some(mut pending) = within_tool_budget(
+            &mut on_event,
+            pending,
+            progress.total_tool_calls,
+            tool_uses.len(),
+        ) else {
             summarising = true;
             continue;
-        }
+        };
 
-        // With Plan first on and no plan, the first step with a call that
-        // would change the session is held here: after the budget check,
-        // before anything in it dispatches, with the assistant message
-        // already recorded so the `tool_result`s below can pair with it.
-        // The calls were announced as they streamed, so their badges
-        // already exist; every path out answers each one.
         if gate == Gate::HoldFirstEdit {
-            // Decided under the dispatcher lock, which is dropped before
-            // the await that waits for the user.
-            let held = {
-                let d = dispatcher.lock().expect("dispatcher mutex poisoned");
-                approval::held_step(&d, &tool_uses, allowed_tools.as_ref(), &user_msg_saved)
-            };
-            if let Some(steps) = held {
-                let answer = {
-                    let waiting = pending.awaiting_approval();
-                    let answer = approval::ask(&mut on_event, steps, plan_gate).await;
-                    pending = waiting.resume();
-                    answer
-                };
-                match answer {
-                    // This step runs, and so does the rest of the turn,
-                    // as after an approved plan.
-                    Ok(Answer::Approve) => gate = Gate::Open,
-                    Ok(Answer::Reject) => {
-                        approval::not_run(&mut on_event, pending, approval::DECLINED, None);
-                        on_event(AgentEvent::PlanRejected);
-                        return Ok(TurnResult {
-                            text: accumulated_text,
-                            stop_reason,
-                            node_ids: node_ids_emitted,
-                        });
-                    }
-                    // The user rewrote the step. Running the held calls
-                    // would apply the very thing they just changed, so
-                    // nothing runs: the model gets their words and
-                    // proposes again, and that proposal is held in turn.
-                    // Every edit that runs is one the user saw as shown.
-                    Ok(Answer::Revise(guidance)) => {
-                        approval::not_run(
-                            &mut on_event,
-                            pending,
-                            approval::REVISED,
-                            Some(guidance),
-                        );
-                        continue;
-                    }
-                    Err(e) => {
-                        approval::not_run(&mut on_event, pending, approval::TIMED_OUT, None);
-                        return Err(e);
-                    }
+            match hold_first_edit(
+                ctx,
+                &tool_uses,
+                allowed_tools.as_ref(),
+                &user_msg_saved,
+                pending,
+                &mut on_event,
+            )
+            .await?
+            {
+                HeldStep::Run {
+                    pending: run,
+                    gate: now,
+                } => {
+                    pending = run;
+                    gate = now;
                 }
+                HeldStep::Revised => continue,
+                HeldStep::Declined => return Ok(progress.into_result(stop_reason)),
             }
         }
 
-        // Explicit completion preserves actual results before any unreached calls.
-        for (id, name, args_json) in &tool_uses {
-            total_tool_calls += 1;
-
-            let args: Value = match parse_tool_args(args_json) {
-                Ok(v) => v,
-                Err(e) => {
-                    consecutive_validation_errors += 1;
-                    on_event(AgentEvent::ToolCallEnd {
-                        id: id.clone(),
-                        ok: false,
-                        view: None,
-                    });
-                    if consecutive_validation_errors > 1 {
-                        close_failed_step(
-                            &mut on_event,
-                            pending,
-                            format!("tool args were not valid JSON: {e}. {TURN_STOPPED}"),
-                        );
-                        return Err(Error::ToolValidation(format!(
-                            "tool {name} args malformed twice; bailing: {e}"
-                        )));
-                    }
-                    pending.answer(format!(
-                            "tool args were not valid JSON: {e}. retry once with a valid JSON object."
-                        ), Some(true));
-                    continue;
-                }
-            };
-
-            // The dispatcher is locked only to admit the call. A tool that
-            // runs off the store lock (`Tool::runs_off_the_lock`) then runs
-            // with no lock held at all, so the window's reads of the
-            // session are not parked behind a time-stretch, and its result
-            // is published only if the session did not change meanwhile
-            // (#421); every other tool runs under the store and
-            // clipboard locks as before. See `tools::shared`.
-            let tools::Dispatched { result, moved_head } = tools::Shared {
-                dispatcher: dispatcher.as_ref(),
-                store: store.as_ref(),
-                clipboard: clipboard.as_ref(),
-            }
-            .dispatch(name, args, &user_msg_saved, allowed_tools.as_ref());
-
-            // The window moves its head, and the path undo walks, on this
-            // event, so it names the head the store is on after the call,
-            // as the dispatch read it, and only when the call moved it
-            // (#594). Not the tool's `node_id`: `name_node` returns the node
-            // it labelled, and `apply_diff` and `apply_recipe` move the head
-            // without returning one. Sent whatever the result, since a call
-            // that moved the head and then failed still moved it.
-            if let Some(head) = moved_head {
-                on_event(AgentEvent::NodeCreated(head));
-                node_ids_emitted.push(head);
-            }
-
-            match result {
-                Err(tools::DispatchError::NotPermitted(tool)) => {
-                    // A disabled capability, not a malformed call (#238).
-                    //
-                    // Deliberately outside the validation-retry budget:
-                    // that budget exists because a model repeating the
-                    // *same* bad arguments will not fix itself, and two
-                    // strikes ends the turn. A refusal is different —
-                    // the right response is to choose another tool, and
-                    // a model that tried two disabled ones would
-                    // otherwise have the whole turn aborted. The
-                    // per-turn call budget still bounds a model that
-                    // keeps asking.
-                    on_event(AgentEvent::ToolCallEnd {
-                        id: id.clone(),
-                        ok: false,
-                        view: None,
-                    });
-                    pending.answer(
-                        format!(
-                            "`{tool}` is turned off for this turn. Do not try it again; \
-                             use one of the tools you were given, or say what you would \
-                             need enabled."
-                        ),
-                        Some(true),
-                    );
-                }
-                Err(dispatch_err) => {
-                    // Schema validation failure or unknown tool. Surface
-                    // to the model as a tool_result error and let it
-                    // retry once.
-                    consecutive_validation_errors += 1;
-                    on_event(AgentEvent::ToolCallEnd {
-                        id: id.clone(),
-                        ok: false,
-                        view: None,
-                    });
-                    if consecutive_validation_errors > 1 {
-                        close_failed_step(
-                            &mut on_event,
-                            pending,
-                            format!("{dispatch_err}\n{TURN_STOPPED}"),
-                        );
-                        return Err(Error::ToolValidation(format!(
-                            "tool {name} failed validation twice: {dispatch_err}"
-                        )));
-                    }
-                    pending.answer(format!("{dispatch_err}"), Some(true));
-                }
-                Ok(ToolResult::Ok(mut value)) => {
-                    consecutive_validation_errors = 0;
-                    on_event(AgentEvent::ToolCallEnd {
-                        id: id.clone(),
-                        ok: true,
-                        view: extract_tool_view(&value),
-                    });
-                    // Order matters: the view has its copy now, so the
-                    // chart's bulk can come out of the model's copy.
-                    strip_view_only_fields(&mut value);
-                    pending.answer(
-                        serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string()),
-                        None,
-                    );
-                }
-                Ok(ToolResult::Error(msg)) => {
-                    consecutive_validation_errors = 0;
-                    on_event(AgentEvent::ToolCallEnd {
-                        id: id.clone(),
-                        ok: false,
-                        view: extract_error_view(&msg),
-                    });
-                    pending.answer(msg, Some(true));
-                }
-            }
-        }
-
-        // The user-role message carrying tool_result blocks: per
-        // Anthropic's conversation shape, tool_result lives in a `user`
-        // message that immediately follows the assistant's tool_use.
-        pending.finish();
+        dispatch_step(
+            ctx,
+            &tool_uses,
+            pending,
+            allowed_tools.as_ref(),
+            &user_msg_saved,
+            &mut progress,
+            &mut on_event,
+        )?;
         // Iterate: the next round-trip lets the model react to the
         // tool results.
     }
