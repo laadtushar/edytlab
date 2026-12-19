@@ -1,7 +1,7 @@
 //! The list of tools that run without the store's lock held (#421).
 //!
 //! `Tool::runs_off_the_lock` defaults to `false`: a new tool, and every tool
-//! an MCP server adds, runs under the store, engine and clipboard locks as
+//! an MCP server adds, runs under the store and clipboard locks as
 //! every tool did before. A tool that says `true` is run on a staged store
 //! handle by `Shared::dispatch`, and run again on a newer head if the user
 //! edited while it ran. That is only correct for a tool that cannot tell
@@ -213,16 +213,12 @@ const FORBIDDEN: &[(&str, &str)] = &[
         "a nested dispatcher runs its tools under this one's context",
     ),
     (
-        ".engine",
-        "the engine is a fresh one in an off-lock run, however the field is reached",
-    ),
-    (
         "ToolContext {",
-        "taking the context apart, or building one, reaches the engine and clipboard without naming them",
+        "taking the context apart, or building one, reaches the clipboard without naming it",
     ),
     (
         "ToolContext{",
-        "taking the context apart, or building one, reaches the engine and clipboard without naming them",
+        "taking the context apart, or building one, reaches the clipboard without naming it",
     ),
     (
         "Store::open",
@@ -938,21 +934,22 @@ fn the_scan_finds_what_it_looks_for() {
 
     // A test module is left out, and so is a test-only function and a
     // test-only `use`, with braces in strings and characters not counted.
-    let source = "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() { ctx.engine; let s = \"}\"; \
-                  let c = '{'; }\n    fn h() { ctx.engine; }\n}\n";
+    let source =
+        "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() { ctx.clipboard; let s = \"}\"; \
+                  let c = '{'; }\n    fn h() { ctx.clipboard; }\n}\n";
     assert!(found(source).is_empty(), "{:?}", found(source));
     let source =
         "#[cfg(test)]\nuse tools::default_dispatcher;\nfn f() { ctx.store.set_head(x); }\n";
     assert_eq!(found(source), vec![3]);
     let source =
-        "#[cfg(test)]\nfn t(a: [u8; 4]) {\n    ctx.engine;\n}\nfn f() { ctx.store.set_head(x); }\n";
+        "#[cfg(test)]\nfn t(a: [u8; 4]) {\n    ctx.clipboard;\n}\nfn f() { ctx.store.set_head(x); }\n";
     assert_eq!(found(source), vec![5]);
 
     // What comes after a test module is still code. This is the case a scan
     // that stopped at the first `#[cfg(test)]` missed.
     let source = "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() {}\n}\n\
                   fn later(ctx: &mut ToolContext) {\n    ctx.store.set_head(x);\n}\n\
-                  #[cfg(test)]\nmod more {\n    fn h() { ctx.engine; }\n}\n";
+                  #[cfg(test)]\nmod more {\n    fn h() { ctx.clipboard; }\n}\n";
     assert_eq!(found(source), vec![7]);
 
     // Ways round the plain spellings.
@@ -961,13 +958,9 @@ fn the_scan_finds_what_it_looks_for() {
         vec![1]
     );
     assert_eq!(
-        found("fn f(ctx: &mut ToolContext) {\n    let ToolContext { engine, .. } = ctx;\n}\n"),
+        found("fn f(ctx: &mut ToolContext) {\n    let ToolContext { store, .. } = ctx;\n}\n"),
         vec![2],
         "destructuring the context"
-    );
-    assert_eq!(
-        found("fn f(ctx: &mut ToolContext) {\n    ctx.engine.render();\n}\n"),
-        vec![2]
     );
     assert_eq!(
         found("fn f() {\n    crate::rederive::materialize(s, id);\n}\n"),
