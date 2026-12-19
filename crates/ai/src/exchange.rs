@@ -35,6 +35,7 @@ use crate::agent_loop::error_message;
 use crate::anthropic::{ContentBlockDelta, ContentBlockStart, MessagesRequest, StreamEvent};
 use crate::one_shot::{OneShotError, OneShotFuture, OneShotReply, OneShotRequest};
 use crate::provider::{Adaptation, ProviderFailure};
+use crate::wire::{codec_for, WireCodec};
 use crate::{context_window, responses, AgentEvent, Error, LlmConfig, Result};
 
 /// Hard upper bound on the number of content blocks we'll allocate for a
@@ -229,11 +230,17 @@ fn grow_to(v: &mut Vec<StepBlock>, idx: usize) -> Result<()> {
 pub struct HttpExchange<'a> {
     cfg: &'a LlmConfig,
     http: &'a reqwest::Client,
+    /// The wire format's codec, chosen once from the config.
+    codec: &'static dyn WireCodec,
 }
 
 impl<'a> HttpExchange<'a> {
     pub fn new(cfg: &'a LlmConfig, http: &'a reqwest::Client) -> Self {
-        Self { cfg, http }
+        Self {
+            cfg,
+            http,
+            codec: codec_for(cfg),
+        }
     }
 
     async fn exchange(&self, body: &Value, events: EventSink) -> Result<Exchanged> {
@@ -279,9 +286,9 @@ impl<'a> HttpExchange<'a> {
             // deserialise the chunk straight into `StreamEvent`; OpenAI
             // translates a chat-completions delta into one or more
             // canonical events.
-            let parsed_events = cfg
-                .provider
-                .parse_stream_chunk(&event.data)
+            let parsed_events = self
+                .codec
+                .parse_stream_chunk(cfg, &event.data)
                 .map_err(|e| Error::Protocol(e.to_string()))?;
             for parsed in parsed_events {
                 match parsed {
@@ -407,7 +414,7 @@ impl<'a> HttpExchange<'a> {
         // A stream that ran out without its end marker. The Responses
         // format succeeds only at `response.completed`; a step cut short is
         // an error, not a shorter reply, and nothing of it is kept or run.
-        if !stream_finished && cfg.provider.wire_format().needs_terminal_event() {
+        if !stream_finished && self.codec.needs_terminal_event() {
             return Err(responses::cut_off_error());
         }
         Ok(Exchanged::Step(Step {
@@ -423,7 +430,7 @@ impl ModelExchange for HttpExchange<'_> {
         // Provider-specific wire serialisation. Anthropic + OpenRouter
         // pass `MessagesRequest` through verbatim; OpenAI translates to
         // chat-completions JSON.
-        self.cfg.provider.serialize_request(request)
+        self.codec.serialize_request(self.cfg, request)
     }
 
     fn step<'a>(&'a self, body: &'a Value, events: EventSink) -> ExchangeFuture<'a> {
