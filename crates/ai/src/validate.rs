@@ -265,7 +265,7 @@ async fn tool_probe(
         stream: false,
         output_config: None,
     };
-    let body = provider.serialize_request(&req);
+    let body = crate::wire::stream_codec_for(provider).serialize_request(provider, &req);
 
     let client = reqwest::Client::new();
     let request = provider.apply_auth(
@@ -491,7 +491,8 @@ pub async fn probe_chatgpt(
         model_unavailable: false,
     };
     let mut adaptations = 0;
-    let mut body = cfg.provider.serialize_request(&req);
+    let codec = crate::wire::stream_codec_for(&*cfg.provider);
+    let mut body = codec.serialize_request(&*cfg.provider, &req);
     loop {
         let resp = cfg
             .post_json(&http, &body)
@@ -534,7 +535,7 @@ pub async fn probe_chatgpt(
             // The body just refused: a step the ladder takes is never one
             // that sends it again.
             let refused = body.clone();
-            body = cfg.provider.serialize_request(&req);
+            body = codec.serialize_request(&*cfg.provider, &req);
             // A rung that sends the body just refused (the probe offers one
             // tool, so the slim list is the full one) is stepped past.
             let mut exhausted = false;
@@ -544,7 +545,7 @@ pub async fn probe_chatgpt(
                     break;
                 }
                 adaptations += 1;
-                body = cfg.provider.serialize_request(&req);
+                body = codec.serialize_request(&*cfg.provider, &req);
             }
             if !exhausted {
                 continue;
@@ -601,17 +602,17 @@ pub async fn test_openrouter_key_against(api_key: &str, base_url: &str) -> Resul
 /// The frontend reaches this through [`test_api_key_for`]; the test
 /// suite uses this to assert the OpenAI Bearer header path.
 pub async fn test_openai_key_against(api_key: &str, base_url: &str) -> Result<(), String> {
-    test_api_key_with(&OpenAIProvider::default(), api_key, base_url).await
+    test_api_key_with(&OpenAIProvider, api_key, base_url).await
 }
 
 /// Test-only: explicit Groq validation against a custom base URL.
 pub async fn test_groq_key_against(api_key: &str, base_url: &str) -> Result<(), String> {
-    test_api_key_with(&GroqProvider::default(), api_key, base_url).await
+    test_api_key_with(&GroqProvider, api_key, base_url).await
 }
 
 /// Test-only: explicit Gemini validation against a custom base URL.
 pub async fn test_gemini_key_against(api_key: &str, base_url: &str) -> Result<(), String> {
-    test_api_key_with(&GeminiProvider::default(), api_key, base_url).await
+    test_api_key_with(&GeminiProvider, api_key, base_url).await
 }
 
 /// Resolve a provider trait object from a stable id. Re-exported here
@@ -985,7 +986,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let provider = OpenAIProvider::default();
+        let provider = OpenAIProvider;
         let report = probe_provider(&provider, "sk-test", &server.uri(), Some("qwen2.5-7b"))
             .await
             .expect("reachable");
@@ -1016,7 +1017,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let provider = OpenAIProvider::default();
+        let provider = OpenAIProvider;
         let report = probe_provider(&provider, "sk-test", &server.uri(), Some("no-tools-7b"))
             .await
             .expect("the endpoint itself is fine");
@@ -1042,7 +1043,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let provider = OpenAIProvider::default();
+        let provider = OpenAIProvider;
         let report = probe_provider(&provider, "sk-test", &server.uri(), Some("plain-7b"))
             .await
             .expect("reachability passed, so this is not an Err");
@@ -1103,7 +1104,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let provider = OpenAIProvider::default();
+        let provider = OpenAIProvider;
         let err = probe_provider(&provider, "sk-bad", &server.uri(), None)
             .await
             .expect_err("401");
@@ -1130,7 +1131,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let provider = OpenAIProvider::default();
+        let provider = OpenAIProvider;
         let _ = probe_provider(&provider, "sk-test", &server.uri(), Some("m")).await;
 
         let received = server.received_requests().await.unwrap();

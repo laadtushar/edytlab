@@ -10,28 +10,23 @@
 //! 2. **Model id translation** (`translate_model`).
 //! 3. **Endpoint path** (`endpoint_path`) — Anthropic + OpenRouter both
 //!    serve `/v1/messages`; OpenAI serves `/v1/chat/completions`.
-//! 4. **Request serialisation** (`serialize_request`) — Anthropic +
-//!    OpenRouter use the canonical [`MessagesRequest`] shape; OpenAI
-//!    translates each request into chat-completions JSON.
-//! 5. **Stream parsing** (`parse_stream_chunk`) — Anthropic + OpenRouter
-//!    deserialise each SSE `data:` payload directly into the canonical
-//!    [`StreamEvent`] enum; OpenAI translates `delta`/`tool_calls` chunks
-//!    into the same enum so the agent loop's tool-calling state machine
-//!    is provider-agnostic.
+//!
+//! What goes on the wire, and how a streamed reply is read back into the
+//! canonical [`StreamEvent`] enum, is knowledge of the wire format and not of
+//! a provider: one codec per format ([`crate::wire`], ADR 0007) owns it, and
+//! a provider only says which format it speaks ([`LlmProvider::wire_format`]).
 //!
 //! Anything else stays in the agent loop.
 
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub use crate::chatgpt::provider::{ChatGptProvider, ReasoningReplay};
 
-use crate::anthropic::{
-    ApiError, ContentBlock, ContentBlockDelta, ContentBlockStart, MessageMeta, MessagesRequest,
-    Role, StreamEvent, ToolChoice,
-};
+use crate::anthropic::MessagesRequest;
+use crate::responses::{RequestOptions, ToolGrouping};
 
 /// Stable id for the Anthropic provider.
 pub const ANTHROPIC_ID: &str = "anthropic";
@@ -291,11 +286,9 @@ pub enum ProviderError {
     Parse(String),
 }
 
-/// How a provider's one-shot requests are shaped and its replies read.
-/// Streaming has its own per-provider hooks
-/// ([`LlmProvider::serialize_request`], [`LlmProvider::parse_stream_chunk`]);
-/// this is the other half, used by the classifier and the plan request.
-/// Those are single JSON replies on the first two formats and a stream on
+/// The wire format a provider speaks: how its requests are shaped and its
+/// replies read, streamed or one-shot (the classifier and the plan request).
+/// One-shot replies are single JSON replies on the first two formats and a stream on
 /// [`WireFormat::Responses`], which takes nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireFormat {
@@ -515,24 +508,21 @@ pub trait LlmProvider: Send + Sync + Debug {
         "/v1/models"
     }
 
-    /// Serialise a canonical [`MessagesRequest`] into the provider's
-    /// wire JSON. The default implementation pass-through-serialises the
-    /// request via `serde_json::to_value`, which is correct for any
-    /// Anthropic-Messages-compatible endpoint (Anthropic, OpenRouter).
-    /// OpenAI overrides this to emit chat-completions JSON.
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        crate::wire::AnthropicWire::serialize(req)
-    }
-
-    /// Parse one SSE `data:` payload into zero or more canonical
-    /// [`StreamEvent`]s. The default implementation deserialises the
-    /// chunk as Anthropic-shape JSON; OpenAI overrides to translate
-    /// chat-completions deltas into the same canonical events.
+    /// What a Responses request is built with beyond the conversation: how
+    /// the tools are laid out, whether reasoning items are kept, and the
+    /// effort to ask for. Read only by [`WireFormat::Responses`]'s codec,
+    /// once per request, so a provider whose layout changes while it runs
+    /// (the ChatGPT plan's ladder) answers with where it stands now.
     ///
-    /// Returns `Ok(vec![])` for chunks the provider does not surface
-    /// (e.g. OpenAI's `[DONE]` sentinel).
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        crate::wire::AnthropicWire::parse(raw)
+    /// The streamed step's request body and stream parser are not here: they
+    /// belong to the wire format, and a codec ([`crate::wire`]) owns both,
+    /// with the state of the response in flight.
+    fn responses_options(&self, _req: &MessagesRequest<'_>) -> RequestOptions {
+        RequestOptions {
+            grouping: ToolGrouping::Flat,
+            reasoning: false,
+            effort: None,
+        }
     }
 
     /// Human-readable label for the Settings UI.
@@ -611,138 +601,12 @@ impl LlmProvider for OpenRouterProvider {
 // OpenAI
 // ---------------------------------------------------------------------
 
-/// Native OpenAI Chat Completions provider. Translates the canonical
-/// Anthropic-shaped [`MessagesRequest`] into chat-completions JSON, and
-/// translates streamed `choices[0].delta` chunks back into canonical
-/// [`StreamEvent`]s.
-///
-/// # Tool-call id synthesis
-///
-/// OpenAI's streamed `tool_calls` deltas use a dense `index` per tool
-/// call, but the `id` field is only present on the *first* delta for
-/// each index. We track per-stream state in a [`Mutex`] keyed by
-/// `(message_id, index)` so subsequent deltas land on the same canonical
-/// `tool_use` block. When we never see an explicit id (older snapshots,
-/// some Azure OpenAI deployments) we synthesise one as
-/// `"call_<message_id>_<index>"` so the agent loop's tool dispatch path
-/// — which keys off the id — still functions.
-///
-/// # Stop reason mapping
-///
-/// | OpenAI `finish_reason` | Canonical `stop_reason`        |
-/// |------------------------|--------------------------------|
-/// | `stop`                 | `end_turn`                     |
-/// | `tool_calls`           | `tool_use`                     |
-/// | `length`               | `max_tokens`                   |
-/// | `function_call`        | `tool_use` (legacy alias)      |
-/// | `content_filter`       | `end_turn` (closest analogue)  |
-/// | anything else / null   | passes through verbatim        |
-#[derive(Debug, Default)]
-pub struct OpenAIProvider {
-    /// Per-call streaming state. Keyed by message id; cleared on
-    /// [`StreamEvent::MessageStart`]. The `Vec<Option<usize>>` maps the
-    /// `tool_calls[idx].index` -> the canonical content-block index we
-    /// allocated for it, so subsequent argument deltas land on the same
-    /// block.
-    state: Mutex<OpenAIStreamState>,
-}
-
-#[derive(Debug, Default)]
-struct OpenAIStreamState {
-    /// Synthetic message id, set on the first chunk of each response.
-    message_id: Option<String>,
-    /// Number of canonical content blocks we've emitted so far. The
-    /// next text or tool block is allocated at this index.
-    next_block_index: u32,
-    /// For each OpenAI `tool_calls[i].index`, the canonical block
-    /// index we allocated for it (so subsequent deltas with the same
-    /// `index` route to the same `tool_use` block).
-    tool_block_for_index: Vec<Option<u32>>,
-    /// Whether we've already started a text block at index 0. OpenAI
-    /// streams text via `choices[0].delta.content`; we lazy-allocate
-    /// the text block on the first non-empty content delta.
-    text_block_index: Option<u32>,
-    /// Whether we've already emitted `MessageStart`.
-    started: bool,
-}
-
-impl Clone for OpenAIProvider {
-    fn clone(&self) -> Self {
-        Self {
-            state: Mutex::new(OpenAIStreamState::default()),
-        }
-    }
-}
-
-impl OpenAIProvider {
-    /// The chat-completions body for `req`, for the provider `provider_id`
-    /// that is serving it: OpenAI itself, or Groq, Gemini or Ollama, which
-    /// delegate here and say who they are.
-    ///
-    /// The caller's `max_tokens` is lowered to the output limit of the model
-    /// if [`crate::models::max_output_tokens`] knows one for that provider.
-    /// OpenAI is reported to reject a request above a model's limit rather
-    /// than lower it (see [`crate::prompt::DEFAULT_MAX_TOKENS`]), and the agent
-    /// asks every provider for the same number. This
-    /// is the one serializer behind every streamed step and the Settings
-    /// probe, so no caller has to remember to clamp.
-    fn serialize_chat_completions(&self, provider_id: &str, req: &MessagesRequest<'_>) -> Value {
-        // Reset per-stream state for the new turn iteration. The agent
-        // loop constructs one request per round-trip, so resetting here
-        // matches the lifetime of the SSE stream that follows.
-        if let Ok(mut s) = self.state.lock() {
-            *s = OpenAIStreamState::default();
-        }
-
-        let messages = translate_messages(req);
-        let tools = translate_tools(req);
-
-        let mut body = json!({
-            "model": req.model,
-            "messages": messages,
-            "stream": req.stream,
-        });
-
-        // OpenAI's newer reasoning-class models reject `max_tokens` and
-        // require `max_completion_tokens`. We send the latter only —
-        // current `gpt-*` models accept it and it's forward-compatible
-        // with `o1`/`o3`. Ollama is the exception (see
-        // [`output_limit_field`]).
-        if let Some(obj) = body.as_object_mut() {
-            obj.insert(
-                output_limit_field(provider_id).to_string(),
-                Value::from(crate::models::clamp_max_tokens(
-                    provider_id,
-                    req.model,
-                    req.max_tokens,
-                )),
-            );
-            // Only OpenAI's own endpoint: Groq, Gemini and Ollama serialize
-            // through here too and would not know the field.
-            if provider_id == OPENAI_ID {
-                if let Some(effort) = openai_reasoning_effort(req.model) {
-                    obj.insert("reasoning_effort".to_string(), Value::from(effort));
-                }
-            }
-            if let Some(t) = tools {
-                obj.insert("tools".to_string(), t);
-                // `tool_choice: "auto"` is OpenAI's shape, and so is
-                // `"none"`, which the loop asks for on the one request
-                // after the tool budget is spent. We only set it when
-                // tools are actually present (OpenAI rejects
-                // `tool_choice` without a `tools` array).
-                let choice = if req.tool_choice == Some(ToolChoice::NONE) {
-                    "none"
-                } else {
-                    "auto"
-                };
-                obj.insert("tool_choice".to_string(), Value::from(choice));
-            }
-        }
-
-        body
-    }
-}
+/// Native OpenAI Chat Completions provider. The canonical Anthropic-shaped
+/// conversation is translated to and from chat-completions JSON by the
+/// format's codec ([`crate::chat_completions`], [`crate::wire`]); this holds
+/// only what is OpenAI's own: its endpoint, auth and model defaults.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OpenAIProvider;
 
 impl LlmProvider for OpenAIProvider {
     fn wire_format(&self) -> WireFormat {
@@ -770,365 +634,6 @@ impl LlmProvider for OpenAIProvider {
     fn endpoint_path(&self) -> &str {
         "/v1/chat/completions"
     }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        self.serialize_chat_completions(OPENAI_ID, req)
-    }
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        // OpenAI's stream terminates with the literal `[DONE]` sentinel
-        // outside any JSON envelope. Treat it as MessageStop.
-        if raw.trim() == "[DONE]" {
-            return Ok(vec![StreamEvent::MessageStop]);
-        }
-
-        let v: Value =
-            serde_json::from_str(raw).map_err(|e| ProviderError::Parse(e.to_string()))?;
-
-        // Surface OpenAI errors as canonical `Error` events. OpenAI
-        // emits these inside the SSE body (rather than a non-2xx
-        // status) for mid-stream failures.
-        if let Some(err) = v.get("error") {
-            let message = err
-                .get("message")
-                .and_then(|m| m.as_str())
-                .unwrap_or("openai stream error")
-                .to_string();
-            let kind = err
-                .get("type")
-                .and_then(|t| t.as_str())
-                .unwrap_or("error")
-                .to_string();
-            return Ok(vec![StreamEvent::Error {
-                error: ApiError {
-                    kind,
-                    message,
-                    param: None,
-                },
-            }]);
-        }
-
-        let mut out = Vec::new();
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| ProviderError::Parse("openai state mutex poisoned".into()))?;
-
-        // Emit a synthetic `MessageStart` on the first chunk we see for
-        // this stream. The id is the chunk's `id` if present, else a
-        // stable placeholder.
-        if !state.started {
-            let id = v
-                .get("id")
-                .and_then(|s| s.as_str())
-                .unwrap_or("openai-msg")
-                .to_string();
-            let model = v
-                .get("model")
-                .and_then(|s| s.as_str())
-                .unwrap_or("openai")
-                .to_string();
-            state.message_id = Some(id.clone());
-            state.started = true;
-            out.push(StreamEvent::MessageStart {
-                message: MessageMeta { id, model },
-            });
-        }
-
-        let choice = match v
-            .get("choices")
-            .and_then(|c| c.as_array())
-            .and_then(|a| a.first())
-        {
-            Some(c) => c,
-            // No choices array — keepalive or empty; nothing to emit.
-            None => return Ok(out),
-        };
-
-        if let Some(delta) = choice.get("delta") {
-            // Text delta: `delta.content` is a string.
-            if let Some(text) = delta.get("content").and_then(|c| c.as_str()) {
-                if !text.is_empty() {
-                    let idx = match state.text_block_index {
-                        Some(i) => i,
-                        None => {
-                            let i = state.next_block_index;
-                            state.next_block_index += 1;
-                            state.text_block_index = Some(i);
-                            out.push(StreamEvent::ContentBlockStart {
-                                index: i,
-                                content_block: ContentBlockStart::Text {
-                                    text: String::new(),
-                                },
-                            });
-                            i
-                        }
-                    };
-                    out.push(StreamEvent::ContentBlockDelta {
-                        index: idx,
-                        delta: ContentBlockDelta::TextDelta {
-                            text: text.to_string(),
-                        },
-                    });
-                }
-            }
-
-            // Tool call deltas: `delta.tool_calls` is an array of
-            // partial calls keyed by `index`.
-            if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
-                for call in calls {
-                    let oai_idx = call.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
-
-                    // Allocate a canonical block index for this OpenAI
-                    // tool-call index, the first time we see it.
-                    while state.tool_block_for_index.len() <= oai_idx {
-                        state.tool_block_for_index.push(None);
-                    }
-                    let block_idx = match state.tool_block_for_index[oai_idx] {
-                        Some(i) => i,
-                        None => {
-                            let i = state.next_block_index;
-                            state.next_block_index += 1;
-                            state.tool_block_for_index[oai_idx] = Some(i);
-
-                            let id = call
-                                .get("id")
-                                .and_then(|s| s.as_str())
-                                .map(str::to_string)
-                                .unwrap_or_else(|| {
-                                    // Synthesise a stable id when OpenAI
-                                    // doesn't supply one.
-                                    let m = state.message_id.as_deref().unwrap_or("msg");
-                                    format!("call_{m}_{oai_idx}")
-                                });
-                            let name = call
-                                .get("function")
-                                .and_then(|f| f.get("name"))
-                                .and_then(|s| s.as_str())
-                                .unwrap_or("")
-                                .to_string();
-
-                            out.push(StreamEvent::ContentBlockStart {
-                                index: i,
-                                content_block: ContentBlockStart::ToolUse {
-                                    id,
-                                    name,
-                                    input: json!({}),
-                                },
-                            });
-                            i
-                        }
-                    };
-
-                    // Argument fragments stream incrementally on
-                    // `function.arguments` as opaque JSON-stringified
-                    // text, identical in spirit to Anthropic's
-                    // `input_json_delta`.
-                    if let Some(args_chunk) = call
-                        .get("function")
-                        .and_then(|f| f.get("arguments"))
-                        .and_then(|s| s.as_str())
-                    {
-                        if !args_chunk.is_empty() {
-                            out.push(StreamEvent::ContentBlockDelta {
-                                index: block_idx,
-                                delta: ContentBlockDelta::InputJsonDelta {
-                                    partial_json: args_chunk.to_string(),
-                                },
-                            });
-                        }
-                    }
-                }
-            }
-        }
-
-        // Final chunk: `finish_reason` is non-null. Emit
-        // `ContentBlockStop` for every block we opened, then
-        // `MessageDelta { stop_reason }` and `MessageStop`.
-        if let Some(reason) = choice.get("finish_reason").and_then(|r| r.as_str()) {
-            let canonical = map_finish_reason(reason);
-
-            if let Some(i) = state.text_block_index.take() {
-                out.push(StreamEvent::ContentBlockStop { index: i });
-            }
-            for i in state.tool_block_for_index.drain(..).flatten() {
-                out.push(StreamEvent::ContentBlockStop { index: i });
-            }
-
-            out.push(StreamEvent::MessageDelta {
-                delta: crate::anthropic::MessageDeltaInner {
-                    stop_reason: Some(canonical.to_string()),
-                },
-            });
-            out.push(StreamEvent::MessageStop);
-        }
-
-        Ok(out)
-    }
-}
-
-/// Map an OpenAI `finish_reason` to the canonical Anthropic-shaped
-/// `stop_reason` string.
-fn map_finish_reason(r: &str) -> &str {
-    match r {
-        "stop" => "end_turn",
-        "tool_calls" | "function_call" => "tool_use",
-        "length" => "max_tokens",
-        "content_filter" => "end_turn",
-        other => other,
-    }
-}
-
-/// Translate a canonical conversation into OpenAI `messages` JSON.
-///
-/// Rules:
-/// * The system blocks are concatenated and emitted as one
-///   `{role: "system"}` message.
-/// * Anthropic's `user` messages with `tool_result` blocks become one
-///   `{role: "tool", tool_call_id, content}` per block — OpenAI
-///   represents tool outputs as top-level messages, not nested blocks.
-/// * Anthropic's `assistant` messages combine `text` and `tool_use`
-///   blocks into a single `{role: "assistant", content, tool_calls}`
-///   message.
-fn translate_messages(req: &MessagesRequest<'_>) -> Vec<Value> {
-    let mut out = Vec::with_capacity(req.messages.len() + 1);
-
-    // System: concatenate every Anthropic system block's text.
-    let system_text: String = req
-        .system
-        .iter()
-        .map(|b| b.text)
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    if !system_text.is_empty() {
-        out.push(json!({ "role": "system", "content": system_text }));
-    }
-
-    for msg in req.messages.iter() {
-        match msg.role {
-            Role::User => {
-                // Split into (text-and-image content) and tool_results.
-                let mut text_parts: Vec<&str> = Vec::new();
-                let mut tool_results: Vec<(&str, &str, Option<bool>)> = Vec::new();
-                for block in &msg.content {
-                    match block {
-                        ContentBlock::Text { text } => text_parts.push(text.as_str()),
-                        ContentBlock::ToolResult {
-                            tool_use_id,
-                            content,
-                            is_error,
-                        } => tool_results.push((tool_use_id.as_str(), content.as_str(), *is_error)),
-                        // tool_use blocks shouldn't appear on user
-                        // messages; if they do, ignore them — the model
-                        // should never see what looks like its own
-                        // tool_use originating from the user.
-                        ContentBlock::ToolUse { .. } => {}
-                        // Thinking is the assistant's, and OpenAI has
-                        // nowhere to put it.
-                        ContentBlock::Thinking { .. } | ContentBlock::RedactedThinking { .. } => {}
-                    }
-                }
-
-                // Tool results come *first* so the assistant turn that
-                // generated the tool_calls precedes them in conversation
-                // order. (We rely on the agent loop having pushed the
-                // tool_result user turn directly after the assistant
-                // tool_use turn, so the relative ordering is already
-                // correct here.)
-                for (id, body, is_error) in tool_results {
-                    let content = if matches!(is_error, Some(true)) {
-                        format!("error: {body}")
-                    } else {
-                        body.to_string()
-                    };
-                    out.push(json!({
-                        "role": "tool",
-                        "tool_call_id": id,
-                        "content": content,
-                    }));
-                }
-
-                if !text_parts.is_empty() {
-                    out.push(json!({
-                        "role": "user",
-                        "content": text_parts.join(""),
-                    }));
-                }
-            }
-            Role::Assistant => {
-                let mut text_parts: Vec<&str> = Vec::new();
-                let mut tool_calls: Vec<Value> = Vec::new();
-                for block in &msg.content {
-                    match block {
-                        ContentBlock::Text { text } => text_parts.push(text.as_str()),
-                        ContentBlock::ToolUse { id, name, input } => {
-                            tool_calls.push(json!({
-                                "id": id,
-                                "type": "function",
-                                "function": {
-                                    "name": name,
-                                    "arguments": serde_json::to_string(input)
-                                        .unwrap_or_else(|_| "{}".to_string()),
-                                }
-                            }));
-                        }
-                        ContentBlock::ToolResult { .. } => {
-                            // Out of place on an assistant turn; skip.
-                        }
-                        // Chat completions has no thinking block, and a
-                        // signature only Anthropic can verify is of no
-                        // use to it.
-                        ContentBlock::Thinking { .. } | ContentBlock::RedactedThinking { .. } => {}
-                    }
-                }
-
-                let mut entry = serde_json::Map::new();
-                entry.insert("role".to_string(), Value::from("assistant"));
-                if text_parts.is_empty() {
-                    // OpenAI requires `content` to be present on
-                    // assistant messages even when only tool_calls are
-                    // emitted. Use null so the JSON is well-formed.
-                    entry.insert("content".to_string(), Value::Null);
-                } else {
-                    entry.insert("content".to_string(), Value::from(text_parts.join("")));
-                }
-                if !tool_calls.is_empty() {
-                    entry.insert("tool_calls".to_string(), Value::from(tool_calls));
-                }
-                out.push(Value::Object(entry));
-            }
-        }
-    }
-
-    out
-}
-
-/// Translate the canonical tool schema array (Anthropic shape) into
-/// OpenAI chat-completions `tools`. Returns `None` when there are no
-/// tools (OpenAI rejects an empty array).
-fn translate_tools(req: &MessagesRequest<'_>) -> Option<Value> {
-    let arr = req.tools.as_ref()?.as_array()?;
-    if arr.is_empty() {
-        return None;
-    }
-    let translated: Vec<Value> = arr
-        .iter()
-        .map(|t| {
-            let name = t.get("name").cloned().unwrap_or(Value::Null);
-            let description = t.get("description").cloned().unwrap_or(Value::Null);
-            let parameters = t
-                .get("input_schema")
-                .cloned()
-                .unwrap_or_else(|| json!({"type":"object","properties":{}}));
-            json!({
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "description": description,
-                    "parameters": parameters,
-                }
-            })
-        })
-        .collect();
-    Some(Value::from(translated))
 }
 
 // ---------------------------------------------------------------------
@@ -1139,18 +644,8 @@ fn translate_tools(req: &MessagesRequest<'_>) -> Option<Value> {
 /// endpoint. Delegates stream parsing and request serialisation to the
 /// shared [`OpenAIProvider`] state machine — only the base URL, auth
 /// header, and model defaults differ.
-#[derive(Debug, Default)]
-pub struct GroqProvider {
-    inner: OpenAIProvider,
-}
-
-impl Clone for GroqProvider {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-        }
-    }
-}
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GroqProvider;
 
 impl LlmProvider for GroqProvider {
     fn wire_format(&self) -> WireFormat {
@@ -1177,12 +672,6 @@ impl LlmProvider for GroqProvider {
     fn endpoint_path(&self) -> &str {
         "/v1/chat/completions"
     }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        self.inner.serialize_chat_completions(GROQ_ID, req)
-    }
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.inner.parse_stream_chunk(raw)
-    }
     fn label(&self) -> &str {
         "Groq"
     }
@@ -1197,18 +686,8 @@ impl LlmProvider for GroqProvider {
 /// parsing and request serialisation to the shared [`OpenAIProvider`]
 /// state machine — only the base URL, auth header, and model defaults
 /// differ.
-#[derive(Debug, Default)]
-pub struct GeminiProvider {
-    inner: OpenAIProvider,
-}
-
-impl Clone for GeminiProvider {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-        }
-    }
-}
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GeminiProvider;
 
 impl LlmProvider for GeminiProvider {
     fn wire_format(&self) -> WireFormat {
@@ -1238,12 +717,6 @@ impl LlmProvider for GeminiProvider {
     fn list_models_path(&self) -> &str {
         "/models"
     }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        self.inner.serialize_chat_completions(GEMINI_ID, req)
-    }
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.inner.parse_stream_chunk(raw)
-    }
     fn label(&self) -> &str {
         "Google Gemini"
     }
@@ -1268,18 +741,8 @@ impl LlmProvider for GeminiProvider {
 /// that is guaranteed present. `llama3.2` is the common default, and if
 /// it is absent the daemon says so clearly — which is a better failure
 /// than an empty dropdown.
-#[derive(Debug, Default)]
-pub struct OllamaProvider {
-    inner: OpenAIProvider,
-}
-
-impl Clone for OllamaProvider {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-        }
-    }
-}
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OllamaProvider;
 
 impl LlmProvider for OllamaProvider {
     fn wire_format(&self) -> WireFormat {
@@ -1321,12 +784,6 @@ impl LlmProvider for OllamaProvider {
         // The base URL already carries `/v1`.
         "/models"
     }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        self.inner.serialize_chat_completions(OLLAMA_ID, req)
-    }
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
-        self.inner.parse_stream_chunk(raw)
-    }
     fn label(&self) -> &str {
         "Ollama (local)"
     }
@@ -1341,10 +798,10 @@ impl LlmProvider for OllamaProvider {
 pub fn provider_from_id(id: &str) -> Arc<dyn LlmProvider> {
     match id {
         OPENROUTER_ID => Arc::new(OpenRouterProvider),
-        OPENAI_ID => Arc::new(OpenAIProvider::default()),
-        GROQ_ID => Arc::new(GroqProvider::default()),
-        GEMINI_ID => Arc::new(GeminiProvider::default()),
-        OLLAMA_ID => Arc::new(OllamaProvider::default()),
+        OPENAI_ID => Arc::new(OpenAIProvider),
+        GROQ_ID => Arc::new(GroqProvider),
+        GEMINI_ID => Arc::new(GeminiProvider),
+        OLLAMA_ID => Arc::new(OllamaProvider),
         CHATGPT_ID => Arc::new(ChatGptProvider::default()),
         _ => Arc::new(AnthropicProvider),
     }
@@ -1364,7 +821,13 @@ pub const SUPPORTED_PROVIDER_IDS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anthropic::{Message, SystemBlock};
+    use crate::anthropic::{
+        ContentBlock, ContentBlockDelta, ContentBlockStart, Message, Role, StreamEvent,
+        SystemBlock, ToolChoice,
+    };
+    use crate::chat_completions::map_finish_reason;
+    use crate::wire::serialize_once as serialize;
+    use serde_json::json;
 
     #[test]
     fn anthropic_translate_model_is_identity() {
@@ -1396,7 +859,7 @@ mod tests {
 
     #[test]
     fn openai_translate_model_is_identity() {
-        let p = OpenAIProvider::default();
+        let p = OpenAIProvider;
         assert_eq!(p.translate_model("gpt-4o-mini"), "gpt-4o-mini");
         assert_eq!(p.translate_model("o3-mini"), "o3-mini");
         // No namespacing — OpenAI accepts its own ids verbatim.
@@ -1407,17 +870,14 @@ mod tests {
     fn endpoint_paths_are_correct_per_provider() {
         assert_eq!(AnthropicProvider.endpoint_path(), "/v1/messages");
         assert_eq!(OpenRouterProvider.endpoint_path(), "/v1/messages");
-        assert_eq!(
-            OpenAIProvider::default().endpoint_path(),
-            "/v1/chat/completions"
-        );
+        assert_eq!(OpenAIProvider.endpoint_path(), "/v1/chat/completions");
     }
 
     #[test]
     fn provider_ids_are_stable() {
         assert_eq!(AnthropicProvider.id(), "anthropic");
         assert_eq!(OpenRouterProvider.id(), "openrouter");
-        assert_eq!(OpenAIProvider::default().id(), "openai");
+        assert_eq!(OpenAIProvider.id(), "openai");
     }
 
     #[test]
@@ -1520,7 +980,7 @@ mod tests {
 
     #[test]
     fn groq_provider_attributes() {
-        let p = GroqProvider::default();
+        let p = GroqProvider;
         assert_eq!(p.id(), "groq");
         assert_eq!(p.endpoint_path(), "/v1/chat/completions");
         assert_eq!(p.list_models_path(), "/v1/models");
@@ -1533,7 +993,7 @@ mod tests {
 
     #[test]
     fn gemini_provider_attributes() {
-        let p = GeminiProvider::default();
+        let p = GeminiProvider;
         assert_eq!(p.id(), "gemini");
         assert_eq!(p.endpoint_path(), "/chat/completions");
         assert_eq!(p.list_models_path(), "/models");
@@ -1591,7 +1051,7 @@ mod tests {
             stream: true,
             output_config: None,
         };
-        let body = AnthropicProvider.serialize_request(&req);
+        let body = serialize(&AnthropicProvider, &req);
         assert_eq!(body["model"], "claude-sonnet-5-5");
         assert_eq!(body["max_tokens"], 16);
         assert_eq!(body["messages"][0]["role"], "user");
@@ -1648,8 +1108,8 @@ mod tests {
             output_config: None,
         };
 
-        let p = OpenAIProvider::default();
-        let body = p.serialize_request(&req);
+        let p = OpenAIProvider;
+        let body = serialize(&p, &req);
 
         assert_eq!(body["model"], "gpt-4o-mini");
         assert_eq!(body["stream"], true);
@@ -1729,18 +1189,19 @@ mod tests {
             output_config: None,
         };
 
-        let anthropic = AnthropicProvider.serialize_request(&req);
+        let anthropic = serialize(&AnthropicProvider, &req);
         assert_eq!(anthropic["tool_choice"], json!({ "type": "none" }));
         assert_eq!(anthropic["tools"][0]["name"], "gain");
 
-        let openai = OpenAIProvider::default().serialize_request(&req);
+        let openai = serialize(&OpenAIProvider, &req);
         assert_eq!(openai["tool_choice"], "none");
         assert_eq!(openai["tools"][0]["function"]["name"], "gain");
     }
 
     #[test]
     fn openai_parse_stream_chunk_emits_text_then_stop() {
-        let p = OpenAIProvider::default();
+        let p = OpenAIProvider;
+        let codec = crate::wire::stream_codec_for(&p);
         let chunks = vec![
             // First delta: text.
             r#"{"id":"chatcmpl-1","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"}}]}"#,
@@ -1753,7 +1214,7 @@ mod tests {
 
         let mut events = Vec::new();
         for c in chunks {
-            events.extend(p.parse_stream_chunk(c).unwrap());
+            events.extend(codec.parse_stream_chunk(&p, c).unwrap());
         }
 
         // First chunk -> MessageStart + ContentBlockStart + delta
@@ -1782,7 +1243,8 @@ mod tests {
 
     #[test]
     fn openai_parse_stream_chunk_emits_tool_use_blocks() {
-        let p = OpenAIProvider::default();
+        let p = OpenAIProvider;
+        let codec = crate::wire::stream_codec_for(&p);
         let chunks = vec![
             // First chunk: tool_calls with id + name.
             r#"{"id":"chatcmpl-2","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_xyz","type":"function","function":{"name":"load_audio","arguments":""}}]}}]}"#,
@@ -1796,7 +1258,7 @@ mod tests {
 
         let mut events = Vec::new();
         for c in chunks {
-            events.extend(p.parse_stream_chunk(c).unwrap());
+            events.extend(codec.parse_stream_chunk(&p, c).unwrap());
         }
 
         // Find the ToolUse block start.
@@ -1856,9 +1318,10 @@ mod tests {
         // Some Azure OpenAI deployments omit the `id` field. We must
         // still produce a stable id so the agent loop can correlate
         // tool_use -> tool_result.
-        let p = OpenAIProvider::default();
-        let events = p
+        let p = OpenAIProvider;
+        let events = crate::wire::stream_codec_for(&p)
             .parse_stream_chunk(
+                &p,
                 r#"{"id":"chatcmpl-z","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"foo","arguments":""}}]}}]}"#,
             )
             .unwrap();
@@ -1916,7 +1379,7 @@ mod tests {
         let msgs = one_user_message();
         for effort in Effort::ALL {
             let req = effort_request(&msgs, Some(OutputConfig::effort(effort)));
-            let body = AnthropicProvider.serialize_request(&req);
+            let body = serialize(&AnthropicProvider, &req);
             assert_eq!(
                 body["output_config"],
                 json!({ "effort": effort.as_str() }),
@@ -1929,7 +1392,7 @@ mod tests {
     #[test]
     fn anthropic_body_with_no_effort_has_no_output_config() {
         let msgs = one_user_message();
-        let body = AnthropicProvider.serialize_request(&effort_request(&msgs, None));
+        let body = serialize(&AnthropicProvider, &effort_request(&msgs, None));
         assert!(body.get("output_config").is_none());
         assert_eq!(
             body,
@@ -1968,7 +1431,7 @@ mod tests {
         let msgs = one_user_message();
         let req = effort_request(&msgs, Some(OutputConfig::effort(Effort::Max)));
         for id in [OPENAI_ID, GROQ_ID, GEMINI_ID, OLLAMA_ID] {
-            let text = provider_from_id(id).serialize_request(&req).to_string();
+            let text = serialize(&*provider_from_id(id), &req).to_string();
             assert!(!text.contains("output_config"), "{id}: {text}");
             assert!(!text.contains("effort"), "{id}: {text}");
         }
@@ -1994,10 +1457,12 @@ mod tests {
     // ------------------------------------------------------------------
 
     fn parse_all(p: &dyn LlmProvider, chunks: &[&str]) -> Vec<StreamEvent> {
+        let codec = crate::wire::stream_codec_for(p);
         chunks
             .iter()
             .flat_map(|c| {
-                p.parse_stream_chunk(c)
+                codec
+                    .parse_stream_chunk(p, c)
                     .unwrap_or_else(|e| panic!("chunk must parse: {c}: {e}"))
             })
             .collect()
@@ -2154,9 +1619,7 @@ mod tests {
             },
         ];
         let req = effort_request(&msgs, None);
-        let text = OpenAIProvider::default()
-            .serialize_request(&req)
-            .to_string();
+        let text = serialize(&OpenAIProvider, &req).to_string();
         assert!(text.contains("hello"));
         assert!(!text.contains("private"), "{text}");
         assert!(!text.contains("SIG"), "{text}");
@@ -2208,7 +1671,7 @@ mod tests {
             ("gpt-4-0613", 8_192),
         ] {
             let req = step_for(model, &msgs, crate::prompt::DEFAULT_MAX_TOKENS);
-            let body = OpenAIProvider::default().serialize_request(&req);
+            let body = serialize(&OpenAIProvider, &req);
             assert_eq!(body["max_completion_tokens"], limit, "{model}");
             assert!(body.get("max_tokens").is_none(), "{model}");
         }
@@ -2229,7 +1692,7 @@ mod tests {
             "a-model-nobody-has-heard-of",
         ] {
             let req = step_for(model, &msgs, crate::prompt::DEFAULT_MAX_TOKENS);
-            let body = OpenAIProvider::default().serialize_request(&req);
+            let body = serialize(&OpenAIProvider, &req);
             assert_eq!(body["max_completion_tokens"], 8192, "{model}");
         }
     }
@@ -2240,7 +1703,7 @@ mod tests {
     fn a_request_below_the_limit_is_left_as_it_is() {
         let msgs = one_user_message();
         for model in ["gpt-4-turbo", "gpt-3.5-turbo", "gpt-4o-mini"] {
-            let body = OpenAIProvider::default().serialize_request(&step_for(model, &msgs, 256));
+            let body = serialize(&OpenAIProvider, &step_for(model, &msgs, 256));
             assert_eq!(body["max_completion_tokens"], 256, "{model}");
         }
     }
@@ -2253,23 +1716,21 @@ mod tests {
         let cap = crate::prompt::DEFAULT_MAX_TOKENS;
 
         // Their own documented limits are applied.
-        let groq = GroqProvider::default().serialize_request(&step_for(
-            "meta-llama/llama-prompt-guard-2-22m",
-            &msgs,
-            cap,
-        ));
+        let groq = serialize(
+            &GroqProvider,
+            &step_for("meta-llama/llama-prompt-guard-2-22m", &msgs, cap),
+        );
         assert_eq!(groq["max_completion_tokens"], 512);
-        let gemini = GeminiProvider::default().serialize_request(&step_for(
-            "gemini-3.1-flash-lite-image",
-            &msgs,
-            cap,
-        ));
+        let gemini = serialize(
+            &GeminiProvider,
+            &step_for("gemini-3.1-flash-lite-image", &msgs, cap),
+        );
         assert_eq!(gemini["max_completion_tokens"], 4_096);
 
         // OpenAI's are not: the same ids on another provider are not
         // OpenAI's models.
         for id in [GROQ_ID, GEMINI_ID, OLLAMA_ID] {
-            let body = provider_from_id(id).serialize_request(&step_for("gpt-4-turbo", &msgs, cap));
+            let body = serialize(&*provider_from_id(id), &step_for("gpt-4-turbo", &msgs, cap));
             assert_eq!(output_cap(&body), 8192, "{id}");
         }
         // And the defaults of each stay at the cap.
@@ -2279,7 +1740,7 @@ mod tests {
             (GEMINI_ID, "gemini-3.5-flash-lite"),
             (OLLAMA_ID, "llama3.2"),
         ] {
-            let body = provider_from_id(id).serialize_request(&step_for(model, &msgs, cap));
+            let body = serialize(&*provider_from_id(id), &step_for(model, &msgs, cap));
             assert_eq!(output_cap(&body), 8192, "{id} {model}");
         }
     }
@@ -2303,13 +1764,16 @@ mod tests {
         let msgs = one_user_message();
         let cap = crate::prompt::DEFAULT_MAX_TOKENS;
 
-        let body = provider_from_id(OLLAMA_ID).serialize_request(&step_for("llama3.2", &msgs, cap));
+        let body = serialize(
+            &*provider_from_id(OLLAMA_ID),
+            &step_for("llama3.2", &msgs, cap),
+        );
         assert_eq!(body["max_tokens"], 8192, "{body}");
         assert!(body.get("max_completion_tokens").is_none(), "{body}");
 
         // The others keep the field they were sent.
         for id in [OPENAI_ID, GROQ_ID, GEMINI_ID] {
-            let body = provider_from_id(id).serialize_request(&step_for("a-model", &msgs, cap));
+            let body = serialize(&*provider_from_id(id), &step_for("a-model", &msgs, cap));
             assert_eq!(body["max_completion_tokens"], 8192, "{id}");
             assert!(body.get("max_tokens").is_none(), "{id}");
         }
@@ -2324,7 +1788,7 @@ mod tests {
             provider_from_id(ANTHROPIC_ID),
             provider_from_id(OPENROUTER_ID),
         ] {
-            let body = provider.serialize_request(&step_for("gpt-4-turbo", &msgs, 8192));
+            let body = serialize(&*provider, &step_for("gpt-4-turbo", &msgs, 8192));
             assert_eq!(body["max_tokens"], 8192, "{}", provider.id());
         }
     }
@@ -2391,17 +1855,17 @@ mod tests {
         let msgs = one_user_message();
         let cap = crate::prompt::DEFAULT_MAX_TOKENS;
 
-        let luna = OpenAIProvider::default().serialize_request(&step_for("gpt-6-luna", &msgs, cap));
+        let luna = serialize(&OpenAIProvider, &step_for("gpt-6-luna", &msgs, cap));
         assert_eq!(luna["reasoning_effort"], "none", "{luna}");
         assert!(luna.get("tools").is_some(), "the step carries its tools");
 
         for model in ["gpt-6-astra", "gpt-6.1-sol", "gpt-4o-mini", "o3", "gpt-5"] {
-            let body = OpenAIProvider::default().serialize_request(&step_for(model, &msgs, cap));
+            let body = serialize(&OpenAIProvider, &step_for(model, &msgs, cap));
             assert!(body.get("reasoning_effort").is_none(), "{model}: {body}");
         }
         for id in [GROQ_ID, GEMINI_ID, OLLAMA_ID] {
             for model in ["llama-3.3-70b-versatile", "gemini-3.8-flash", "gpt-6-luna"] {
-                let body = provider_from_id(id).serialize_request(&step_for(model, &msgs, cap));
+                let body = serialize(&*provider_from_id(id), &step_for(model, &msgs, cap));
                 assert!(
                     body.get("reasoning_effort").is_none(),
                     "{id} {model}: only OpenAI's own endpoint is sent it: {body}"
@@ -2409,7 +1873,7 @@ mod tests {
             }
         }
         // The Anthropic wire format has no such field.
-        let body = AnthropicProvider.serialize_request(&step_for("gpt-6-luna", &msgs, cap));
+        let body = serialize(&AnthropicProvider, &step_for("gpt-6-luna", &msgs, cap));
         assert!(body.get("reasoning_effort").is_none());
     }
 

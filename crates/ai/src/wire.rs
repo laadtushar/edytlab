@@ -12,53 +12,65 @@
 //!
 //! * the one-shot shape: the request body ([`WireCodec::one_shot_body`]) and
 //!   the reply's text and failure ([`WireCodec::read_reply`]);
-//! * the streamed step's shape: the request body
-//!   ([`WireCodec::serialize_request`]), one SSE payload read into canonical
-//!   events ([`WireCodec::parse_stream_chunk`]) and whether the stream has an
-//!   end marker of its own ([`WireCodec::needs_terminal_event`]).
+//! * the streamed step's shape ([`StreamCodec`]): the request body
+//!   ([`StreamCodec::serialize_request`]), one SSE payload read into
+//!   canonical events ([`StreamCodec::parse_stream_chunk`]) and whether the
+//!   stream has an end marker of its own
+//!   ([`StreamCodec::needs_terminal_event`]).
 //!
-//! The Anthropic codec owns its streamed half outright: every provider on
-//! that format passes the request through and reads the chunk as the
-//! canonical event. The chat-completions and Responses codecs still reach
-//! their streamed half through the provider's hooks
-//! ([`LlmProvider::serialize_request`], [`LlmProvider::parse_stream_chunk`]),
-//! because those carry per-provider state (the provider id in the body, the
-//! ChatGPT plan's tool layout and its stream parser).
+//! All three codecs own their streamed half outright, and with it the state
+//! of the response in flight, because that state is the format's: the
+//! chat-completions parser's block bookkeeping and the Responses parser's
+//! items. A codec is built per [`codec_for`] call, so one lives as long as
+//! the exchange that asked for it, and each request it serialises starts a
+//! fresh response in it. What is a provider's own stays on the provider and
+//! is asked for when the codec needs it: the provider's id
+//! ([`LlmProvider::id`], in the chat-completions body) and, for Responses,
+//! how this request is laid out ([`LlmProvider::responses_options`], where
+//! the ChatGPT plan's adaptation ladder answers).
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Mutex;
 
 use serde_json::Value;
 
 use crate::anthropic::{max_tokens_for, MessagesRequest, OutputConfig, StreamEvent};
+use crate::chat_completions::{self, ChatCompletionsStream};
 use crate::models::clamp_max_tokens;
 use crate::one_shot::{blocked_by, OneShotFailure};
-use crate::provider::{ProviderError, ProviderFailure};
-use crate::responses;
+use crate::provider::{LlmProvider, ProviderError, ProviderFailure};
+use crate::responses::{self, request_body_for, ResponsesStream};
 use crate::{Effort, LlmConfig, WireFormat};
 
 /// A boxed future, so the codec is object safe.
 pub(crate) type ReplyFuture<'a> =
     Pin<Box<dyn Future<Output = std::result::Result<Option<String>, OneShotFailure>> + Send + 'a>>;
 
-/// What one wire format puts on the wire and how it reads the answer back.
-pub(crate) trait WireCodec: Send + Sync {
+/// The streamed half of a wire format: the step's request body, and its
+/// reply read back one SSE payload at a time. A codec holds the state of the
+/// response in flight, so one is used for one exchange at a time.
+pub trait StreamCodec: Send + Sync {
     /// The streamed step's request body for `req`, as `cfg`'s provider sends
-    /// it.
-    fn serialize_request(&self, cfg: &LlmConfig, req: &MessagesRequest<'_>) -> Value;
+    /// it. Starts a new response in the codec: what it held of the last is
+    /// dropped.
+    fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value;
 
     /// One SSE `data:` payload of a streamed step, read into zero or more
     /// canonical events.
     fn parse_stream_chunk(
         &self,
-        cfg: &LlmConfig,
+        provider: &dyn LlmProvider,
         raw: &str,
     ) -> Result<Vec<StreamEvent>, ProviderError>;
 
     /// Whether a streamed step has an end marker of its own that it must
     /// reach (see [`WireFormat::needs_terminal_event`]).
     fn needs_terminal_event(&self) -> bool;
+}
 
+/// What one wire format puts on the wire and how it reads the answer back.
+pub(crate) trait WireCodec: StreamCodec {
     /// A one-shot request in this format (see [`crate::one_shot::one_shot_body`]
     /// for what each argument means).
     #[allow(clippy::too_many_arguments)]
@@ -82,13 +94,32 @@ pub(crate) trait WireCodec: Send + Sync {
     fn reply_text(&self, body: &Value) -> Option<String>;
 }
 
-/// The codec for the wire format `cfg`'s provider speaks.
-pub(crate) fn codec_for(cfg: &LlmConfig) -> &'static dyn WireCodec {
-    match cfg.provider.wire_format() {
-        WireFormat::AnthropicMessages => &AnthropicWire,
-        WireFormat::ChatCompletions => &ChatCompletionsWire,
-        WireFormat::Responses => &ResponsesWire,
+/// The codec for the wire format `cfg`'s provider speaks, with no response
+/// in flight.
+pub(crate) fn codec_for(cfg: &LlmConfig) -> Box<dyn WireCodec> {
+    codec_for_provider(&*cfg.provider)
+}
+
+fn codec_for_provider(provider: &dyn LlmProvider) -> Box<dyn WireCodec> {
+    match provider.wire_format() {
+        WireFormat::AnthropicMessages => Box::new(AnthropicWire),
+        WireFormat::ChatCompletions => Box::new(ChatCompletionsWire::default()),
+        WireFormat::Responses => Box::new(ResponsesWire::default()),
     }
+}
+
+/// The streamed request body for `req`, from a codec of its own: what a unit
+/// test that reads one body goes through.
+#[cfg(test)]
+pub(crate) fn serialize_once(provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
+    codec_for_provider(provider).serialize_request(provider, req)
+}
+
+/// The streamed half of the codec for `provider`'s wire format: what a test
+/// that reads a request body or a stream directly goes through, as the HTTP
+/// exchange does. The codec is new, with no response in flight.
+pub fn stream_codec_for(provider: &dyn LlmProvider) -> Box<dyn StreamCodec> {
+    codec_for_provider(provider)
 }
 
 /// A reply that is one JSON body: `resp.json()`, then `text_of`.
@@ -110,38 +141,30 @@ async fn read_json_reply(
 /// Anthropic's Messages API, also OpenRouter's passthrough.
 pub(crate) struct AnthropicWire;
 
-impl AnthropicWire {
+impl StreamCodec for AnthropicWire {
     /// The request as the canonical [`MessagesRequest`] serialises: the
     /// format's own shape.
-    pub(crate) fn serialize(req: &MessagesRequest<'_>) -> Value {
+    fn serialize_request(&self, _provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
         serde_json::to_value(req).expect("MessagesRequest serialisation must not fail")
     }
 
     /// A chunk is the canonical event, deserialised as it stands.
-    pub(crate) fn parse(raw: &str) -> Result<Vec<StreamEvent>, ProviderError> {
+    fn parse_stream_chunk(
+        &self,
+        _provider: &dyn LlmProvider,
+        raw: &str,
+    ) -> Result<Vec<StreamEvent>, ProviderError> {
         let ev: StreamEvent =
             serde_json::from_str(raw).map_err(|e| ProviderError::Parse(e.to_string()))?;
         Ok(vec![ev])
-    }
-}
-
-impl WireCodec for AnthropicWire {
-    fn serialize_request(&self, _cfg: &LlmConfig, req: &MessagesRequest<'_>) -> Value {
-        Self::serialize(req)
-    }
-
-    fn parse_stream_chunk(
-        &self,
-        _cfg: &LlmConfig,
-        raw: &str,
-    ) -> Result<Vec<StreamEvent>, ProviderError> {
-        Self::parse(raw)
     }
 
     fn needs_terminal_event(&self) -> bool {
         WireFormat::AnthropicMessages.needs_terminal_event()
     }
+}
 
+impl WireCodec for AnthropicWire {
     fn one_shot_body(
         &self,
         _cfg: &LlmConfig,
@@ -197,25 +220,39 @@ impl WireCodec for AnthropicWire {
 // ---------------------------------------------------------------------------
 
 /// OpenAI's chat-completions API, which Groq, Gemini and Ollama also speak.
-pub(crate) struct ChatCompletionsWire;
+#[derive(Default)]
+pub(crate) struct ChatCompletionsWire {
+    /// The response in flight (see [`ChatCompletionsStream`]).
+    state: Mutex<ChatCompletionsStream>,
+}
 
-impl WireCodec for ChatCompletionsWire {
-    fn serialize_request(&self, cfg: &LlmConfig, req: &MessagesRequest<'_>) -> Value {
-        cfg.provider.serialize_request(req)
+impl StreamCodec for ChatCompletionsWire {
+    /// The body [`chat_completions::serialize_request`] writes, under the id
+    /// of the provider serving it (OpenAI, or Groq, Gemini or Ollama).
+    fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
+        // Reset per-stream state for the new turn iteration. The agent
+        // loop constructs one request per round-trip, so resetting here
+        // matches the lifetime of the SSE stream that follows.
+        if let Ok(mut s) = self.state.lock() {
+            *s = ChatCompletionsStream::default();
+        }
+        chat_completions::serialize_request(provider.id(), req)
     }
 
     fn parse_stream_chunk(
         &self,
-        cfg: &LlmConfig,
+        _provider: &dyn LlmProvider,
         raw: &str,
     ) -> Result<Vec<StreamEvent>, ProviderError> {
-        cfg.provider.parse_stream_chunk(raw)
+        chat_completions::parse_stream_chunk(&self.state, raw)
     }
 
     fn needs_terminal_event(&self) -> bool {
         WireFormat::ChatCompletions.needs_terminal_event()
     }
+}
 
+impl WireCodec for ChatCompletionsWire {
     fn one_shot_body(
         &self,
         cfg: &LlmConfig,
@@ -278,25 +315,61 @@ impl WireCodec for ChatCompletionsWire {
 // ---------------------------------------------------------------------------
 
 /// OpenAI's Responses API ([`crate::responses`]).
-pub(crate) struct ResponsesWire;
+pub(crate) struct ResponsesWire {
+    /// The response in flight, read as the options of its request say
+    /// (whether reasoning items are kept).
+    stream: Mutex<ResponsesStream>,
+}
 
-impl WireCodec for ResponsesWire {
-    fn serialize_request(&self, cfg: &LlmConfig, req: &MessagesRequest<'_>) -> Value {
-        cfg.provider.serialize_request(req)
+impl Default for ResponsesWire {
+    fn default() -> Self {
+        Self {
+            stream: Mutex::new(ResponsesStream::new()),
+        }
+    }
+}
+
+impl ResponsesWire {
+    /// The usage the response in flight reported at `response.completed`, if
+    /// it has and did (see [`ResponsesStream::usage`]). The canonical stream
+    /// carries none, so this is where it is read from.
+    #[cfg(test)]
+    pub(crate) fn usage(&self) -> Option<responses::Usage> {
+        self.stream.lock().ok().and_then(|stream| stream.usage())
+    }
+}
+
+impl StreamCodec for ResponsesWire {
+    /// The body for `req` as the provider's options say
+    /// ([`LlmProvider::responses_options`]), and a fresh parser, keeping
+    /// reasoning items or not as those options say, for the stream it will
+    /// get.
+    fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
+        let options = provider.responses_options(req);
+        if let Ok(mut stream) = self.stream.lock() {
+            *stream = ResponsesStream::with_reasoning(options.reasoning);
+        }
+        request_body_for(req, &options)
     }
 
+    /// One SSE payload of the stream (see [`ResponsesStream::feed`]).
     fn parse_stream_chunk(
         &self,
-        cfg: &LlmConfig,
+        _provider: &dyn LlmProvider,
         raw: &str,
     ) -> Result<Vec<StreamEvent>, ProviderError> {
-        cfg.provider.parse_stream_chunk(raw)
+        self.stream
+            .lock()
+            .map_err(|_| ProviderError::Parse("responses stream state poisoned".into()))?
+            .feed(raw)
     }
 
     fn needs_terminal_event(&self) -> bool {
         WireFormat::Responses.needs_terminal_event()
     }
+}
 
+impl WireCodec for ResponsesWire {
     fn one_shot_body(
         &self,
         cfg: &LlmConfig,

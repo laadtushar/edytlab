@@ -850,7 +850,7 @@ async fn a_session_is_refused_by_any_provider_but_its_own() {
         .await;
     for provider in [
         Arc::new(ai::AnthropicProvider) as Arc<dyn ai::LlmProvider>,
-        Arc::new(ai::OpenAIProvider::default()),
+        Arc::new(ai::OpenAIProvider),
     ] {
         let id = provider.id();
         let cfg =

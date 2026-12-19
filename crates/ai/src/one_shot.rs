@@ -197,7 +197,8 @@ pub(crate) async fn read_one_shot_text(
     cfg: &LlmConfig,
     resp: reqwest::Response,
 ) -> std::result::Result<Option<String>, OneShotFailure> {
-    crate::wire::codec_for(cfg).read_reply(cfg, resp).await
+    let codec = crate::wire::codec_for(cfg);
+    codec.read_reply(cfg, resp).await
 }
 
 /// Extract the assistant's text reply from a non-streaming response

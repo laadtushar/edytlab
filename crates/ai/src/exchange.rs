@@ -231,7 +231,7 @@ pub struct HttpExchange<'a> {
     cfg: &'a LlmConfig,
     http: &'a reqwest::Client,
     /// The wire format's codec, chosen once from the config.
-    codec: &'static dyn WireCodec,
+    codec: Box<dyn WireCodec>,
 }
 
 impl<'a> HttpExchange<'a> {
@@ -288,7 +288,7 @@ impl<'a> HttpExchange<'a> {
             // canonical events.
             let parsed_events = self
                 .codec
-                .parse_stream_chunk(cfg, &event.data)
+                .parse_stream_chunk(&*cfg.provider, &event.data)
                 .map_err(|e| Error::Protocol(e.to_string()))?;
             for parsed in parsed_events {
                 match parsed {
@@ -430,7 +430,7 @@ impl ModelExchange for HttpExchange<'_> {
         // Provider-specific wire serialisation. Anthropic + OpenRouter
         // pass `MessagesRequest` through verbatim; OpenAI translates to
         // chat-completions JSON.
-        self.codec.serialize_request(self.cfg, request)
+        self.codec.serialize_request(&*self.cfg.provider, request)
     }
 
     fn step<'a>(&'a self, body: &'a Value, events: EventSink) -> ExchangeFuture<'a> {

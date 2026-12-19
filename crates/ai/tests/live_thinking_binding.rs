@@ -36,7 +36,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use ai::anthropic::{ContentBlock, MessagesRequest};
+use ai::anthropic::ContentBlock;
 use ai::{Agent, AnthropicProvider, Effort, Error, LlmConfig, LlmProvider, SessionContext};
 use serde_json::{json, Value};
 use tools::schema::{anthropic_tool, object_schema};
@@ -49,6 +49,12 @@ const STRICT_BETA: &str = "thinking-binding-controls-2026-08-01";
 #[derive(Debug)]
 struct StrictBinding {
     inner: AnthropicProvider,
+    // NOTE: nothing records into this since the wire codecs took over the
+    // request body (ADR 0007, #1095, #718): the provider no longer has a
+    // `serialize_request` to add the strict `thinking` block to and record
+    // from, so this live check needs a seam for that before it can be run
+    // again. It compiles; it does not do what its header says.
+    #[allow(dead_code)]
     streamed: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -75,15 +81,6 @@ impl LlmProvider for StrictBinding {
         self.inner
             .apply_auth(req, api_key)
             .header("anthropic-beta", STRICT_BETA)
-    }
-    fn serialize_request(&self, req: &MessagesRequest<'_>) -> Value {
-        let mut body = self.inner.serialize_request(req);
-        body["thinking"] = json!({
-            "type": "adaptive",
-            "block_binding": { "prefix_mismatch_behavior": "error" }
-        });
-        self.streamed.lock().unwrap().push(body.clone());
-        body
     }
 }
 

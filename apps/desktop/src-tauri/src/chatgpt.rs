@@ -1661,6 +1661,14 @@ mod tests {
         }
     }
 
+    /// The streamed request body `provider` puts on the wire for `req`.
+    fn serialize(
+        provider: &dyn ai::LlmProvider,
+        req: &ai::anthropic::MessagesRequest<'_>,
+    ) -> serde_json::Value {
+        ai::stream_codec_for(provider).serialize_request(provider, req)
+    }
+
     fn request<'a>(
         messages: &'a [ai::anthropic::Message],
         effort: Option<ai::Effort>,
@@ -1694,10 +1702,7 @@ mod tests {
         }];
         ai::LlmProvider::note_catalogue(agent.as_ref(), &agents_levels);
         let messages: Vec<ai::anthropic::Message> = Vec::new();
-        let before = ai::LlmProvider::serialize_request(
-            agent.as_ref(),
-            &request(&messages, Some(ai::Effort::High)),
-        );
+        let before = serialize(agent.as_ref(), &request(&messages, Some(ai::Effort::High)));
 
         // The model list runs during the turn. On its own provider it steps
         // the ladder, reads another catalogue and builds a request.
@@ -1709,7 +1714,7 @@ mod tests {
             };
             assert!(cfg.provider.adapt_after_refusal(&failure).is_some());
             let messages: Vec<ai::anthropic::Message> = Vec::new();
-            cfg.provider.serialize_request(&request(&messages, None));
+            serialize(&*cfg.provider, &request(&messages, None));
             cfg.provider.note_catalogue(&catalogue(&["max"]).models);
             Ok(catalogue(&["max"]))
         }))
@@ -1720,10 +1725,7 @@ mod tests {
         assert_eq!(agent.tool_rung(), ToolRung::NamespaceFull);
         assert_eq!(agent.reasoning_levels("gpt-x"), ["low", "high"]);
         assert_eq!(
-            ai::LlmProvider::serialize_request(
-                agent.as_ref(),
-                &request(&messages, Some(ai::Effort::High))
-            ),
+            serialize(agent.as_ref(), &request(&messages, Some(ai::Effort::High))),
             before,
             "the next step of the turn is the same request"
         );

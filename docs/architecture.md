@@ -278,8 +278,8 @@ User text
 └─────────────┬─────────────────────┘
               │
     ┌─────────▼─────────┐
-    │  POST to provider  │◄─── LlmProvider::serialize_request()
-    │  endpoint (SSE)    │     LlmProvider::parse_stream_chunk()
+    │  POST to provider  │◄─── WireCodec::serialize_request()
+    │  endpoint (SSE)    │     WireCodec::parse_stream_chunk()
     └─────────┬──────────┘
               │  stream chunks
     ┌─────────▼──────────────────────┐
@@ -586,8 +586,7 @@ pub trait LlmProvider: Send + Sync + Debug {
     fn tool_set(&self) -> ToolSet { ToolSet::Full } // Slim for Ollama only
     fn supports_effort(&self) -> bool { false } // true for Anthropic and the ChatGPT plan
     fn list_models_path(&self) -> &str { "/v1/models" }
-    fn serialize_request(&self, req: &MessagesRequest) -> Value;
-    fn parse_stream_chunk(&self, raw: &str) -> Result<Vec<StreamEvent>, ProviderError>;
+    fn responses_options(&self, req: &MessagesRequest) -> RequestOptions; // Responses only: the ChatGPT plan's tool layout
     fn label(&self) -> &str { self.id() }
 }
 ```
@@ -599,14 +598,14 @@ pub trait LlmProvider: Send + Sync + Debug {
 | `anthropic` | `https://api.anthropic.com` | `x-api-key` header | `claude-sonnet-5-5` | Native Anthropic format. The classifier is `claude-haiku-5-5` |
 | `openrouter` | `https://openrouter.ai/api` | `Authorization: Bearer` | `anthropic/claude-sonnet-5.5` | Anthropic-compatible API. Its ids are its own and dotted (`anthropic/claude-haiku-5.5` is the classifier), so the defaults are consts of their own; an unqualified id is still prefixed with `"anthropic/"`, which is not guaranteed to resolve there |
 | `openai` | `https://api.openai.com` | `Authorization: Bearer` | `gpt-6-luna` | Full translation: Anthropic shape → chat-completions → back. `gpt-6-luna` takes tools on Chat Completions only with `reasoning_effort: "none"`, which is sent for it (`openai_reasoning_effort`) |
-| `groq` | `https://api.groq.com/openai` | `Authorization: Bearer` | `llama-3.3-70b-versatile` | Chat-completions; reuses `OpenAIProvider`'s translation |
+| `groq` | `https://api.groq.com/openai` | `Authorization: Bearer` | `llama-3.3-70b-versatile` | Chat-completions; the same codec as OpenAI |
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `Authorization: Bearer` | `gemini-3.8-flash` | Gemini's OpenAI-compatible endpoint; reuses the same translation. The classifier is `gemini-3.5-flash-lite` |
 | `ollama` | `http://localhost:11434/v1` | none (`requires_api_key() == false`) | `llama3.2` | Local daemon, OpenAI-compatible; reuses the same translation. The only provider sent the slim tool set by default (see [Request size](#request-size-and-small-context-models)) |
 | `chatgpt` | `https://api.openai.com` (fixed) | `Authorization: Bearer` from the ChatGPT session, not a key (`credential_kind() == ChatGptOAuth`) | `gpt-6.1-sol`, a fallback: the account's own list is `GET /v1/models` | Sign in with ChatGPT, ChatGPT plan usage (preview, Plus and Pro). Responses API, `POST /v1/responses`. The desktop has its commands (#474 PR 5, see "ChatGPT in the desktop" below); Settings offers it as the **ChatGPT plan** card (PR 6), and the site and privacy page describe it (PR 7, with the v0.9.0 release) |
 
 Every provider's base URL can be overridden per provider from Settings (`<provider>_base_url` in `provider-settings.json`), except `chatgpt`, which ignores it so its bearer token goes to one host.
 
-`wire_format()` names the shape of a provider's requests and replies. `AnthropicMessages` is the default, `ChatCompletions` is what OpenAI, Groq, Gemini and Ollama speak, and `Responses` (`crates/ai/src/responses.rs`, #474) is OpenAI's Responses API, the only route Sign in with ChatGPT's plan tokens are accepted on. The Responses format differs throughout: the system prompt is `instructions`, the conversation is `input` items (`function_call` and `function_call_output` joined by `call_id`), function tools sit in one `namespace` tool, `store` is `false` and `stream` is `true` always, and the fields the preview refuses (`UNSUPPORTED_FIELDS`) are never sent. A turn succeeds only at `response.completed`; `response.failed`, `response.incomplete`, `error` and a stream that ends first are errors. Its one-shot calls (the classifier, the plan) are streamed too. The `chatgpt` provider (`crates/ai/src/chatgpt/provider.rs`, #474) is the one provider that speaks it: it holds a `ResponsesCodec` and hands it `serialize_request` and `parse_stream_chunk`.
+`wire_format()` names the shape of a provider's requests and replies. `AnthropicMessages` is the default, `ChatCompletions` is what OpenAI, Groq, Gemini and Ollama speak, and `Responses` (`crates/ai/src/responses.rs`, #474) is OpenAI's Responses API, the only route Sign in with ChatGPT's plan tokens are accepted on. The Responses format differs throughout: the system prompt is `instructions`, the conversation is `input` items (`function_call` and `function_call_output` joined by `call_id`), function tools sit in one `namespace` tool, `store` is `false` and `stream` is `true` always, and the fields the preview refuses (`UNSUPPORTED_FIELDS`) are never sent. A turn succeeds only at `response.completed`; `response.failed`, `response.incomplete`, `error` and a stream that ends first are errors. Its one-shot calls (the classifier, the plan) are streamed too. The `chatgpt` provider (`crates/ai/src/chatgpt/provider.rs`, #474) is the one provider that speaks it: it answers `responses_options` with where its tool-layout ladder stands, and `ResponsesWire` (`wire.rs`) builds the body and reads the stream.
 
 The `chatgpt` provider differs from the others in what it authenticates with and in what it does about it. It has no key: `credential_kind()` is `ChatGptOAuth`, and `LlmConfig.credential` is a `Credential::ChatGpt(session)` whose bearer is fetched, and renewed when it is about to expire, for every request (`LlmConfig::send_with` in `credential.rs`), with one renewal and resend on a `401`. The bearer goes to `https://api.openai.com` only: the provider ignores a base-URL override (`honours_base_url_override()` is `false`), and a session is refused by any other provider's config. The agent's tools go down a ladder driven by the `param` of a 400 (`ToolRung`, `LlmProvider::adapt_after_refusal`): the whole list in one `edytlab` namespace, then `ToolSet::Slim` in the namespace, then an `additional_tools` input item (its shape is a guess: the docs name it and show none), then plain top-level functions. A step never sends the same body twice, the loop picks the tools again and drops the thinking so far, and the rung that worked stays on the provider (`tool_rung()`, `with_tool_rung()`); only a real account can say where it stops. `include: ["reasoning.encrypted_content"]` is sent, and the response's `reasoning` items are kept as `redacted_thinking` blocks and echoed back within the turn, then dropped by `Conversation::invalidate_thinking` at the start of the next and when the tool layout changes (`ReasoningReplay` switches it off, and a 400 about `include` does so by itself). The mode classifier is not called (`skips_classifier()`), because each call is spent from the person's Plus or Pro allowance. Every code on the plan route's errors page is its own `PlanUsageError` (`Error::PlanUsage`: `usage_limit`, `not_eligible`, `plan_disabled`, `session_ended`, `unavailable`, `unsupported_request`, `refused`), carried from `StreamEvent::Error` and the HTTP body through `LlmProvider::classify_failure`, and nothing falls back to another provider. Its model list is `GET /v1/models` with the bearer (`models::list_chatgpt_models`), and its TEST is `validate::probe_chatgpt`. Neither takes a key or an address, so nothing typed into Settings reaches the route.
 
@@ -1421,13 +1420,13 @@ Full end-to-end trace from user input to UI update:
     │   + matching skill bodies
     │   + profile body (if active)
     │
-    ▼ Serialize with LlmProvider::serialize_request()
+    ▼ Serialize with the wire codec (`StreamCodec::serialize_request`)
     │
     ▼ HTTP POST → provider endpoint (SSE)
     │
     ┌─────────────────────────────────────────────────┐
     │  FOR EACH SSE CHUNK:                            │
-    │    parse_stream_chunk() → StreamEvents          │
+    │    codec.parse_stream_chunk() → StreamEvents   │
     │    TextDelta → emit agent://text-delta          │
     │    ToolUseStart → emit agent://tool-call        │
     │                → dispatch to ToolDispatcher     │
@@ -1455,7 +1454,7 @@ Full end-to-end trace from user input to UI update:
 
 1. Add a struct implementing `LlmProvider` in `crates/ai/src/provider.rs`
 2. Add it to `SUPPORTED_PROVIDER_IDS` and the `provider_from_id()` factory
-3. Handle request serialization (`serialize_request`) and stream parsing (`parse_stream_chunk`) — an OpenAI-compatible API can delegate both to `OpenAIProvider`, as Groq, Gemini and Ollama do
+3. Say which wire format it speaks (`wire_format()`). Request serialization and stream parsing belong to that format's codec in `crates/ai/src/wire.rs` (ADR 0007), not to the provider: an OpenAI-compatible API is `ChatCompletions` and needs nothing more, as Groq, Gemini and Ollama do; a new format is a new `WireCodec`
 4. Give it an arm in `list_models_for_at()` in `crates/ai/src/models.rs`, or picking it shows "unsupported provider id" where the model list belongs
 5. Update the `ProviderId` TypeScript union in `tauri-bridge.ts` and the `PROVIDERS` list in `components/Settings.tsx`
 
