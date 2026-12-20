@@ -25,7 +25,8 @@
 //! trait object), `AppState` taken apart by a pattern
 //! (`let AppState { dispatcher, .. } = ..`). It reads every `.rs` file under
 //! `src/`, `src/commands/` (the commands, one file per concern) included, so
-//! a command moved into a new file is still found. Functions are matched by name, not
+//! a command moved into a new file is still found, and `crates/app-core/src/`,
+//! where the modules the commands call now live (ADR 0012). Functions are matched by name, not
 //! by type, so a lock-taking method and an unrelated method of the same
 //! name are the same to it; that errs towards a false alarm.
 //!
@@ -182,6 +183,14 @@ fn sources() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = Vec::new();
     walk(&dir, &dir, &mut out);
+    // The core the desktop crate re-exports from (ADR 0012): functions moved
+    // there are still found. Named `app-core/<path>`.
+    let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../crates/app-core/src");
+    let first_core = out.len();
+    walk(&core, &core, &mut out);
+    for (name, _) in &mut out[first_core..] {
+        *name = format!("app-core/{name}");
+    }
     out
 }
 

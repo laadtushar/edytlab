@@ -51,7 +51,7 @@ export const byArg = (arg: string, answers: Record<string, SimpleAnswer>): Answe
 });
 
 /**
- * `CommandError::NoSession`'s `Display`, from `commands/mod.rs`. Every
+ * `CommandError::NoSession`'s `Display`, from `crates/app-core/src/error.rs`. Every
  * command's `CmdResult<T>` is `Result<T, String>`, so the frontend
  * receives exactly this string.
  */

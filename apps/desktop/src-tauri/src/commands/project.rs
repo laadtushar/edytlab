@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
-use session::{SessionNode, Store};
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::open_project::open_project_with;
@@ -11,61 +9,13 @@ use crate::state::AppState;
 
 use super::*;
 
-/// Information about an opened project, returned by `open_project` to
-/// the frontend.
-///
-/// Keep this serializable shape stable: the corresponding TypeScript
-/// interface in `apps/desktop/src/lib/tauri-bridge.ts` is
-/// hand-mirrored. The integration test
-/// `tests/commands_mock.rs::open_project_via_ipc_returns_project_info`
-/// pins the JSON layout (`{path, head}`) so accidental drift trips CI.
-#[derive(Debug, Clone, Serialize)]
-pub struct ProjectInfo {
-    /// Absolute path of the project directory, as a string (PathBuf
-    /// would serialise to the same shape on Unix but Windows paths
-    /// containing non-UTF8 bytes are rejected — Phase 1 only supports
-    /// UTF-8 project paths).
-    pub path: String,
-    /// Hex-encoded session head, or `None` if the store is empty.
-    pub head: Option<String>,
-}
+pub use app_core::support::ProjectInfo;
 
 // ---------------------------------------------------------------------------
 // open_project
 // ---------------------------------------------------------------------------
 
-/// Remove derived audio no node names, as a project opens (#98).
-///
-/// Every open runs it with the project's live store's lock held (see
-/// [`open_project_with`]): no edit can be half-way through writing a file
-/// that its node does not name yet. The one exception is the default project
-/// at startup (`lib.rs`), swept before it is shared because no turn can
-/// exist yet. Only orphans:
-/// audio that older history still names stays, because a replay cannot
-/// yet be trusted to rebuild it. A failure costs disk, not work, so it is
-/// logged.
-pub(crate) fn sweep_orphaned_audio(store: &Store) {
-    log_orphan_sweep(tools::reclaim::sweep_orphans(store));
-}
-
-/// [`sweep_orphaned_audio`] for the nodes the open has listed from `store`
-/// (it lists them once, for this and for the repair of a copy).
-pub(crate) fn sweep_orphaned_audio_listed(store: &Store, nodes: &[SessionNode]) {
-    log_orphan_sweep(tools::reclaim::sweep_orphans_listed(store, nodes));
-}
-
-fn log_orphan_sweep(swept: std::io::Result<tools::reclaim::SweepReport>) {
-    match swept {
-        Ok(r) if r.removed_files > 0 || r.removed_stale_staging > 0 => tracing::info!(
-            removed = r.removed_files,
-            freed_bytes = r.freed_bytes,
-            stale_staging = r.removed_stale_staging,
-            "removed derived audio no node names, and writers' day-old staging files"
-        ),
-        Ok(_) => {}
-        Err(e) => tracing::warn!(error = %e, "orphaned-audio sweep failed"),
-    }
-}
+pub(crate) use app_core::support::sweep_orphaned_audio_listed;
 
 /// Let the webview read a project's audio over the asset protocol (#334).
 ///
@@ -347,6 +297,7 @@ mod tests {
     use super::test_support::empty_session_state;
     use super::*;
     use crate::open_project::release_replaced_project;
+    use session::Store;
     use std::sync::Arc;
     use tempfile::tempdir;
 

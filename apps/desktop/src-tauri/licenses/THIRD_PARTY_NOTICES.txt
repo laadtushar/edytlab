@@ -6007,7 +6007,7 @@ Used by:
   * backtrace 0.3.76 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/backtrace-rs
   * cfg-if 1.0.4 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/cfg-if
   * rustc-demangle 0.1.28 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/rustc-demangle
-  * socket2 0.6.5 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/socket2
+  * socket2 0.6.7 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/socket2
   * toml_datetime 0.6.3 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
 
 Copyright (c) 2014 Alex Crichton

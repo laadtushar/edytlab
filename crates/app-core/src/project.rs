@@ -180,7 +180,7 @@ pub fn copy_project(store: &Mutex<Store>, dest: &Path) -> io::Result<CopyReport>
 /// [`copy_project`], calling `before_each_file` with each file's path in
 /// the project (relative to it) before the file is copied. The call is
 /// where a test makes the project change during the copy.
-pub(crate) fn copy_project_with(
+pub fn copy_project_with(
     store: &Mutex<Store>,
     dest: &Path,
     mut before_each_file: impl FnMut(&Path),

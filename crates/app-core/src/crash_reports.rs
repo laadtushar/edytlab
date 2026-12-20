@@ -1445,7 +1445,7 @@ mod tests {
     /// no DSN is written in the repository.
     #[test]
     fn the_release_workflows_pass_the_dsn_to_the_build() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for workflow in ["release-dev.yml", "release-signed.yml"] {
             let yaml =
                 std::fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();

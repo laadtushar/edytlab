@@ -5,23 +5,15 @@
 //! Anthropic API key or to open a project. The agent is constructed
 //! lazily once both have been provided.
 
-/// What the agent is built from: the provider settings, their one save and
-/// the one producer of the agent (ADR 0005).
-pub mod agent_settings;
-pub mod bundled_skills;
-pub mod chatgpt;
 pub mod commands;
-pub mod compare;
-pub mod crash_reports;
-pub mod events;
-pub mod mcp_tool;
-pub mod open_project;
-pub mod project;
-pub mod punch;
-pub mod reclaimer;
-pub mod settings;
-pub mod state;
-pub mod window_mix;
+
+/// The modules that moved into `app-core` (ADR 0012), under the paths they
+/// have always had here: `crate::state::AppState`, `crate::agent_settings::..`
+/// and the rest resolve as before.
+pub use app_core::{
+    agent_settings, bundled_skills, chatgpt, compare, crash_reports, events, mcp_tool,
+    open_project, project, punch, reclaimer, settings, state, window_mix,
+};
 
 use crate::commands::{
     accept_b, add_marker, apply_template, approve_plan, batch_load, calibrate_recording_latency,
@@ -124,6 +116,13 @@ pub fn run() {
     if args.len() == 1 && args[0] == ML_RUNTIME_STATUS_ARG {
         std::process::exit(print_ml_runtime_status(context.package_info()));
     }
+
+    // The core starts its background tasks (the agent's rebuild behind a turn,
+    // the ChatGPT model-list refresh) on the runtime it is told to, and this
+    // is Tauri's: the same one `tauri::async_runtime::spawn` always used.
+    app_core::runtime::set_spawner(|task| {
+        tauri::async_runtime::spawn(task);
+    });
 
     let app_state = AppState::new();
     // Panics are reported once the person turns crash reports on (#958). The

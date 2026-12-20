@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::commands::{CmdResult, CommandError};
+use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -56,7 +56,7 @@ impl KeychainPersistenceDto {
     /// Where a save's writes landed, taken together: session-only if any of
     /// them was (with the reason of the first), durable otherwise, and
     /// durable for a save that wrote nothing (a clear).
-    pub(crate) fn landed(saves: impl IntoIterator<Item = ai::keychain::Persistence>) -> Self {
+    pub fn landed(saves: impl IntoIterator<Item = ai::keychain::Persistence>) -> Self {
         saves
             .into_iter()
             .find(|at| matches!(at, ai::keychain::Persistence::SessionOnly { .. }))
@@ -88,7 +88,7 @@ impl From<ai::keychain::Persistence> for KeychainPersistenceDto {
 /// write landed and what each read answers without an OS keychain.
 /// [`OsKeychain`] is the real one: `ai::keychain`'s own functions, whose
 /// `Persistence` is what a save reports.
-pub(crate) trait Keychain: Send + Sync {
+pub trait Keychain: Send + Sync {
     fn save_api_key(
         &self,
         provider: &str,
@@ -141,7 +141,7 @@ pub(crate) trait Keychain: Send + Sync {
 }
 
 /// The OS keychain and the settings file beside it (`ai::keychain`).
-pub(crate) struct OsKeychain;
+pub struct OsKeychain;
 
 impl Keychain for OsKeychain {
     fn save_api_key(
@@ -283,7 +283,7 @@ impl Default for AgentSettings {
 impl AgentSettings {
     /// Settings over `keychain`: the OS one in the app, an in-memory one in a
     /// test.
-    pub(crate) fn with_keychain(keychain: Arc<dyn Keychain>) -> Self {
+    pub fn with_keychain(keychain: Arc<dyn Keychain>) -> Self {
         Self {
             keychain,
             api_key: Arc::new(Mutex::new(None)),
@@ -297,7 +297,7 @@ impl AgentSettings {
         }
     }
 
-    pub(crate) fn keychain(&self) -> &dyn Keychain {
+    pub fn keychain(&self) -> &dyn Keychain {
         &*self.keychain
     }
 
@@ -417,14 +417,14 @@ impl AgentSettings {
 
     /// [`Self::refusal_note`] as a closure the ChatGPT sign-in can hold, so
     /// its keychain reads follow the same refusal.
-    pub(crate) fn refusal(&self) -> crate::chatgpt::Refusal {
+    pub fn refusal(&self) -> crate::chatgpt::Refusal {
         let settings = self.clone();
         Arc::new(move || settings.refusal_note())
     }
 
     /// The key a Model Context Protocol server's `<keychain:slot>` names, if
     /// one is stored.
-    pub(crate) fn mcp_secret(&self, slot: &str) -> Option<String> {
+    pub fn mcp_secret(&self, slot: &str) -> Option<String> {
         self.keychain.load_api_key(slot)
     }
 }
@@ -560,7 +560,7 @@ fn parse_base_url(trimmed: &str) -> Result<Option<String>, String> {
 /// accepts. The API answers anything else with a 400 on every request, so a
 /// typo saved now would break chat later with no hint that a setting caused
 /// it.
-pub(crate) fn parse_effort_setting(
+pub fn parse_effort_setting(
     provider: &str,
     effort: Option<&str>,
 ) -> Result<Option<ai::Effort>, String> {
@@ -587,7 +587,7 @@ pub(crate) fn parse_effort_setting(
 /// plan. So no key or address is ever saved or read for one; the session
 /// ([`crate::chatgpt::ChatGptHandle`]) is its credential, and an agent is
 /// built for it only while that session is signed in.
-pub(crate) fn is_session_provider(provider_id: &str) -> bool {
+pub fn is_session_provider(provider_id: &str) -> bool {
     ai::validate::provider_for(provider_id).credential_kind() == ai::CredentialKind::ChatGptOAuth
 }
 
@@ -1050,7 +1050,7 @@ fn catalogue_key(
 
 /// Whether the agent that is missing is the ChatGPT plan's: it is the active
 /// provider, or the active profile pins it. There is no key to set for it.
-pub(crate) fn effective_provider_is_session(state: &AppState) -> bool {
+pub fn effective_provider_is_session(state: &AppState) -> bool {
     let pinned = state
         .active_profile_overrides()
         .2
@@ -1092,7 +1092,7 @@ pub fn load_at_startup(state: &AppState) {
 /// A locked keychain stops it at the first refusal. Each read of a locked
 /// Secret Service raises its own unlock prompt, so carrying on would ask the
 /// user to dismiss the same prompt once per slot before the window is up.
-pub(crate) fn load_startup_settings(
+pub fn load_startup_settings(
     state: &AppState,
     load_active: impl Fn() -> Result<Option<String>, ai::keychain::KeychainError>,
     load_key: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
@@ -1136,13 +1136,13 @@ pub(crate) fn load_startup_settings(
 ///
 /// The refusal startup recorded goes with the failure: MCP servers that were
 /// skipped for it can be restarted from Settings now.
-pub(crate) fn keychain_readable_again(state: &AppState) {
+pub fn keychain_readable_again(state: &AppState) {
     let keychain = state.agent_settings.keychain();
     keychain_readable_again_with(state, |id| keychain.try_load_model(id));
 }
 
 /// [`keychain_readable_again`] with the model read passed in.
-pub(crate) fn keychain_readable_again_with(
+pub fn keychain_readable_again_with(
     state: &AppState,
     load_model: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
 ) {
@@ -1185,7 +1185,7 @@ fn note_startup_failure(
 /// A slot that cannot be read is skipped, except that a keychain which
 /// refused access ends the loop: the rest would be refused too, each with an
 /// unlock prompt of its own. Returns whether it did.
-pub(crate) fn restore_models(
+pub fn restore_models(
     state: &AppState,
     load: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
 ) -> bool {
@@ -1347,11 +1347,12 @@ where
         return;
     }
     let state = state.clone();
-    // Called by another name: `tests/main_thread_commands.rs` reads the plain
-    // call as the reclaimer's, which takes the locks, and would take this for
-    // a command that waits on them.
-    let in_background = tauri::async_runtime::spawn;
-    in_background(async move { state.chatgpt.refresh_models_with(read_catalogue).await });
+    // Not called by the name `spawn`: `tests/main_thread_commands.rs` matches
+    // calls by name and reads that one as the reclaimer's, which takes the
+    // locks, and would take this for a command that waits on them.
+    crate::runtime::in_background(async move {
+        state.chatgpt.refresh_models_with(read_catalogue).await
+    });
 }
 
 /// Rebuild the agent without waiting for a turn to end (#498).
@@ -1379,7 +1380,7 @@ fn rebuild_agent_soon(state: &AppState) {
         return;
     }
     let state = state.clone();
-    tauri::async_runtime::spawn(async move { rebuild_agent(&state).await });
+    crate::runtime::in_background(async move { rebuild_agent(&state).await });
 }
 
 /// Build the agent from the state as it is now and put it in `slot`, which is
@@ -1403,7 +1404,7 @@ fn rebuild_agent_into(state: &AppState, slot: &mut Option<ai::Agent>) {
 /// a test can count them without an OS keychain: another provider's key (for a
 /// profile that pins one), and the base URL and the level of the provider the
 /// agent is built for.
-pub(crate) fn rebuild_agent_from(
+pub fn rebuild_agent_from(
     state: &AppState,
     slot: &mut Option<ai::Agent>,
     load_key: impl Fn(&str) -> Option<String>,
@@ -2662,7 +2663,7 @@ mod tests {
             "the other provider's key is not carried over"
         );
         // The agent was built, on the session.
-        let slot = tauri::async_runtime::block_on(state.agent.lock());
+        let slot = crate::runtime::block_on(state.agent.lock());
         assert!(slot.is_some(), "an agent is built for the signed-in plan");
         assert!(state.chatgpt.has_agent());
     }
@@ -2944,7 +2945,7 @@ mod tests {
                 private_dir: None,
             },
         );
-        tauri::async_runtime::block_on(handle.restore());
+        crate::runtime::block_on(handle.restore());
         assert_eq!(handle.status().state, "unread", "precondition");
         let state = AppState {
             chatgpt: handle,
@@ -2970,7 +2971,7 @@ mod tests {
         let out = state_with_chatgpt(tempdir().unwrap().path(), false);
         out.agent_settings
             .set_active_provider("chatgpt".to_string());
-        let text = crate::commands::no_agent_error(&out).to_string();
+        let text = crate::error::no_agent_error(&out).to_string();
         assert!(text.contains("Continue with ChatGPT in Settings"), "{text}");
         assert!(!text.contains("set_api_key"), "{text}");
         assert!(text.contains("no agent configured"), "{text}");
@@ -2979,7 +2980,7 @@ mod tests {
         let agents = tempdir().unwrap();
         let pinned = state_with_chatgpt(tempdir().unwrap().path(), false);
         pin_profile(&pinned, agents.path(), "chatgpt");
-        assert!(crate::commands::no_agent_error(&pinned)
+        assert!(crate::error::no_agent_error(&pinned)
             .to_string()
             .contains("Continue with ChatGPT"));
 
@@ -2988,7 +2989,7 @@ mod tests {
         other
             .agent_settings
             .set_active_provider("openai".to_string());
-        assert!(crate::commands::no_agent_error(&other)
+        assert!(crate::error::no_agent_error(&other)
             .to_string()
             .contains("set_api_key"));
     }
@@ -3064,7 +3065,7 @@ mod tests {
             .agent_settings
             .set_keychain_read_error(Some("locked".into()));
 
-        let text: String = crate::commands::no_agent_error(&state).into();
+        let text: String = crate::error::no_agent_error(&state).into();
 
         assert!(
             text.starts_with("no agent configured")
@@ -3082,7 +3083,7 @@ mod tests {
         state
             .agent_settings
             .set_keychain_read_error(Some("no secret service".into()));
-        let text: String = crate::commands::no_agent_error(&state).into();
+        let text: String = crate::error::no_agent_error(&state).into();
         assert_eq!(text, "no agent configured; call set_api_key first");
     }
 
@@ -3103,7 +3104,7 @@ mod tests {
     /// that fail outright. The reason a fallback gives is `no secret service
     /// for <what>`, so a test can tell whose it got.
     #[derive(Default)]
-    pub(crate) struct FakeKeychain {
+    pub struct FakeKeychain {
         session_only: Vec<&'static str>,
         failing: Vec<&'static str>,
         wrote: Mutex<Vec<String>>,
@@ -3238,7 +3239,7 @@ mod tests {
     }
 
     fn run(state: &AppState, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
-        tauri::async_runtime::block_on(save(state, change))
+        crate::runtime::block_on(save(state, change))
     }
 
     /// What a save answered, reduced to what the frontend reads.
@@ -3743,11 +3744,11 @@ mod tests {
         };
         state.agent_settings.set_active_provider("ollama".into());
 
-        tauri::async_runtime::block_on(async {
+        crate::runtime::block_on(async {
             let turn = state.agent.lock().await;
             let saving = {
                 let state = state.clone();
-                tauri::async_runtime::spawn(async move { save(&state, change("ollama")).await })
+                tokio::spawn(async move { save(&state, change("ollama")).await })
             };
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             assert_eq!(
@@ -3788,7 +3789,7 @@ mod tests {
             .set_keychain_read_error(Some("locked".into()));
         reapply_if_missing(&state);
         assert!(
-            tauri::async_runtime::block_on(state.agent.lock()).is_none(),
+            crate::runtime::block_on(state.agent.lock()).is_none(),
             "refused: nothing built"
         );
         assert!(state.agent_settings.refusal_note().is_some());
@@ -3798,7 +3799,7 @@ mod tests {
         assert!(!state.agent_settings.keychain_refused());
         assert_eq!(state.agent_settings.keychain_read_error(), None);
         assert!(
-            tauri::async_runtime::block_on(state.agent.lock()).is_some(),
+            crate::runtime::block_on(state.agent.lock()).is_some(),
             "the save that went through built the agent"
         );
     }
@@ -3810,10 +3811,10 @@ mod tests {
         let keychain = Arc::new(FakeKeychain::holding_key("groq", "gsk"));
         let state = state_over(&keychain);
         state.agent_settings.begin_startup_reads();
-        tauri::async_runtime::block_on(async {
+        crate::runtime::block_on(async {
             let reading = {
                 let state = state.clone();
-                tauri::async_runtime::spawn(async move {
+                tokio::spawn(async move {
                     (
                         active_provider(&state).await,
                         has_api_key(&state).await,
@@ -3846,14 +3847,14 @@ mod tests {
         state.agent_settings.set_active_provider("openai".into());
         state.agent_settings.set_api_key_cache(Some("sk-1".into()));
 
-        tauri::async_runtime::block_on(clear_key(&state, "groq")).unwrap();
+        crate::runtime::block_on(clear_key(&state, "groq")).unwrap();
         assert_eq!(state.agent_settings.rebuilds(), 0);
         assert_eq!(
             state.agent_settings.api_key_snapshot().as_deref(),
             Some("sk-1")
         );
 
-        tauri::async_runtime::block_on(clear_key(&state, "openai")).unwrap();
+        crate::runtime::block_on(clear_key(&state, "openai")).unwrap();
         assert_eq!(state.agent_settings.rebuilds(), 1);
         assert_eq!(state.agent_settings.api_key_snapshot(), None);
         assert_eq!(keychain.load_api_key("openai"), None);
@@ -3897,11 +3898,11 @@ mod tests {
         state.agent_settings.set_keychain_refused(true);
         chatgpt_signed_in(&state, true);
         assert!(!state.agent_settings.keychain_refused(), "lifted");
-        assert!(tauri::async_runtime::block_on(state.agent.lock()).is_some());
+        assert!(crate::runtime::block_on(state.agent.lock()).is_some());
         // No plan agent: nothing to drop.
         chatgpt_session_ended(&state);
-        tauri::async_runtime::block_on(build_after_startup(&state)).unwrap();
-        tauri::async_runtime::block_on(reapply(&state)).unwrap();
+        crate::runtime::block_on(build_after_startup(&state)).unwrap();
+        crate::runtime::block_on(reapply(&state)).unwrap();
         reapply_soon(&state);
         assert_eq!(state.agent_settings.rebuilds(), 4);
     }
@@ -4005,16 +4006,16 @@ mod tests {
         )
         .expect("saved");
         assert!(
-            tauri::async_runtime::block_on(state.agent.lock()).is_some(),
+            crate::runtime::block_on(state.agent.lock()).is_some(),
             "built for the pinned provider with its own key"
         );
         // A save after a refusal; the read the effort setting answers.
         assert_eq!(
-            tauri::async_runtime::block_on(effort(&state, "anthropic")),
+            crate::runtime::block_on(effort(&state, "anthropic")),
             Ok(Some("high".to_string()))
         );
         assert_eq!(
-            tauri::async_runtime::block_on(base_url(&state, "anthropic")),
+            crate::runtime::block_on(base_url(&state, "anthropic")),
             Ok(Some("https://gateway.example/v1".to_string()))
         );
     }
@@ -4048,7 +4049,7 @@ mod tests {
             Arc::new(crate::chatgpt::test_support::MemoryStore::default()),
             true,
         );
-        tauri::async_runtime::block_on(session.restore()).unwrap();
+        crate::runtime::block_on(session.restore()).unwrap();
         let handle = crate::chatgpt::ChatGptHandle::default();
         handle.install(
             session,
@@ -4080,76 +4081,5 @@ mod tests {
         was_read
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the list was read");
-    }
-
-    /// The command itself, over Tauri's mock IPC with the in-memory keychain:
-    /// a save that goes through answers `{ persistent, reason }` once, under
-    /// the bridge's argument names.
-    #[cfg(not(target_os = "windows"))]
-    #[test]
-    fn save_provider_settings_answers_once_over_ipc() {
-        use tauri::ipc::{CallbackFn, InvokeBody};
-        use tauri::test::INVOKE_KEY;
-        use tauri::webview::InvokeRequest;
-
-        let keychain = Arc::new(FakeKeychain::saving_session_only(&["effort"]));
-        let app = tauri::test::mock_builder()
-            .manage(state_over(&keychain))
-            .invoke_handler(tauri::generate_handler![
-                crate::commands::save_provider_settings
-            ])
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .expect("mock app");
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
-            .build()
-            .expect("webview");
-        let request = |body: serde_json::Value| InvokeRequest {
-            cmd: "save_provider_settings".into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
-            body: InvokeBody::Json(body),
-            headers: tauri::http::HeaderMap::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        };
-        let err =
-            tauri::test::get_ipc_response(&webview, request(serde_json::json!({ "key": "k" })))
-                .expect_err("no provider");
-        let text = err.as_str().unwrap_or_default().to_string();
-        assert!(text.contains("provider"), "{text}");
-        let err = tauri::test::get_ipc_response(
-            &webview,
-            request(serde_json::json!({ "provider": "nonsense" })),
-        )
-        .expect_err("no such provider");
-        let text = err.as_str().unwrap_or_default().to_string();
-        assert!(text.contains("unsupported"), "{text}");
-        let answer = tauri::test::get_ipc_response(
-            &webview,
-            request(serde_json::json!({
-                "provider": "anthropic",
-                "key": "sk-test",
-                "model": "claude-opus-5",
-                "baseUrl": "",
-                "effort": "high",
-            })),
-        )
-        .expect("saved")
-        .deserialize::<serde_json::Value>()
-        .expect("json");
-        assert_eq!(
-            answer,
-            serde_json::json!({ "persistent": false, "reason": "no secret service for effort" })
-        );
-        assert_eq!(
-            keychain.wrote(),
-            [
-                "save api_key",
-                "clear base_url",
-                "save effort",
-                "save active_provider",
-                "save model"
-            ]
-        );
     }
 }

@@ -1,0 +1,30 @@
+//! edytlab's application core: the state and the logic behind the commands,
+//! with no Tauri in it (ADR 0012, #389).
+//!
+//! The desktop crate (`apps/desktop`'s Rust crate) re-exports every module here
+//! under its old path (`crate::state`, `crate::agent_settings`, ...), so the
+//! commands and the integration tests did not change when these moved. A later
+//! hosted server calls the same code.
+//!
+//! Nothing in this crate may depend on Tauri, and no command attribute may
+//! live here: `cargo tree -p app-core` must not name it.
+
+/// What the agent is built from: the provider settings, their one save and
+/// the one producer of the agent (ADR 0005).
+pub mod agent_settings;
+pub mod bundled_skills;
+pub mod chatgpt;
+pub mod compare;
+pub mod crash_reports;
+pub mod error;
+pub mod events;
+pub mod mcp_tool;
+pub mod open_project;
+pub mod project;
+pub mod punch;
+pub mod reclaimer;
+pub mod runtime;
+pub mod settings;
+pub mod state;
+pub mod support;
+pub mod window_mix;

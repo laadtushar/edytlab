@@ -4,6 +4,7 @@ members = [
     "apps/cli",
     "apps/desktop/src-tauri",
     "crates/ai",
+    "crates/app-core",
     "crates/audio-analysis",
     "crates/audio-decoder",
     "crates/audio-dsp",

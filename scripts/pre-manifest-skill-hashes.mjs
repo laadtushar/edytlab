@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks (or rewrites) apps/desktop/src-tauri/src/pre_manifest_skills.json:
+// Checks (or rewrites) crates/app-core/src/pre_manifest_skills.json:
 // the SHA-256 of every version of every skill under
 // apps/desktop/src-tauri/resources/skills in the git history up to
 // BOUNDARY, the last commit that changed them before the app kept a
@@ -37,7 +37,7 @@ const BOUNDARY = "67d709278222a54d20ffe1f4b54047c4d34bfa6c";
 const SKILLS_DIR = "apps/desktop/src-tauri/resources/skills";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = join(root, "apps/desktop/src-tauri/src/pre_manifest_skills.json");
+const OUT = join(root, "crates/app-core/src/pre_manifest_skills.json");
 
 const git = (...args) =>
   execFileSync("git", args, { cwd: root, maxBuffer: 256 * 1024 * 1024 });

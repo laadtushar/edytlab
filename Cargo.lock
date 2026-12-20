@@ -203,6 +203,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "app-core"
+version = "0.10.0"
+dependencies = [
+ "agent_profiles",
+ "ai",
+ "audio-engine",
+ "chrono",
+ "hex",
+ "keyring",
+ "mcp",
+ "memory",
+ "ml-pipeline",
+ "recorder",
+ "regex",
+ "reqwest 0.12.28",
+ "sentry",
+ "serde",
+ "serde_json",
+ "session",
+ "sha2 0.11.3",
+ "skills",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tools",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1527,11 +1557,9 @@ dependencies = [
 name = "edytlab-desktop"
 version = "0.10.0"
 dependencies = [
- "agent_profiles",
  "ai",
- "audio-engine",
+ "app-core",
  "chrono",
- "hex",
  "keyring",
  "mcp",
  "memory",
@@ -1539,7 +1567,6 @@ dependencies = [
  "recorder",
  "regex",
  "reqwest 0.12.28",
- "sentry",
  "serde",
  "serde_json",
  "session",
@@ -1550,7 +1577,6 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tools",
  "tracing",
@@ -4668,9 +4694,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.12.1"
+version = "3.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd5a841e76c67fd1268613d8117baaf6b021019b07bc152b2dca77865865fc2d"
+checksum = "3649431065fbd379791432dfdf5568c27223f07b1ee12f3f911242c8766f2fe7"
 dependencies = [
  "futures",
  "indexmap 2.14.0",
@@ -5397,9 +5423,9 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 
 [[package]]
 name = "socket2"
-version = "0.6.5"
+version = "0.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
