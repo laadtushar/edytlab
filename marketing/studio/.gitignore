@@ -1,0 +1,11 @@
+node_modules/
+# Stills, the bundle, silent renders, cue files: scratch (marketing/video-sop.md stage 4).
+work/
+# out/<slug>/ keeps only the finished files the SOP names: <slug>-<aspect>.mp4, .srt, -contact.png and picture-only/.
+out/**
+!out/*/
+!out/*/*.mp4
+!out/*/*.srt
+!out/*/*-contact.png
+!out/*/picture-only/
+!out/*/picture-only/**

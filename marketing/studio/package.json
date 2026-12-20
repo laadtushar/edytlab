@@ -1,0 +1,37 @@
+{
+  "name": "edytlab-marketing-studio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared Remotion edit for every edytlab marketing video (marketing/video-sop.md). Standalone: outside the pnpm workspace, like website/ (pnpm install --ignore-workspace).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "tokens": "node scripts/tokens.ts",
+    "tokens:check": "node scripts/tokens.ts --check",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/*.test.ts",
+    "studio": "remotion studio src/index.ts",
+    "bundle": "node scripts/bundle.ts",
+    "render": "node scripts/render.ts",
+    "stills": "node scripts/stills.ts",
+    "build": "tools/build.sh"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "@remotion/cli": "4.0.534",
+    "@remotion/renderer": "4.0.534",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.534"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.0",
+    "@types/react": "18.3.12",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "zod": ">=4.6.6 <5"
+    }
+  }
+}
