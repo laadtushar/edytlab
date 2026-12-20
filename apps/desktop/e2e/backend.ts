@@ -585,8 +585,8 @@ function providerCommands(): Backend {
           reasoning_levels: [],
         },
         {
-          id: "claude-fable-5-1",
-          display_name: "Claude Fable 5.1",
+          id: "claude-fable-5-2",
+          display_name: "Claude Fable 5.2",
           context_length: 1_000_000,
           provider_hint: null,
           reasoning_levels: [],

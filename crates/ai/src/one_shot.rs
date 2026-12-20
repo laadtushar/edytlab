@@ -137,7 +137,7 @@ pub(crate) async fn send(
 /// thinking counts toward `max_tokens`, so a short cap can end before any
 /// text. The caller must be on a model that accepts `disabled`, which the
 /// Haiku models do at their default effort and Sonnet 5.5, Opus 5.5 and
-/// Fable 5.1 do not (400): that is why the plan, the main model's own work,
+/// Fable 5.2 do not (400): that is why the plan, the main model's own work,
 /// never sets it. Chat completions bodies are built without it, as without
 /// an effort.
 ///

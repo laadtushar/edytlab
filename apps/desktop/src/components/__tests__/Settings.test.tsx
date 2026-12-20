@@ -68,7 +68,7 @@ const ANTHROPIC_MODELS = [
   info("claude-sonnet-5-5", "Claude Sonnet 5.5 (default)"),
   info("claude-haiku-5-5", "Claude Haiku 5.5"),
   info("claude-opus-5-5", "Claude Opus 5.5"),
-  info("claude-fable-5-1", "Claude Fable 5.1"),
+  info("claude-fable-5-2", "Claude Fable 5.2"),
 ];
 
 /** What `list_models_for` answers: the models and which list they are. */
@@ -257,7 +257,7 @@ describe("Settings model combo", () => {
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
         "claude-opus-5-5",
-        "claude-fable-5-1",
+        "claude-fable-5-2",
       ]);
     });
   });

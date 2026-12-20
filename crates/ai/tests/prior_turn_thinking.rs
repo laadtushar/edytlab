@@ -1,6 +1,6 @@
 //! Thinking blocks and the prefix they were produced under (#468).
 //!
-//! Anthropic's 5.x models (Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5)
+//! Anthropic's 5.x models (Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5)
 //! think by default and sign every thinking block with the request prefix
 //! that produced it: the top-level `system`, the `tools` set, and every
 //! message before it. A block replayed under a different prefix is a 400
