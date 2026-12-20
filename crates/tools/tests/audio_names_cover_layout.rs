@@ -378,6 +378,7 @@ fn writer_sources() -> Vec<(String, Vec<String>)> {
     let roots = [
         (tools.join("src"), "tools/src"),
         (tools.join("../../apps/desktop/src-tauri/src"), "desktop"),
+        (tools.join("../app-core/src"), "app-core"),
     ];
     let mut out = Vec::new();
     for (root, label) in roots {
@@ -494,7 +495,7 @@ const MAY_DELETE: &[(&str, usize, &str)] = &[
         1,
         "an agent profile the user deletes",
     ),
-    ("desktop/state.rs", 1, "the active agent profile's sidecar"),
+    ("app-core/state.rs", 1, "the active agent profile's sidecar"),
 ];
 
 /// The names that delete a file or a folder.
@@ -516,6 +517,7 @@ fn shipped_sources() -> Vec<(String, Vec<Token>)> {
     let roots = [
         (tools.join("src"), "tools/src"),
         (tools.join("../../apps/desktop/src-tauri/src"), "desktop"),
+        (tools.join("../app-core/src"), "app-core"),
         (tools.join("../session/src"), "session/src"),
     ];
     let mut out = Vec::new();
@@ -612,14 +614,14 @@ const MAY_PUT: &[(&str, usize, &str)] = &[
         1,
         "an agent profile the user saves",
     ),
-    ("desktop/settings.rs", 1, "the settings file"),
+    ("app-core/settings.rs", 1, "the settings file"),
     (
-        "desktop/bundled_skills.rs",
+        "app-core/bundled_skills.rs",
         2,
         "a bundled skill and its manifest",
     ),
     (
-        "desktop/project.rs",
+        "app-core/project.rs",
         1,
         "Save As copies the project's other files (nodes, head, metadata) into a new, \
          empty folder; its audio goes through `OwnedFile::copy_into`",

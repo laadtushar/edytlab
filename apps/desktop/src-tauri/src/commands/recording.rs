@@ -945,7 +945,7 @@ mod punch_command_tests {
                 assert!(!body.contains(banned), "{name} calls {banned}");
             }
         }
-        let punch = include_str!("../punch.rs");
+        let punch = include_str!("../../../../../crates/app-core/src/punch.rs");
         let code = &punch[..punch.find("#[cfg(test)]").unwrap()];
         for banned in [
             "progress::begin",

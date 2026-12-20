@@ -691,7 +691,12 @@ mod tests {
             }
         }
         let state = AppState::new();
-        crate::commands::open_project_for_test(&state, &proj).unwrap();
+        crate::open_project::open_project_with(
+            &state,
+            proj.clone(),
+            crate::support::sweep_orphaned_audio_listed,
+        )
+        .unwrap();
         Project {
             _dir: dir,
             state,

@@ -100,11 +100,12 @@ use std::sync::{Arc, Mutex};
 
 use session::{LiveStore, NodeId, SessionNode, Store};
 
-use crate::commands::{
-    edytlab_home, lock_std, render_warnings, sweep_orphaned_audio, sweep_orphaned_audio_listed,
-    BatchLoadFailure, BatchLoadResult, CmdResult, CommandError, ProjectInfo,
-};
+use crate::error::{edytlab_home, lock_std, CmdResult, CommandError};
 use crate::state::AppState;
+use crate::support::{
+    render_warnings, sweep_orphaned_audio, sweep_orphaned_audio_listed, BatchLoadFailure,
+    BatchLoadResult, ProjectInfo,
+};
 
 /// Make `store` the open project's store and `dir` its directory.
 ///
@@ -135,7 +136,7 @@ pub fn set_open_project(state: &AppState, store: LiveStore, dir: PathBuf) {
 /// as an open of a project is (#501), `allow_assets` told the folder, and made
 /// the open project. Shared, so a project opened again later finds this store
 /// while anything still holds it.
-pub(crate) fn open_default_project(
+pub fn open_default_project(
     state: &AppState,
     dir: &Path,
     allow_assets: impl FnOnce(&Path),
@@ -197,7 +198,7 @@ pub(crate) fn open_default_project(
 /// `tools::reclaim`), as they do for Save As's copy.
 ///
 /// Lock order: see the module's doc comment.
-pub(crate) fn open_project_with(
+pub fn open_project_with(
     state: &AppState,
     path: PathBuf,
     sweep: impl FnOnce(&Store, &[SessionNode]),
@@ -303,7 +304,7 @@ pub(crate) fn open_project_with(
 ///   function's and the agent's, if the agent was built on it.
 ///
 /// **Lock order**: see the module's doc comment.
-pub(crate) fn release_replaced_project(state: &AppState, path: &Path) -> bool {
+pub fn release_replaced_project(state: &AppState, path: &Path) -> bool {
     let Ok(mut agent) = Arc::clone(&state.agent).try_lock_owned() else {
         return false;
     };
@@ -390,13 +391,13 @@ fn open_store(state: &AppState) -> Result<Arc<std::sync::Mutex<Store>>, CommandE
 }
 
 /// The open project's folder, or [`CommandError::NoSession`].
-pub(crate) fn project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+pub fn project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
     let dir = lock_std(&state.project_dir, "project_dir")?;
     dir.clone().ok_or(CommandError::NoSession)
 }
 
 /// The head, as hex. `NoSession` with no project open or no head.
-pub(crate) fn head_hex(state: &AppState) -> Result<String, CommandError> {
+pub fn head_hex(state: &AppState) -> Result<String, CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -404,7 +405,7 @@ pub(crate) fn head_hex(state: &AppState) -> Result<String, CommandError> {
 }
 
 /// The node named by the hex `id`.
-pub(crate) fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandError> {
+pub fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandError> {
     let handle = open_store(state)?;
     let node_id =
         session::NodeId::from_hex(id).map_err(|_| CommandError::InvalidNodeId(id.to_owned()))?;
@@ -414,7 +415,7 @@ pub(crate) fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandErr
 
 /// The node at the head and the store's folder, read under one lock (a
 /// caller that writes into the folder does so after the lock is let go).
-pub(crate) fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBuf), CommandError> {
+pub fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBuf), CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -424,7 +425,7 @@ pub(crate) fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBu
 
 /// The node at the head, or `None` when no project is open or it has no head:
 /// for a reader whose answer to both is an empty one.
-pub(crate) fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>, CommandError> {
+pub fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>, CommandError> {
     let Some(handle) = state.store_handle() else {
         return Ok(None);
     };
@@ -436,9 +437,7 @@ pub(crate) fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>,
 }
 
 /// Every node, and the head as hex (`None` when there is none).
-pub(crate) fn head_nodes(
-    state: &AppState,
-) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
+pub fn head_nodes(state: &AppState) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let nodes = store.list_nodes()?;
@@ -447,7 +446,7 @@ pub(crate) fn head_nodes(
 }
 
 /// The annotations (markers and region labels) visible at the head.
-pub(crate) fn head_annotations(state: &AppState) -> Result<Vec<session::Annotation>, CommandError> {
+pub fn head_annotations(state: &AppState) -> Result<Vec<session::Annotation>, CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -456,7 +455,7 @@ pub(crate) fn head_annotations(state: &AppState) -> Result<Vec<session::Annotati
 
 /// The path the user has taken through the project's nodes. Reads files, and
 /// takes no store lock: only the folder's slot, for an instant.
-pub(crate) fn trail(state: &AppState) -> Result<session::trail::HeadTrail, CommandError> {
+pub fn trail(state: &AppState) -> Result<session::trail::HeadTrail, CommandError> {
     let dir = project_dir(state)?;
     Ok(session::trail::read_trail(&dir))
 }
@@ -473,11 +472,7 @@ pub(crate) fn trail(state: &AppState) -> Result<session::trail::HeadTrail, Comma
 /// dropped together, matching `open_multiple`: a tool needs both
 /// for the duration of one call, and the head has to be read while the
 /// store lock is still held or another caller could append in between.
-pub(crate) fn run_track_tool(
-    state: &AppState,
-    tool: &str,
-    args: serde_json::Value,
-) -> CmdResult<String> {
+pub fn run_track_tool(state: &AppState, tool: &str, args: serde_json::Value) -> CmdResult<String> {
     run_track_tool_at(state, tool, args, None).map_err(|e| match e {
         ApplyError::Failed(message) => message,
         // Only a caller that asked for a head can be told this.
@@ -487,7 +482,7 @@ pub(crate) fn run_track_tool(
 
 /// Why [`run_track_tool_at`] did not make its edit.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ApplyError {
+pub enum ApplyError {
     /// The head or project was not the one the caller named; nothing changed.
     HeadMoved,
     /// The tool refused, or failed; the text is what the window shows.
@@ -503,7 +498,7 @@ pub(crate) enum ApplyError {
 /// then call [`run_track_tool`]: an edit by the user, or an off-lock tool's
 /// commit, can land between the two reads, and the edit would go onto a
 /// session it was not made for. Here there is no between.
-pub(crate) fn run_track_tool_at(
+pub fn run_track_tool_at(
     state: &AppState,
     tool: &str,
     args: serde_json::Value,
@@ -515,7 +510,7 @@ pub(crate) fn run_track_tool_at(
 /// Apply a punch to the store and head it was recorded on, provided that
 /// store is still open at the identity check. A later switch cannot redirect
 /// dispatch, which stays on the captured store.
-pub(crate) fn run_track_tool_at_project(
+pub fn run_track_tool_at_project(
     state: &AppState,
     tool: &str,
     args: serde_json::Value,
@@ -585,11 +580,7 @@ fn run_tool_at(
     head_hex.ok_or_else(|| failed(CommandError::NoSession.to_string()))
 }
 
-pub(crate) fn add_marker(
-    state: &AppState,
-    time: f64,
-    name: String,
-) -> Result<String, CommandError> {
+pub fn add_marker(state: &AppState, time: f64, name: String) -> Result<String, CommandError> {
     // A marker outside the timeline cannot be rendered, selected or
     // removed — it is simply stuck in the session. The ruler used to
     // send negative times for a click on its sidebar spacer; that is
@@ -612,7 +603,7 @@ pub(crate) fn add_marker(
     Ok(new_head.to_hex())
 }
 
-pub(crate) fn remove_marker(state: &AppState, id: String) -> Result<String, CommandError> {
+pub fn remove_marker(state: &AppState, id: String) -> Result<String, CommandError> {
     let annotation_id = session::AnnotationId(
         uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
     );
@@ -625,7 +616,7 @@ pub(crate) fn remove_marker(state: &AppState, id: String) -> Result<String, Comm
     Ok(new_head.to_hex())
 }
 
-pub(crate) fn update_marker(
+pub fn update_marker(
     state: &AppState,
     id: String,
     name: Option<String>,
@@ -681,11 +672,7 @@ pub(crate) fn update_marker(
     Ok(new_head.to_hex())
 }
 
-pub(crate) fn rename_node(
-    state: &AppState,
-    node_id: &str,
-    label: String,
-) -> Result<(), CommandError> {
+pub fn rename_node(state: &AppState, node_id: &str, label: String) -> Result<(), CommandError> {
     let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
     let label_opt = if label.trim().is_empty() {
         None
@@ -701,7 +688,7 @@ pub(crate) fn rename_node(
 /// Move the head to `node_id` (hex): undo, redo and the history view's "Set as
 /// head". The node's audio is put back first if a sweep removed it (#98), and
 /// the move is refused if that cannot be done. Locks the store alone.
-pub(crate) fn set_head_to(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+pub fn set_head_to(state: &AppState, node_id: &str) -> Result<String, CommandError> {
     let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
     let handle = open_store(state)?;
     let mut store = lock_std(&handle, "store")?;
@@ -712,7 +699,7 @@ pub(crate) fn set_head_to(state: &AppState, node_id: &str) -> Result<String, Com
 /// [`set_head_to`] for Accept B: the compare's B node becomes the head. The
 /// project is checked before the id, so the answers for a bad id with no
 /// project open stay what they were.
-pub(crate) fn accept_head(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+pub fn accept_head(state: &AppState, node_id: &str) -> Result<String, CommandError> {
     let handle = open_store(state)?;
     let id = session::NodeId::from_hex(node_id)
         .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
@@ -731,7 +718,7 @@ fn move_head(store: &mut Store, id: session::NodeId) -> Result<(), CommandError>
 }
 
 /// Append the template's state as a node on the head (the new head's hex).
-pub(crate) fn append_template(
+pub fn append_template(
     state: &AppState,
     name: &str,
     session_state: session::SessionState,
@@ -758,7 +745,7 @@ pub(crate) fn append_template(
 /// lock only while the history is copied; the audio is copied with it free.
 /// The store is let go before the copy is opened, which takes it again for
 /// the sweep (see [`open_project_with`]).
-pub(crate) fn save_as(
+pub fn save_as(
     state: &AppState,
     dest: PathBuf,
 ) -> Result<crate::project::CopyReport, CommandError> {
@@ -787,7 +774,7 @@ pub(crate) fn save_as(
 ///
 /// The store and the dispatcher are taken for one file's call and
 /// let go before the next file.
-pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
+pub fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
     if paths.is_empty() {
         return Err("no files provided".into());
     }
@@ -852,7 +839,7 @@ pub(crate) fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchL
 
 /// A render's failure as the window shows it: the text each command showed
 /// before the render moved into `tools::render`.
-pub(crate) fn render_error(e: tools::render::Error) -> String {
+pub fn render_error(e: tools::render::Error) -> String {
     use tools::render::Error;
     match e {
         Error::Node(e) => CommandError::Session(e).to_string(),
@@ -885,7 +872,7 @@ fn utf8_path(path: &Path, what: &str) -> Result<String, CommandError> {
 /// a render that fails changes nothing the window shows, so the mix before
 /// it stays held. The agent's tools render into the same cache without
 /// holding anything and never touch this slot (`AppState::window_mix`).
-pub(crate) fn render_preview(state: &AppState, node: &str) -> CmdResult<String> {
+pub fn render_preview(state: &AppState, node: &str) -> CmdResult<String> {
     let store_handle = open_store(state)?;
     let node_id =
         NodeId::from_hex(node).map_err(|_| CommandError::InvalidNodeId(node.to_owned()))?;
@@ -929,7 +916,7 @@ pub(crate) fn render_preview(state: &AppState, node: &str) -> CmdResult<String> 
 /// next compare) lets them go. The compare keeps its own holds
 /// (`AppState::compare`, a leaf taken alone), so the renders ask for none.
 /// Starting a compare ends the one before: the window has one bar.
-pub(crate) fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<serde_json::Value> {
+pub fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<serde_json::Value> {
     let store_handle = open_store(state)?;
 
     let a_id = NodeId::from_hex(a).map_err(|_| CommandError::InvalidNodeId(a.to_owned()))?;
@@ -992,7 +979,7 @@ pub(crate) fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<s
 ///
 /// Letting a pair go evicts files, so a command calls this on the blocking
 /// pool. It takes the compare's lock alone.
-pub(crate) fn end_compare(state: &AppState, compare_id: u64) -> CmdResult<()> {
+pub fn end_compare(state: &AppState, compare_id: u64) -> CmdResult<()> {
     lock_std(&state.compare, "compare")?.end(compare_id);
     Ok(())
 }
@@ -1018,7 +1005,7 @@ fn selection_frames(start_sec: f64, end_sec: f64, sample_rate: u32) -> audio_eng
 ///
 /// The answer carries `warnings`: the stored effects the file was written
 /// without, the same list `get_render_warnings` gives for the node.
-pub(crate) fn render_range(
+pub fn render_range(
     state: &AppState,
     node_id: String,
     start_sec: f64,

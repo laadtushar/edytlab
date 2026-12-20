@@ -66,7 +66,7 @@ impl<H> CompareHolds<H> {
     }
 
     /// The id of the open compare, if one is.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn open_id(&self) -> Option<u64> {
         self.open.as_ref().map(|(id, _)| *id)
     }

@@ -88,6 +88,7 @@ edytlab/
 └── crates/
     ├── ai/                       # LLM abstraction, agent loop, keychain
     ├── agent_profiles/           # Per-session model + tool-whitelist profiles
+    ├── app-core/                 # Application state and the logic behind the commands, no Tauri (ADR 0012); the desktop re-exports it
     ├── audio-analysis/           # BPM, key, beat-grid, transient detection
     ├── audio-decoder/            # file decode: symphonia (WAV, MP3, FLAC, Ogg Vorbis, AIFF) plus a pure-Rust Opus codec; M4A/AAC by the OS on macOS and Windows
     ├── audio-dsp/                # Sample-level DSP shared by tools and renderer (no deps)
@@ -110,6 +111,7 @@ edytlab/
 
 ```
 apps/desktop/src-tauri
+    ├── crates/app-core           (AppState, open project, provider settings, ChatGPT session, ...; no Tauri)
     ├── crates/ai
     │   ├── crates/session
     │   └── crates/tools
@@ -189,7 +191,7 @@ All session state lives in Rust (`AppState`). The frontend is intentionally thin
 2. Receives Tauri events (`agent://text-delta`, `agent://tool-call`, `agent://node-created`, `agent://done`, …)
 3. Derives local UI state from the command responses
 
-Local React state: `head`, `audioPath`, `rendering`, `leftView`, `compareMode`, `markers`, `showShortcuts`, `selection`. The session's reads (tracks, history graph, labels, transcript, render warnings) are TanStack Query queries under `['session', …]`, with a query client per mounted `App` (`lib/sessionReads.ts`). Everything that changes the session goes through `useSession`'s `edit` (a command that returns a head) and `move` (undo, redo, Set as head, Accept B, opening a project, Save As, a punch-in's reconcile): mutations in one `'session'` scope, so they run one at a time in the order made, each taking its command, the head it returns and the reads it changes from `lib/sessionCommands.ts`, which only `useSession` imports. A turn cancels the reads it can change before it runs and asks for them again when it settles; the lanes draw the session's track list with the user's held controls over it (the `variables` of the pending mutations, `lib/heldControls.ts`). This is [ADR 0001](./adr/0001-session-state-in-the-window.md), built through Stage 4. Most local state is not persisted; where you were — head, zoom, selection and playhead — is saved to `<project>/.audiograph/view.json`, and the zoom, selection and playhead are restored on open (`src/lib/viewState.ts`, `src-tauri/src/project.rs`). The saved head is not: it can lag the store's `HEAD`, and obeying it would move `HEAD` back on disk, so opening a project (and launching) keeps the head the store reports (#507).
+Local React state: `head`, `audioPath`, `rendering`, `leftView`, `compareMode`, `markers`, `showShortcuts`, `selection`. The session's reads (tracks, history graph, labels, transcript, render warnings) are TanStack Query queries under `['session', …]`, with a query client per mounted `App` (`lib/sessionReads.ts`). Everything that changes the session goes through `useSession`'s `edit` (a command that returns a head) and `move` (undo, redo, Set as head, Accept B, opening a project, Save As, a punch-in's reconcile): mutations in one `'session'` scope, so they run one at a time in the order made, each taking its command, the head it returns and the reads it changes from `lib/sessionCommands.ts`, which only `useSession` imports. A turn cancels the reads it can change before it runs and asks for them again when it settles; the lanes draw the session's track list with the user's held controls over it (the `variables` of the pending mutations, `lib/heldControls.ts`). This is [ADR 0001](./adr/0001-session-state-in-the-window.md), built through Stage 4. Most local state is not persisted; where you were — head, zoom, selection and playhead — is saved to `<project>/.audiograph/view.json`, and the zoom, selection and playhead are restored on open (`src/lib/viewState.ts`, `crates/app-core/src/project.rs`). The saved head is not: it can lag the store's `HEAD`, and obeying it would move `HEAD` back on disk, so opening a project (and launching) keeps the head the store reports (#507).
 
 ### Tauri Bridge (`src/lib/tauri-bridge.ts`)
 
@@ -339,7 +341,7 @@ With no answer within five minutes nothing runs, each held call is answered "not
 run" (`ToolCallNotRun`), and the turn ends with `PlanTimeout`.
 
 The toggle survives a restart (#569). `set_plan_first` applies the choice and
-writes it to `~/.edytlab/settings.json` (`src-tauri/src/settings.rs`, beside
+writes it to `~/.edytlab/settings.json` (`crates/app-core/src/settings.rs`, beside
 `recents.json` and `mcp.json`), replacing the file atomically and keeping any
 field it does not know; setup reads it before the window can ask for anything,
 and `get_plan_first` tells the chat box what is in force. A missing, unreadable
@@ -711,7 +713,7 @@ Tokens go only to the issuer: `Endpoints` has one constructor in the app, `Endpo
 
 ### ChatGPT in the desktop
 
-`apps/desktop/src-tauri/src/chatgpt.rs` is the app's side of the session (#474 PR 5). One `ChatGptSession` is opened at startup over `<app config dir>/chatgpt`, with a `RefreshTokenStore` on the keychain slot `chatgpt_refresh_token` (an entry of the `secrets` item) (`KeychainTokenStore`: the same plumbing as the API keys, so the Linux kernel-keyring fallback is reported as not persistent and a startup the keychain refused is not read through). Six commands, none of which returns a token or a path: `chatgpt_status`, `chatgpt_sign_in`, `chatgpt_cancel_sign_in`, `chatgpt_sign_out`, `chatgpt_forget_registration` and `chatgpt_take_pending_message`. The system browser is opened from Rust (`tauri-plugin-opener`'s `open_url`, not registered as a plugin, so the window has no opener command and the CSP is unchanged). Every change of the status goes out on `chatgpt://status`.
+`crates/app-core/src/chatgpt.rs` is the app's side of the session (#474 PR 5). One `ChatGptSession` is opened at startup over `<app config dir>/chatgpt`, with a `RefreshTokenStore` on the keychain slot `chatgpt_refresh_token` (an entry of the `secrets` item) (`KeychainTokenStore`: the same plumbing as the API keys, so the Linux kernel-keyring fallback is reported as not persistent and a startup the keychain refused is not read through). Six commands, none of which returns a token or a path: `chatgpt_status`, `chatgpt_sign_in`, `chatgpt_cancel_sign_in`, `chatgpt_sign_out`, `chatgpt_forget_registration` and `chatgpt_take_pending_message`. The system browser is opened from Rust (`tauri-plugin-opener`'s `open_url`, not registered as a plugin, so the window has no opener command and the CSP is unchanged). Every change of the status goes out on `chatgpt://status`.
 
 The agent is built on the session only while it is signed in (`save_provider_settings`, `provider_is_configured` and `rebuild_agent_from`, all in `agent_settings`, ask), and the agent's `ChatGptProvider` is the agent's alone: Test and the model list run on a copy made from what the app remembers, and what they learn (the tool rung, the reasoning levels) reaches the agent at the next turn boundary and the next agent built. A turn that ends because the session did is reported as `[plan-usage code=session_ended] ...` (every `PlanUsageError::code()` has that form) and its message is kept for the Continue card.
 
@@ -1294,7 +1296,7 @@ Errors propagate as Promise rejections. The `tauri-bridge.ts` layer wraps these 
 
 ### Events
 
-The agent turn emits events via Tauri's event system (names in `apps/desktop/src-tauri/src/events.rs`). The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts` over `transport.listen`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
+The agent turn emits events via Tauri's event system (names in `crates/app-core/src/events.rs`). The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts` over `transport.listen`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
 
 | Event name | Payload | When emitted |
 |-----------|---------|-------------|
@@ -1363,7 +1365,7 @@ Save As (`project::copy_project`) takes the store lock alone, to copy the histor
 
 ### Crash Reports (opt-in)
 
-`src-tauri/src/crash_reports.rs` (#958). Reporting is **off by default** and
+`crates/app-core/src/crash_reports.rs` (#958). Reporting is **off by default** and
 inert unless three things hold: the build was given a DSN at build time
 (`option_env!("EDYTLAB_SENTRY_DSN")`, which `release-dev.yml` and
 `release-signed.yml` pass from a repository variable or secret; none is
@@ -1477,7 +1479,7 @@ No per-provider keychain code is needed: the slots are keyed by provider id (`<i
 
 Drop a `.md` file with YAML frontmatter into `~/.edytlab/skills/`. No recompile needed.
 
-To change a skill that ships with the app, edit it under `apps/desktop/src-tauri/resources/skills/`; nothing else needs updating. Users who have not edited the old copy get the new one at their next launch. Do not add the new text to `apps/desktop/src-tauri/src/pre_manifest_skills.json` (see above); `node scripts/pre-manifest-skill-hashes.mjs --check` verifies that file against the git history (full history needed: `git fetch --unshallow` in a shallow clone).
+To change a skill that ships with the app, edit it under `apps/desktop/src-tauri/resources/skills/`; nothing else needs updating. Users who have not edited the old copy get the new one at their next launch. Do not add the new text to `crates/app-core/src/pre_manifest_skills.json` (see above); `node scripts/pre-manifest-skill-hashes.mjs --check` verifies that file against the git history (full history needed: `git fetch --unshallow` in a shallow clone).
 
 ### Adding an Agent Profile
 

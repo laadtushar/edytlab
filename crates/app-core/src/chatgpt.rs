@@ -185,7 +185,7 @@ impl RefreshTokenStore for KeychainTokenStore {
 
 /// Where the refresh token is kept, as the window shows it: `persistent` is
 /// whether it survives a restart of the computer, the same words as
-/// [`crate::commands::KeychainPersistenceDto`].
+/// [`crate::agent_settings::KeychainPersistenceDto`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenStorageDto {
@@ -1023,14 +1023,14 @@ impl ChatGptHandle {
     }
 
     /// What the app remembers, for a test.
-    #[cfg(test)]
-    pub(crate) fn remembered_rung(&self) -> Option<ToolRung> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remembered_rung(&self) -> Option<ToolRung> {
         lock(&self.inner.memory).rung
     }
 
     /// The provider the running agent was built with, for a test.
-    #[cfg(test)]
-    pub(crate) fn agent_provider(&self) -> Option<Arc<ChatGptProvider>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn agent_provider(&self) -> Option<Arc<ChatGptProvider>> {
         lock(&self.inner.memory).agent.clone()
     }
 
@@ -1200,8 +1200,8 @@ pub async fn run_probe(
     ai::validate::probe_chatgpt(&cfg, model.as_deref()).await
 }
 
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
     //! A signed-in session without a network: the registration a sign-in
     //! would have written, and a token in a store that lives in memory.
 
@@ -1270,7 +1270,7 @@ pub(crate) mod test_support {
         let (handle, store) = signed_in_handle(dir);
         *lock(&store.token) = None;
         let session = handle.session().expect("a session");
-        let err = tauri::async_runtime::block_on(session.bearer()).expect_err("it ended");
+        let err = crate::runtime::block_on(session.bearer()).expect_err("it ended");
         assert!(
             matches!(err, ai::chatgpt::BearerError::SessionEnded(_)),
             "{err:?}"
@@ -1282,7 +1282,7 @@ pub(crate) mod test_support {
     pub fn signed_in_handle(dir: &Path) -> (ChatGptHandle, Arc<MemoryStore>) {
         let store = Arc::new(MemoryStore::default());
         let session = open_session(dir, store.clone(), true);
-        tauri::async_runtime::block_on(session.restore()).unwrap();
+        crate::runtime::block_on(session.restore()).unwrap();
         let handle = ChatGptHandle::default();
         handle.install(
             session,
@@ -1604,11 +1604,11 @@ mod tests {
         let handle = ChatGptHandle::default();
         assert_eq!(handle.status().state, "unavailable");
         assert!(!handle.is_signed_in());
-        let err = tauri::async_runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
+        let err = crate::runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
             .expect_err("no session");
         assert!(err.contains("not available"), "{err}");
-        assert!(tauri::async_runtime::block_on(handle.sign_out()).is_err());
-        assert!(tauri::async_runtime::block_on(handle.forget_registration()).is_err());
+        assert!(crate::runtime::block_on(handle.sign_out()).is_err());
+        assert!(crate::runtime::block_on(handle.forget_registration()).is_err());
         handle.cancel_sign_in();
     }
 
@@ -1630,7 +1630,7 @@ mod tests {
                 private_dir: None,
             },
         );
-        tauri::async_runtime::block_on(handle.restore());
+        crate::runtime::block_on(handle.restore());
         assert_eq!(
             handle.status().state,
             "unread",
@@ -1639,7 +1639,7 @@ mod tests {
         assert_eq!(handle.status().reason.unwrap().message, "refused");
 
         refused.store(false, Ordering::SeqCst);
-        tauri::async_runtime::block_on(handle.restore());
+        crate::runtime::block_on(handle.restore());
         assert_eq!(handle.status().state, "signed_in");
     }
 
@@ -1706,7 +1706,7 @@ mod tests {
 
         // The model list runs during the turn. On its own provider it steps
         // the ladder, reads another catalogue and builds a request.
-        let listed = tauri::async_runtime::block_on(handle.list_models(|cfg| async move {
+        let listed = crate::runtime::block_on(handle.list_models(|cfg| async move {
             let failure = ProviderFailure::Http {
                 status: 400,
                 body: &tools_refused(),
@@ -1751,9 +1751,8 @@ mod tests {
         let agent = handle.new_agent_provider();
 
         // Test steps its own ladder; the agent's provider does not move.
-        let report = tauri::async_runtime::block_on(handle.probe(
-            Some("gpt-x".into()),
-            |cfg, model| async move {
+        let report =
+            crate::runtime::block_on(handle.probe(Some("gpt-x".into()), |cfg, model| async move {
                 assert_eq!(model.as_deref(), Some("gpt-x"));
                 let failure = ProviderFailure::Http {
                     status: 400,
@@ -1768,9 +1767,8 @@ mod tests {
                     detail: None,
                     model_unavailable: false,
                 })
-            },
-        ))
-        .expect("probed");
+            }))
+            .expect("probed");
         assert!(report.tools_ok);
         assert_eq!(agent.tool_rung(), ToolRung::NamespaceFull);
         assert_eq!(handle.remembered_rung(), Some(ToolRung::AdditionalTools));
@@ -1794,12 +1792,10 @@ mod tests {
     fn a_copy_that_read_no_levels_does_not_wipe_the_ones_known() {
         let dir = tempdir().unwrap();
         let (handle, _store) = signed_in_handle(dir.path());
-        let _ = tauri::async_runtime::block_on(
-            handle.list_models(|_| async { Ok(catalogue(&["low"])) }),
-        );
+        let _ = crate::runtime::block_on(handle.list_models(|_| async { Ok(catalogue(&["low"])) }));
         // A list that failed learned nothing.
         let failed =
-            tauri::async_runtime::block_on(handle.list_models(|_| async {
+            crate::runtime::block_on(handle.list_models(|_| async {
                 Err::<ai::Catalogue, _>("the service is down".to_string())
             }));
         assert!(failed.is_err());
@@ -1851,7 +1847,7 @@ mod tests {
 
         // Another account signs in; its models are read before the next turn.
         handle.account_changed();
-        let listed = tauri::async_runtime::block_on(
+        let listed = crate::runtime::block_on(
             handle.list_models(|_| async { Ok(catalogue(&["medium", "max"])) }),
         );
         assert!(listed.is_ok());
@@ -1882,7 +1878,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let (handle, _store) = signed_in_handle(dir.path());
         let during = handle.clone();
-        let listed = tauri::async_runtime::block_on(handle.list_models(move |cfg| async move {
+        let listed = crate::runtime::block_on(handle.list_models(move |cfg| async move {
             let failure = ProviderFailure::Http {
                 status: 400,
                 body: &tools_refused(),
@@ -1915,13 +1911,13 @@ mod tests {
                 private_dir: None,
             },
         );
-        let err = tauri::async_runtime::block_on(
+        let err = crate::runtime::block_on(
             handle.list_models(|_| async { panic!("no request is made without a session") }),
         )
         .map(|_| ())
         .expect_err("not signed in");
         assert!(err.contains("not signed in"), "{err}");
-        let err = tauri::async_runtime::block_on(handle.probe(None, |_, _| async {
+        let err = crate::runtime::block_on(handle.probe(None, |_, _| async {
             panic!("no request is made without a session")
         }))
         .map(|_| ())
@@ -2043,7 +2039,7 @@ mod tests {
         agent.adopt_rung(ToolRung::Flat);
         handle.end_of_turn();
         assert!(handle.keep_pending(handle.account_generation(), pending("t")));
-        let end = tauri::async_runtime::block_on(handle.sign_out()).expect("signed out");
+        let end = crate::runtime::block_on(handle.sign_out()).expect("signed out");
         assert_eq!(end.status.state, "signed_out");
         assert!(end.token_removed);
         assert_eq!(end.revocation, "nothing_to_revoke");
@@ -2077,7 +2073,7 @@ mod tests {
         assert_eq!(handle.take_pending().unwrap().text, "cut the intro");
 
         // The person signs out while the turn runs; the turn then ends.
-        tauri::async_runtime::block_on(handle.sign_out()).expect("signed out");
+        crate::runtime::block_on(handle.sign_out()).expect("signed out");
         assert!(handle.account_generation() > started_under);
         assert!(!handle.keep_pending(started_under, pending("late")));
         assert!(handle.take_pending().is_none());
@@ -2097,7 +2093,7 @@ mod tests {
 
         // A start over.
         assert!(handle.keep_pending(g1, pending("two")));
-        tauri::async_runtime::block_on(handle.forget_registration()).expect("started over");
+        crate::runtime::block_on(handle.forget_registration()).expect("started over");
         assert!(handle.account_generation() > g1);
         assert!(handle.take_pending().is_none());
     }
@@ -2180,7 +2176,7 @@ mod tests {
         let handle = handle_with_damage(dir.path(), registration_from_a_newer_edytlab);
         // The session's own text does name the folder: the test is about
         // something.
-        let raw = tauri::async_runtime::block_on(
+        let raw = crate::runtime::block_on(
             handle
                 .session()
                 .unwrap()
@@ -2189,7 +2185,7 @@ mod tests {
         .expect_err("refused")
         .to_string();
         assert!(raw.contains(dir.path().to_string_lossy().as_ref()), "{raw}");
-        let err = tauri::async_runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
+        let err = crate::runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
             .expect_err("refused");
         no_path(&err, dir.path());
         assert!(err.contains("newer edytlab"), "{err}");
@@ -2201,7 +2197,7 @@ mod tests {
             std::fs::remove_file(&file).unwrap();
             std::fs::create_dir(&file).unwrap();
         });
-        let err = tauri::async_runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
+        let err = crate::runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
             .expect_err("refused");
         no_path(&err, dir.path());
 
@@ -2215,9 +2211,8 @@ mod tests {
             let handle = handle_with_damage(dir.path(), |folder| {
                 std::fs::create_dir(folder.join("refresh.lock")).unwrap();
             });
-            let err =
-                tauri::async_runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
-                    .expect_err("refused");
+            let err = crate::runtime::block_on(handle.sign_in(SignInIntent::SignIn, |_| Ok(())))
+                .expect_err("refused");
             no_path(&err, dir.path());
             assert!(err.contains("locked or cannot be written"), "{err}");
         }
@@ -2229,7 +2224,7 @@ mod tests {
         let handle = handle_with_damage(dir.path(), registration_from_a_newer_edytlab);
         // The token is gone already, so there is nothing to revoke and a
         // test makes no request to OpenAI.
-        let end = tauri::async_runtime::block_on(handle.forget_registration());
+        let end = crate::runtime::block_on(handle.forget_registration());
         let end = match end {
             Ok(end) => end,
             Err(e) => panic!("{e}"),
@@ -2248,7 +2243,7 @@ mod tests {
             &serde_json::to_string(&handle.status()).unwrap(),
             dir.path(),
         );
-        let out = tauri::async_runtime::block_on(handle.sign_out()).expect("signed out");
+        let out = crate::runtime::block_on(handle.sign_out()).expect("signed out");
         no_path(&serde_json::to_string(&out).unwrap(), dir.path());
     }
 
@@ -2272,7 +2267,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let (handle, _store) = ended_handle(dir.path());
         let session = handle.session().unwrap();
-        tauri::async_runtime::block_on(async {
+        crate::runtime::block_on(async {
             let mut start_over = std::pin::pin!(handle.forget_registration());
             // Polled once: the session has taken its guard and the work has
             // not finished.

@@ -36,70 +36,8 @@ pub async fn render_preview(state: State<'_, AppState>, node: String) -> CmdResu
 // get_render_warnings
 // ---------------------------------------------------------------------------
 
-/// Where in the session a stored effect sits, as the window names it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum RenderWarningScope {
-    /// A track's own chain: its index in the session (what the tools'
-    /// `track` argument takes) and its name.
-    Track { index: usize, name: String },
-    /// A bus's chain.
-    Bus { name: String },
-    /// The master bus.
-    Master,
-}
-
-/// Why the render leaves a stored effect out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RenderWarningReason {
-    /// The effect exists, but this build cannot run it in a chain yet.
-    NotYetStreamable,
-    /// No effect of that kind exists.
-    Unknown,
-}
-
-/// One switched-on effect in a stored chain that the render leaves out
-/// (#520, #532).
-///
-/// The same finding as `audio_engine::effect_chain::SkippedEffect`, the one
-/// the agent's render tools report, in a shape the window phrases for
-/// itself: it names the place, the kind and the reason, and leaves the
-/// sentence to the frontend.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct RenderWarning {
-    pub scope: RenderWarningScope,
-    /// Position in the stored chain, bypassed entries counted: the index
-    /// `remove_effect` and `set_effect_bypassed` take.
-    pub effect_index: usize,
-    pub kind: String,
-    pub reason: RenderWarningReason,
-}
-
-/// What a render leaves out (`tools::render::LeftOutEffect`), as the window
-/// phrases it.
-pub(crate) fn render_warnings(left_out: &[tools::render::LeftOutEffect]) -> Vec<RenderWarning> {
-    use audio_engine::effect_chain::{ChainScope, KindSupport};
-    left_out
-        .iter()
-        .cloned()
-        .map(|skipped| RenderWarning {
-            scope: match skipped.scope {
-                ChainScope::Track { index, name } => RenderWarningScope::Track { index, name },
-                ChainScope::Bus { name } => RenderWarningScope::Bus { name },
-                ChainScope::Master => RenderWarningScope::Master,
-            },
-            effect_index: skipped.index,
-            kind: skipped.kind,
-            reason: match skipped.support {
-                KindSupport::Unknown => RenderWarningReason::Unknown,
-                // `Streamable` is never skipped; the engine's own sentence
-                // folds everything else into "cannot run it yet" too.
-                _ => RenderWarningReason::NotYetStreamable,
-            },
-        })
-        .collect()
-}
+pub(crate) use app_core::support::render_warnings;
+pub use app_core::support::{RenderWarning, RenderWarningReason, RenderWarningScope};
 
 /// The effects a render of `node` leaves out, so the window can say so.
 ///

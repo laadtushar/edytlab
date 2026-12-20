@@ -65,7 +65,7 @@ impl<H> WindowMix<H> {
     }
 
     /// Whether a mix is held.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_held(&self) -> bool {
         self.held.is_some()
     }
