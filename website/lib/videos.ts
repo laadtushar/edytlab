@@ -217,7 +217,7 @@ export const videos: readonly SiteVideo[] = [
     blurb: "Beatmatch two tracks, blend them and export a mix at streaming loudness.",
     disclosure: "Cut from the full recording, with the app's own sound. Waits sped up.",
     caption:
-      "Midnight Drive into Neon Rush: what the two tracks are, the beatmatch, lining up the overlap, the crossfade with a low-pass on the outgoing track, both listening moments, mastering for streaming, and the exported WAV at about −14 LUFS.",
+      "Midnight Drive into Neon Rush: what the two tracks are, the beatmatch, lining up the overlap, the crossfade with a low-pass on the outgoing track, both listening moments, mastering for streaming (asked for −14 LUFS), and the exported WAV.",
     description:
       "A vertical video of the edytlab desktop app: two tracks are beatmatched, blended with a crossfade and a low-pass, mastered for streaming and exported as a WAV.",
     seconds: 51,
@@ -235,7 +235,7 @@ export const videos: readonly SiteVideo[] = [
       { at: 21.7, text: "Listen: the transition, from 0:12" },
       { at: 31.967, text: "5 · Master for streaming" },
       { at: 36.767, text: "The mastered mix, from 0:20" },
-      { at: 43.5, text: "Done: midnight-into-neon.wav, 0:50, -14 LUFS" },
+      { at: 43.5, text: "Done: midnight-into-neon.wav, 0:50" },
       { at: 47.5, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
     ],
     momentsSource: "marketing/reels/reel-beatmatched-transition-cues.json",
@@ -323,7 +323,7 @@ const DEMO_MOMENTS: Record<string, readonly Moment[]> = {
     { at: 110.8, text: "5 · Master for streaming" },
     { at: 148.467, text: "6 · Export" },
     { at: 171.933, text: "The mastered mix, from 0:20" },
-    { at: 189.533, text: "Done: midnight-into-neon.wav, 0:50, -14 LUFS" },
+    { at: 189.533, text: "Done: midnight-into-neon.wav, 0:50" },
   ],
   "dj-extended-club-intro": [
     { at: 0.0, text: "A DJ makes a mixable intro for Solar Flare" },

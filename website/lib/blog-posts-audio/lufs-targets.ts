@@ -110,7 +110,7 @@ export const lufsTargets: BlogPost = {
     },
     {
       type: "p",
-      text: "The tool works on one track, measured as it sits on the timeline, before that track's effects, pan, sends and the master chain. For a mix, mix down to a new track with `mix_to_new_track` and normalize that. The [beatmatch demo](/videos/dj-beatmatched-transition) ends in the same spirit: it masters the finished mix with a gentle compressor, a limiter at -1 dB and a normalize to -14 LUFS, then exports a WAV. The [mini-mix demo](/videos/dj-mini-mix) brings each track to about -14 LUFS and puts a limiter at -1 dB on the master.",
+      text: "The tool works on one track, measured as it sits on the timeline, before that track's effects, pan, sends and the master chain. For a mix, mix down to a new track with `mix_to_new_track` and normalize that. The [beatmatch demo](/videos/dj-beatmatched-transition) ends in the same spirit: it is asked to master the finished mix with a gentle compressor, a limiter at -1 dB and a normalize to -14 LUFS, then to export a WAV. The [mini-mix demo](/videos/dj-mini-mix) asks for each track at about -14 LUFS and a limiter at -1 dB on the master.",
     },
     {
       type: "prompt",

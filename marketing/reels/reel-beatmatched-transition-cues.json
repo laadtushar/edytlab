@@ -129,7 +129,7 @@
       "kind": "step",
       "start": 43.5,
       "end": 47.5,
-      "onscreen": "Done: midnight-into-neon.wav, 0:50, -14 LUFS",
+      "onscreen": "Done: midnight-into-neon.wav, 0:50",
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",

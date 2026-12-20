@@ -246,7 +246,7 @@
       "kind": "step",
       "start": 189.533,
       "end": 193.733,
-      "onscreen": "Done: midnight-into-neon.wav, 0:50, -14 LUFS",
+      "onscreen": "Done: midnight-into-neon.wav, 0:50",
       "max_seconds": 3.9,
       "max_words": 9,
       "narration": "Done: exported, {-14|minus fourteen} {LUFS|loofs}.",

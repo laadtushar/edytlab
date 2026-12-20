@@ -78,7 +78,7 @@ export const demos: readonly Demo[] = [
     slug: "dj-mini-mix",
     title: "A three-track mini-mix",
     caption:
-      "A DJ builds a warm-up mix from three tracks. Claude time-stretches them to one tempo, keeping their pitch, overlaps each pair by about 4 bars with a crossfade, brings each track to about −14 LUFS, puts a limiter on the master and exports the mix as a WAV. Playbacks are in real time.",
+      "A DJ builds a warm-up mix from three tracks. Claude time-stretches them to one tempo, keeping their pitch, overlaps each pair by about 4 bars with a crossfade, is asked to bring each track to about −14 LUFS and to put a limiter on the master, then exports the mix as a WAV. Playbacks are in real time.",
     duration: "2:35",
     description:
       "A screen recording of the edytlab desktop app: a DJ has Claude bring three tracks to one tempo, join them with overlapping crossfades, match their loudness and export the mix as a WAV.",

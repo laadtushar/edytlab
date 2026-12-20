@@ -68,7 +68,7 @@ DEMOS = {
             ("BT09", 110.800, "5 · Master for streaming"),
             ("BT10", 148.467, "6 · Export"),
             ("BT11", 171.933, "The mastered mix, from 0:20"),
-            ("BT12", 189.533, "Done: midnight-into-neon.wav, 0:50, -14 LUFS"),
+            ("BT12", 189.533, "Done: midnight-into-neon.wav, 0:50"),
         ],
         audio={"BT03": (15.32, 20.88), "BT08": (92.65, 109.26), "BT11": (177.30, 187.97)},
     ),
