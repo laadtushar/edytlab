@@ -195,38 +195,38 @@ def demo_blend(P, t, style):
 
     # 1. describe it: a question typed into the composer (real typing, real send)
     d = P.clip(
-        BT, 23.6 if ig else 23.4, 4.4 if ig else 5.0, t,
+        BT, 24.2 if ig else 24.0, 4.4 if ig else 5.0, t,
         [{"t": 0, "crop": "WIDE"}, {"t": 0.9, "crop": "TYPE", "move": 0.8}], caps=("BT04",),
     )
     P.step(
         "*1* · Describe it in plain English" if not ig else "*1* · Say it in plain English",
         t + 0.15, t + d.dur - 0.12,
     )
-    P.call(d, (930, 578, 345, 124), "You type the edit", 1.2, d.dur - 0.9, sides=("t",))
+    P.call(d, (930, 565, 345, 140), "You type the edit", 1.2, d.dur - 0.9, sides=("t",))
     t = nxt(d, t, d.dur)
     # 2. the agent calls a tool: "Time stretch" runs, the chip turns green
     d = P.clip(
-        BT, 40.0, 3.5, t,
-        [{"t": 0, "crop": "TYPE"}, {"t": 0.4, "crop": "CHAT_MID", "move": 0.6}],
+        BT, 43.3, 3.5, t,
+        [{"t": 0, "crop": "TYPE"}, {"t": 0.4, "crop": "CHAT_LOW", "move": 0.6}],
         caps=("BT05",), fade_in=0.3, rise=False,
     )
     P.step("*2* · The agent calls a tool", t + 0.15, t + d.dur - 0.12)
-    P.call(d, (937, 181, 108, 22), "A real tool call", 0.9, 3.0, sides=("r", "b"))
+    P.call(d, [(0.9, (920, 548, 115, 24)), (1.7, (920, 548, 115, 24)), (2.6, (920, 483, 115, 24))], "A real tool call", 0.9, 3.0, sides=("r", "b"))
     if not ig:
-        P.call(d, (945, 255, 255, 132), "Tempo matched, pitch kept", 1.3, 3.0, sides=("t", "b"))
+        P.call(d, [(1.3, (960, 478, 260, 62)), (1.7, (960, 478, 260, 62)), (2.6, (960, 412, 260, 62))], "The request: match tempo, keep pitch", 1.3, 3.0, sides=("t", "b"))
     t = nxt(d, t, d.dur)
     if not ig:
         # 3. it reports what it did: the reply lands (src 52 to 54.5)
         d = P.clip(
-            BT, 50.6, 3.9, t, [{"t": 0, "crop": "CHAT_MID"}],
+            BT, 59.8, 4.2, t, [{"t": 0, "crop": "CHAT_LOW"}, {"t": 1.6, "crop": "CHAT_TOP", "move": 0.6}],
             caps=("BT06",), fade_in=0.3, rise=False,
         )
         P.step("*3* · It reports what changed", t + 0.15, t + d.dur - 0.12)
-        P.call(d, (945, 160, 250, 92), "It says what it did", 2.2, 3.7, sides=("b",))
+        P.call(d, (940, 70, 310, 150), "It says what it did", 2.5, 4.0, sides=("b",))
         t = nxt(d, t, d.dur)
     # 4. describe the blend: the request is sent (src 65), the reply lists three edits
     # (from 68), then the fades on the waveforms
-    s0, d4, k_w = (64.0, 7.0, 5.2) if ig else (63.0, 8.0, 6.2)
+    s0, d4, k_w = (77.6, 7.0, 5.4) if ig else (77.0, 8.0, 6.2)
     shots = [dict(t=0, crop="CHAT_TALL"), dict(t=k_w, crop="WAVES", move=0.9)]
     d = P.clip(BT, s0, d4, t, shots, caps=("BT07",), fade_in=0.3, rise=False)
     P.step(
@@ -235,20 +235,20 @@ def demo_blend(P, t, style):
     )
     if not ig:
         P.call(
-            d, (995, 395, 255, 150), "Fades + low-pass, in plain English", 1.9, 3.1,
+            d, (985, 380, 275, 140), "Fades + low-pass, in plain English", 1.0, 2.4,
             sides=("t", "b"),
         )
         P.call(
-            d, (940, 110, 260, 300), "Three edits, one request", 3.7, k_w - 0.1,
+            d, (940, 325, 230, 125), "Three edits, one request", 3.9, k_w - 1.1,
             sides=("r", "l"),
         )
     else:
         P.call(
-            d, (940, 110, 260, 300), "Three edits, one request", 2.7, k_w - 0.1,
+            d, (940, 325, 230, 125), "Three edits, one request", 3.3, k_w - 1.0,
             sides=("r", "l"),
         )
     P.call(
-        d, (495, 110, 385, 400), "The crossfade", k_w + 0.5, d.dur - 0.3,
+        d, (360, 100, 540, 420), "The crossfade", k_w + 0.5, d.dur - 0.3,
         sides=("t", "b", "l"),
     )
     t = nxt(d, t, d.dur)
@@ -297,13 +297,13 @@ def build(key):
     P.scenes += [("demo", first_clip_t, t)]
     # 5. hear it: the cut starts as the sound does and ends inside it
     ldur = 9.2 if not ig else 7.0
-    s0 = 1120 / 15      # 74.667 s: the demo is 15 fps, and this is the last frame at least 0.2 s before the sound (audible from 74.87 s)
+    s0 = 1386 / 15      # 92.4 s: the demo is 15 fps, and this is the last frame at most 0.3 s before the sound (audible from 92.65 s)
     d = P.clip(BT, s0, ldur, t, [dict(t=0, crop="WAVES"), dict(t=2.0 if not ig else 1.6, crop="PLAYHEAD", move=1.1)], caps=("BT08",), listen=True,
                fade_in=0.3, rise=False)
     P.step("*5* · Hear it" if not ig else "*4* · Hear it", t + 0.15, t + d.dur - 0.12)
-    P.call(d, (424, 58, 32, 30), "Press play: real audio", 0.3, 1.9 if not ig else 1.5, sides=("b", "r"))
-    # the playhead moves 15.5 source px per second (measured: x=348 at 76.0 s, 410 at 80.0 s, 472 at 84.0 s, 534 at 88.0 s)
-    ph = lambda src: 348 + (src - 76.0) * 15.5
+    P.call(d, (417, 57, 32, 30), "Press play: real audio", 0.3, 1.9 if not ig else 1.5, sides=("b", "r"))
+    # the playhead moves about 15.6 source px per second (measured: x=322 at 92.4 s, 379 at 96.0 s, 442 at 100.0 s, 466 at 101.6 s)
+    ph = lambda src: 322 + (src - 92.4) * 15.6
     # on the square and tall cuts the ring covers the top track only: a full-height ring leaves its chip no room but the title's
     # or the note's (on 16:9 the chips go in the gutters, so the ring may span both tracks)
     tall_ring = not rd
@@ -312,23 +312,23 @@ def build(key):
            "Heard in real time", 3.0 if not ig else 2.4, d.dur - 0.4, sides=("b", "t") if tall_ring else ("t", "b"))
     t_listen = t
     t = nxt(d, t, d.dur)
-    # 6. master + export: the export reply lands at about 119 to 121 s (the app's sound is silent here)
-    d = P.clip(BT, 117.0, 6.0 if not ig else 4.2, t, [dict(t=0, crop="CHAT_LOW")], caps=("BT10",), fade_in=0.3, rise=False)
+    # 6. master + export: the export request is sent at about 154 s and its tool chips finish at about 168.5 s (the app's sound is silent here)
+    d = P.clip(BT, 164.2 if ig else 163.4, 3.0 if ig else 3.8, t, [dict(t=0, crop="CHAT_LOW")], caps=("BT10",), fade_in=0.3, rise=False)
     P.step("*6* · Master and export" if not ig else "*5* · Master and export", t + 0.15, t + d.dur - 0.12)
-    P.call(d, (945, 395, 240, 150), "It reports what it exported", 3.8 if not ig else 2.9, d.dur - 0.4, sides=("b", "t"), pad=4)
+    P.call(d, (930, 260, 230, 330), "The tool calls behind the export", 2.0 if not ig else 1.4, d.dur - 0.2, sides=("r", "l"), pad=4)
     t_exp = t
     t = nxt(d, t, d.dur)
     P.scenes += [("listen", t_listen, t_exp + 0.3), ("export", t_exp, t)]
     if not ig:
         # two more jobs, same recordings
-        d = P.clip(EI, 49.0, 4.0, t, [dict(t=0, crop="CHAT_MID")], caps=("EI05",), fade_in=0.3, rise=False)
+        d = P.clip(EI, 55.7, 2.2, t, [dict(t=0, crop="CHAT_LOW")], caps=("EI05",), fade_in=0.3, rise=False)
         P.step("Also: *hold the low end until the drop*", t + 0.15, t + d.dur - 0.12)
-        P.call(d, (960, 340, 235, 115), "A high-pass until the drop", 1.8, d.dur - 0.3, sides=("t",))
+        P.call(d, [(0.4, (935, 555, 135, 26)), (1.0, (935, 555, 135, 26)), (1.4, (935, 523, 135, 26))], "A high-pass until the drop", 0.4, d.dur - 0.1, sides=("t",))
         t_a = t
         t = nxt(d, t, d.dur)
-        d = P.clip(MM, 33.5, 4.0, t, [dict(t=0, crop="WAVES3")], caps=("MM04",), fade_in=0.3, rise=False)
+        d = P.clip(MM, 50.6, 4.0, t, [dict(t=0, crop="WAVES3")], caps=("MM04",), fade_in=0.3, rise=False)
         P.step("And *a three-track mini-mix*", t + 0.15, t + d.dur - 0.12)
-        P.call(d, (355, 100, 330, 580), "4-bar overlaps", 1.0, d.dur - 0.3, sides=("t", "b", "r"))
+        P.call(d, (340, 290, 380, 320), "4-bar overlaps", 1.0, d.dur - 0.3, sides=("t", "b", "r"))
         d.fade_out = 0.4
         t = t + d.dur - 0.1
         P.scenes += [("also", t_a, t)]
