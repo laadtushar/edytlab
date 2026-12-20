@@ -560,8 +560,8 @@ console.log("debug:", value);  // Appears in DevTools console
 
 **Tauri event debugging:**
 ```typescript
-import { listen } from "@tauri-apps/api/event";
-listen("*", (event) => console.log("tauri event:", event));
+import { transport } from "./lib/transport"; // the only seam to @tauri-apps (src/lib/transport)
+transport.listen("*", (event) => console.log("tauri event:", event));
 ```
 
 ### Rust Debugging

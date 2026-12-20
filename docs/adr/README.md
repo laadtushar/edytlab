@@ -15,7 +15,7 @@ means one interface serves many callers.
 **Read the Built column before you read a record as a description of the code.** A record is
 "Accepted" when the decision is made, not when it is built. A record marked **Not yet** describes a
 target: the names it introduces do not exist, and the code it wants to replace is what you will
-find. Checked against `main` on 2026-10-27; when you build (or finish building) a decision, change
+find. Checked against `main` on 2026-12-20; when you build (or finish building) a decision, change
 its row in the same PR. The records themselves are not edited (see above).
 
 | # | Decision | Status | Built | Read before touching |

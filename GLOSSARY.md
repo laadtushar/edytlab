@@ -111,3 +111,8 @@ the store's lock, and commits only if the head has not moved, or runs again on t
 
 **Source frames.** The unit of a clip's `start_in_track`, `source_offset`, `length` and volume
 envelope: frames of the clip's own source file, not of the session's rate (#234, #677).
+
+**Transport.** The one seam between the frontend and whatever runs its backend: commands, events,
+file URLs, native dialogs and file drops (`apps/desktop/src/lib/transport`). Only its Tauri
+implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), so a hosted build can
+supply another (`docs/saas-evaluation.md`).
