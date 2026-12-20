@@ -3,7 +3,7 @@ title: "0012. A Tauri-free app-core crate holds the application's state and logi
 sidebarTitle: "0012 App core"
 ---
 
-Status: Accepted, 2026-12-20. Refs #389 and [`docs/saas-evaluation.md`](../saas-evaluation.md) §4(a).
+Status: Accepted, 2026-12-20. Refs #389 and `docs/saas-evaluation.md` §4(a).
 
 ## Context
 
