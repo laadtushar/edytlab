@@ -91,7 +91,7 @@ Ollama is sent a smaller set of tools than the hosted providers: the common edit
 
 ## Use edytlab from another agent (MCP server)
 
-*On `main`; not in the latest release (v0.9.5). It ships with the release after it.*
+*From v0.10.0.*
 
 `edytlab-mcp` serves edytlab's audio tools over stdio MCP, so Claude Code, Claude Desktop or Cursor can edit a project without the app's own assistant. One process serves one project, named with `--project`. It makes no network request and needs no API key: audio stays on your computer, and the host you connect it to decides what its model sees of the results.
 
