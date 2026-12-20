@@ -28,7 +28,7 @@ skills = { path = "../skills" }
 tools = { path = "../tools" }
 # Pinned exactly: 3.x broke from 2.x, so each bump is read against the
 # changelog (ADR 0010, "The SDK"). No default features: no macros, no chrono.
-rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "io-std", "sync"] }
@@ -37,7 +37,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "io-std"
 # The tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
 mcp = { path = "../mcp" }
-rmcp = { version = "=3.12.1", default-features = false, features = ["server", "client", "transport-io", "transport-child-process"] }
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "client", "transport-io", "transport-child-process"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "process", "sync", "time", "io-util"] }
