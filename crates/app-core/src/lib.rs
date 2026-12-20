@@ -26,6 +26,9 @@ pub mod project;
 pub mod punch;
 pub mod reclaimer;
 pub mod runtime;
+/// Where the core keeps secrets: the `SecretStore` seam and its own error
+/// (ADR 0013, §3).
+pub mod secrets;
 pub mod settings;
 pub mod state;
 pub mod support;

@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use edytlab_desktop_lib::agent_settings::{AgentSettings, Keychain};
+use app_core::secrets::{SecretError, SecretStore};
 use edytlab_desktop_lib::state::AppState;
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::INVOKE_KEY;
@@ -43,7 +43,7 @@ impl FakeKeychain {
         }
     }
 
-    fn save(&self, what: &'static str) -> Result<Persistence, keyring::Error> {
+    fn save(&self, what: &'static str) -> Result<Persistence, SecretError> {
         self.wrote.lock().unwrap().push(format!("save {what}"));
         Ok(if self.session_only.contains(&what) {
             Persistence::SessionOnly {
@@ -54,7 +54,7 @@ impl FakeKeychain {
         })
     }
 
-    fn clear(&self, what: &'static str) -> Result<(), keyring::Error> {
+    fn clear(&self, what: &'static str) -> Result<(), SecretError> {
         self.wrote.lock().unwrap().push(format!("clear {what}"));
         Ok(())
     }
@@ -64,38 +64,38 @@ impl FakeKeychain {
     }
 }
 
-impl Keychain for FakeKeychain {
-    fn save_api_key(&self, p: &str, k: &str) -> Result<Persistence, keyring::Error> {
+impl SecretStore for FakeKeychain {
+    fn save_api_key(&self, p: &str, k: &str) -> Result<Persistence, SecretError> {
         let at = self.save("api_key")?;
         self.keys.lock().unwrap().insert(p.into(), k.into());
         Ok(at)
     }
-    fn delete_api_key(&self, p: &str) -> Result<(), keyring::Error> {
+    fn delete_api_key(&self, p: &str) -> Result<(), SecretError> {
         self.keys.lock().unwrap().remove(p);
         self.clear("api_key")
     }
-    fn save_active_provider(&self, _: &str) -> Result<Persistence, keyring::Error> {
+    fn save_active_provider(&self, _: &str) -> Result<Persistence, SecretError> {
         self.save("active_provider")
     }
-    fn save_base_url(&self, p: &str, url: &str) -> Result<Persistence, keyring::Error> {
+    fn save_base_url(&self, p: &str, url: &str) -> Result<Persistence, SecretError> {
         let at = self.save("base_url")?;
         self.base_urls.lock().unwrap().insert(p.into(), url.into());
         Ok(at)
     }
-    fn delete_base_url(&self, p: &str) -> Result<(), keyring::Error> {
+    fn delete_base_url(&self, p: &str) -> Result<(), SecretError> {
         self.base_urls.lock().unwrap().remove(p);
         self.clear("base_url")
     }
-    fn save_effort(&self, p: &str, level: ai::Effort) -> Result<Persistence, keyring::Error> {
+    fn save_effort(&self, p: &str, level: ai::Effort) -> Result<Persistence, SecretError> {
         let at = self.save("effort")?;
         self.efforts.lock().unwrap().insert(p.into(), level);
         Ok(at)
     }
-    fn delete_effort(&self, p: &str) -> Result<(), keyring::Error> {
+    fn delete_effort(&self, p: &str) -> Result<(), SecretError> {
         self.efforts.lock().unwrap().remove(p);
         self.clear("effort")
     }
-    fn save_model(&self, _: &str, _: &str) -> Result<Persistence, keyring::Error> {
+    fn save_model(&self, _: &str, _: &str) -> Result<Persistence, SecretError> {
         self.save("model")
     }
     fn load_api_key(&self, p: &str) -> Option<String> {
@@ -122,14 +122,30 @@ impl Keychain for FakeKeychain {
     fn try_load_effort(&self, p: &str) -> Result<Option<ai::Effort>, KeychainError> {
         Ok(self.load_effort(p))
     }
+    fn save_chatgpt_refresh_token(&self, _: &str) -> Result<Persistence, SecretError> {
+        self.save("chatgpt_refresh_token")
+    }
+    fn delete_chatgpt_refresh_token(&self) -> Result<(), SecretError> {
+        self.clear("chatgpt_refresh_token")
+    }
+    fn try_load_chatgpt_refresh_token(&self) -> Result<Option<String>, KeychainError> {
+        Ok(None)
+    }
+    /// Session-only when any save is, as the kernel keyring is for all.
+    fn persistence(&self) -> Persistence {
+        match self.session_only.first() {
+            Some(what) => Persistence::SessionOnly {
+                reason: format!("no secret service for {what}"),
+            },
+            None => Persistence::Durable,
+        }
+    }
 }
 
-/// A state whose settings are over `keychain`, with nothing else set up.
+/// A state whose secrets are in `keychain`, with nothing else set up: the
+/// seam `lib.rs::run` hands the OS keychain through.
 fn state_over(keychain: &Arc<FakeKeychain>) -> AppState {
-    AppState {
-        agent_settings: AgentSettings::with_keychain(keychain.clone()),
-        ..AppState::default()
-    }
+    AppState::with_secrets(keychain.clone())
 }
 
 #[test]
@@ -191,5 +207,42 @@ fn save_provider_settings_answers_once_over_ipc() {
             "save active_provider",
             "save model"
         ]
+    );
+}
+
+/// `get_keychain_persistence` asks the state's store, not `ai::keychain`
+/// (ADR 0013, §3): the banner reads what the store the program was given
+/// says, under the bridge's field names.
+#[test]
+fn get_keychain_persistence_answers_from_the_states_store_over_ipc() {
+    let keychain = Arc::new(FakeKeychain::saving_session_only(&["api_key"]));
+    let app = tauri::test::mock_builder()
+        .manage(state_over(&keychain))
+        .invoke_handler(tauri::generate_handler![
+            edytlab_desktop_lib::commands::get_keychain_persistence
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("mock app");
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+        .build()
+        .expect("webview");
+    let answer = tauri::test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "get_keychain_persistence".into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(serde_json::json!({})),
+            headers: tauri::http::HeaderMap::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .expect("answered")
+    .deserialize::<serde_json::Value>()
+    .expect("json");
+    assert_eq!(
+        answer,
+        serde_json::json!({ "persistent": false, "reason": "no secret service for api_key" })
     );
 }
