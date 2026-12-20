@@ -1,6 +1,6 @@
 # Running edytlab as a browser-based SaaS — evaluation
 
-> **Status:** evaluation for [#389](https://github.com/laadtushar/edytlab/issues/389). Claims about the code are pinned to main at `e75f094`, 2026-10-10, except the transport-seam, lock-scope and disk-layout rows, the `AppHandle` line count in §4(a) and phase 0, which were re-checked against `5ea376b` on 2026-10-11 (#479, #487, #489, #505 and #521 landed in between); the transport-seam and direct-Tauri-calls rows and the `AppHandle` count were checked again against `d7fe4d5` (v0.6.0) on 2026-10-16, and those rows, the `AppHandle` count, the `ToolContext` count in §1 and the concurrent-writers row in §7 against `0bc50ce` (v0.7.0) on 2026-10-22. Nothing in this document is built, and none of it changes what the desktop app or the site says. The decisions that belong to the owner are collected in [§10](#10-decisions-needed-from-the-owner).
+> **Status:** evaluation for [#389](https://github.com/laadtushar/edytlab/issues/389). Claims about the code are pinned to main at `e75f094`, 2026-10-10, except the transport-seam, lock-scope and disk-layout rows, the `AppHandle` line count in §4(a) and phase 0, which were re-checked against `5ea376b` on 2026-10-11 (#479, #487, #489, #505 and #521 landed in between); the transport-seam and direct-Tauri-calls rows and the `AppHandle` count were checked again against `d7fe4d5` (v0.6.0) on 2026-10-16, and those rows, the `AppHandle` count, the `ToolContext` count in §1 and the concurrent-writers row in §7 against `0bc50ce` (v0.7.0) on 2026-10-22. The phase 0 results in [§8](#phase-0-results) were measured against `f7cf80e` on 2026-12-20. Nothing in this document is built, and none of it changes what the desktop app or the site says. The decisions that belong to the owner are collected in [§10](#10-decisions-needed-from-the-owner).
 
 #389 asks whether edytlab can run as a browser-based SaaS and what it would take. This document answers with what the code says today, what each way of doing it costs, what a hosted version would have to give up, and an order of work.
 
@@ -48,7 +48,7 @@ Two points the table does not make:
 - **A graph that suits object storage.** Nodes are immutable and content-addressed, and written before `head` moves (`crates/session/src/store.rs`). Only `head` (and the small `view.json`, `trail.json` and `project.json`, which the app tolerates losing or finding corrupt) is mutable, so it needs a conditional write (compare-and-swap) or a lease, not a distributed lock.
 - **Playback is already in the webview**, so a browser needs no new audio path, only a URL the media element can fetch with range requests.
 - **LLM traffic is text.** Every provider sits behind the `LlmProvider` trait (`crates/ai/src/provider.rs`), and requests carry messages and tool results, never audio.
-- **Likely small WASM candidates** (unverified): `crates/audio-dsp` has no dependencies, and `crates/audio-time` depends on `realfft`, `thiserror` and `tracing`.
+- **WASM candidates:** `crates/audio-dsp` and `crates/audio-time` build for `wasm32-unknown-unknown` unchanged, and the decoders, encoders and renderer build after three small changes ([phase 0 results](#phase-0-results)).
 
 ## 3. Options compared
 
@@ -72,7 +72,7 @@ The table is the issue's, kept as written. Efforts, monthly costs (about 100 use
 - `crates/tools` depends on `ml-demucs`, `ml-diarize`, `ml-pipeline` and `ml-whisper`, which use `ort` with `load-dynamic`. That must be put behind a feature before a WASM build, and the ONNX Runtime and the models are native and downloaded, not part of a WASM build (Demucs, Whisper and the speaker pipeline run their inference today, on models the user downloads or, for the stem model, supplies).
 - The agent loop uses `tokio` with `rt-multi-thread` and `reqwest` (`crates/ai/Cargo.toml`), so running it in the browser means a WASM port or a TypeScript rewrite.
 - Keys live in the browser, with weaker protection than an OS keychain.
-- The decoders and encoders (`symphonia`, `hound`, `flac-codec`, `rusty_mp3`) and `rubato` are unverified for `wasm32` ([§9](#9-unverified)).
+- The decoders and encoders (`symphonia`, `hound`, `flac-codec`, `rusty_mp3`, `rusty-opus`) and `rubato` pass `cargo check` for `wasm32` once three blockers are dealt with; linking and running them there is untested ([phase 0 results](#phase-0-results)).
 - *Privacy:* audio stays on the device. The LLM is still remote, so the chat and tool results leave, as on desktop.
 
 **C — hybrid.** A browser renderer gives instant scrubbing and preview; the server owns storage, the agent and, later, GPU work.
@@ -225,12 +225,49 @@ What follows from that, plainly:
 
 Each phase is its own PR series. This keeps the issue's seven phases in order, adds a measurement phase before them and an optional phase for option C after them. The unsafe capabilities (phase 5) are closed before anything is hosted (phase 6).
 
-**0. Measure and de-risk (no hosting).**
-- Time release-build renders and time-stretches per minute of audio on a candidate instance type.
+**0. Measure and de-risk (no hosting).** Done; the numbers are in [Phase 0 results](#phase-0-results).
+- ~~Time release-build renders and time-stretches per minute of audio on a candidate instance type.~~
 - ~~Split the first request's tokens into system prompt and tool schemas (#395).~~ Done in #479: `crates/ai/tests/request_size.rs` prints the parts (bytes, not tokens), and Ollama is now sent a slim tool set.
-- Run `cargo check --target wasm32-unknown-unknown` for `audio-dsp` and `audio-time`, then for the decoder and encoder crates, to settle B against C.
+- ~~Run `cargo check --target wasm32-unknown-unknown` for `audio-dsp` and `audio-time`, then for the decoder and encoder crates, to settle B against C.~~
 - ~~Land step 2 of #421 (lock scope).~~ Done in #487. #388 is done (#466).
 - *Exit:* the numbers are written into this document.
+
+### Phase 0 results
+
+The stretch, shift and `wasm32` results were measured on 2026-12-20 against `f7cf80e`, Rust 1.90, on a four-core Intel Xeon at 2.1 GHz (Linux). The render times are from 2026-11-02 (#960).
+
+**CPU per minute of audio, release build, one thread.** Render times come from the four-CPU Linux runs in [`docs/specs/render-concurrency-721.md`](specs/render-concurrency-721.md) (#960, one worker); stretch and shift times from `crates/audio-time/tests/throughput_measure.rs` (60 s of 48 kHz stereo, fastest of three).
+
+| Operation | Seconds per minute of audio |
+|---|---:|
+| Render, 1 stereo track with a limiter (600 s) | 0.09 |
+| Render, 30 tracks at mixed rates (180 s) | 2.1 |
+| Render, 200 tracks with sends and buses (184.5 s; its compressors, EQs and reverbs are skipped by today's renderer) | 11.8 |
+| `time_stretch` 0.8× / 1.25× | 0.92 / 1.00 |
+| `time_stretch` 0.8× keeping formants | 1.01 |
+| `pitch_shift` +3 semitones | 1.02 |
+| `pitch_shift` −5 semitones keeping formants | 1.58 |
+
+Read for sizing (**estimate**): a typical edit (a stretch, a shift or a render of a few tracks) costs about one CPU second per minute of audio, so one core serves roughly 60 audio-minutes of such work per minute. A big multitrack render is the expensive case, at about 0.06 s per track-minute. Concurrent renders do not speed each other up and memory grows linearly with them (the #960 report), so the server should queue renders per core rather than run them in parallel.
+
+**`cargo check --target wasm32-unknown-unknown`.**
+
+| Crate | Builds unchanged | What blocks it |
+|---|---|---|
+| `audio-dsp` | Yes | — |
+| `audio-time` | Yes | — |
+| `audio-decoder` | No | A compile-time assertion that `panic = "unwind"`, because the Opus decoder runs inside `catch_unwind` (#908). `wasm32-unknown-unknown` builds with `panic = "abort"`. |
+| `session` | No | `uuid` needs a randomness source on `wasm32` (its `js` feature). `live::identify` and its `Pin` type exist only for Unix and Windows. |
+| `audio-engine`, `audio-analysis` | No | The two blockers above, through their dependencies. |
+| `tools` | No | `ml-pipeline` loads ONNX Runtime with `libloading` (`ort`'s `load-dynamic`), which has no `wasm32` target, and has the same `catch_unwind` assertion. |
+
+With `uuid`'s `js` feature, a stub `identify` for other targets and the assertion bypassed (a throwaway experiment, not committed), `audio-decoder`, `session`, `audio-engine` and `audio-analysis` all pass `cargo check`. That covers symphonia, hound, the Opus decoder, `flac-codec`, `rusty_mp3`, `rusty-opus`, `rubato` and `realfft`. The M4A/AAC path has no decoder there, because it uses the operating system's (`os_aac`); a browser would need WebCodecs for it.
+
+What this settles for B against C:
+
+- **The render path can plausibly reach the browser** (option C's preview). The cost is the three blockers: a randomness source, a folder identity for a non-Unix, non-Windows target (or that code kept out of a browser build), and a panic story for the Opus decoder. The last is the real one: either build with `panic = "unwind"` (nightly `-Zbuild-std` or WebAssembly exception handling), or contain a decoder panic another way.
+- **ML cannot go to the browser as it is.** `ort` with `load-dynamic` does not build for `wasm32`; ML in a browser would mean `onnxruntime-web` and a second inference path. ML stays on the server under A and C.
+- **Not yet known:** whether these crates link and run in a browser, and whether their output matches native bit for bit ([§9](#9-unverified)). `cargo check` does not link.
 
 **1. Core extraction (desktop only).**
 - Move command families into the core crate one at a time behind shims. Make progress and cancel per workspace ([§4(b)](#4-recommended-architecture-a-then-c)).
@@ -266,10 +303,10 @@ Each phase is its own PR series. This keeps the issue's seven phases in order, a
 
 ## 9. Unverified
 
-- WASM builds of `symphonia`, `hound`, `flac-codec` 1.3, `rusty_mp3` 0.7, `rubato` and `realfft`.
-- Whether `ort` can be built for `wasm32` at all, and `onnxruntime-web` / WebGPU model sizes.
+- Whether the decoder, encoder and render crates link and run in a browser. They pass `cargo check` for `wasm32` after three changes ([phase 0 results](#phase-0-results)), which compiles but does not link.
+- `onnxruntime-web` / WebGPU model sizes. `ort` as the app uses it (`load-dynamic`) does not build for `wasm32` ([phase 0 results](#phase-0-results)).
 - Whether render output is bit-identical between native and WASM. The invariant in `crates/audio-engine/src/render.rs` is stated across Mac and Windows; whether `wasm32` math matches is untested.
-- Release-build DSP throughput, and the cost of building a `ToolDispatcher` per workspace.
+- The cost of building a `ToolDispatcher` per workspace. Release-build DSP throughput on one Linux machine is in [phase 0 results](#phase-0-results); other instance types are not measured.
 - Third-party storage, compute and GPU prices, and the issue's monthly ranges.
 - Browser-direct LLM calls (CORS) for each provider, including Ollama.
 - Safari eviction of OPFS.
