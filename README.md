@@ -40,9 +40,9 @@ Download the installer for your system from the [latest release](https://github.
 
 Screen recordings of the desktop app with Claude as the agent, each one a DJ job that ends in an exported file. They also play on the website: <https://edytlab.com/#demos>.
 
-All three are recorded with sound: waits for Claude are sped up, and every playback is in real time.
+All three are recorded with sound: waits for Claude are sped up, and every playback is in real time. They run 3:14, 2:03 and 2:35.
 
-- [**Beatmatch and blend two tracks**](website/public/demos/dj-beatmatched-transition.mp4): the DJ asks what they are working with; Neon Rush is time-stretched to Midnight Drive's tempo, keeping its pitch, and started under Midnight Drive's last 8 bars. Midnight Drive fades out under a low-pass filter while Neon Rush fades in; the mix is mastered for streaming and exported as a WAV. The recordings run 3:14, 2:03 and 2:35.
+- [**Beatmatch and blend two tracks**](website/public/demos/dj-beatmatched-transition.mp4): the DJ asks what they are working with; Neon Rush is time-stretched to Midnight Drive's tempo, keeping its pitch, and started under Midnight Drive's last 8 bars. Midnight Drive fades out under a low-pass filter while Neon Rush fades in; the mix is mastered for streaming and exported as a WAV.
 - [**Extend an intro for mixing**](website/public/demos/dj-extended-club-intro.mp4): the DJ asks for Solar Flare's tempo and bar length; the drums-only first 8 bars are copied and pasted after themselves, so the intro runs 16 bars; a high-pass filter holds the low end back until the drop, the first 4 bars fade in, and the track is exported as a WAV. You hear the new intro, then the drop.
 - [**A three-track mini-mix**](website/public/demos/dj-mini-mix.mp4): three tracks are brought to one tempo, sequenced with overlaps of about 4 bars and crossfades, asked to bring each to about −14 LUFS and to put a limiter on the master, then exported as a WAV.
 
