@@ -1,5 +1,5 @@
 import React from 'react';
-import {spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {spring, useVideoConfig} from 'remotion';
 import {C, FONT, GRADIENT, clamp01, easeIn} from '../brand.ts';
 import type {Layout} from '../layout.ts';
 import {useSafe} from './SafeCheck.tsx';
@@ -14,13 +14,13 @@ const EXIT = 0.22; // seconds
 export const KineticTitle: React.FC<{layout: Layout; spec: TitleSpec; frame: number}> = ({layout, spec, frame}) => {
   const {fps} = useVideoConfig();
   const t = frame / fps - spec.t0;
-  const hook = !!spec.big;
+  const hook = Boolean(spec.big);
   const size = hook ? layout.hook.size : layout.titleSize;
   const subSize = hook ? layout.hook.sub : layout.subSize;
   const box = hook ? layout.hook.box : layout.title;
   const shown = titleLines(spec, layout.subs || hook, layout.kind === 'wide' && !hook);
   const lines = shown.lines.map((l) => l.split(' ').filter(Boolean));
-  const norm = (w: string) => w.replace(/[.,!?:;"“”]/g, '').toLowerCase();
+  const norm = (w: string) => w.replace(/[.,!?:;"“”]/gu, '').toLowerCase();
   const hl = new Set((spec.hl ?? []).map(norm));
   const textRef = useSafe<HTMLDivElement>(layout, `title "${spec.text.replace(/\n/g, ' ')}"`);
   const subRef = useSafe<HTMLDivElement>(layout, `sub "${shown.sub ?? ''}"`);
@@ -32,8 +32,10 @@ export const KineticTitle: React.FC<{layout: Layout; spec: TitleSpec; frame: num
   return (
     <div style={{position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'visible', display: 'flex', flexDirection: 'column', alignItems: hook && layout.hook.scrim ? 'center' : 'flex-start', justifyContent: hook && layout.hook.scrim ? 'center' : 'flex-start'}}>
       <div ref={textRef} style={{display: 'block', width: 'fit-content', maxWidth: box.w, fontFamily: FONT, fontWeight: 700, fontSize: size, lineHeight: 1.07, letterSpacing: '-0.028em', color: C.foreground}}>
+        {/* A title's lines and words have no identity beyond their place in it (a word may repeat), so the key is the
+            position with the text: stable for a given title, which is all a frame-by-frame render needs. */}
         {lines.map((line, li) => (
-          <div key={li} style={{whiteSpace: 'nowrap'}}>
+          <div key={`${li}:${line.join(' ')}`} style={{whiteSpace: 'nowrap'}}>
             {line.map((w, wi) => {
               const i = k++;
               const sp = spring({frame: frame - Math.round(spec.t0 * fps) - i * 2, fps, config: {damping: 15, mass: 0.6, stiffness: 170}});
@@ -41,7 +43,7 @@ export const KineticTitle: React.FC<{layout: Layout; spec: TitleSpec; frame: num
               const gradient = hl.has(norm(w));
               return (
                 <span
-                  key={wi}
+                  key={`${wi}:${w}`}
                   style={{
                     display: 'inline-block',
                     marginRight: '0.26em',

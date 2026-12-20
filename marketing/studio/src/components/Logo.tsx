@@ -21,7 +21,7 @@ export const Logo: React.FC<{size: number; progress?: number}> = ({size, progres
     <svg width={size} height={size} viewBox="3.854 3.354 57.29 57.29" aria-hidden>
       <g fill={C.logoBars}>
         {bars.map((b, i) => (
-          <rect key={i} x={b.x} y={b.y} width={6} height={b.h} rx={3} style={{transformBox: 'fill-box', transformOrigin: '50% 50%', transform: `scaleY(${bar(i)})`}} />
+          <rect key={b.x} x={b.x} y={b.y} width={6} height={b.h} rx={3} style={{transformBox: 'fill-box', transformOrigin: '50% 50%', transform: `scaleY(${bar(i)})`}} />
         ))}
       </g>
       <path d="M34 26 L41 18 L48 23 L57 12" fill="none" stroke={C.logoBars} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={line(0)} />

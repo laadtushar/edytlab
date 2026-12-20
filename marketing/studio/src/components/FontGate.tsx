@@ -20,5 +20,5 @@ export const FontGate: React.FC<{children: React.ReactNode}> = ({children}) => {
       .catch((e) => cancelRender(e));
   }, [handle]);
   // Nothing is laid out (or measured) until the font is in: a fallback font would make every measurement wrong.
-  return ready ? <>{children}</> : null;
+  return ready ? children : null;
 };

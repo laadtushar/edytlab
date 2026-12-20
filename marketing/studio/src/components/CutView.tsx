@@ -1,13 +1,12 @@
 import React from 'react';
 import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig} from 'remotion';
-import {C, GRADIENT, rgba} from '../brand.ts';
+import {C, GRADIENT, clamp01, easeOut, rgba} from '../brand.ts';
 import {LAYOUTS} from '../layout.ts';
 import {place, type Cut, type Part} from '../timeline.ts';
 import {Background} from './Background.tsx';
 import {EndCard} from './EndCard.tsx';
 import {FontGate} from './FontGate.tsx';
 import {ShotView} from './ShotView.tsx';
-import {clamp01, easeOut} from '../brand.ts';
 
 const PartView: React.FC<{cut: Cut; part: Part; frames: number; overlapIn: number; overlapOut: number}> = ({cut, part, frames, overlapIn, overlapOut}) => {
   const layout = LAYOUTS[cut.layout];
@@ -43,7 +42,7 @@ export const CutView: React.FC<{cut: Cut}> = ({cut}) => {
         <Background width={layout.width} height={layout.height} />
         <Progress cut={cut} />
         {cut.parts.map((p, i) => (
-          <Sequence key={i} from={starts[i]} durationInFrames={frames[i]} layout="none" name={p.id}>
+          <Sequence key={`${p.id}@${starts[i]}`} from={starts[i]} durationInFrames={frames[i]} layout="none" name={p.id}>
             <PartView cut={cut} part={p} frames={frames[i]} overlapIn={overlaps[i]} overlapOut={overlaps[i + 1] ?? 0} />
           </Sequence>
         ))}

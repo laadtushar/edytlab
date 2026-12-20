@@ -55,7 +55,7 @@ export function events(cut: Cut): Event[] {
       return;
     }
     for (const t of p.titles) {
-      const shown = titleLines(t, L.subs || !!t.big, L.kind === 'wide' && !t.big);
+      const shown = titleLines(t, L.subs || Boolean(t.big), L.kind === 'wide' && !t.big);
       clip(t.t0, t.t1, [...shown.lines, ...(shown.sub ? [shown.sub] : [])].join('\n'), 0);
     }
     for (const c of p.chips) clip(c.t0, c.t1, c.text, 1);

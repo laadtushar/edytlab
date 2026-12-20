@@ -25,15 +25,15 @@ export const ShotView: React.FC<{layout: Layout; shot: Shot; frames: number; ove
       {layout.hook.scrim
         ? shot.titles
             .filter((t) => t.big)
-            .map((t, i) => {
+            .map((t) => {
               const sec = frame / fps;
               const a = clamp01((sec - t.t0) / 0.3) * (1 - clamp01((sec - (t.t1 - 0.3)) / 0.3));
-              return <div key={i} style={{position: 'absolute', left: layout.card.x, top: layout.card.y, width: layout.card.w, height: layout.card.h, borderRadius: layout.radius, background: 'rgba(9, 9, 11, 0.7)', opacity: a * opacity}} />;
+              return <div key={`${t.t0}:${t.text}`} style={{position: 'absolute', left: layout.card.x, top: layout.card.y, width: layout.card.w, height: layout.card.h, borderRadius: layout.radius, background: 'rgba(9, 9, 11, 0.7)', opacity: a * opacity}} />;
             })
         : null}
       {shot.note ? <HonestyNote layout={layout} opacity={opacity} text={shot.note} /> : null}
-      {shot.titles.map((t, i) => (
-        <KineticTitle key={i} layout={layout} spec={t} frame={frame} />
+      {shot.titles.map((t) => (
+        <KineticTitle key={`${t.t0}:${t.text}`} layout={layout} spec={t} frame={frame} />
       ))}
     </>
   );

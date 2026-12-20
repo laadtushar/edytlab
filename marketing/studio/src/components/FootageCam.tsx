@@ -23,12 +23,12 @@ export const FootageCam: React.FC<{layout: Layout; shot: Shot; frame: number}> =
 
   // The clip, one Sequence per segment (a segment is a stretch of the source at one speed).
   let at = 0;
-  const videos = shot.segs.map((g, i) => {
+  const videos = shot.segs.map((g) => {
     const from = Math.round(at * fps);
     const dur = Math.max(1, Math.round(segDur(g) * fps));
     at += segDur(g);
     return (
-      <Sequence key={i} from={from} durationInFrames={dur + 1} layout="none">
+      <Sequence key={`${from}:${g.a}`} from={from} durationInFrames={dur + 1} layout="none">
         <OffthreadVideo
           src={staticFile(clip.file)}
           startFrom={Math.round(g.a * fps)}
@@ -77,17 +77,17 @@ export const FootageCam: React.FC<{layout: Layout; shot: Shot; frame: number}> =
       }}
     >
       <div style={{position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: layout.radius}}>{videos}</div>
-      {placed.map((p, i) => (
-        <CalloutRing key={i} layout={layout} cam={cam} frame={frame} placed={p} />
+      {placed.map((p) => (
+        <CalloutRing key={`${p.t0}:${p.ring.rect.x},${p.ring.rect.y}`} layout={layout} cam={cam} frame={frame} placed={p} />
       ))}
       <SpeedBadge layout={layout} rate={rate} style={{position: 'absolute', right: 18, top: 18}} />
-      {shot.chips.map((c, i) => {
+      {shot.chips.map((c) => {
         if (t < c.t0 || t > c.t1) return null;
         const p = Math.min(1, (t - c.t0) / 0.25);
         const q = Math.min(1, (c.t1 - t) / 0.2);
         const pos: React.CSSProperties = {position: 'absolute', opacity: Math.min(p, q), [c.at.includes('t') ? 'top' : 'bottom']: 18, [c.at.includes('l') ? 'left' : 'right']: 18};
         return (
-          <GuardedDiv key={i} layout={layout} what={`chip "${c.text}"`} style={pos}>
+          <GuardedDiv key={`${c.t0}:${c.text}`} layout={layout} what={`chip "${c.text}"`} style={pos}>
             <Chip text={c.text} size={layout.chipSize} tone={c.tone ?? 'violet'} />
           </GuardedDiv>
         );

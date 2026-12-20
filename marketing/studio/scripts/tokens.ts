@@ -34,11 +34,11 @@ function hsl(h: number, s: number, l: number): RGB {
   return [r, g, b].map((v) => Math.floor((v + m) * 255 + 0.5)) as RGB;
 }
 
-const hex = (c: RGB) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+const hex = (c: RGB) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
 /** The body of the first `selector { ... }` rule of `css` (globals.css by default), braces matched. */
 function rule(selector: string, css: string = CSS): string {
-  const start = css.indexOf(selector + ' {');
+  const start = css.indexOf(`${selector} {`);
   if (start < 0) throw new Error(`${selector} not found in globals.css`);
   const open = css.indexOf('{', start);
   let depth = 0;
@@ -53,11 +53,11 @@ function rule(selector: string, css: string = CSS): string {
 function token(block: string, name: string): RGB {
   const m = new RegExp(`--${name}:\\s*([\\d.]+)\\s+([\\d.]+)%\\s+([\\d.]+)%`).exec(block);
   if (!m) throw new Error(`--${name} not found in the site's .dark block`);
-  return hsl(+m[1], +m[2], +m[3]);
+  return hsl(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
 function hsls(text: string): RGB[] {
-  return [...text.matchAll(/hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)/g)].map((m) => hsl(+m[1], +m[2], +m[3]));
+  return [...text.matchAll(/hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)/g)].map((m) => hsl(Number(m[1]), Number(m[2]), Number(m[3])));
 }
 
 const dark = rule('.dark');
@@ -135,11 +135,12 @@ if (process.argv.includes('--check')) {
   } catch {
     /* missing */
   }
-  if (disk !== body) {
+  if (disk === body) {
+    console.log('tokens ok', contrasts);
+  } else {
     console.error('src/tokens.generated.ts is out of date: run `pnpm tokens`');
-    process.exit(1);
+    process.exitCode = 1;
   }
-  console.log('tokens ok', contrasts);
 } else {
   writeFileSync(OUT, body);
   console.log('wrote', OUT_DISPLAY, contrasts);
