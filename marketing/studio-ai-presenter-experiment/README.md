@@ -4,9 +4,10 @@ A small, budget-capped test: can a free Higgsfield trial produce a usable
 **AI presenter** who explains edytlab to camera, plus one B-roll opener for a
 reel? Everything here is raw model output. Nothing is cut, mixed or posted.
 
-**Status:** drafts only. The 1080p final of the picked take is **not made**:
-upgrading the draft costs 160 credits and 90.52 were left (see "Credits").
-The owner decides what happens next.
+**Status:** the picked script (A) has a native 1080p take,
+`clip-a-final-1080p.mp4`, re-shot on MAGI-2 at the owner's go-ahead. Upgrading
+the Seedance draft would have cost 160 credits with 90.52 left (see "Models
+and credits"). Clip B and the B-roll stay 480p drafts.
 
 The presenter is a fictional person generated from text. They are not modelled
 on anyone real and they are not a user of the app. They explain the product;
@@ -18,14 +19,15 @@ they do not review it or claim to use it.
 |---|---|
 | `presenter.png` | The chosen presenter still (960x1696), option 1 of 2 |
 | `rejected-option-2-thumb.jpg` | Thumbnail of the option that was not picked, kept to record why |
-| `clip-a-draft-480p.mp4` | Talking head, script A, 10 s, 9:16, 480x854, 24 fps, with the model's own voice. **The picked take** |
+| `clip-a-final-1080p.mp4` | **The final.** Script A, 10 s, 9:16, 1080x1920, 25 fps, H.264 High, AAC stereo 44.1 kHz, with the model's own voice. MAGI-2, from the same presenter still |
+| `clip-a-draft-480p.mp4` | Talking head, script A, 10 s, 9:16, 480x854, 24 fps, with the model's own voice. The picked draft |
 | `clip-b-draft-480p.mp4` | Talking head, script B, 8 s, 9:16, 480x854, 24 fps, with the model's own voice |
 | `broll-dj-draft-480p.mp4` | B-roll opener, 5 s, 9:16, 480x854, 24 fps, silent |
 | `*-contact.jpg` | A 16-frame contact sheet of each video (ffmpeg), each inspected |
 
 ## Models and credits
 
-Balance before: **159.76**. After: **90.52**. Spent: **69.24**. Every
+Balance before: **159.76**. After: **65.52**. Spent: **94.24**. Every
 generation was priced with `estimate_*_cost` first and submitted once. No paid
 call was retried.
 
@@ -35,7 +37,8 @@ call was retried.
 | Clip A draft | Seedance 2.5 (`seedance_2_5`) | omni_reference, `start_image` = presenter, 480p draft, 10 s, 9:16, audio on | 30 |
 | Clip B draft | Seedance 2.5 | same, 8 s | 24 |
 | B-roll draft | Seedance 2.5 | t2v, 480p draft, 5 s, 9:16, audio off | 15 |
-| Clip A 1080p final | Seedance 2.5 | `draft_job_id` of clip A, 1080p | **not run: quoted 160** |
+| Clip A 1080p (Seedance upgrade) | Seedance 2.5 | `draft_job_id` of clip A, 1080p | **not run: quoted 160** |
+| Clip A 1080p final | MAGI-2 (`magi_2`) | `start_image` = presenter, 1080p, 10 s, 9:16, audio on, same prompt as clip A | 25 |
 
 Seedance 2.5 charges the full 1080p price (16 credits a second, the same as
 generating at 1080p from scratch) to upgrade a draft, so in this account a
@@ -53,7 +56,9 @@ planning, all for 10 s: Seedance 480p draft 30, Seedance 1080p 160, MAGI-2
 
 > Static locked-off talking-head shot, vertical. The same man from the start image sits at his home studio desk, looking straight into the camera, and speaks warmly and clearly in a relaxed, friendly explainer tone, natural small head movements and hand gestures low in frame, lips accurately synced to the words. He says in English: "Here's the idea behind edit lab. You type what you want, like, match the tempo and blend these two tracks. It does the edit on your own computer, step by step, and every step can be undone." Pronounce "edit lab" as two plain words. Quiet room tone only, no music. Camera does not move. No text, no captions, no logos, no screens.
 
-**Clip B:** the same, with the line "Edit lab is free and open source, for
+**Clip A final (MAGI-2):** the clip A prompt above, word for word.
+
+**Clip B:** the same as clip A, with the line "Edit lab is free and open source, for
 Mac, Windows and Linux. Bring your own AI, or run a local model." and no hand
 gestures.
 
@@ -71,6 +76,7 @@ loudness with ffmpeg `ebur128`.
 | Take | Transcript | Speech | Loudness |
 |---|---|---|---|
 | A | "Here's the idea behind edit lab you type what you want like match the tempo and blend these two tracks. It does the edit on your own computer step by step and every step can be undone" | 0.0-9.7 s of 10.0 | -18.9 LUFS |
+| A final (1080p) | "Here's the idea behind Edit Lab. You type what you want, like match the tempo and blend these two tracks. It does the edit on your own computer, step by step, and every step can be undone." | 0.0-9.7 s of 10.0, clean pauses at 1.7 and 5.3 s | -14.0 LUFS, true peak -0.4 dBTP |
 | B | "Edit Lab is free and open source for Mac, Windows, and Linux. Bring your own AI or run a local model." | 0.7-7.7 s of 8.0 | -18.4 LUFS |
 
 Both takes say the script word for word, and the name comes out as "edit lab".
@@ -90,6 +96,14 @@ on 0.7 s of silence, which costs the hook. The face stays consistent with the
 still across all 16 frames, and the gestures stay low in frame. A is the faster
 read (about 2.9 words a second, against the SOP's 2.4 for narration), so
 captions on it need care.
+
+**Final: MAGI-2 re-shoot of A.** It is a new take, not an upscale of the
+draft, so it was checked again from the start. The transcript matches the script word for word, the name is "Edit
+Lab", and the face matches the still in all 16 frames of the contact sheet. The
+delivery is calmer than the draft, with a real pause between sentences.
+Integrated loudness is already -14.0 LUFS, but the true peak of -0.4 dBTP is
+above the SOP's -1.0 limit (Q3), so the reel edit needs a limiter. Its audio is
+44.1 kHz, where the SOP asks for 48 kHz (Q1); the edit's render will resample.
 
 **B-roll:** warm, shallow-focus hands on knobs with lit jog wheels below; no
 screens, no lettering, no faces. At 480p the fingers are soft and their count
@@ -116,9 +130,8 @@ plainly that the presenter is AI.
 
 ## Next step (owner's call)
 
-1. **Finalize A at 1080p in Seedance:** 160 credits, more than is left.
-2. **Upscale the 480p draft** with the upscaler (Topaz or ByteDance). It is
-   cheaper but cannot be priced in advance, and an upscale does not add detail
-   the way a native render does.
-3. **Re-shoot A natively at 1080p on MAGI-2** for about 25 credits. That is a
-   new take, not this one, so it would need its own check.
+- Listen to `clip-a-final-1080p.mp4` (SOP Q14): accent, tone, naturalness.
+- If it is used: cut it into a reel behind the B-roll, add captions, limit the
+  true peak to -1 dBTP, and label it as an AI presenter in the post.
+- 65.52 credits are left. A 1080p MAGI-2 take of clip B would cost about 20
+  (8 s at the same rate; not quoted).
