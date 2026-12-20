@@ -279,12 +279,12 @@ fn an_edit_server_warns_about_older_windows_on_start_and_a_read_server_does_not(
         assert!(out.stdout.is_empty(), "nothing but MCP on stdout");
         if warns {
             assert!(
-                all.contains("v0.9.6 or later") && all.contains("older edytlab window"),
+                all.contains("v0.10.0 or later") && all.contains("older edytlab window"),
                 "{mode:?}: {all}"
             );
-            assert_eq!(all.matches("v0.9.6").count(), 1, "once: {all}");
+            assert_eq!(all.matches("v0.10.0").count(), 1, "once: {all}");
         } else {
-            assert!(!all.contains("v0.9.6"), "{all}");
+            assert!(!all.contains("v0.10.0"), "{all}");
         }
     }
 }
