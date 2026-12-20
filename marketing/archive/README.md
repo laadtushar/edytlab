@@ -11,6 +11,12 @@ Nothing made for edytlab's marketing is thrown away. When a video, its captions,
 ```
 archive/
 ├── launch-video/
+│   ├── 2026-10-27-evergreen/         the three plain cuts, their captions, contact sheets and picture-only masters, cut from the recordings of 2026-10-26, and the site's copy of the Reddit cut (video, poster, WebVTT captions), replaced 2026-12-20
+│   │   ├── plain/                    launch-{linkedin,reddit,instagram}.mp4 and launch-video-site-copy.mp4 (byte-identical to launch-reddit.mp4)
+│   │   ├── captions/                 their .srt and the site's launch-video.vtt
+│   │   ├── picture-only/             the three silent masters
+│   │   ├── contact-sheets/           one frame grid per cut
+│   │   └── posters/                  the site's launch-video.jpg
 │   ├── 2026-10-26-evergreen/         the cuts that said 94 tools and named a development build, with their captions, contact sheets, picture-only masters, the old script and README and the narration clips for the old takes
 │   ├── 2026-10-10-v0.4.0-amber/      first launch video (#493), replaced by #598
 │   │   ├── plain/                    launch-{linkedin,reddit,instagram}.mp4 and their .srt
@@ -117,6 +123,7 @@ Every file except the two drafts is the exact file a PR committed to `main` (the
 | `docs-brand/2026-10-11-violet-six-providers/` | #515 (2026-10-11) | the v0.9.0 staleness sweep (2026-10-25), retaken from the production frontend with the IPC faked (1440x900 window, scaled to 1080x675 as the others are) | 1080x675. The Settings dialog of the "after" set, with six provider buttons and no ONNX Runtime line; the new file has the seventh button (ChatGPT plan) and the Account tab's ONNX Runtime line (answered "bundled" by the fake backend). The other six `after-*` files and the `before-*` set were not touched |
 | `demos/2026-10-27-evergreen/` | #843 (2026-10-27), the evergreen re-recording | the re-recording of 2026-12-20 (real Claude, `claude-opus-5-5`, the app at v0.9.5), made to refresh the footage | 1280x776: beatmatched transition 2:23, extended club intro 1:39, mini mix 1:42. The new ones are 3:14, 2:03 and 2:35: the replies are longer and the waits, which are sped up, were longer |
 | `reels/2026-10-27-evergreen/` | #843 (2026-10-27) | the same re-recording (2026-12-20): every cut was moved to the same moment of each step in the new footage, and the five reels, their contact sheets and cue files, and the demos' cue files were rebuilt with `marketing/reels/tools/build.py` | Reels 1080x1920: highlights 1:01.5, teaser 0:14.9, beatmatched transition 0:50.4, extended club intro 0:39.4, mini mix 0:42.2. `posters/` holds the five poster frames the site showed |
+| `launch-video/2026-10-27-evergreen/` | the evergreen re-cut (2026-10-26) | the same re-recording (2026-12-20): every shot moved to the same step of the new footage, callouts re-placed, rebuilt with `marketing/launch-video/tools/launch.py` and `assemble.sh`; the site's copy of the Reddit cut re-copied | The earlier cuts: LinkedIn 1:1 1:03.1, Reddit 16:9 0:57.5, Instagram 9:16 0:32.3; the new ones are 0:59.4, 0:53.8 and 0:31.1 (the steps no longer wait on a typed reply as long, and the export step stops before the reply). `posters/` and `captions/launch-video.vtt` are the site's old poster and WebVTT |
 
 Earlier versions of the documents and scripts in `marketing/` (the READMEs, `script.md`, the Python tools) were edited in place rather than replaced, so they are not copied here; `git log -p -- marketing/` shows every version.
 

@@ -19,10 +19,10 @@ Describe the blend. Hear the mix.
 4 · Hear it
 
 6
-00:00:23,250 --> 00:00:26,880
+00:00:23,250 --> 00:00:25,680
 5 · Master and export
 
 7
-00:00:27,600 --> 00:00:32,100
+00:00:26,400 --> 00:00:30,900
 edytlab. Free, open source. Synthetic demo tracks. edytlab.com
 
