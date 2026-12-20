@@ -27,7 +27,7 @@
 //!   as. The agent loop reads the bearer through [`crate::Credential`].
 //!
 //! Nothing here depends on Tauri. The desktop's side of it (the keychain store,
-//! the commands, the status event) is `apps/desktop/src-tauri/src/chatgpt.rs`
+//! the commands, the status event) is `crates/app-core/src/chatgpt.rs`
 //! (#474 PR 5).
 //!
 //! # Endpoints

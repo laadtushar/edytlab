@@ -8,21 +8,7 @@ use super::*;
 // batch_load — import multiple files into a multi-track session in one call.
 // ---------------------------------------------------------------------------
 
-/// A file `batch_load` could not add to the session, and why.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct BatchLoadFailure {
-    pub path: String,
-    pub error: String,
-}
-
-/// What `batch_load` did: how many files became tracks, the head after
-/// the last of them, and every file that did not.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct BatchLoadResult {
-    pub tracks_loaded: usize,
-    pub last_node_id: Option<String>,
-    pub failures: Vec<BatchLoadFailure>,
-}
+pub use app_core::support::{BatchLoadFailure, BatchLoadResult};
 
 /// Load multiple audio files into the session in sequence, creating one track
 /// per file. Each file goes through the same `"load"` tool the agent uses,

@@ -72,7 +72,7 @@ In a Linux cloud session (claude.ai/code) the checkout is a normal Linux path an
 
 - Tauri 2 desktop app under `apps/desktop/`. Frontend in `apps/desktop/src/`, Rust backend in `apps/desktop/src-tauri/`.
 - Architecture decisions are recorded in `docs/adr/` (one record per decision; read the record for an area before reshaping it, and supersede a record with a new one rather than editing it); domain terms are defined in `GLOSSARY.md`.
-- Workspace crates under `crates/`: `ai` (LLM provider abstraction and agent loop), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (phase vocoder), `session` (the node graph), `mcp-server` (`edytlab-mcp`, the tools served over stdio MCP for one project, ADR 0010), others.
+- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), others.
 - App version is canonical in `apps/desktop/src-tauri/tauri.conf.json` — the `package.json` files and Cargo's `[workspace.package] version` mirror it, and `appVersion.test.ts` fails if they drift.
 
 ## Area guides

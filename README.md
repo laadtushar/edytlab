@@ -125,6 +125,7 @@ Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents
 ┌──────────────────────────────────────────────────────────────────┐
 │  Rust core (cargo workspace)                                     │
 │   crates/ai          — LlmProvider trait, agent loop, keychain   │
+│   crates/app-core    — app state and logic behind the commands   │
 │   crates/tools       — 115 deterministic tools + dispatcher      │
 │   crates/session     — DAG of session states, fork/diff/compare  │
 │   crates/audio-*     — decode, DSP, engine, time-domain ops      │
@@ -139,7 +140,7 @@ Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-Single user turn: chat message → `crates/ai` agent loop (reading the provider's SSE stream) → tool calls dispatched in `crates/tools` → DSP in the audio engine → Tauri events (`agent://…`, emitted from `apps/desktop/src-tauri/src/events.rs`) stream back to the chat and timeline. The `LlmProvider` trait in `crates/ai/src/provider.rs` owns auth, endpoint path, request serialization, and stream parsing — that's the extension point for new providers.
+Single user turn: chat message → `crates/ai` agent loop (reading the provider's SSE stream) → tool calls dispatched in `crates/tools` → DSP in the audio engine → Tauri events (`agent://…`, emitted from `crates/app-core/src/events.rs`) stream back to the chat and timeline. The `LlmProvider` trait in `crates/ai/src/provider.rs` owns auth, endpoint path, request serialization, and stream parsing — that's the extension point for new providers.
 
 For the long version, read [`docs/specs/2026-05-05-conversational-audio-editor-design.md`](docs/specs/2026-05-05-conversational-audio-editor-design.md) §5.
 
@@ -161,6 +162,7 @@ apps/
   cli/                Headless one-turn agent driver (edytlab-cli) for E2E tests and smoke runs
 crates/
   ai/                 LLM provider abstraction, agent loop, keychain, prompt cache
+  app-core/           Application state and the logic behind the commands, with no Tauri in it (ADR 0012); the desktop re-exports it
   tools/              115 audio-editing tools (load, cut, gain, normalize, render, …)
   session/            Session-graph data model, DAG storage, fork/diff/compare
   audio-decoder/      File decode (symphonia)

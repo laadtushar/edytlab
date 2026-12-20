@@ -22,7 +22,7 @@
 //!   beside `.audiograph/` is within what this crate already knows
 //!   about.
 //!
-//! `apps/desktop/src-tauri/src/project.rs` re-exports these, so every
+//! `crates/app-core/src/project.rs` re-exports these, so every
 //! existing caller keeps working unchanged and the app keeps its own
 //! view/recents types next to them.
 //!

@@ -387,20 +387,32 @@ src/
 
 ```
 src/
+├── commands/      # The #[tauri::command] functions (~110 of them), one file per concern; `mod.rs` re-exports `CommandError`, `CmdResult` and `lock_std` (now in `app_core::error`) and holds `blocking`
+├── lib.rs         # Builder, command registration, startup; re-exports the modules that live in `crates/app-core` under their old paths
+└── main.rs        # Entry point
+```
+
+### `crates/app-core/src/` (the application's state and logic, no Tauri; ADR 0012)
+
+```
+src/
+├── agent_settings.rs # Provider settings, their one save and the one producer of the agent (ADR 0005)
 ├── bundled_skills.rs # Keeps the skills that ship in the app current in ~/.edytlab/skills/ (#574, #631)
 ├── chatgpt.rs     # Sign in with ChatGPT in the desktop: the session, its commands' state, keychain token store, `chatgpt://status` (#474)
-├── commands/      # The #[tauri::command] functions (~110 of them), one file per concern; `mod.rs` holds `CommandError`, `CmdResult`, `lock_std` and `blocking`
 ├── compare.rs     # The open A/B compare and the previews it holds (#575)
 ├── crash_reports.rs # Opt-in crash reports: the Sentry client, its scrubber and transport, the panic hook (#958)
+├── error.rs       # `CommandError`, `CmdResult`, `lock_std`, `edytlab_home`, `no_agent_error`
 ├── events.rs      # agent://… event names and payloads
-├── lib.rs         # Builder, command registration, startup
-├── main.rs        # Entry point
 ├── mcp_tool.rs    # Wraps MCP server tools as `tools::Tool`
+├── open_project.rs # The open project: open, switch, reads, edits, renders (ADR 0006)
 ├── pre_manifest_skills.json # Hashes of the bundled skills shipped before the manifest; frozen
 ├── project.rs     # Project metadata, view state, recents, Save As's copy
+├── punch.rs       # The punch-in's take and its monitor
 ├── reclaimer.rs   # Background cap on a project's derived audio
+├── runtime.rs     # Where background tasks run: the host's runtime, or the crate's own
 ├── settings.rs    # ~/.edytlab/settings.json: Plan first (#569) and Send crash reports (#958), kept across a restart
 ├── state.rs       # AppState
+├── support.rs     # `ProjectInfo`, the batch-load and render-warning shapes, the orphan sweep
 └── window_mix.rs  # The mix the window plays and the preview-cache entry it holds (#607)
 ```
 
@@ -434,7 +446,7 @@ src/
 ├── agent_loop.rs   # Tool-calling state machine
 ├── anthropic.rs    # Canonical message/stream types
 ├── approval.rs     # The approval gate shared by a plan and a held first edit (Plan first)
-├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `apps/desktop/src-tauri/src/chatgpt.rs`, shipped in v0.9.0)
+├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `crates/app-core/src/chatgpt.rs`, shipped in v0.9.0)
 ├── context_window.rs  # "The model's context is too small" error (#395)
 ├── keychain.rs     # Secrets: one OS-keychain item (`secrets`) via keyring; settings: a JSON file (ADR 0009)
 ├── models.rs       # Model catalogue + 10-min TTL cache
