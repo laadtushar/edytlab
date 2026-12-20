@@ -724,6 +724,34 @@ input[type="range"]:active::-moz-range-thumb {
     border-color var(--dur-2) var(--ease-out);
 }
 
+/*
+ * A popover opening (the track's ⋯ menu, the composer's capabilities
+ * menu). Enter only: a menu that closes is gone at once, so a click on an
+ * item and the focus it hands back never wait on a leave. It grows from
+ * the corner it hangs from (`popover-in-up` for one that opens upward),
+ * from .97 and transparent, and starts below the 200ms of an overlay
+ * because a popover is small and answers a click.
+ */
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.popover-in {
+  transform-origin: top left;
+  animation: popover-in var(--dur-1) var(--ease-out) backwards;
+}
+
+.popover-in-up {
+  transform-origin: bottom left;
+}
+
 /* A banner hangs from the edge above it, so it drops in from there.
    Leaving stays instant: tests assert the banner is gone. */
 @keyframes banner-in {

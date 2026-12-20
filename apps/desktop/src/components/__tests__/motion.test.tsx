@@ -606,3 +606,17 @@ describe("never animate what WaveSurfer draws, or anything above it", () => {
     }
   });
 });
+
+describe("popovers open without gating anything", () => {
+  it("animates opacity and scale only, in --dur-1, enter only", () => {
+    expect(keyframes().get("popover-in")).toEqual(new Set(["opacity", "scale"]));
+    expect(code).toMatch(/\.popover-in\s*\{[^}]*animation:\s*popover-in var\(--dur-1\) var\(--ease-out\) backwards/);
+    // No exit class: a closing menu is removed at once.
+    expect(code).not.toContain("popover-out");
+  });
+
+  it("is on the track menu and the capabilities menu, and they stay in the DOM contract", () => {
+    expect(readSource("components", "TrackMenu.tsx")).toContain('className="popover-in"');
+    expect(readSource("components", "CapabilitiesMenu.tsx")).toContain("popover-in popover-in-up");
+  });
+});
