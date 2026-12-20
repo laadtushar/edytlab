@@ -114,6 +114,7 @@ export function TrackMenu({
       {open && (
         <div
           role="menu"
+          className="popover-in"
           data-testid={`track-menu-${trackIndex}`}
           style={{
             position: "absolute",

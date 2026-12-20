@@ -144,6 +144,7 @@ export function CapabilitiesMenu({ open, onClose }: CapabilitiesMenuProps) {
       role="dialog"
       aria-label="Agent capabilities"
       className="
+        popover-in popover-in-up
         absolute bottom-full left-2 mb-2 z-20
         w-72 max-h-80 overflow-y-auto
         rounded-lg border border-[var(--border-strong)]

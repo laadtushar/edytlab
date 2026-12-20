@@ -19,34 +19,34 @@ Or just describe it.
 2 · The agent calls a tool
 
 6
-00:00:18,150 --> 00:00:21,480
+00:00:18,150 --> 00:00:21,780
 3 · It reports what changed
 
 7
-00:00:21,750 --> 00:00:29,180
+00:00:22,050 --> 00:00:29,480
 4 · Describe the blend
 
 8
-00:00:29,450 --> 00:00:38,080
+00:00:29,750 --> 00:00:38,380
 5 · Hear it
 
 9
-00:00:38,350 --> 00:00:43,780
+00:00:38,650 --> 00:00:41,880
 6 · Master and export
 
 10
-00:00:44,050 --> 00:00:47,480
+00:00:42,150 --> 00:00:43,780
 Also: hold the low end until the drop
 
 11
-00:00:47,750 --> 00:00:51,180
+00:00:44,050 --> 00:00:47,480
 And a three-track mini-mix
 
 12
-00:00:51,500 --> 00:00:57,900
+00:00:47,800 --> 00:00:54,200
 Deterministic tools run on your machine. Only the chat goes to the provider you choose.
 
 13
-00:00:58,700 --> 00:01:02,900
+00:00:55,000 --> 00:00:59,200
 edytlab. Free, open source (MIT). edytlab.com. github.com/laadtushar/edytlab. Which prep job would you hand off first?
 

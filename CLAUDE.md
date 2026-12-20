@@ -9,6 +9,7 @@ Project-level instructions for Claude Code sessions in this repository. These pe
 - **Squash-merge a PR you opened once it is green** (defined below), without waiting for approval each time. A red check is a failure to investigate and fix before merging.
 - Open PRs as **drafts**; flip to ready when green (squash-merge implies ready).
 - One concern per PR. A follow-up with different files or a different reviewer focus is a separate PR.
+- Guard lists, ratchet values and a guard test's scan roots change only with the owner's approval, including a scan root added for code that moved.
 
 ### Branches
 
@@ -32,7 +33,7 @@ Project-level instructions for Claude Code sessions in this repository. These pe
 
 ## Green
 
-A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success; that counts. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green.
+A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success; that counts. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it.
 
 ## Advisory bots
 
@@ -59,15 +60,6 @@ Do these in order; each step is done only when its criterion holds.
 6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (`website/lib/releases.ts` reads GitHub, cached up to an hour).
 7. **Then tool PRs, one at a time.** Merge main into the next, re-run `cargo test -p ai --test request_size -- --nocapture` and update its ratchets, recompute the tool counts (Staleness sweep), wait for green, merge. Done when the queue is empty.
 
-## Cloud sessions
-
-In a Linux cloud session (claude.ai/code) the checkout is a normal Linux path and Bash runs git, pnpm and cargo directly; `docs/agents/windows-local.md` applies only on the owner's machine.
-
-- **Disk is a fixed allowance** shared by every agent in the session. Give each worktree a private `CARGO_TARGET_DIR` and build with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`; run one cargo build at a time across parallel agents; delete the target dir when the branch is done.
-- **One worktree per branch** (`git worktree add <dir> -b <branch> origin/main`), removed once the branch merges.
-- **GitHub through REST.** GraphQL is refused here, so `gh pr list` and `gh pr view` fail: use `gh api repos/laadtushar/edytlab/...`, and the `/pulls/{n}/ccr/...` routes for draft, ready and auto-merge.
-- **Runner starvation** (a job queued with no runner, usually macOS): re-run the job once (`gh api -X POST repos/<owner>/<repo>/actions/jobs/<job-id>/rerun`). If it is cancelled again, create a fresh eligible `pull_request` run, for example with a head update. A `workflow_dispatch` run is diagnostic only and does not satisfy PR required checks (#963).
-
 ## Repo map
 
 - Tauri 2 desktop app under `apps/desktop/`. Frontend in `apps/desktop/src/`, Rust backend in `apps/desktop/src-tauri/`.
@@ -80,6 +72,7 @@ In a Linux cloud session (claude.ai/code) the checkout is a normal Linux path an
 Each guide in `docs/agents/` holds one area's design notes and rules. Read it before changing that area.
 
 - Running git, pnpm or cargo on the owner's Windows machine → `docs/agents/windows-local.md`
+- Working in a Linux cloud session (claude.ai/code): disk, worktrees, GitHub over REST, TLS, runner starvation → `docs/agents/cloud-sessions.md`
 - Touching a provider, the keychain, a provider slot (`agent_settings` owns them: one `save_provider_settings` write, one agent producer), the slim tool set or the session block → `docs/agents/providers.md`
 - Touching the ChatGPT plan provider or its sign-in → `docs/agents/chatgpt.md`
 - Touching transcription, diarization, stem separation, a model download or an ONNX Runtime session → `docs/agents/ml-models.md`

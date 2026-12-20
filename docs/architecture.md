@@ -195,7 +195,7 @@ Local React state: `head`, `audioPath`, `rendering`, `leftView`, `compareMode`, 
 
 ### Tauri Bridge (`src/lib/tauri-bridge.ts`)
 
-Type-safe wrapper around `@tauri-apps/api/core`. Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
+Type-safe wrapper over the frontend's `Transport` (`src/lib/transport`, #1101), whose Tauri implementation (`transport/tauri.ts`) is the only module that imports `@tauri-apps/*` (`__tests__/transportImports.test.ts`); a hosted build would supply another transport (`docs/saas-evaluation.md`). Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
 
 ```typescript
 // All commands return Promise<T> and throw on Rust Err(_)
@@ -319,6 +319,10 @@ request's error.
 
 The check comes before the Plan first gate below, so a step that cannot run is
 never shown for approval.
+
+### A refused step
+
+When a streamed response ends with `stop_reason: "refusal"` (the provider's safety classifiers stopped the model, often with no content), the loop does not treat it as an ordinary reply (#1102). It runs none of the step's calls (each announced call gets `ToolCallNotRun`, and no `tool_use` is left in the history), shows the notice "The model declined to continue with this request, so it stopped here." (with a line that what already ran can be undone when earlier steps made edits) as a text delta that is not stored in the history, withdraws the user's message when nothing answered it so the next message is not joined onto the refused one, and ends the turn with `Done`.
 
 ### Plan first
 
@@ -1281,7 +1285,7 @@ The other direction of MCP: `crates/mcp-server` serves the tool registry to an o
 
 ### Commands (Request/Response)
 
-All Tauri commands are invoked via `@tauri-apps/api/core:invoke`. They are synchronous from the frontend's perspective (returns a Promise).
+All Tauri commands are invoked through the frontend's `Transport` (`transport.invoke`, which wraps `@tauri-apps/api/core:invoke`; `src/lib/transport`). They are synchronous from the frontend's perspective (returns a Promise).
 
 ```typescript
 // invoke("command_name", { arg1, arg2 })
@@ -1292,13 +1296,13 @@ Errors propagate as Promise rejections. The `tauri-bridge.ts` layer wraps these 
 
 ### Events
 
-The agent turn emits events via Tauri's event system (names in `crates/app-core/src/events.rs`). The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
+The agent turn emits events via Tauri's event system (names in `crates/app-core/src/events.rs`). The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts` over `transport.listen`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
 
 | Event name | Payload | When emitted |
 |-----------|---------|-------------|
 | `agent://text-delta` | `{ text: string }` | Each text chunk streamed from the LLM |
 | `agent://tool-call` | `{ name: string, id: string }` | Tool execution starts |
-| `agent://tool-call-end` | `{ id: string, ok: boolean, not_run: boolean, view?: ToolView }` | Tool execution completes, or the call was announced and will never run (`ok: false`, `not_run: true`: declined, reworded, unanswered, or over the tool budget). `view` is a result's chart or player, or, for a failed `transcribe` whose problem the user fixes, `{ type: "speech_setup", problem }` (`model_not_downloaded`, `runtime_unavailable`, `model_damaged`, `model_path_invalid`): the window is never sent a tool's error text, so the loop makes this from the marker the tool's error begins with (`tools::tool::transcribe::MARKERS`, read by `agent_loop::extract_error_view`) and the window draws a card from it |
+| `agent://tool-call-end` | `{ id: string, ok: boolean, not_run: boolean, view?: ToolView }` | Tool execution completes, or the call was announced and will never run (`ok: false`, `not_run: true`: declined, reworded, unanswered, over the tool budget, or in a step the model refused). `view` is a result's chart or player, or, for a failed `transcribe` whose problem the user fixes, `{ type: "speech_setup", problem }` (`model_not_downloaded`, `runtime_unavailable`, `model_damaged`, `model_path_invalid`): the window is never sent a tool's error text, so the loop makes this from the marker the tool's error begins with (`tools::tool::transcribe::MARKERS`, read by `agent_loop::extract_error_view`) and the window draws a card from it |
 | `agent://node-created` | `{ node_id: string }` | An agent tool call moved the session's head, to a new node or one already there (`revert_to`); `node_id` is the store's head after the call. Not sent for a call that left the head where it was (`name_node`, a read) |
 | `agent://done` | `{}` | Turn complete (no more tool calls) |
 | `agent://plan` | `{ steps: object[] }` | A plan, or the held first edit, awaits approval; the turn is suspended (see [Plan first](#plan-first)) |

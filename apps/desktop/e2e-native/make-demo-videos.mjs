@@ -45,7 +45,10 @@ const maskFilter = () => {
 const FONT = process.env.FONT ?? "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf";
 // The site's dark --card, --foreground and --primary (website/app/globals.css).
 const CARD = "0x0e0e11", TEXT = "0xfafafa", ACCENT = "0xb36afb";
-const ONLY = process.env.ONLY;
+// `ONLY` is matched against the slug, which has no `8-demo-` prefix; the
+// story id's own prefix is accepted too, so copying an id does not select
+// nothing.
+const ONLY = process.env.ONLY?.replace(/^8-demo-/, "");
 if (!DEST) throw new Error("set DEST to the directory the videos go to");
 if (!existsSync(FONT)) throw new Error(`no caption font at ${FONT}: install fonts-inter, or set FONT`);
 mkdirSync(DEST, { recursive: true });
@@ -95,6 +98,13 @@ function segments(paces, length) {
 }
 
 const results = latest.map((r) => kept(r.id) ?? r);
+if (ONLY) {
+  const slugs = results.filter((r) => r.id.startsWith("8-demo-")).map((r) => r.id.replace(/^8-demo-/, ""));
+  if (!slugs.some((slug) => slug.includes(ONLY))) {
+    console.error(`ONLY=${process.env.ONLY} matches no demo story. Valid slugs: ${slugs.join(", ") || "(none in results.json)"}`);
+    process.exit(1);
+  }
+}
 for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
   const slug = r.id.replace(/^8-demo-/, "");
   if (ONLY && !slug.includes(ONLY)) continue;
