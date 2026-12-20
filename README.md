@@ -101,7 +101,7 @@ Ollama is sent a smaller set of tools than the hosted providers: the common edit
 | `edit` (default) | Also make edits that stay inside the project. Each is a node in the session graph, so you can undo it in the app. |
 | `full` | Also export files and rewrite history (`render_final`, the exports, `compact_session`, `revert_to`). Exports go only to the project's `exports/` folder or an `--export-dir` you name. |
 
-`--import-dir <folder>` lets `load` and the analysis tools read audio from one more folder (the default is the project only); `--export-dir <folder>` adds a place `full` may write. Both repeat. `edit` and `full` hold the project's lock, so they are refused while the app has that project open (the message names it); close the project there, or use `--mode read`. After a server edit, reopen the project in the app to see it. Only app versions from v0.9.6 take the lock, so close older windows first.
+`--import-dir <folder>` lets `load` and the analysis tools read audio from one more folder (the default is the project only); `--export-dir <folder>` adds a place `full` may write. Both repeat. `edit` and `full` hold the project's lock, so they are refused while the app has that project open (the message names it); close the project there, or use `--mode read`. After a server edit, reopen the project in the app to see it. Only app versions from v0.10.0 take the lock, so close older windows first.
 
 ```bash
 # Claude Code: edit mode (the default), one project
