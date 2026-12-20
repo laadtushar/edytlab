@@ -279,6 +279,7 @@ What this settles for B against C:
 - *Exit:* no `@tauri-apps` import outside the Tauri transport module, enforced by a guard in the style of `lib/no-node-globals.ts`, with the vitest and e2e gates green.
 
 **3. axum server (single tenant, dev only).**
+- Designed in [ADR 0013](adr/0013-web-server.md) (Proposed): the routes are `POST /api/cmd/:name`, an SSE stream at `/api/events` and `/api/file`, not the `/rpc/:command` and `/events` of [§4(e)](#4-recommended-architecture-a-then-c), and the process model, `Host` trait, storage, security and PR order are there.
 - `/rpc/:command`, the SSE stream and the file route over local disk, bound to localhost.
 - *Exit:* a subset of the Playwright e2e suite runs against the real server instead of `mockIPC`.
 
