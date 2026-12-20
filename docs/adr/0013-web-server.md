@@ -481,7 +481,7 @@ as public.
    Whether a machine per active user (simple, wasteful when idle) or several workspaces per process
    (needs PR 2 and PR 8), and which region, are open. An instance class with about 8 GB for stems
    (estimate, §6) costs more than one without them.
-2. **Key model** (§5): bring your own, the server's, or both.
+2. **Key model** (§5): decided 2026-12-20: users bring their own provider key, as in the desktop app. The server holds no shared model key, and nothing is metered for LLM tokens.
 3. **Pricing.** What a user gets (quota, ML, managed tokens) and what is metered: storage bytes,
    render and ML CPU-seconds, upload size, LLM tokens if keys are managed. §4's quota and §7's limits
    take their values from it.
