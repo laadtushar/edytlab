@@ -49,7 +49,7 @@ pub(crate) fn tool_budget_line() -> String {
 /// `max_tokens` for one model step of a turn, whichever provider it goes to.
 ///
 /// It caps everything the model writes in the step, *thinking included*.
-/// Anthropic's 5.x models (Sonnet 5.5, Opus 5.5, Haiku 5.5, Fable 5.1) think
+/// Anthropic's 5.x models (Sonnet 5.5, Opus 5.5, Haiku 5.5, Fable 5.2) think
 /// by default, whether or not the request asks, and OpenAI counts reasoning
 /// tokens against `max_completion_tokens` too
 /// (<https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>).
