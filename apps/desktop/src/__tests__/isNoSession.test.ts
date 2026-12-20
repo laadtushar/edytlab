@@ -14,8 +14,9 @@ import { describe, expect, it } from "vitest";
 
 import { isNoSession } from "../lib/tauri-bridge";
 
+// `CommandError` lives in the app core (ADR 0012).
 const commands = readFileSync(
-  resolve(__dirname, "../../src-tauri/src/commands/mod.rs"),
+  resolve(__dirname, "../../../../crates/app-core/src/error.rs"),
   "utf8",
 );
 

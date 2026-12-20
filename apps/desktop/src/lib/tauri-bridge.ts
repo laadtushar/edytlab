@@ -1213,7 +1213,7 @@ export const listTracks = (): Promise<TrackSummary[]> =>
 
 /**
  * What a command fails with when the project has no history yet —
- * `CommandError::NoSession`'s `Display` (`commands/mod.rs`), which is the
+ * `CommandError::NoSession`'s `Display` (`crates/app-core/src/error.rs`), which is the
  * string the frontend receives. For `list_tracks` it is not a fault: a
  * new project simply has no tracks (#341).
  */
