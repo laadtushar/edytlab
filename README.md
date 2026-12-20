@@ -13,6 +13,10 @@ A Tauri 2 desktop audio editor where producers, podcasters, and DJs edit audio b
 
 Local-first, multi-provider, pure-Rust DSP. Builds for macOS (universal), Windows and Linux.
 
+## Install
+
+Download the installer for your system from the [latest release](https://github.com/laadtushar/edytlab/releases/latest): a universal `.dmg` for macOS, an `.msi` or NSIS `.exe` for Windows, a `.deb` or AppImage for Linux. The installers are **unsigned** ([#386](https://github.com/laadtushar/edytlab/issues/386)), so macOS and Windows warn on first launch; the site's [getting-started guide](https://edytlab.com/docs/getting-started) walks through it. Then add a provider key (or sign in with a ChatGPT plan, or point it at Ollama) in Settings and drop in a WAV, MP3, FLAC, Ogg Vorbis, Opus or AIFF file, or an M4A on macOS and Windows. To build it yourself, see [Quick start](#quick-start).
+
 ## Website and docs
 
 - Website: <https://edytlab.com> (source in `/website`)
@@ -26,6 +30,8 @@ Local-first, multi-provider, pure-Rust DSP. Builds for macOS (universal), Window
 - **Local-first.** Audio never leaves your machine unless you export. The agent talks to the LLM you pick — a hosted one, or a local model through Ollama; the audio engine runs entirely in-process.
 - **Multi-provider LLMs out of the box.** Six API providers plus your ChatGPT plan: Anthropic, OpenRouter, OpenAI, Groq, Gemini and Ollama — each hosted provider with its own key in the OS keychain (Ollama needs none) — and, as a preview, Continue with ChatGPT to use a ChatGPT Plus or Pro plan's usage instead of a key. Switchable from the Settings panel without reinstall. Adding another is a single `LlmProvider` impl.
 - **Punch in with the rest of the mix playing.** Select a region, press Punch, and hear the mix (the track you are replacing is silent inside the region) while you re-record it; the take is placed with the delay measured for your speakers and microphone, or typed by hand, and refused without one, so it does not land late. One history step, Cancel leaves none ([#203](https://github.com/laadtushar/edytlab/issues/203)).
+- **A real mixing surface.** Tracks, clips, buses and sends, effect chains on a track, a bus or the master (gain, limiter, low-pass, high-pass and notch run in the streaming renderer), markers, volume envelopes and per-track gain, pan, mute and solo. The agent and your hands edit the same session, and recording a take or a punch-in lands on the timeline like any other clip. The effects a render cannot run yet are named in a banner, never dropped silently.
+- **Skills, memory and agent profiles.** Twelve bundled skills (podcast cleanup, loudness mastering, ACX audiobook checks, a vocal chain and more) are templates the agent follows when your request matches; you can add your own. Global and per-project markdown memory goes into the system prompt, and a saved profile fixes a model, a tool whitelist and a prompt.
 - **Branchable session graph.** Every state is a node in a DAG. Fork, name, compare, revert — A/B is first-class, not an undo stack. The Graph view draws the DAG next to the timeline.
 - **Transcription and stem separation work once their models are downloaded** (the speech model from v0.8.0, the stem model from v0.9.4). `transcribe` runs Whisper (base, about 139 MB, pinned by commit and SHA-256) on the CPU of this computer, on the ONNX Runtime library the installers carry (1.23.2, since v0.7.0). The model is downloaded from Hugging Face (v0.8.0 and later), but only when you click Download in Settings → Account: nothing downloads by itself, and the tool never fetches it; without it `transcribe` says so and the chat shows a card that sends you to Settings ([#383](https://github.com/laadtushar/edytlab/issues/383), [#384](https://github.com/laadtushar/edytlab/issues/384)). Your audio never leaves the computer; the words it finds reach your AI provider like any tool result. The transcript drives `cut_words`, `remove_fillers`, `select_region`'s `text` mode and the Transcript tab, and a transcript records the track it was made from so an edit by words cuts that track. `duck_under_speech` and `select_region`'s `speech_passage` need no transcript: they key on a voice track's audio (`voice_tracks`), the voiced sound rather than level. Demucs (stem separation) runs HT-Demucs v4 on the same ONNX Runtime: `separate_stems` splits a track or a file into four stem WAVs on this computer ([#385](https://github.com/laadtushar/edytlab/issues/385)). It needs the stem model (about 171 MB, pinned in `models.json`), which you download from Hugging Face with the Stem model row in Settings → Account, only when you click Download (a developer can point `DEMUCS_MODEL_PATH` at a folder holding it instead); without it the tool says so and the agent tells you.
 - **Time and pitch without a C dependency.** Time-stretch, pitch-shift, formant preservation and beat-grid warping run on a phase vocoder written here, on `realfft`. Rubber Band was the original plan and was dropped: it needs a different native package on each of the three CI targets, and a native dependency is the kind of thing that breaks every build at once. See the module docs in `crates/audio-time/src/vocoder.rs` for the trade that buys and what it costs.
@@ -36,9 +42,9 @@ Screen recordings of the desktop app with Claude as the agent, each one a DJ job
 
 All three are recorded with sound: waits for Claude are sped up, and every playback is in real time.
 
-- [**Beatmatch and blend two tracks**](website/public/demos/dj-beatmatched-transition.mp4): the DJ asks what they are working with; Neon Rush is time-stretched to Midnight Drive's tempo, keeping its pitch, and started under Midnight Drive's last 8 bars. Midnight Drive fades out under a low-pass filter while Neon Rush fades in; the mix is mastered for streaming and exported as a WAV.
+- [**Beatmatch and blend two tracks**](website/public/demos/dj-beatmatched-transition.mp4): the DJ asks what they are working with; Neon Rush is time-stretched to Midnight Drive's tempo, keeping its pitch, and started under Midnight Drive's last 8 bars. Midnight Drive fades out under a low-pass filter while Neon Rush fades in; the mix is mastered for streaming and exported as a WAV. The recordings run 3:14, 2:03 and 2:35.
 - [**Extend an intro for mixing**](website/public/demos/dj-extended-club-intro.mp4): the DJ asks for Solar Flare's tempo and bar length; the drums-only first 8 bars are copied and pasted after themselves, so the intro runs 16 bars; a high-pass filter holds the low end back until the drop, the first 4 bars fade in, and the track is exported as a WAV. You hear the new intro, then the drop.
-- [**A three-track mini-mix**](website/public/demos/dj-mini-mix.mp4): three tracks are brought to one tempo, sequenced with overlaps of about 4 bars and crossfades, asked to match each to about −14 LUFS and to limit the master at −1 dB, then exported as a WAV.
+- [**A three-track mini-mix**](website/public/demos/dj-mini-mix.mp4): three tracks are brought to one tempo, sequenced with overlaps of about 4 bars and crossfades, asked to bring each to about −14 LUFS and to put a limiter on the master, then exported as a WAV.
 
 The list lives in [`website/lib/demos.ts`](website/lib/demos.ts); its test fails if a listed video or poster is missing from `website/public/demos/`.
 
@@ -84,6 +90,8 @@ The model picker is a combo (free-form input + curated suggestions from the live
 Ollama is sent a smaller set of tools than the hosted providers: the common edits plus any tool your message names, with shortened descriptions, so a first request fits a small local context (see [Request size and small-context models](docs/architecture.md#request-size-and-small-context-models)). A tool that is not offered still runs if the model calls it.
 
 ## Use edytlab from another agent (MCP server)
+
+*On `main`; not in the latest release (v0.9.5). It ships with the release after it.*
 
 `edytlab-mcp` serves edytlab's audio tools over stdio MCP, so Claude Code, Claude Desktop or Cursor can edit a project without the app's own assistant. One process serves one project, named with `--project`. It makes no network request and needs no API key: audio stays on your computer, and the host you connect it to decides what its model sees of the results.
 
@@ -138,6 +146,8 @@ Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents
 │   (six API providers plus your ChatGPT plan)                     │
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+In the window, every call to the backend (commands, events, file URLs, dialogs, file drops) goes through one `Transport` (`apps/desktop/src/lib/transport`), whose Tauri implementation is the only code that imports `@tauri-apps`; a hosted build would supply another ([`docs/saas-evaluation.md`](docs/saas-evaluation.md)).
 
 Single user turn: chat message → `crates/ai` agent loop (reading the provider's SSE stream) → tool calls dispatched in `crates/tools` → DSP in the audio engine → Tauri events (`agent://…`, emitted from `apps/desktop/src-tauri/src/events.rs`) stream back to the chat and timeline. The `LlmProvider` trait in `crates/ai/src/provider.rs` owns auth, endpoint path, request serialization, and stream parsing — that's the extension point for new providers.
 
@@ -213,7 +223,7 @@ The Tauri bundle build is intentionally **not** in CI (too slow); release workfl
 
 - **Auto dev releases.** `auto-release.yml` listens to `ci.yml`'s `workflow_run` on `main`. On green, it tags `v<version>-dev.<run_number>` and dispatches `release-dev.yml`, which builds **unsigned** bundles — a universal macOS `.dmg`, Windows `.msi` + NSIS `.exe`, Linux `.deb` + AppImage — and attaches them to a GitHub Release. On a green matrix the `publish` job flips that release out of draft, so every green push to `main` publishes a dev prerelease; it is marked `prerelease` with `make_latest=false`, so it never takes the Latest badge from a real release. A draft is what a *failed* matrix leaves behind.
 - **The ONNX Runtime in every installer.** Each release leg fetches the pinned ONNX Runtime (`apps/desktop/src-tauri/ml-runtime.json`), builds with its platform's `tauri.ml-runtime.<os>.conf.json` overlay, and checks every installer before uploading it (`scripts/installer-ml-runtime.py`): the library and its notices are where the app looks, and the app binary from that installer reports it bundled (`--ml-runtime-status`). `release-dev.yml` dispatched with `dry_run: true` builds and checks without releasing anything.
-- **Versioned releases (unsigned for now).** `release-dev.yml` dispatched with `channel: release` publishes a real release — not a prerelease, marked Latest. v0.2.0 to v0.9.3 shipped this way.
+- **Versioned releases (unsigned for now).** `release-dev.yml` dispatched with `channel: release` publishes a real release — not a prerelease, marked Latest. v0.2.0 to v0.9.5 shipped this way.
 - **Signed releases.** `release-signed.yml` builds all three platforms in one matrix — Apple notarization on mac, Authenticode + DigiCert timestamp on Windows, unsigned `.deb`/AppImage on Linux. **Manual** `workflow_dispatch`, gated on signing secrets being provisioned. They are not provisioned yet, so every release so far is unsigned ([#386](https://github.com/laadtushar/edytlab/issues/386)). It builds first and uploads only after signing, so the published assets are always the signed bytes. See [`docs/packaging-windows.md`](docs/packaging-windows.md) for the Windows side, including the SmartScreen reputation note.
 - Bundle targets are pinned in `tauri.conf.json` to `["app", "dmg", "msi", "nsis", "deb", "appimage"]` — don't revert to `"all"`.
 
@@ -225,7 +235,7 @@ Working-style rules, branch naming, conventional-commit prefixes, and acceptance
 
 ## Roadmap
 
-v1 (in progress) ships in three phases — single-track edit, mashup, conversational mix engineer. Spec §9 has the breakdown.
+The spec's three phases (single-track edit, mashup, conversational mix engineer; spec §9) have all shipped features in the v0.x releases; v1.0 is not tagged yet. What each release changed is on the [changelog](https://edytlab.com/changelog).
 
 Out-of-scope for v1, on the post-v1 roadmap:
 
