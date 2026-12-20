@@ -7,7 +7,9 @@ reel? Everything here is raw model output. Nothing is cut, mixed or posted.
 **Status:** the picked script (A) has a native 1080p take,
 `clip-a-final-1080p.mp4`, re-shot on MAGI-2 at the owner's go-ahead. Upgrading
 the Seedance draft would have cost 160 credits with 90.52 left (see "Models
-and credits"). Clip B and the B-roll stay 480p drafts.
+and credits"). Clip B has a native 1080p MAGI-2 take too,
+`clip-b-final-1080p.mp4`, also at the owner's request. The B-roll stays a 480p
+draft.
 
 The presenter is a fictional person generated from text. They are not modelled
 on anyone real and they are not a user of the app. They explain the product;
@@ -21,13 +23,14 @@ they do not review it or claim to use it.
 | `rejected-option-2-thumb.jpg` | Thumbnail of the option that was not picked, kept to record why |
 | `clip-a-final-1080p.mp4` | **The final.** Script A, 10 s, 9:16, 1080x1920, 25 fps, H.264 High, AAC stereo 44.1 kHz, with the model's own voice. MAGI-2, from the same presenter still |
 | `clip-a-draft-480p.mp4` | Talking head, script A, 10 s, 9:16, 480x854, 24 fps, with the model's own voice. The picked draft |
+| `clip-b-final-1080p.mp4` | Script B, 8 s, 9:16, 1080x1920, 25 fps, H.264 High, AAC stereo 44.1 kHz. MAGI-2, from the same presenter still |
 | `clip-b-draft-480p.mp4` | Talking head, script B, 8 s, 9:16, 480x854, 24 fps, with the model's own voice |
 | `broll-dj-draft-480p.mp4` | B-roll opener, 5 s, 9:16, 480x854, 24 fps, silent |
 | `*-contact.jpg` | A 16-frame contact sheet of each video (ffmpeg), each inspected |
 
 ## Models and credits
 
-Balance before: **159.76**. After: **65.52**. Spent: **94.24**. Every
+Balance before: **159.76**. After: **45.52**. Spent: **114.24**. Every
 generation was priced with `estimate_*_cost` first and submitted once. No paid
 call was retried.
 
@@ -39,6 +42,7 @@ call was retried.
 | B-roll draft | Seedance 2.5 | t2v, 480p draft, 5 s, 9:16, audio off | 15 |
 | Clip A 1080p (Seedance upgrade) | Seedance 2.5 | `draft_job_id` of clip A, 1080p | **not run: quoted 160** |
 | Clip A 1080p final | MAGI-2 (`magi_2`) | `start_image` = presenter, 1080p, 10 s, 9:16, audio on, same prompt as clip A | 25 |
+| Clip B 1080p final | MAGI-2 | `start_image` = presenter, 1080p, 8 s, 9:16, audio on, the clip B prompt plus "He starts speaking right away." | 20 |
 
 Seedance 2.5 charges the full 1080p price (16 credits a second, the same as
 generating at 1080p from scratch) to upgrade a draft, so in this account a
@@ -77,6 +81,7 @@ loudness with ffmpeg `ebur128`.
 |---|---|---|---|
 | A | "Here's the idea behind edit lab you type what you want like match the tempo and blend these two tracks. It does the edit on your own computer step by step and every step can be undone" | 0.0-9.7 s of 10.0 | -18.9 LUFS |
 | A final (1080p) | "Here's the idea behind Edit Lab. You type what you want, like match the tempo and blend these two tracks. It does the edit on your own computer, step by step, and every step can be undone." | 0.0-9.7 s of 10.0, clean pauses at 1.7 and 5.3 s | -14.0 LUFS, true peak -0.4 dBTP |
+| B final (1080p) | "Edit Lab is free and open source for Mac, Windows, and Linux. Bring your own AI or run a local model." | 0.0-7.7 s of 8.1, speech within the first 0.4 s | -14.8 LUFS, true peak 0.0 dBTP |
 | B | "Edit Lab is free and open source for Mac, Windows, and Linux. Bring your own AI or run a local model." | 0.7-7.7 s of 8.0 | -18.4 LUFS |
 
 Both takes say the script word for word, and the name comes out as "edit lab".
@@ -104,6 +109,11 @@ delivery is calmer than the draft, with a real pause between sentences.
 Integrated loudness is already -14.0 LUFS, but the true peak of -0.4 dBTP is
 above the SOP's -1.0 limit (Q3), so the reel edit needs a limiter. Its audio is
 44.1 kHz, where the SOP asks for 48 kHz (Q1); the edit's render will resample.
+
+**Clip B on MAGI-2.** Same checks: the transcript matches word for word, the
+name is "Edit Lab", and the face matches the still in all 16 frames. Adding
+"He starts speaking right away" fixed the draft's 0.7 s silent opening. Its
+true peak of 0.0 dBTP also needs the limiter.
 
 **B-roll:** warm, shallow-focus hands on knobs with lit jog wheels below; no
 screens, no lettering, no faces. At 480p the fingers are soft and their count
@@ -133,5 +143,4 @@ plainly that the presenter is AI.
 - Listen to `clip-a-final-1080p.mp4` (SOP Q14): accent, tone, naturalness.
 - If it is used: cut it into a reel behind the B-roll, add captions, limit the
   true peak to -1 dBTP, and label it as an AI presenter in the post.
-- 65.52 credits are left. A 1080p MAGI-2 take of clip B would cost about 20
-  (8 s at the same rate; not quoted).
+- 45.52 credits are left.
