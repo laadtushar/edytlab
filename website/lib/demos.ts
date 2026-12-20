@@ -57,10 +57,10 @@ export const demos: readonly Demo[] = [
     title: "Beatmatch and blend two tracks",
     caption:
       "A DJ asks for the two tracks' tempos, then Claude time-stretches Neon Rush to Midnight Drive's tempo, keeping its pitch, starts it under Midnight Drive's last 8 bars, and blends the two with a crossfade and a low-pass filter on the outgoing track. The mix is mastered for streaming and exported as a WAV. Playbacks are in real time.",
-    duration: "2:23",
+    duration: "3:14",
     description:
       "A screen recording of the edytlab desktop app: a DJ has Claude match one track's tempo to another's, blend the two with a crossfade and a low-pass, master the mix and export a WAV.",
-    seconds: 143,
+    seconds: 194,
     uploadDate: "2026-10-09",
   },
   {
@@ -68,10 +68,10 @@ export const demos: readonly Demo[] = [
     title: "Extend an intro for mixing",
     caption:
       "A DJ asks for Solar Flare's tempo and bar length without changing anything. Claude then extends the drums-only intro with a copy of its first 8 bars, adds a high-pass filter that holds the low end back until the drop, fades in the first 4 bars and exports a WAV. Playbacks are in real time.",
-    duration: "1:39",
+    duration: "2:03",
     description:
       "A screen recording of the edytlab desktop app: a DJ asks Claude for a track's tempo and bar length, then has its first 8 bars copied to make a 16-bar intro, and exports a WAV.",
-    seconds: 99,
+    seconds: 123,
     uploadDate: "2026-10-09",
   },
   {
@@ -79,10 +79,10 @@ export const demos: readonly Demo[] = [
     title: "A three-track mini-mix",
     caption:
       "A DJ builds a warm-up mix from three tracks. Claude time-stretches them to one tempo, keeping their pitch, overlaps each pair by about 4 bars with a crossfade, brings each track to about −14 LUFS, puts a limiter on the master and exports the mix as a WAV. Playbacks are in real time.",
-    duration: "1:42",
+    duration: "2:35",
     description:
       "A screen recording of the edytlab desktop app: a DJ has Claude bring three tracks to one tempo, join them with overlapping crossfades, match their loudness and export the mix as a WAV.",
-    seconds: 102,
+    seconds: 155,
     uploadDate: "2026-10-09",
   },
 ];
