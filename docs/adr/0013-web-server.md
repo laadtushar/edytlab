@@ -3,7 +3,7 @@ title: "0013. A web server hosts the app core for browser clients"
 sidebarTitle: "0013 Web server"
 ---
 
-Status: Proposed, 2026-12-20. Phase 3 of `docs/saas-evaluation.md` §8, for #389. Nothing here is
+Status: Accepted, 2026-12-20 (proposed and accepted by the owner the same day). Phase 3 of `docs/saas-evaluation.md` §8, for #389. Nothing here is
 built, and the owner has not decided anything marked **Owner**. It assumes
 `0012`, which is on the unmerged branch `claude/feature/app-core-crate`
 (3e9d4b4f when this was written), and a phase 1 that does not exist yet: the command bodies in
