@@ -316,7 +316,7 @@ against about 1/60 core-minute for a typical edit: roughly **70 times** as much,
 (estimate). That is why it is behind its own permit and not behind the render permit.
 
 - Models are on a shared read-only volume or in the image (`shared/models/`), fetched by an
-  operator (`scripts/fetch-models.sh`), not by users: `download_ml_model`, `cancel_ml_model_download`
+  operator at image build time, not by users: `download_ml_model`, `cancel_ml_model_download`
   and `remove_ml_model` answer 501, and `ml_model_status` reports what the server has.
 - `ort` is built with `load-dynamic`, so the image carries the pinned ONNX Runtime and sets the
   bundle directory from `Host::dirs().resources`; `ml_runtime_status` reports it.
