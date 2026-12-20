@@ -3,7 +3,7 @@ title: "0013. A web server hosts the app core for browser clients"
 sidebarTitle: "0013 Web server"
 ---
 
-Status: Proposed, 2026-12-20. Phase 3 of `docs/saas-evaluation.md` §8, for #389. Nothing here is
+Status: Accepted, 2026-12-20 (proposed and accepted by the owner the same day). Phase 3 of `docs/saas-evaluation.md` §8, for #389. Nothing here is
 built, and the owner has not decided anything marked **Owner**. It assumes
 `0012`, which is on the unmerged branch `claude/feature/app-core-crate`
 (3e9d4b4f when this was written), and a phase 1 that does not exist yet: the command bodies in
@@ -481,7 +481,7 @@ as public.
    Whether a machine per active user (simple, wasteful when idle) or several workspaces per process
    (needs PR 2 and PR 8), and which region, are open. An instance class with about 8 GB for stems
    (estimate, §6) costs more than one without them.
-2. **Key model** (§5): bring your own, the server's, or both.
+2. **Key model** (§5): decided 2026-12-20: users bring their own provider key, as in the desktop app. The server holds no shared model key, and nothing is metered for LLM tokens.
 3. **Pricing.** What a user gets (quota, ML, managed tokens) and what is metered: storage bytes,
    render and ML CPU-seconds, upload size, LLM tokens if keys are managed. §4's quota and §7's limits
    take their values from it.
