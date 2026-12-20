@@ -21,7 +21,6 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync"] }
 tracing = "0.1"
 # Linux: the Secret Service (persistent), with keyutils kept for the session-only fallback and the migration; see crates/ai/src/keychain.rs.
@@ -33,8 +32,6 @@ chrono = "0.4"
 
 ai = { path = "../../../crates/ai" }
 app-core = { path = "../../../crates/app-core" }
-agent_profiles = { path = "../../../crates/agent_profiles" }
-audio-engine = { path = "../../../crates/audio-engine" }
 mcp = { path = "../../../crates/mcp" }
 # `ml_runtime_status` (commands/ml.rs) reports which ONNX Runtime library the
 # loader found, and `lib.rs` tells the loader where the installer put it.
@@ -48,16 +45,13 @@ skills = { path = "../../../crates/skills" }
 tools = { path = "../../../crates/tools" }
 recorder = { path = "../../../crates/recorder" }
 regex = "1"
-# `bundled_skills`: the hash that says whether a skill file is still the text the app installed. Already in the lockfile (ml-pipeline).
-hex = "0.4"
+# `tests/ml_models_ipc.rs` hashes a fixture model file.
 sha2 = "0.11"
 tempfile = "3"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Opens the system browser for Sign in with ChatGPT (#474). Used from Rust only (`open_url`): it is never registered with `.plugin(..)`, so the window gets no opener command, capability or permission, and the CSP is unchanged. The crate has no cargo features, so there is nothing to switch off, and on Linux it depends on `zbus` (5.x) unconditionally (for its reveal-in-folder support, which is not used). Locked at 2.5.x: 2.7.x re-resolved about 300 unrelated lines of Cargo.lock.
 tauri-plugin-opener = "2.5"
-# Opt-in crash reports (#958): off by default, and inert in a build with no `EDYTLAB_SENTRY_DSN`. No default features: no transport of its own (`crash_reports::HttpTransport` sends through the `reqwest` 0.12 + rustls above, so no second TLS stack), no debug images (they list library paths), no release health, logs or metrics. Pinned to an exact version.
-sentry = { version = "=0.49.6", default-features = false, features = ["backtrace", "contexts", "panic"] }
 
 [dev-dependencies]
 # The helpers the unit tests of the moved modules' callers use (ADR 0012).
