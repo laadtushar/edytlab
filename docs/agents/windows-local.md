@@ -1,6 +1,6 @@
 # Windows local machine
 
-The owner's Windows 11 checkout. Read before running git, pnpm or cargo there. A Linux cloud session follows "Cloud sessions" in `CLAUDE.md` instead.
+The owner's Windows 11 checkout. Read before running git, pnpm or cargo there. A Linux cloud session follows `cloud-sessions.md` instead.
 
 This repo lives at `C:\Users\tusha\Work\Playground\Edytlab\edytlab` on Windows 11.
 
