@@ -1,6 +1,6 @@
 {
   "video": "dj-mini-mix.mp4",
-  "duration": 102.4,
+  "duration": 155.0,
   "narration_status": "The narration lines were written for the earlier (amber-UI) takes of the demos. Check each against this footage before re-narrating; see transcripts.md.",
   "cues": [
     {
@@ -27,10 +27,10 @@
       "id": "MM02",
       "kind": "step",
       "start": 2.467,
-      "end": 9.6,
+      "end": 11.267,
       "onscreen": "Open the tracks",
-      "max_seconds": 6.833,
-      "max_words": 16,
+      "max_seconds": 8.5,
+      "max_words": 20,
       "narration": "First, open the three tracks.",
       "narration_spoken": "First, open the three tracks.",
       "narration_display": "First, open the three tracks.",
@@ -40,17 +40,17 @@
         "code": "MM",
         "caption": "MM02",
         "start": 2.467,
-        "end": 9.6
+        "end": 11.267
       }
     },
     {
       "id": "MM03",
       "kind": "step",
-      "start": 9.6,
-      "end": 19.933,
+      "start": 11.267,
+      "end": 26.267,
       "onscreen": "1 · Match every track to one tempo",
-      "max_seconds": 10.033,
-      "max_words": 24,
+      "max_seconds": 14.7,
+      "max_words": 35,
       "narration": "{1|One}: match every track to one tempo.",
       "narration_spoken": "One: match every track to one tempo.",
       "narration_display": "1: match every track to one tempo.",
@@ -59,18 +59,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM03",
-        "start": 9.6,
-        "end": 19.933
+        "start": 11.267,
+        "end": 26.267
       }
     },
     {
       "id": "MM04",
       "kind": "step",
-      "start": 19.933,
-      "end": 38.0,
+      "start": 26.267,
+      "end": 56.2,
       "onscreen": "2 · Sequence with 4-bar overlaps",
-      "max_seconds": 17.767,
-      "max_words": 42,
+      "max_seconds": 29.633,
+      "max_words": 71,
       "narration": "{2|Two}: sequence them with {4|four}-bar overlaps.",
       "narration_spoken": "Two: sequence them with four-bar overlaps.",
       "narration_display": "2: sequence them with 4-bar overlaps.",
@@ -79,18 +79,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM04",
-        "start": 19.933,
-        "end": 38.0
+        "start": 26.267,
+        "end": 56.2
       }
     },
     {
       "id": "MM05",
       "kind": "step",
-      "start": 38.0,
-      "end": 53.733,
+      "start": 56.2,
+      "end": 96.467,
       "onscreen": "3 · Match loudness, limit the master",
-      "max_seconds": 15.433,
-      "max_words": 37,
+      "max_seconds": 39.967,
+      "max_words": 95,
       "narration": "{3|Three}: match the loudness, and limit the master.",
       "narration_spoken": "Three: match the loudness, and limit the master.",
       "narration_display": "3: match the loudness, and limit the master.",
@@ -99,70 +99,70 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM05",
-        "start": 38.0,
-        "end": 53.733
+        "start": 56.2,
+        "end": 96.467
       }
     },
     {
       "id": "MM06",
       "kind": "listen",
-      "start": 53.733,
-      "end": 71.067,
+      "start": 96.467,
+      "end": 115.8,
       "onscreen": "Listen: Midnight Drive into Solar Flare (0:23)",
-      "max_seconds": 4.097,
-      "max_words": 9,
+      "max_seconds": 6.023,
+      "max_words": 14,
       "narration": "Here's the first blend.",
       "narration_spoken": "Here's the first blend.",
       "narration_display": "Here's the first blend.",
       "words": 4,
-      "voice_end": 58.13,
+      "voice_end": 102.79,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM06",
-        "start": 53.733,
-        "end": 71.067
+        "start": 96.467,
+        "end": 115.8
       },
       "audio_window": [
-        58.13,
-        69.67
+        102.79,
+        114.37
       ]
     },
     {
       "id": "MM07",
       "kind": "listen",
-      "start": 71.067,
-      "end": 87.867,
-      "onscreen": "Listen: Solar Flare into Neon Rush (0:47)",
-      "max_seconds": 3.583,
-      "max_words": 8,
+      "start": 115.8,
+      "end": 133.133,
+      "onscreen": "Listen: Solar Flare into Neon Rush (0:46)",
+      "max_seconds": 3.91,
+      "max_words": 9,
       "narration": "And the second one.",
       "narration_spoken": "And the second one.",
       "narration_display": "And the second one.",
       "words": 4,
-      "voice_end": 74.95,
+      "voice_end": 120.01,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM07",
-        "start": 71.067,
-        "end": 87.867
+        "start": 115.8,
+        "end": 133.133
       },
       "audio_window": [
-        74.95,
-        86.49
+        120.01,
+        131.62
       ]
     },
     {
       "id": "MM08",
       "kind": "step",
-      "start": 87.867,
-      "end": 98.333,
+      "start": 133.133,
+      "end": 150.933,
       "onscreen": "4 · Export the mix",
-      "max_seconds": 10.166,
-      "max_words": 24,
+      "max_seconds": 17.5,
+      "max_words": 42,
       "narration": "{4|Four}: export the mix.",
       "narration_spoken": "Four: export the mix.",
       "narration_display": "4: export the mix.",
@@ -171,16 +171,16 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM08",
-        "start": 87.867,
-        "end": 98.333
+        "start": 133.133,
+        "end": 150.933
       }
     },
     {
       "id": "MM09",
       "kind": "step",
-      "start": 98.333,
-      "end": 102.4,
-      "onscreen": "Done: mini-mix-124bpm.wav, 1:21",
+      "start": 150.933,
+      "end": 155.0,
+      "onscreen": "Done: mini-mix-124bpm.wav, 1:19",
       "max_seconds": 3.767,
       "max_words": 9,
       "narration": "Done: exported.",
@@ -191,8 +191,8 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM09",
-        "start": 98.333,
-        "end": 102.4
+        "start": 150.933,
+        "end": 155.0
       }
     }
   ]
