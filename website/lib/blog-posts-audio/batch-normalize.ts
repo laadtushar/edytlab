@@ -128,7 +128,7 @@ export const batchNormalize: BlogPost = {
     },
     {
       type: "p",
-      text: "To watch loudness matching in a recording, the [mini-mix demo](/videos/dj-mini-mix) brings three tracks to about -14 LUFS. That is one session with three tracks, not a batch of separate files, but the measuring and the gain are the same tool.",
+      text: "To watch loudness matching in a recording, the [mini-mix demo](/videos/dj-mini-mix) is asked to bring three tracks to about -14 LUFS. That is one session with three tracks, not a batch of separate files, but the measuring and the gain are the same tool.",
     },
     { type: "h3", text: "What the report tells you, and what it does not" },
     {

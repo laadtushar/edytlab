@@ -29,6 +29,11 @@ archive/
 │   │   └── contact-sheets/           one frame grid per cut
 │   └── 2026-10-16-instagram-draft/   a draft of today's Instagram cut, with and without sound
 ├── reels/
+│   ├── 2026-10-27-evergreen/         the five plain reels, their contact sheets, cue files and posters, and the three demos' cue files, cut from the recordings of 2026-10-26 (replaced 2026-12-20)
+│   │   ├── plain/                    reel-{highlights,teaser,beatmatched-transition,extended-club-intro,mini-mix}.mp4
+│   │   ├── contact-sheets/           one frame grid per reel
+│   │   ├── cues/                     reel-*-cues.json and demo-dj-*-cues.json
+│   │   └── posters/                  the reels' poster frames from `website/public/videos/`
 │   ├── 2026-10-26-evergreen/         the reels, contact sheets and cue files cut from the replaced recordings, and the narration transcripts and clips written for the old takes
 │   └── 2026-10-10-v0.4.0-amber/      first reels (#485), replaced by #590
 │       ├── plain/                    reel-{highlights,teaser,beatmatched-transition,extended-club-intro,mini-mix}.mp4
@@ -39,6 +44,7 @@ archive/
 │       ├── narration-timing/         when each narration line plays, per narrated video
 │       └── tools/                    the caption-mapping script and its mapping, removed in #590
 ├── demos/
+│   ├── 2026-10-27-evergreen/         the three DJ demos recorded 2026-10-26 (video and poster), replaced 2026-12-20
 │   ├── 2026-10-26-recordings/        the three DJ demos recorded 2026-10-13 (video and poster), replaced by the evergreen re-recording
 │   ├── 2026-10-09-first-takes/       the first two website demos, video and poster (#417, #432)
 │   └── 2026-10-09-v0.4.0/            the three DJ demos recorded on v0.4.0, video and poster (#459), replaced by #581
@@ -109,6 +115,8 @@ Every file except the two drafts is the exact file a PR committed to `main` (the
 | `linkedin/2026-10-26-v0.9.1/` | `out/post-1-launch.png` and `out/post-3-carousel.pdf`: the v0.9.1 staleness sweep (2026-10-25), which replaced the files in `linkedin/2026-10-25-v0.9.0/` | the v0.9.2 release sweep (2026-10-26), re-rendered by `social-kit/linkedin/render.mjs` with the version at 0.9.2 in the working tree only (the release bump was still in flight) | 1200x1200 PNG (post 1, 576 KB) and the seven-page 1080x1350 carousel PDF (2691 KB). Post 1's pill said "v0.9.1 · open source" and the carousel's last page "v0.9.1 for macOS, Windows and Linux"; the new files say v0.9.2 and are the same pictures otherwise, with the same file sizes to the kilobyte |
 | `linkedin/2026-10-27-v0.9.3/` | `out/post-5-help-wanted.png`: the evergreen re-render (#843, 2026-10-26) | the v0.9.3 copy sweep (2026-10-27), re-rendered by `social-kit/linkedin/render.mjs --only post-5-help-wanted` | 1200x1200 PNG. Its machine-learning card said "Stems and transcripts: Not shipped yet: ONNX Runtime inference inside a Tauri app", #383 to #385; transcription has worked since v0.8.0 and #383 and #384 are closed, so the new card names stem separation alone (#385). The other cards are unchanged |
 | `docs-brand/2026-10-11-violet-six-providers/` | #515 (2026-10-11) | the v0.9.0 staleness sweep (2026-10-25), retaken from the production frontend with the IPC faked (1440x900 window, scaled to 1080x675 as the others are) | 1080x675. The Settings dialog of the "after" set, with six provider buttons and no ONNX Runtime line; the new file has the seventh button (ChatGPT plan) and the Account tab's ONNX Runtime line (answered "bundled" by the fake backend). The other six `after-*` files and the `before-*` set were not touched |
+| `demos/2026-10-27-evergreen/` | #843 (2026-10-27), the evergreen re-recording | the re-recording of 2026-12-20 (real Claude, `claude-opus-5-5`, the app at v0.9.5), made to refresh the footage | 1280x776: beatmatched transition 2:23, extended club intro 1:39, mini mix 1:42. The new ones are 3:14, 2:03 and 2:35: the replies are longer and the waits, which are sped up, were longer |
+| `reels/2026-10-27-evergreen/` | #843 (2026-10-27) | the same re-recording (2026-12-20): every cut was moved to the same moment of each step in the new footage, and the five reels, their contact sheets and cue files, and the demos' cue files were rebuilt with `marketing/reels/tools/build.py` | Reels 1080x1920: highlights 1:01.5, teaser 0:14.9, beatmatched transition 0:50.4, extended club intro 0:39.4, mini mix 0:42.2. `posters/` holds the five poster frames the site showed |
 
 Earlier versions of the documents and scripts in `marketing/` (the READMEs, `script.md`, the Python tools) were edited in place rather than replaced, so they are not copied here; `git log -p -- marketing/` shows every version.
 

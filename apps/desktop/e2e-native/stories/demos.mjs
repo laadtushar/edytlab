@@ -305,7 +305,7 @@ const demos = [
       ctx.note(`exported ${basename(out)}: ${seconds.toFixed(2)} s`);
 
       await listen(ctx, "The mastered mix, from 0:20", 20, 10);
-      ctx.caption(`Done: ${basename(out)}, ${mmss(seconds)}, -14 LUFS`);
+      ctx.caption(`Done: ${basename(out)}, ${mmss(seconds)}`);
       await sleep(3500);
     },
   },
