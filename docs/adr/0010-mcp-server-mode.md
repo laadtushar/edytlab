@@ -386,7 +386,7 @@ Each stage is one PR that leaves `main` working.
    `edit` mode refuses it (`Store::open_shared_strict`). A lock another process really holds
    refuses both.
 5. ~~**Older windows.**~~ Decided 2026-12-18: acceptable, and the server says so once on stderr
-   when it starts in `edit` mode: the lock only protects against windows from v0.9.6 or later.
+   when it starts in `edit` mode: the lock only protects against windows from v0.10.0 or later.
 6. ~~**Distribution.**~~ Decided 2026-11-16: both, bundled and a standalone asset (stage 5).
 7. ~~**Skills as prompts.**~~ Decided 2026-12-18: both, the bundled skills and the user's own,
    from the shared folder.

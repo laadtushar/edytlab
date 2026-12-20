@@ -21,6 +21,8 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Chapter files: `export_labels` `format` (#766 item 4) | v0.9.5 |
 | Per-region export: `export_multiple` with `regions: true` (#766) | v0.9.5 |
 | Graphic EQ: `eq` `graphic` (#765) | v0.9.5 |
+| `edytlab-mcp`, the MCP server, in the installers (#762) | v0.10.0 |
+| ALAC import (#867) | v0.10.0 |
 
 ## CI
 
