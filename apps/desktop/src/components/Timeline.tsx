@@ -54,7 +54,7 @@ const LANE_HEIGHT = 72;
 /** Releases WaveSurfer's wait for media metadata in a lane that never
  * loads its element (see the lane's `load`). Not a duration anyone reads. */
 const LANE_DURATION_HINT = 1;
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
@@ -692,7 +692,7 @@ function isAbort(err: unknown): boolean {
 
     ws.on("error", fail);
     try {
-      const url = convertFileSrc(audioPath);
+      const url = transport.fileUrl(audioPath);
       // WaveSurfer waits for the element's `loadedmetadata` before it
       // decodes, unless it is given a duration, and an element that never
       // loads never sends one. This figure only releases that wait: the
@@ -1606,7 +1606,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
 
       try {
         void to
-          .load(convertFileSrc(mixPath))
+          .load(transport.fileUrl(mixPath))
           .then(() => {
             if (superseded) return;
             // Where the outgoing side is *now*, not where it was when the

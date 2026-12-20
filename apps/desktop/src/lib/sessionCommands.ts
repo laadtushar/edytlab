@@ -21,7 +21,11 @@
  * A new session-changing command is one entry here.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { transport } from "./transport";
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return transport.invoke<T>(command, args);
+}
 
 import { HEAD_READS, type ReadName } from "./sessionReads";
 import type {

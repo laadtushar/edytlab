@@ -14,10 +14,9 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
 import { getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
-import { save } from "@tauri-apps/plugin-dialog";
+import { transport } from "./lib/transport";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
@@ -1126,7 +1125,7 @@ function AppSession() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    listen("menu://open-file", () => {
+    transport.listen("menu://open-file", () => {
       void handleOpenDialog();
     })
       .then((fn) => {
@@ -1189,7 +1188,7 @@ function AppSession() {
     setRenderError(null);
     setExportedWithout(null);
     try {
-      const outPath = await save({
+      const outPath = await transport.saveDialog({
         title: "Export Selection",
         filters: [{ name: "WAV", extensions: ["wav"] }],
         defaultPath: "export.wav",
