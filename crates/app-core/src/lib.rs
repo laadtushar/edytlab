@@ -18,6 +18,8 @@ pub mod compare;
 pub mod crash_reports;
 pub mod error;
 pub mod events;
+/// What the core needs from the program it runs in (ADR 0013, §3).
+pub mod host;
 pub mod mcp_tool;
 pub mod open_project;
 pub mod project;

@@ -11,6 +11,8 @@
 
 use serde::Serialize;
 
+use crate::host::{emit, Host};
+
 /// `agent://text-delta` — a chunk of streamed assistant text.
 pub const TEXT_DELTA: &str = "agent://text-delta";
 /// `agent://tool-call` — the model started invoking a tool.
@@ -120,9 +122,89 @@ pub struct PlanUnavailablePayload {
     pub first_edit_held: bool,
 }
 
+/// Sends one [`ai::AgentEvent`] to the window as its `agent://...` event.
+///
+/// An event that cannot be delivered (the window was closed) is dropped by the
+/// host: continuing the turn, or letting the agent finish so the conversation
+/// history stays consistent, is the right call.
+pub fn forward_agent_event(host: &dyn Host, event: ai::AgentEvent) {
+    match event {
+        ai::AgentEvent::TextDelta(text) => emit(host, TEXT_DELTA, TextDeltaPayload { text }),
+        ai::AgentEvent::ToolCallStart { name, id } => {
+            emit(host, TOOL_CALL, ToolCallPayload { name, id });
+        }
+        ai::AgentEvent::ToolCallEnd { id, ok, view } => emit(
+            host,
+            TOOL_CALL_END,
+            ToolCallEndPayload {
+                id,
+                ok,
+                not_run: false,
+                view,
+            },
+        ),
+        // Same event, so the badge's lifecycle ends the way it always
+        // does; `not_run` is what tells the UI it was never a failure.
+        ai::AgentEvent::ToolCallNotRun { id } => emit(
+            host,
+            TOOL_CALL_END,
+            ToolCallEndPayload {
+                id,
+                ok: false,
+                not_run: true,
+                view: None,
+            },
+        ),
+        ai::AgentEvent::NodeCreated(id) => emit(
+            host,
+            NODE_CREATED,
+            NodeCreatedPayload {
+                node_id: id.to_hex(),
+            },
+        ),
+        ai::AgentEvent::Done => emit(host, DONE, DonePayload {}),
+        ai::AgentEvent::Plan { steps } => emit(host, PLAN, PlanPayload { steps }),
+        ai::AgentEvent::PlanRejected => emit(host, PLAN_REJECTED, ()),
+        ai::AgentEvent::PlanUnavailable {
+            reason,
+            first_edit_held,
+        } => emit(
+            host,
+            PLAN_UNAVAILABLE,
+            PlanUnavailablePayload {
+                reason,
+                first_edit_held,
+            },
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window's listeners read these names and fields; a not-run call
+    /// is sent as `tool-call-end` with `not_run`, and `done` carries `{}`.
+    #[test]
+    fn forward_agent_event_sends_the_window_events() {
+        let host = crate::host::test_support::CollectingHost::default();
+        forward_agent_event(&host, ai::AgentEvent::TextDelta("hi".into()));
+        forward_agent_event(&host, ai::AgentEvent::ToolCallNotRun { id: "t1".into() });
+        forward_agent_event(&host, ai::AgentEvent::PlanRejected);
+        forward_agent_event(&host, ai::AgentEvent::Done);
+        assert_eq!(
+            host.events(),
+            vec![
+                (TEXT_DELTA.to_string(), serde_json::json!({ "text": "hi" })),
+                (
+                    TOOL_CALL_END.to_string(),
+                    serde_json::json!({ "id": "t1", "ok": false, "not_run": true })
+                ),
+                (PLAN_REJECTED.to_string(), serde_json::Value::Null),
+                (DONE.to_string(), serde_json::json!({})),
+            ]
+        );
+    }
 
     /// The frontend reads `first_edit_held` to choose between "the first
     /// edit will be shown for your approval" and "continuing without",

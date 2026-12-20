@@ -1,6 +1,6 @@
 //! The label lane: add, move, rename, remove and list markers and regions.
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 use crate::state::AppState;
 
@@ -29,7 +29,7 @@ pub async fn add_marker(
         Ok(crate::open_project::add_marker(state, time, name)?)
     })
     .await?;
-    let _ = app.emit("marker-changed", ());
+    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
     Ok(head)
 }
 
@@ -51,7 +51,7 @@ pub async fn remove_marker(
         Ok(crate::open_project::remove_marker(state, id)?)
     })
     .await?;
-    let _ = app.emit("marker-changed", ());
+    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
     Ok(head)
 }
 
@@ -85,7 +85,7 @@ pub async fn update_marker(
         )?)
     })
     .await?;
-    let _ = app.emit("marker-changed", ());
+    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
     Ok(head)
 }
 

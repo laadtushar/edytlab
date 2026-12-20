@@ -1,14 +1,9 @@
 //! The agent: its capabilities, a chat turn, the plan gate and what the window tells a running turn.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 use tools::Range;
 
-use crate::events::{
-    DonePayload, NodeCreatedPayload, PlanPayload, PlanUnavailablePayload, TextDeltaPayload,
-    ToolCallEndPayload, ToolCallPayload, DONE, NODE_CREATED, PLAN, PLAN_REJECTED, PLAN_UNAVAILABLE,
-    TEXT_DELTA, TOOL_CALL, TOOL_CALL_END,
-};
 use crate::state::AppState;
 
 use super::*;
@@ -292,7 +287,8 @@ pub async fn send_message<R: Runtime>(
     // (`AppState::plan_gate`) is open exactly while the turn waits on a
     // card, and a turn that ends, times out or is dropped closes it.
     let app_handle = app.clone();
-    let on_event = move |event: ai::AgentEvent| emit_agent_event(&app_handle, event);
+    let host = crate::host::TauriHost::new(app_handle);
+    let on_event = move |event: ai::AgentEvent| app_core::events::forward_agent_event(&host, event);
 
     // Apply the per-turn disabled-tools blacklist. We snapshot the
     // agent's current whitelist, compute an effective whitelist that
@@ -401,86 +397,6 @@ fn keep_message_for_a_new_sign_in(
             progressed,
         },
     );
-}
-
-/// Forward a single [`ai::AgentEvent`] to the Tauri event bus.
-///
-/// Emit failures are logged at `warn` and swallowed: an emit error
-/// usually means the receiving window has been closed, in which case
-/// continuing the turn (or letting the agent finish so the conversation
-/// history stays consistent) is the right call.
-fn emit_agent_event<R: tauri::Runtime>(app: &AppHandle<R>, event: ai::AgentEvent) {
-    match event {
-        ai::AgentEvent::TextDelta(text) => {
-            if let Err(e) = app.emit(TEXT_DELTA, TextDeltaPayload { text }) {
-                tracing::warn!(error = %e, "failed to emit text-delta");
-            }
-        }
-        ai::AgentEvent::ToolCallStart { name, id } => {
-            if let Err(e) = app.emit(TOOL_CALL, ToolCallPayload { name, id }) {
-                tracing::warn!(error = %e, "failed to emit tool-call");
-            }
-        }
-        ai::AgentEvent::ToolCallEnd { id, ok, view } => {
-            let payload = ToolCallEndPayload {
-                id,
-                ok,
-                not_run: false,
-                view,
-            };
-            if let Err(e) = app.emit(TOOL_CALL_END, payload) {
-                tracing::warn!(error = %e, "failed to emit tool-call-end");
-            }
-        }
-        // Same event, so the badge's lifecycle ends the way it always
-        // does; `not_run` is what tells the UI it was never a failure.
-        ai::AgentEvent::ToolCallNotRun { id } => {
-            let payload = ToolCallEndPayload {
-                id,
-                ok: false,
-                not_run: true,
-                view: None,
-            };
-            if let Err(e) = app.emit(TOOL_CALL_END, payload) {
-                tracing::warn!(error = %e, "failed to emit tool-call-end");
-            }
-        }
-        ai::AgentEvent::NodeCreated(id) => {
-            let payload = NodeCreatedPayload {
-                node_id: id.to_hex(),
-            };
-            if let Err(e) = app.emit(NODE_CREATED, payload) {
-                tracing::warn!(error = %e, "failed to emit node-created");
-            }
-        }
-        ai::AgentEvent::Done => {
-            if let Err(e) = app.emit(DONE, DonePayload {}) {
-                tracing::warn!(error = %e, "failed to emit done");
-            }
-        }
-        ai::AgentEvent::Plan { steps } => {
-            if let Err(e) = app.emit(PLAN, PlanPayload { steps }) {
-                tracing::warn!(error = %e, "failed to emit plan");
-            }
-        }
-        ai::AgentEvent::PlanRejected => {
-            if let Err(e) = app.emit(PLAN_REJECTED, ()) {
-                tracing::warn!(error = %e, "failed to emit plan rejection");
-            }
-        }
-        ai::AgentEvent::PlanUnavailable {
-            reason,
-            first_edit_held,
-        } => {
-            let payload = PlanUnavailablePayload {
-                reason,
-                first_edit_held,
-            };
-            if let Err(e) = app.emit(PLAN_UNAVAILABLE, payload) {
-                tracing::warn!(error = %e, "failed to emit plan-unavailable");
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
