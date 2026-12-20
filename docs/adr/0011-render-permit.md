@@ -3,7 +3,7 @@ title: "0011. Renders are limited by a named permit, not by an Engine lock"
 sidebarTitle: "0011 Render permit"
 ---
 
-Status: Accepted, 2026-12-19. Supersedes the sentence in [0003](0003-rendering-a-node.md) that keeps
+Status: Accepted, 2026-12-19. Supersedes the sentence in [0003](./0003-rendering-a-node.md) that keeps
 `Engine` "for now"; the rest of 0003 stands.
 
 ## Context

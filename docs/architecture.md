@@ -774,7 +774,7 @@ impl ToolDispatcher {
 
 The agent calls `tools::Shared::dispatch` (`crates/tools/src/shared.rs`), not `invoke`. It admits the call under the dispatcher's lock, alone, and drops that lock. Then:
 
-- A tool that does not say `runs_off_the_lock` takes the store and clipboard locks, in that order, for the whole call. This is what every tool did before. A render inside it is serialised by a `RenderPermit` taken around the renderer call only ([ADR 0011](adr/0011-render-permit.md)), not by a lock the call holds.
+- A tool that does not say `runs_off_the_lock` takes the store and clipboard locks, in that order, for the whole call. This is what every tool did before. A render inside it is serialised by a `RenderPermit` taken around the renderer call only ([ADR 0011](./adr/0011-render-permit.md)), not by a lock the call holds.
 - A tool that does is run on a **staged** store handle with no lock held and an empty clipboard. Its appends stay in memory. Then the store's lock is taken for `Store::commit`:
   - **Published**: the head did not move, so its nodes are written and the result is returned.
   - **Conflict**: the head moved while the tool ran, which means the user edited (a marker, a fader, an undo, a clip move). That edit is kept. The tool's work is thrown away and the tool is run again on the new head, so its node parents off the user's, unless the edit changed what the call's arguments mean (below). The tool runs off the lock at most `OFF_LOCK_ATTEMPTS` (2) times, the first run and one re-run. If both lose, it runs once under the locks, so it always finishes.
@@ -1270,7 +1270,7 @@ The MCP layer starts registered servers at app launch, discovers available tools
 
 ### The MCP server (`edytlab-mcp`)
 
-The other direction of MCP: `crates/mcp-server` serves the tool registry to an outside agent (Claude Code, Claude Desktop, Cursor) over stdio. It is a library plus the `edytlab-mcp` binary, depends on `tools`, `session`, `audio-engine` and `skills` and not on `ai`, `mcp`, an HTTP stack or the keychain (`tests/dependency_tree.rs`), and makes no outbound request. The desktop does not depend on it. Design record: [ADR 0010](adr/0010-mcp-server-mode.md); working rules: `docs/agents/mcp-server.md`.
+The other direction of MCP: `crates/mcp-server` serves the tool registry to an outside agent (Claude Code, Claude Desktop, Cursor) over stdio. It is a library plus the `edytlab-mcp` binary, depends on `tools`, `session`, `audio-engine` and `skills` and not on `ai`, `mcp`, an HTTP stack or the keychain (`tests/dependency_tree.rs`), and makes no outbound request. The desktop does not depend on it. Design record: [ADR 0010](./adr/0010-mcp-server-mode.md); working rules: `docs/agents/mcp-server.md`.
 
 - **One project, stdio.** `--project <dir>` is required; the process serves that folder and nothing else. Every call goes through `tools::Shared::dispatch` with the default registry, so the dispatcher's admission, locking and off-lock rules apply unchanged.
 - **Tiers.** `--mode read|edit|full` picks the tools served, from lists pinned by name in `src/tier.rs` (a tool is in no tier until classified). `read` is the non-mutating tools over a read-only store; `edit` (the default) adds the tools that append a node and write only inside the project; `full` adds file exports and the two history rewrites. `batch_apply`, `apply_recipe` and `transcribe` are in no tier.
@@ -1316,7 +1316,7 @@ The agent turn emits events via Tauri's event system (names in `crates/app-core/
 
 ### Lock Ordering (Deadlock Prevention)
 
-`AppState` holds the store (`Arc<Mutex<Option<LiveStore>>>`) and the dispatcher behind separate locks. Renders are limited by a named permit (`tools::render::RenderPermit`, `MAX_CONCURRENT_RENDERS` = 1, [ADR 0011](adr/0011-render-permit.md)), not by a lock in `AppState`: it is taken for the renderer call only, so a render never holds it while it waits for the store. The invariant:
+`AppState` holds the store (`Arc<Mutex<Option<LiveStore>>>`) and the dispatcher behind separate locks. Renders are limited by a named permit (`tools::render::RenderPermit`, `MAX_CONCURRENT_RENDERS` = 1, [ADR 0011](./adr/0011-render-permit.md)), not by a lock in `AppState`: it is taken for the renderer call only, so a render never holds it while it waits for the store. The invariant:
 
 ```rust
 // CORRECT — drop the store lock before the render takes its permit
