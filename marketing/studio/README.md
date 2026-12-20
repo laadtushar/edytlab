@@ -8,11 +8,18 @@ re-read its licence before any upgrade.
 
 ```bash
 pnpm install --ignore-workspace
-export REMOTION_BROWSER_EXECUTABLE=/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell
+# Remotion downloads its own headless shell on first render; REMOTION_BROWSER_EXECUTABLE overrides it only where that is blocked.
 node scripts/stills.ts <Comp> work/stills 0.5 3 <more seconds>   # look at these before any full render
 tools/build.sh <Comp>                                             # silent render, cues, .srt into work/
 pnpm typecheck && pnpm tokens:check && pnpm test
 ```
+
+Agent sessions: `npx remotion skills add` installs Remotion's skills (`remotion-studio`, `remotion-render`, …) into
+`.agents/skills/`, which git ignores: they are Remotion-licensed, so each checkout installs its own. `skills-lock.json`
+pins the source and the hashes last reviewed; read a skill before using it, as the installer asks. The skills track
+Remotion's latest release and the studio pins 4.0.534, so check a flag they name against `npx remotion render --help`
+(4.0.534 has `--public-license-key`, not `--license-key` or `--is-production`). `npx remotion versions` warns that
+zod is 4.6.7 rather than 4.5.4: that is the override in `package.json`, kept for a high advisory fixed in 4.6.6 (#836).
 
 | Path | What |
 |---|---|

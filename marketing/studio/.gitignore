@@ -9,3 +9,8 @@ out/**
 !out/*/*-contact.png
 !out/*/picture-only/
 !out/*/picture-only/**
+
+# Remotion agent skills (npx remotion skills add): Remotion-licensed, installed per checkout, not redistributed here.
+# skills-lock.json records the source and hashes that were reviewed.
+.agents/
+.claude/
