@@ -17,7 +17,7 @@
  *
  * Two things worth knowing:
  *
- * *`convertFileSrc`.* The path is a real path on disk, and the webview
+ * *`transport.fileUrl`.* The path is a real path on disk, and the webview
  * cannot open one. Tauri's asset protocol turns it into a URL the
  * `<audio>` element can load; without this it fails silently, which
  * looks exactly like the bug this component fixes.
@@ -28,7 +28,7 @@
  * the main transport to do it would lose your place.
  */
 
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { transport } from "../lib/transport";
 import { useMemo } from "react";
 
 interface AuditionPlayerProps {
@@ -61,7 +61,7 @@ export function AuditionPlayer({
   // Re-derived only when the path changes: nudging a parameter renders
   // a new excerpt at a new content-addressed path, which is what makes
   // the element reload rather than replay the previous audio.
-  const src = useMemo(() => convertFileSrc(path), [path]);
+  const src = useMemo(() => transport.fileUrl(path), [path]);
 
   const label = `Audition of ${kind} on ${target}, ${secs(startSec)} to ${secs(endSec)}`;
 

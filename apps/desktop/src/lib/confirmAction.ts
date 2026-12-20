@@ -40,12 +40,11 @@
  * in their status line) and leave the thing alone.
  */
 
-import { isTauri } from "@tauri-apps/api/core";
-import { confirm as nativeConfirm } from "@tauri-apps/plugin-dialog";
+import { transport } from "./transport";
 
 export async function confirmAction(message: string): Promise<boolean> {
-  if (isTauri()) {
-    return nativeConfirm(message, { kind: "warning" });
+  if (transport.isNative()) {
+    return transport.confirm(message);
   }
   return Boolean(await Promise.resolve(window.confirm(message)));
 }

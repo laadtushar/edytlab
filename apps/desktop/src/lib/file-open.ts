@@ -9,8 +9,7 @@
  * expected to act on, which needed a working model to do anything.
  */
 
-import { open } from "@tauri-apps/plugin-dialog";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { transport } from "./transport";
 import { importExtensions } from "./importFormats";
 
 // What the decoder opens on this computer, and nothing more: a type the
@@ -26,7 +25,7 @@ const audioFilters = () => [{ name: "Audio", extensions: importExtensions() }];
  * the timeline currently loads a single mix.
  */
 export async function pickAudioFile(): Promise<string | null> {
-  const result = await open({
+  const result = await transport.openDialog({
     multiple: false,
     directory: false,
     filters: audioFilters(),
@@ -44,7 +43,7 @@ export async function pickAudioFile(): Promise<string | null> {
 export async function pickAudioFiles(
   multiple: boolean = true,
 ): Promise<string[] | null> {
-  const result = await open({
+  const result = await transport.openDialog({
     multiple,
     directory: false,
     filters: audioFilters(),
@@ -61,7 +60,7 @@ export async function pickAudioFiles(
  * absolute path, or `null` if the user cancelled.
  */
 export async function pickProjectDirectory(): Promise<string | null> {
-  const result = await open({ multiple: false, directory: true });
+  const result = await transport.openDialog({ multiple: false, directory: true });
   return typeof result === "string" ? result : null;
 }
 
@@ -76,23 +75,11 @@ export async function pickProjectDirectory(): Promise<string | null> {
  * broken drop rather than a deliberate limit.
  *
  * Returns an unlisten function. Safe to call outside a Tauri runtime
- * (e.g. in vitest / jsdom): in that case `getCurrentWebview()` throws
- * and we return a no-op unlisten so callers don't have to special-case
+ * (e.g. in vitest / jsdom): the transport then returns a no-op unlisten so callers don't have to special-case
  * the test environment.
  */
 export async function listenToFileDrops(
   onDropped: (paths: string[]) => void,
 ): Promise<() => void> {
-  let webview;
-  try {
-    webview = getCurrentWebview();
-  } catch {
-    return () => undefined;
-  }
-  return await webview.onDragDropEvent((event) => {
-    if (event.payload.type !== "drop") return;
-    const paths = event.payload.paths ?? [];
-    if (paths.length === 0) return;
-    onDropped(paths);
-  });
+  return transport.onFileDrop(onDropped);
 }

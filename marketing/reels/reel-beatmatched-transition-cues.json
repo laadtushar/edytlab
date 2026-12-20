@@ -1,6 +1,6 @@
 {
   "video": "reel-beatmatched-transition.mp4",
-  "duration": 50.433,
+  "duration": 50.5,
   "fps": 30,
   "size": "1080x1920",
   "note": "Plain reel: app audio only, no narration. Cut lengths are the edit list's (spec.py). The narration lines for the earlier takes are in transcripts.md.",
@@ -28,8 +28,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT04",
-        "start": 28.0,
-        "end": 32.8
+        "start": 29.8,
+        "end": 34.6
       }
     },
     {
@@ -42,8 +42,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT05",
-        "start": 37.0,
-        "end": 41.8
+        "start": 41.133,
+        "end": 45.933
       }
     },
     {
@@ -56,8 +56,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT06",
-        "start": 48.533,
-        "end": 53.333
+        "start": 57.2,
+        "end": 62.0
       }
     },
     {
@@ -70,79 +70,79 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT07",
-        "start": 64.0,
-        "end": 68.8
+        "start": 74.6,
+        "end": 79.4
       }
     },
     {
       "id": "B06",
       "kind": "listen",
       "start": 21.7,
-      "end": 31.9,
+      "end": 31.967,
       "onscreen": "Listen: the transition, from 0:12",
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT08",
-        "start": 74.667,
-        "end": 84.867
+        "start": 92.4,
+        "end": 102.667
       },
       "sound": [
-        21.903,
-        31.9
+        21.95,
+        31.967
       ]
     },
     {
       "id": "B07",
       "kind": "step",
-      "start": 31.9,
-      "end": 36.7,
+      "start": 31.967,
+      "end": 36.767,
       "onscreen": "5 · Master for streaming",
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT09",
-        "start": 100.0,
-        "end": 104.8
+        "start": 118.0,
+        "end": 122.8
       }
     },
     {
       "id": "B08",
       "kind": "listen",
-      "start": 36.7,
-      "end": 43.433,
+      "start": 36.767,
+      "end": 43.5,
       "onscreen": "The mastered mix, from 0:20",
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT11",
-        "start": 127.067,
-        "end": 133.8
+        "start": 177.067,
+        "end": 183.8
       },
       "sound": [
-        36.943,
-        43.433
+        37.0,
+        43.5
       ]
     },
     {
       "id": "B09",
       "kind": "step",
-      "start": 43.433,
-      "end": 47.433,
-      "onscreen": "Done: midnight-into-neon.wav, 0:50, -14 LUFS",
+      "start": 43.5,
+      "end": 47.5,
+      "onscreen": "Done: midnight-into-neon.wav, 0:50",
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT12",
-        "start": 139.333,
-        "end": 143.333
+        "start": 189.6,
+        "end": 193.6
       }
     },
     {
       "id": "B10",
       "kind": "end",
-      "start": 47.433,
-      "end": 50.433,
+      "start": 47.5,
+      "end": 50.5,
       "onscreen": "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux"
     }
   ]

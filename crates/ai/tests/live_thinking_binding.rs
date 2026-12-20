@@ -32,7 +32,18 @@
 //! ```
 //!
 //! `ANTHROPIC_E2E_MODEL` overrides the model (default `claude-sonnet-5-5`),
-//! and `ANTHROPIC_E2E_BASE_URL` the endpoint (default Anthropic's).
+//! `ANTHROPIC_E2E_EFFORT` the effort (`low` to `max`, default `high`), and
+//! `ANTHROPIC_E2E_BASE_URL` the endpoint (default Anthropic's).
+//!
+//! `ANTHROPIC_E2E_EFFORT` defaults to `max` because adaptive thinking
+//! decides per request whether to think: on 2026-12-20 neither
+//! `claude-sonnet-5-5` nor `claude-opus-5-5` wrote a thinking block for
+//! turn 1 at `high`, which leaves the test inconclusive, and both did at
+//! `max`. The same day, turn 1's old prompt ("Before calling any tool,
+//! reason step by step about ...") came back `stop_reason: "refusal"` with
+//! no content under the strict-binding beta with a tool offered, on both
+//! models; without the beta, or without the tool, it was answered. The
+//! prompt below asks the same question without that wording.
 
 use std::sync::{Arc, Mutex};
 
@@ -136,6 +147,12 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
         return;
     };
     let model = std::env::var("ANTHROPIC_E2E_MODEL").unwrap_or_else(|_| "claude-sonnet-5-5".into());
+    let effort = match std::env::var("ANTHROPIC_E2E_EFFORT") {
+        Ok(name) => Effort::parse(&name).unwrap_or_else(|| {
+            panic!("ANTHROPIC_E2E_EFFORT: {name:?} is not low, medium, high, xhigh or max")
+        }),
+        Err(_) => Effort::Max,
+    };
 
     let streamed: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let provider = StrictBinding {
@@ -144,7 +161,7 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
     let record = Arc::clone(&streamed);
     let mut cfg = LlmConfig::new(Arc::new(provider), key)
         .with_model(model.clone())
-        .with_effort(Effort::High)
+        .with_effort(effort)
         .with_body_tap(move |body| {
             strict_thinking(body);
             record.lock().unwrap().push(body.clone());
@@ -175,13 +192,12 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
 
     // Turn 1: a tool call, then the answer. Its second request replays
     // the first one's thinking under an unchanged prefix. The model
-    // thinks when it is given something to think about before the call
-    // (adaptive thinking skipped a plainer prompt at this effort).
+    // thinks when it is given something to think about before the call.
     let turn1 = agent
         .turn_with_context(
-            "Before calling any tool, reason step by step about what formula counts the ways \
-             to choose k non-adjacent items from n in a row. Then call count_tracks to get n, \
-             and compute the answer for k=3."
+            "How many ways are there to choose 3 tracks from this session so that no two \
+             chosen tracks are next to each other? Use count_tracks to find how many tracks \
+             there are, and give a closed-form formula with the answer."
                 .to_string(),
             Some(&at("aaaaaaaa")),
             |_| {},
@@ -192,9 +208,15 @@ async fn a_second_turn_under_a_changed_system_prompt_passes_the_strict_prefix_ch
         "[{model}] turn 1: {} ({turn1_requests} streaming requests)",
         status_of(&turn1)
     );
-    turn1.expect(
+    let turn1 = turn1.expect(
         "turn 1 must pass the strict check: its requests share one prefix, so replaying \
          a step's own thinking is valid",
+    );
+    assert_ne!(
+        turn1.stop_reason.as_deref(),
+        Some("refusal"),
+        "inconclusive: the API refused turn 1 (stop_reason \"refusal\", no content), so \
+         there is no thinking to check"
     );
 
     let produced = agent

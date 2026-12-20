@@ -1205,6 +1205,70 @@ fn end_with_summary(
     on_event(AgentEvent::Done);
 }
 
+/// The `stop_reason` the Anthropic API ends a streamed response with when
+/// its safety classifiers stop the model. It arrives as an ordinary
+/// `message_delta`, often with no content at all.
+const REFUSAL: &str = "refusal";
+
+/// A step the model refused. Ending the turn the way an ordinary reply
+/// does left the user looking at an empty reply, with no reason given.
+///
+/// Nothing the step asked for is run: a call cut off by a refusal is not a
+/// call the model finished writing. The calls are left out of the history,
+/// so no `tool_use` waits for a `tool_result`, and their badges resolve.
+/// The user's message comes back off the end of the conversation when
+/// nothing answered it, so the next message is not joined onto the refused
+/// one and refused with it. The notice is shown but not stored: the model
+/// did not write it.
+fn end_refused(
+    conversation: &mut Conversation,
+    on_event: &mut impl FnMut(AgentEvent),
+    blocks: &[StepBlock],
+    text_this_message: &str,
+    sent_text: &str,
+    progress: &mut Progress,
+) {
+    for block in blocks {
+        if let StepBlock::ToolUse { id, .. } = block {
+            on_event(AgentEvent::ToolCallNotRun { id: id.clone() });
+        }
+    }
+    let texts: Vec<ContentBlock> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            StepBlock::Text(t) if !t.is_empty() => Some(ContentBlock::Text { text: t.clone() }),
+            _ => None,
+        })
+        .collect();
+    if texts.is_empty() {
+        conversation.withdraw_user_text(sent_text);
+    } else {
+        conversation.store_assistant(texts);
+        progress.accumulated_text.push_str(text_this_message);
+    }
+    let notice = refusal_notice(progress.total_tool_calls > 0);
+    let notice = if text_this_message.is_empty() {
+        notice
+    } else {
+        format!("\n\n{notice}")
+    };
+    on_event(AgentEvent::TextDelta(notice.clone()));
+    progress.accumulated_text.push_str(&notice);
+    on_event(AgentEvent::Done);
+}
+
+/// What the user is shown when the model refuses a request. `ran`: steps
+/// before the refused one ran tools.
+fn refusal_notice(ran: bool) -> String {
+    let mut notice =
+        String::from("The model declined to continue with this request, so it stopped here.");
+    if ran {
+        notice.push_str(" What already ran is applied and can be undone.");
+    }
+    notice.push_str(" Try rephrasing the request.");
+    notice
+}
+
 /// How the held-step policy leaves a step.
 enum HeldStep<'h> {
     /// The step runs. `gate` is where the turn stands now: opened if the
@@ -1497,6 +1561,9 @@ where
         request.user_message
     };
     let mention_text = format!("{user_text} {plan_tool_names}");
+    // Kept to take the message back off the conversation if the model
+    // refuses it (see `end_refused`).
+    let sent_text = user_text.clone();
     // Joins a trailing user message rather than following it: after a
     // declined step the conversation ends in the `tool_result`s that
     // answered it, and a second user message in a row is rejected.
@@ -1552,6 +1619,18 @@ where
             stop_reason,
             text: text_this_message,
         } = step;
+
+        if stop_reason.as_deref() == Some(REFUSAL) {
+            end_refused(
+                conversation,
+                &mut on_event,
+                &blocks,
+                &text_this_message,
+                &sent_text,
+                &mut progress,
+            );
+            return Ok(progress.into_result(stop_reason));
+        }
 
         // 4. Append the assistant turn (with all its blocks) to history
         //    so the next API call sees it.
