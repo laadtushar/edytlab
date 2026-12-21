@@ -24,167 +24,40 @@
 
 use std::path::{Path, PathBuf};
 
-/// `src` with comments, string and char literals blanked out (their length and
-/// line breaks kept), so a name in a doc comment or a string is not code.
-fn code_only(src: &str) -> String {
-    let b = src.as_bytes();
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    let blank = |out: &mut String, c: u8| out.push(if c == b'\n' { '\n' } else { ' ' });
-    while i < b.len() {
-        let c = b[i];
-        // Line comment.
-        if c == b'/' && b.get(i + 1) == Some(&b'/') {
-            while i < b.len() && b[i] != b'\n' {
-                out.push(' ');
-                i += 1;
-            }
-            continue;
-        }
-        // Block comment (nested).
-        if c == b'/' && b.get(i + 1) == Some(&b'*') {
-            let mut depth = 0;
-            while i < b.len() {
-                if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    out.push_str("  ");
-                    i += 2;
-                } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    out.push_str("  ");
-                    i += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    blank(&mut out, b[i]);
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        // Raw string: r"..", r#".."#, also br and cr. Only at the start of a
-        // token, so an identifier ending in `r` before a string is not one.
-        let at_token_start = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
-        let raw_start = if at_token_start {
-            let mut j = i;
-            if matches!(b[j], b'b' | b'c') {
-                j += 1;
-            }
-            if b.get(j) == Some(&b'r') {
-                let mut k = j + 1;
-                while b.get(k) == Some(&b'#') {
-                    k += 1;
-                }
-                (b.get(k) == Some(&b'"')).then_some((j, k))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if let Some((r, quote)) = raw_start {
-            let hashes = quote - r - 1;
-            let mut end = quote + 1;
-            'find: while end < b.len() {
-                if b[end] == b'"' && (0..hashes).all(|h| b.get(end + 1 + h) == Some(&b'#')) {
-                    end += 1 + hashes;
-                    break 'find;
-                }
-                end += 1;
-            }
-            for &x in &b[i..end.min(b.len())] {
-                blank(&mut out, x);
-            }
-            i = end.min(b.len());
-            continue;
-        }
-        // Ordinary string (also b"" and c"").
-        if c == b'"' || (at_token_start && matches!(c, b'b' | b'c') && b.get(i + 1) == Some(&b'"'))
-        {
-            if c != b'"' {
-                out.push(' ');
-                i += 1;
-            }
-            out.push(' ');
-            i += 1;
-            while i < b.len() && b[i] != b'"' {
-                if b[i] == b'\\' && i + 1 < b.len() {
-                    out.push(' ');
-                    i += 1;
-                }
-                blank(&mut out, b[i]);
-                i += 1;
-            }
-            out.push(' ');
-            i += 1;
-            continue;
-        }
-        // Char literal such as '"' or '\n' (a lifetime has no closing quote
-        // two or three bytes on).
-        if c == b'\'' {
-            let close = if b.get(i + 1) == Some(&b'\\') {
-                i + 3
-            } else {
-                i + 2
-            };
-            if b.get(close) == Some(&b'\'') {
-                for _ in i..=close {
-                    out.push(' ');
-                }
-                i = close + 1;
-                continue;
-            }
-        }
-        out.push(c as char);
-        i += 1;
-    }
-    out
-}
+// Only `lex` is used: this guard scans `#[cfg(test)]` items too, so the
+// helper's test-item stripping is left out.
+#[path = "../../../test-support/rust_source_scan.rs"]
+#[allow(dead_code)]
+mod rust_source_scan;
+use rust_source_scan::{lex, Tok};
 
-/// A token of code: an identifier, `::`, or one other non-space character,
-/// with the 1-based line it is on.
+/// A token of code: an identifier, `::`, `<lit>` for a literal, or one other
+/// punctuation character, with the 1-based line it is on. Comments are gone
+/// and literals carry no text, so a name in a doc comment or a string is not
+/// code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Token {
     text: String,
     line: usize,
 }
 
-fn tokens(code: &str) -> Vec<Token> {
-    let b = code.as_bytes();
-    let mut out = Vec::new();
-    let mut line = 1;
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == b'\n' {
-            line += 1;
-            i += 1;
-        } else if c.is_ascii_whitespace() {
-            i += 1;
-        } else if c.is_ascii_alphabetic() || c == b'_' {
-            let start = i;
-            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                i += 1;
+fn tokens(src: &str) -> Vec<Token> {
+    let mut out: Vec<Token> = Vec::new();
+    for t in lex(src) {
+        let text = match t.tok {
+            Tok::Ident(name) => name,
+            Tok::Literal => "<lit>".into(),
+            Tok::Punct(':')
+                if out
+                    .last()
+                    .is_some_and(|p| p.text == ":" && p.line == t.line) =>
+            {
+                out.pop();
+                "::".into()
             }
-            out.push(Token {
-                text: code[start..i].to_string(),
-                line,
-            });
-        } else if c == b':' && b.get(i + 1) == Some(&b':') {
-            out.push(Token {
-                text: "::".into(),
-                line,
-            });
-            i += 2;
-        } else {
-            let ch = code[i..].chars().next().expect("char at a char boundary");
-            out.push(Token {
-                text: ch.to_string(),
-                line,
-            });
-            i += ch.len_utf8();
-        }
+            Tok::Punct(c) => c.to_string(),
+        };
+        out.push(Token { text, line: t.line });
     }
     out
 }
@@ -195,10 +68,10 @@ fn is_lower_ident(t: &str) -> bool {
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
 }
 
-/// Each use, in `code`, of a function of `ai::keychain` or of the module
+/// Each use, in `src`, of a function of `ai::keychain` or of the module
 /// itself, as (line, what was found).
-fn keychain_function_uses(code: &str) -> Vec<(usize, String)> {
-    let toks = tokens(code);
+fn keychain_function_uses(src: &str) -> Vec<(usize, String)> {
+    let toks = tokens(src);
     let text = |k: usize| toks.get(k).map(|t| t.text.as_str());
     let mut found = Vec::new();
     // The crate a `use` statement imports from, while inside one.
@@ -283,7 +156,7 @@ fn app_core_calls_no_ai_keychain_function() {
     let mut violations = Vec::new();
     for file in &files {
         let src = std::fs::read_to_string(file).expect("read source");
-        for (line, what) in keychain_function_uses(&code_only(&src)) {
+        for (line, what) in keychain_function_uses(&src) {
             let rel = file
                 .strip_prefix(root)
                 .unwrap_or(file)
@@ -321,7 +194,7 @@ fn the_guard_sees_calls_and_imports_of_keychain_functions() {
         use ai::keychain::*;
         use ai::keychain::{self, Persistence};
     "#;
-    let found: Vec<_> = keychain_function_uses(&code_only(bad))
+    let found: Vec<_> = keychain_function_uses(bad)
         .into_iter()
         .map(|(line, _)| line)
         .collect();
@@ -345,5 +218,5 @@ fn the_guard_allows_types_fields_comments_and_strings() {
             Ok(())
         }
     "##;
-    assert_eq!(keychain_function_uses(&code_only(fine)), vec![]);
+    assert_eq!(keychain_function_uses(fine), vec![]);
 }
