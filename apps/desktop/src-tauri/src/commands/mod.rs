@@ -21,7 +21,7 @@ use tauri::State;
 
 use crate::state::Workspace;
 
-pub(crate) use app_core::error::{edytlab_home, lock_std, no_agent_error};
+pub(crate) use app_core::error::{edytlab_home, lock_std};
 pub use app_core::error::{CmdResult, CommandError};
 
 mod agent;

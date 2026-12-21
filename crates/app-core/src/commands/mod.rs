@@ -17,6 +17,8 @@
 //!
 //! [`CommandError`]: crate::error::CommandError
 
+/// The agent: a chat turn and the plan gate.
+pub mod agent;
 /// Reading the session graph and moving its head.
 pub mod history;
 /// The label lane: markers and regions.

@@ -91,7 +91,7 @@ async fn failures_answer_their_status_and_text() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({"error": "unknown command: no_such_command"}));
 
-    let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
+    let (status, body) = support::invoke(&app, &cookie, "download_ml_model", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
     assert_eq!(body, json!({"error": NOT_MOVED}));
 
@@ -156,7 +156,7 @@ async fn two_users_get_separate_workspaces() {
     );
     assert_eq!(registry.users(), [support::OWNER, "eve"]);
 
-    // `cancel_long_running_tool` is not served yet; it requests a cancel on
+    // `cancel_long_running_tool` is not served on the web; it requests a cancel on
     // the caller's workspace progress, as this does.
     registry
         .lease("eve")
