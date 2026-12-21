@@ -33,7 +33,7 @@
     "wavesurfer.js": "^7.12.12"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@tauri-apps/cli": "^2.12.6",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "^16.3.3",

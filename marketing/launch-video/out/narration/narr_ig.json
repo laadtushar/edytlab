@@ -1,0 +1,44 @@
+[
+ {
+  "t": 0.3,
+  "file": "../out/narration/describe_it.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Describe it. Hear it."
+ },
+ {
+  "t": 2.6,
+  "file": "../out/narration/type.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Type the edit in plain English."
+ },
+ {
+  "t": 6.7,
+  "file": "../out/narration/tool.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "The agent calls a real tool."
+ },
+ {
+  "t": 9.9,
+  "file": "../out/narration/blend1.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Describe the blend: fades and a low-pass, in one request."
+ },
+ {
+  "t": 23.3,
+  "file": "../out/narration/then_export.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Then export."
+ },
+ {
+  "t": 26.4,
+  "file": "../out/narration/name_end.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Edit Lab. Free and open source."
+ }
+]

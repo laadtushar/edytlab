@@ -12,7 +12,7 @@ download appears, the demo tracks are synthetic loops, no invented numbers.
 **Links:**
 site <https://edytlab.com> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.9.5 <https://github.com/laadtushar/edytlab/releases/tag/v0.9.5> ·
+v0.10.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.0> ·
 DJ recordings <https://edytlab.com/use-cases/dj>
 
 **Videos:** `reel-highlights.mp4`, `reel-beatmatched-transition.mp4`,
@@ -280,7 +280,7 @@ The AI never hears the audio. It chooses from 115 editing tools, and they run on
 Get it
 It's free and open source (MIT), for macOS, Windows and Linux. The installers are unsigned, so macOS and Windows warn on first launch, and the release notes have the steps.
 Website and docs: https://edytlab.com
-Download v0.9.5: https://github.com/laadtushar/edytlab/releases/tag/v0.9.5
+Download v0.10.0: https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
 Source: https://github.com/laadtushar/edytlab
 The DJ walkthrough: https://edytlab.com/use-cases/dj
 
@@ -295,7 +295,7 @@ edytlab, AI audio editor, beatmatching, DJ prep, extended intro, time stretch, o
 
 ---
 
-## 6. Show HN (refreshed for v0.9.5)
+## 6. Show HN (refreshed for v0.10.0)
 
 Submit <https://edytlab.com>. Post the first comment as soon as it is up and
 stay for several hours. Do not ask anyone to upvote.
@@ -319,7 +319,7 @@ There are three screen recordings of DJ jobs on the site, with sound: https://ed
 
 Your audio files are never uploaded. What leaves your machine is the chat: your prompts, the session summary and the tool results. It goes to the provider you pick: Anthropic, OpenAI, OpenRouter, Groq or Gemini. Or it stays on your machine if you use Ollama, which needs no key. There's also a preview that signs in with your ChatGPT plan instead of a key. The desktop app has no telemetry; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default).
 
-How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 18 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
+How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 19 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
 
 Time-stretch and pitch-shift are a phase vocoder I wrote for this project. I wanted Rubber Band and dropped it, because it needs a different native package on each of the three CI targets, and one native dependency like that can break every build at once. The trade is written down at the top of crates/audio-time/src/vocoder.rs. It's cleaner on sustained material than on dense mixes, and the further the stretch gets from 1.0 the more it smears.
 
@@ -337,7 +337,7 @@ I develop this with Claude Code. Many commits carry a Co-Authored-By trailer, an
 
 If you try it, I'd love to know which edit you'd ask for that isn't in the tool list in docs/tools-reference.md. If you run local models, which ones can drive a tool list this size without losing the thread? And if you do DSP, the vocoder and the limiter are where I expect the sharpest criticism.
 
-Download v0.9.5 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.9.5
+Download v0.10.0 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
 Source: https://github.com/laadtushar/edytlab
 ```
 
@@ -361,74 +361,74 @@ Answers to have ready:
 
 Subject options:
 
-1. `edytlab v0.9.4: punch in over a take, split a track into stems, open M4A`
-2. `Three DJ jobs, described in plain English`
+1. `edytlab v0.10.0: edit your audio from Claude Desktop`
+2. `Your AI app can now edit audio on your computer`
 
 Body:
 
 ```
-The take was good except for one line. edytlab v0.9.4 lets you record that line again over just that part, while you hear the rest of the mix. It's out for macOS, Windows and Linux, and it's the free, open-source audio editor you talk to.
+You already have an AI app open all day. Now it can edit your audio too. edytlab v0.10.0 comes with edytlab-mcp, a small program that hands edytlab's editing tools to Claude Desktop, Claude Code or any other app that speaks MCP. It's out for macOS, Windows and Linux, and edytlab is still the free, open-source audio editor you talk to.
 
-Punch replaces one region of a track with a new take. Before the first one, set the delay between your speakers and your microphone once in Settings → Audio: measure it, or type it in. If you measured it in an earlier version, measure it again, because the audio library underneath changed.
+You point it at one project and pick how much it may do. Read mode only looks: it lists the tracks, measures loudness, analyses tempo. Edit mode can change the project, and every edit is a step in its history, so you can undo it in edytlab afterwards. Full mode can also export files, but only into the project's exports folder or a folder you name. Your AI app's own approval prompt still comes on top.
 
-The assistant can also split a track into vocals, drums, bass and other, on your computer. It needs the stem model, about 171 MB from Hugging Face, which you download once with its Download button in Settings → Account. It wants about 4 GB of free memory and takes about half the length of the audio, and no audio is sent anywhere. The stems are estimates, so listen before you build on them.
+edytlab-mcp makes no network request and needs no API key of its own. Your audio stays on your computer; the app you connect it to decides what its model sees of the results. It reports progress on long edits, you can cancel one, and your edytlab skills show up as prompts.
 
-Also in this release: M4A files with AAC audio open on macOS and Windows, through the system's own decoder. Exports can be AIFF or OGG (Opus), and can cover just a range. A transcript can be saved as SRT, WebVTT or text, or turned into markers on the timeline. And there are new tools for markers, joining clips, reordering and muting tracks, and a wah-wah effect.
+One rule to know: while it edits a project, edytlab can't open that same project, and the other way round. Close the project in edytlab first, or use read mode, which works beside it. After an edit, reopen the project in edytlab to see it. Older versions of edytlab don't take part in that rule, so update the app too.
 
-If you last tried it around v0.7.0, a few more things have landed since:
+It's in every installer. On macOS it's at /Applications/edytlab.app/Contents/MacOS/edytlab-mcp, on Linux the .deb puts it at /usr/bin/edytlab-mcp, and on Windows it sits beside the app. There's also a standalone download for each platform. The README has the lines to paste into Claude Desktop or Claude Code: https://github.com/laadtushar/edytlab#use-edytlab-from-another-agent-mcp-server
 
-- It can check a mix: the measure tool reports loudness, peaks, noise floor and clipping, with a pass or fail for each ACX rule. And it can work out who is speaking when, on your computer, once you've downloaded its speaker model (about 33 MB) in Settings → Account.
-- It can transcribe. Ask the assistant to transcribe a track, or cut words in the Transcript tab. It runs on your computer once you've downloaded the speech model from Settings → Account (about 139 MB). Nothing downloads by itself. I've checked it on English only, on a short recording and about 16 minutes of audiobook speech, so read the words before you cut on them. The words reach your AI provider as text, never the audio.
-- Sign in with ChatGPT is a preview. Choose ChatGPT plan in Settings, press Continue with ChatGPT, and the assistant uses your Plus or Pro plan instead of an API key. Your browser opens OpenAI's sign-in page, and edytlab never sees your password. If your plan's limit runs out, the chat says so and stops. It may not work on workspace plans, which depends on OpenAI and your admin. If your first message failed on v0.9.0, update: v0.9.1 fixed that.
-- On macOS, the login password prompt now comes at most once per launch, because your keys and the ChatGPT sign-in share one keychain entry. The first launch after updating may ask once for each old entry while it moves your keys over.
-- Edits to a track recorded at a different sample rate than the project now land in the right place, and noise reduction no longer clicks at the start and end of a track.
+Also in this release:
+
+- Apple Lossless (ALAC) M4A files import on every platform, Linux included. On Linux the file picker doesn't list .m4a yet, so drag the file in or ask for it by name.
+- When the model declines a step, edytlab now says so instead of showing an empty reply, and runs none of that step's edits. What already ran stays applied and can be undone.
+- M4A files with a long edit list decode correctly on Windows, stem separation gives back its memory on macOS (the stems are still estimates, so listen before you build on them), and the track and capabilities menus ease in.
+
+If you last tried it around v0.9.4, v0.9.5 added crossfades, declip and span repair, chapter files from your markers, and a crash report switch in Settings → Account that is off until you turn it on.
 
 One thing worth doing: if you're on v0.7.0 or older, please update, because a batch run could render onto its own inputs. And if you're on v0.6.0 or older, update before you compact a project or delete the original of a Save As copy, because those versions could lose audio.
-
-The three DJ demos have sound now: a beatmatched blend, an extended club intro and a three-track mini-mix. The tracks are short synthetic loops. https://edytlab.com/#demos
 
 Download (the installers are unsigned, so macOS and Windows warn on first launch): https://github.com/laadtushar/edytlab/releases/latest
 Full changelog: https://edytlab.com/changelog
 
-If you try it, I'd like to hear which edit you ask for first.
+If you connect it, I'd like to hear which app you used and what you asked it first.
 ```
 
 **Discord (short)**
 
 ```
-edytlab v0.9.4 is out (macOS, Windows, Linux). Punch replaces one region of a track with a new take while you hear the rest of the mix; set your recording delay once in Settings → Audio first. separate_stems splits a track into vocals, drums, bass and other, on your computer, once you've downloaded the stem model (about 171 MB) in Settings; the stems are estimates. M4A files open on macOS and Windows, and exports can be AIFF or OGG.
+edytlab v0.10.0 is out (macOS, Windows, Linux). The headline is edytlab-mcp: it serves edytlab's editing tools to Claude Desktop, Claude Code or any other MCP client, for one project at a time. Read mode only looks, edit mode changes the project (every edit undoable in edytlab), full mode can also export. It needs no API key and makes no network request; your audio stays on your computer. It's in every installer and in a standalone archive per platform. While it edits a project, edytlab can't open that project, and the other way round, so close it in the app first or use read mode.
 
-v0.9.3 added loudness checks with an ACX pass or fail and who-speaks-when labels. Since v0.8.0 it can transcribe too, on your computer, after you download the speech model in Settings (checked on English only). And Sign in with ChatGPT is a preview: the assistant can use your Plus or Pro plan instead of an API key. If your first message failed on v0.9.0, update, v0.9.1 fixed it.
+Also new: Apple Lossless (ALAC) M4A import on every platform, Linux included. Fixed: a model refusal now shows a notice instead of an empty reply and runs none of that step's edits; long-edit-list M4A files decode correctly on Windows.
 
 Worth updating if you're on v0.7.0 or older (a batch run could render onto its own inputs) or v0.6.0 or older (compacting a project or deleting a Save As original could lose audio).
 
-Three DJ demos, with sound: https://edytlab.com/#demos
+Set it up: https://github.com/laadtushar/edytlab#use-edytlab-from-another-agent-mcp-server
 Download (unsigned, so expect a first-launch warning): https://github.com/laadtushar/edytlab/releases/latest
-Tell me which edit you'd ask for first.
+Tell me which app you connect it to.
 ```
 
 ---
 
 ## Notes (not part of the posts)
 
-- Release facts (punch-in and its recording delay, stem separation and its
-  download, M4A import, the new export formats and transcript exports, Sign
-  in with ChatGPT as a preview, transcription and its download, the
-  sample-rate fix, the render-over-source fix and the noise reduction click)
-  are from the v0.9.4, v0.9.3, v0.9.2, v0.9.1 and v0.9.0 entries in
-  `website/app/changelog/page.tsx` (v0.9.4's on the release branch until it
-  merges), the stem model's Settings text (`apps/desktop/src/lib/stemModel.ts`)
-  and the
-  v0.8.1 and v0.8.0 release notes on GitHub. The
-  v0.7.0 version of this section (controls that stay put, the History graph,
-  bundled skills, the ONNX Runtime in the installers with no model) and the
-  v0.6.0 and v0.6.1 version, which led with the compaction and Save As
-  data-loss fixes, are in git history (`git log -p -- marketing/social-kit/more.md`).
+- Release facts (edytlab-mcp, its three modes, the project lock, progress
+  and cancel, skills as prompts, where the binary lands, ALAC import and its
+  Linux picker gap, the refusal notice, the Windows M4A edit-list fix, the
+  macOS stem memory fix, the menus) are from the v0.10.0 entry in
+  `website/app/changelog/page.tsx` (on the release branch until it merges),
+  README "Use edytlab from another agent (MCP server)",
+  `docs/agents/mcp-server.md`, ADR 0010, "Importable formats" in
+  `docs/agents/formats.md` and `refusal_notice` in
+  `crates/ai/src/agent_loop.rs`. The v0.9.5 one-line catch-up is from its
+  changelog entry. The Windows install folder is the bundler's default and
+  unconfirmed until a real install (`docs/agents/ci-release.md`), so the posts
+  say "beside the app" and quote no Windows path.
+  The v0.9.4 version of this section (punch-in, stems, M4A, and the catch-up
+  list back to v0.7.0) and every earlier one are in git history
+  (`git log -p -- marketing/social-kit/more.md`).
   The "update if you are on v0.6.0 or older" line is the data-loss advice
   that still applies (#589 compaction, fixed in v0.6.0; #612 Save As, fixed in
-  v0.6.1). The v0.6.0 notes' "adding a label works on macOS" is still left out:
-  it is old news now, though the in-page name box that fixes it did pass on one
-  real Mac (v0.9.0 and v0.9.1, 2026-10-25; #567, closed).
+  v0.6.1).
 - The Show HN comment and the newsletter were rewritten in the warmer voice
   of `brand-voice.md` (the earlier text is in
   `marketing/archive/copy/2026-10-28-before-brand-voice/social-kit/more.md`).

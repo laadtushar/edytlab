@@ -14,7 +14,7 @@ Footage-free assets for the videos, thumbnails, Product Hunt gallery and social 
 2. **Remotion.** The free licence applies (individual or company of up to 3 people).
 3. **Music.** ElevenLabs music made on the Starter plan is cleared for organic social posts.
    - Credit each bed in that video's `claims.md`: "Music: ElevenLabs Music (Starter plan), cleared for organic social by the owner 2026-12-21."
-   - Paid ads are **not** confirmed. Ask the owner before any bed goes into a paid ad.
+   - **Organic posts only, not paid ads** (owner decision). No bed goes into a paid ad.
 4. **Script lint.** It comes in a separate PR. Until then the C1 and C3 greps were run by hand on every text file here (results at the end).
 5. **The three briefs are approved, with no voice** (#1128):
    - one-sentence-transition: "120 BPM and 128 BPM. Played together."
@@ -83,7 +83,7 @@ How to read the loop columns:
 | studio-full-30.mp3 | studio-30-take1 | 0 | -14.2 | -1.4 | 30.024 s | | | 0 segments | yes |
 | studio-full-60.mp3 | studio-60-take2 | 0 | -14.1 | -1.5 | 60.024 s | | | 0 segments | yes |
 
-**Licence:** ElevenLabs Music on the Starter plan, which includes a commercial licence. Cleared for organic social only (decision 3).
+**Licence:** ElevenLabs Music on the Starter plan, which includes a commercial licence. Cleared for organic posts only, not paid ads (decision 3).
 
 The measurements are in `validation/music-*.jsonl`.
 
@@ -171,7 +171,10 @@ Output is mono MP3, 192 kbps, 48 kHz, with no trimming, so caption timings still
 
 Per line: `validation/narration-loudness.json`.
 
-**Flag:** `demo-narration/dj-beatmatched-transition/BT12` says "minus fourteen loofs". That is a loudness figure in a voice line, which is a C1 evergreen hit. Use it only with a ledger reason, or re-record it without the number.
+**BT12, re-recorded 2026-12-21.** `demo-narration/dj-beatmatched-transition/BT12` now says "Done: exported, minus fourteen L U F S." with the letters spoken; the old take said "loofs".
+- Settings: Roger, `eleven_v4`, stability 0.5, similarity 0.75; two takes. Take 1 is kept: Scribe v3 hears "Done. Exported. Minus 14 LUFS." Take 2 runs the figure and the letters together ("Done. Exported -14LUFS."). The transcripts are in `validation/locfix-scribe.jsonl`.
+- Normalised as above: I -14.2 LUFS, TP -1.7 dBTP, 4.20 s (`validation/narration-loudness.json`). Its speech ends at 3.98 s, 0.08 s past the cue's `max_seconds` of 3.9 but inside the 4.2 s cue window (`reels/demo-dj-beatmatched-transition-cues.json`).
+- The loudness figure stays by the owner's decision. That is its ledger reason for the C1 evergreen hit: the line describes this one export, not a claim about the app.
 
 ## Story voice lines (`voice/story/`)
 
@@ -342,7 +345,7 @@ Each feature was tried on real material from this repo. The cost is the `charact
 | Studio / Projects | Long-form narration editor | read the docs | none | Our lines are short and validated one by one | **Drop.** |
 | Creative image (`gpt-image-2.5-sunburst`) | Image generation | estimate only | 190 per image (USD 0.038) | Not generated. Higgsfield Seedream gives the same kind of image for 1.5 Higgsfield credits. | **Drop**, on cost. |
 | Creative video (`bytedance-seedance-v2.5`) | Text-to-video | estimate only | **8,670 per clip** (USD 1.73) | Not generated. One clip would use 65 % of what is left this month. | **Drop.** The product appears only in real footage, and abstract motion is cheaper in Remotion. |
-| Music (`music_v2_5`, composition plan) | Music | used above | about 300 per take | 9 takes; 1 rejected (unsteady tempo) | **Keep.** |
+| Music (`music_v2_5`, composition plan) | Music | used above | about 300 per take | 9 takes; 1 rejected (unsteady tempo) | **Keep**, for organic posts only, not paid ads (decision 3). |
 | Sound Effects v3 | SFX | used above | 5–35 each | 25 takes; 1 rejected | **Keep.** |
 | Scribe v3 | Transcription | used for every check | not measurable in usage | It caught the mispronounced brand name in fr l03 ("Edilab") and the de l01 "Einsatz" | **Keep** as the transcript gate. |
 

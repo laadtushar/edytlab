@@ -1,6 +1,8 @@
 # edytlab launch video: index
 
-> **Licence.** Everything under `marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/` (it was `out/narration/`) was generated with ElevenLabs ([elevenlabs.io](https://elevenlabs.io)) on its free plan, and ElevenLabs' terms apply to it: "The free plan does not include a commercial license and cannot be used for any commercial purpose", and a published piece must credit "elevenlabs.io" or "11.ai" in its title ([source](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). Those clips belong to the earlier narrated cuts, which are kept only in [`../archive/`](../archive/README.md) (below); `tools/narrate.py` rebuilds clips from `out/narration/*/lines_*.json` on a paid plan. The cuts that are published here (`out/launch-linkedin.mp4`, `out/launch-reddit.mp4`, `out/launch-instagram.mp4`) and the masters in `out/picture-only/` contain only the app recordings from `website/public/demos/` and sounds synthesised in code (`tools/sfx.py`), with no ElevenLabs audio, and are covered by the MIT licence.
+> **Licence.** Everything under `marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/` (it was `out/narration/`) was generated with ElevenLabs ([elevenlabs.io](https://elevenlabs.io)) on its free plan, and ElevenLabs' terms apply to it: "The free plan does not include a commercial license and cannot be used for any commercial purpose", and a published piece must credit "elevenlabs.io" or "11.ai" in its title ([source](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). Those clips belong to the earlier narrated cuts, which are kept only in [`../archive/`](../archive/README.md) (below); `tools/narrate.py` rebuilds clips from `out/narration/*/lines_*.json` on a paid plan. The cuts that are published here (`out/launch-linkedin.mp4`, `out/launch-reddit.mp4`, `out/launch-instagram.mp4`) and the masters in `out/picture-only/` contain only the app recordings from `website/public/demos/` and sounds synthesised in code (`tools/sfx.py`), with no ElevenLabs audio, and are covered by the MIT licence. The `-narrated` cuts and `out/narration/` (2026-12-20) add a voice generated on the owner's Starter plan, which includes a commercial licence.
+
+> **Status, 2026-12-20 (later): narrated cuts are back.** `out/launch-{linkedin,reddit,instagram}-narrated.mp4` carry a voice-over written for today's re-cut and generated with ElevenLabs on the owner's **Starter** plan, which includes a commercial licence (no free-plan credit line is needed for these files). Voice Roger (`CwhRBWXzGAHq8TQ4Fs17`, premade), model `eleven_v4`, one take per line, through the ElevenLabs MCP connector; 736 characters for these cuts and the narrated reels together. The lines, start times and the clip each uses are in `out/narration/narr_{li,rd,ig}.json` (the `text` field is the line as sent), the clips next to them. They say nothing a release changes, keep the "Hear it" window silent (the app's own playback plays there), say the product name as "Edit Lab" so the voice reads it as two words, and avoid the first person (the LinkedIn hook is "An audio editor you talk to.", not "I built ..."). The voice is synthetic: disclose it where a platform asks for AI-generated audio to be labelled. Mixed with `tools/audio.py mix ... --narration` onto the `picture-only` masters: -13.9 to -14.0 LUFS, true peak -1.1 to -1.6 dBTP on the finished files. Nobody has listened to them yet.
 
 > **Status, 2026-12-20: re-cut from the re-recorded demos.** The three DJ demos were recorded again with real Claude on the released app (`website/public/demos/`, `marketing/reels/README.md`, PR #1103) and the three plain cuts were rebuilt from them: every shot keeps its meaning (describe it, a tool call, what it changed, the blend, hear it, export, two more jobs) but is cut at the same moment of the new footage, and the callouts were re-placed and re-worded to what the new takes show (the reply to step 2 no longer says "tempo matched", so that callout now points at the request; the export step shows the tool calls that run, not the reply, which recites loudness readings). The earlier cuts, from the recordings of 2026-10-26, are in [`marketing/archive/launch-video/2026-10-27-evergreen/`](../archive/README.md), with the site's old copy. **Narrated files are out of date**: no narrated launch cut was published (there is no ElevenLabs key), and the clips and lines in `marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/` were written for takes two generations old; the narrated reels and narrated demos (`marketing/archive/reels/`, `marketing/archive/demos-narration/`) are likewise for older footage. Re-write the lines before re-narrating.
 >
@@ -13,9 +15,11 @@ motion design (kinetic titles, camera zooms onto the agent's chat and the wavefo
 - `script.md`: the master script (scene by scene), the three platform cuts, and the **claim ledger** (every claim in the video and where it is true).
 - `out/`: the videos, captions, contact sheets, picture-only masters and narration clips. `tools/`: the code that renders them. `work/` is a scratch directory the tools create (cue files, the synthesised sounds, QC stills); it is not committed.
 
-## Read this first: ElevenLabs (only when re-narrating)
+## Read this first: ElevenLabs
 
-The published cuts have no voice. The clips in `out/narration/` use a voice generated on ElevenLabs' **free plan**. ElevenLabs' terms
+**Current narration (2026-12-20):** generated on the owner's Starter plan, which includes a commercial licence, so the free-plan rules below do not apply to `out/narration/` or the `-narrated` cuts; disclose the synthetic voice where a platform requires it. The rest of this section is history: it applies to the old free-plan clips in `marketing/archive/`.
+
+The old clips (now in the archive) used a voice generated on ElevenLabs' **free plan**. ElevenLabs' terms
 (<https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform>): "The free plan does not include a
 commercial license and cannot be used for any commercial purpose." and "you must attribute it to ElevenLabs by including "elevenlabs.io" or
 "11.ai" in the title". So, when a narrated cut comes back:
@@ -28,17 +32,20 @@ commercial license and cannot be used for any commercial purpose." and "you must
 
 ## The files (`out/`)
 
-All H.264 High, yuv420p, 30 fps, with AAC 48 kHz stereo, normalised to -14 LUFS (measured -13.9 to -14.0) with the true peak under -1 dBTP (measured on the finished AAC files with ebur128: `tools/audio.py` re-encodes until the file itself, not just its source, is under -1 dBTP). There are **no narrated cuts** (see the status note at the top): the on-screen text carries the story, so the plain files are safe to post as they are. Each cut has an `.srt` and one contact sheet.
+All H.264 High, yuv420p, 30 fps, with AAC 48 kHz stereo, normalised to -14 LUFS (measured -13.9 to -14.0) with the true peak under -1 dBTP (measured on the finished AAC files with ebur128: `tools/audio.py` re-encodes until the file itself, not just its source, is under -1 dBTP). The plain cuts carry no voice and the on-screen text tells the story; the `-narrated` twins add the voice-over (status note at the top). Each cut has an `.srt` and one contact sheet.
 
 | File | Platform | Frame | Length | Size | Loudness | What it is |
 |---|---|---|---|---|---|---|
 | `launch-linkedin.mp4` | LinkedIn feed | 1:1, 1080x1080 | 59.4 s | 8.3 MB | -14.0 LUFS / -1.2 dBTP | Master cut: founder hook, the chores, six numbered steps on real footage (the real audio), two more jobs, how it works, end card (no limits slide since 2026-10-24) |
 | `launch-reddit.mp4` | Reddit video post | 16:9, 1920x1080 | 53.8 s | 10.3 MB | -14.0 LUFS / -1.2 dBTP | Understated cut: plain first line, real recording from 4 s, no hook, how it works, end card = GitHub address (no limits slide since 2026-10-24) |
 | `launch-instagram.mp4` | Instagram Reels | 9:16, 1080x1920 | 31.1 s | 5.1 MB | -13.9 LUFS / -1.5 dBTP | Short cut: hook in frame 3, five steps, real audio, end card; every word inside Meta's safe zone |
+| `launch-linkedin-narrated.mp4` | LinkedIn feed | 1:1, 1080x1080 | 59.4 s | 8.7 MB | -14.0 LUFS / -1.1 dBTP | The master cut with the voice-over (Starter plan, commercial licence) |
+| `launch-reddit-narrated.mp4` | Reddit video post | 16:9, 1920x1080 | 53.8 s | 11 MB | -13.9 LUFS / -1.1 dBTP | The Reddit cut with the voice-over |
+| `launch-instagram-narrated.mp4` | Instagram Reels | 9:16, 1080x1920 | 31.1 s | 5.2 MB | -13.9 LUFS / -1.6 dBTP | The short cut with the voice-over |
 | `launch-{linkedin,reddit,instagram}.srt` | | | | | | The burned-in words as captions (titles, lists, end card) |
 | `launch-{linkedin,reddit,instagram}-contact.png` | | | | | | 16-25 frames across the cut (inspected, see "Checks") |
 | `picture-only/launch-*-picture-only.mp4` | | | 22.7 MB in all | | no audio | The picture with no sound at all: re-mix it with your own voice or music (below) |
-| `narration/` | | | | | | Moved to `marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/`: the clips and lines were written for the old takes and say things that no longer hold. Re-write the lines from `script.md` before re-narrating |
+| `narration/` | | | | | | The voice-over clips of the narrated cuts and `narr_{li,rd,ig}.json` (start, clip, gain, tempo and the line's text). The clips of the old takes are in `marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/` |
 
 Sound in the cuts: the recording's own audio (only the "Hear it" playback is audible; it is the real playback of the app, in real
 time, and the shot starts 0.25 s before the sound does and ends inside it), plus three synthesised UI sounds at low level (a soft whoosh on scene changes, a tick when a callout lands, a chime under the wordmark),
@@ -82,7 +89,7 @@ keyframed where the recorded chat scrolls).
 ## Decisions the owner must make before posting
 
 1. **Listen once.** The three UI sounds and the mix levels have **not been heard by a person**: I measured (loudness, true peak, the real playback sits inside its window and is quiet in the 3 s before: `tools/verify.py`) but could not listen. The plain cuts have no voice, so there is no AI-voice or ElevenLabs question to settle before posting them.
-2. **Narration, later.** If you want a voice: re-check `script.md`'s lines against the new footage (they were written for the earlier takes), time them to the new cuts, regenerate on a paid plan or accept the free-plan credit (top of this file), and mix with `tools/audio.py`. A first-person line on LinkedIn ("I built ...") in an AI voice should be disclosed, or recorded by you.
+2. **Narration.** The `-narrated` cuts are ready (status note at the top); listen to them once, and label the voice as AI-generated where the platform asks. The hook is not in the first person, so it does not speak for you.
 3. **The "I built an audio editor you talk to." hook** (LinkedIn): it is the opening of the owner's own post 1; keep it only if that is true for how the owner wants to present the project.
 4. **LinkedIn shape**: 1:1 was chosen. `launch-reddit.mp4` (16:9) also works on LinkedIn desktop. Say if you want a 4:5 or 16:9 LinkedIn file; the engine renders any of them from the same script.
 5. **"Demo tracks are short synthetic loops"** is on screen in the Instagram end card only (the LinkedIn and Reddit cuts showed it on the limits slide, removed on 2026-10-24). It comes from the owner's own posts (now `marketing/social-kit/`); nothing in the app, the website or the docs states it. Confirm it is true.
@@ -116,7 +123,7 @@ keyframed where the recorded chat scrolls).
 - `tools/verify.py`: every file is H.264/AAC, 30 fps, correct frame size and duration, -13.9 to -14.0 LUFS and -1.2 to -1.5 dBTP (the first LinkedIn mix came out of the AAC encoder at -0.4 dBTP, so `audio.py` now measures the file and re-encodes under -1); the real app audio sits inside its window (-11 to -12 dB mean there, 25 dB or more quieter in the 3 s before).
 - Content: every claim on screen is in the claim ledger (`script.md`) with its source on the new footage; none is a number or reading that a release can change.
 - Re-cut on new footage, 2026-12-20 (and before that 2026-10-26): `launch.py <li|rd|ig> render` for the three pictures (1.5 to 3.5 min each), then `assemble.sh` (audio mix, `.srt`, contact sheets) and `verify.py`: every file is H.264/AAC at 30 fps, -13.9 to -14.0 LUFS and under -1.2 dBTP, and the app's own sound is inside its window and quiet in the 3 s before (mean -13.2 to -13.5 dB inside, under -43 dB before). The Python 3.13 on this machine has no `audioop`; the mix ran under Python 3.12.
-- Not done: no listening test, no test in the apps themselves (LinkedIn, Reddit and Instagram uploaders), no read of any subreddit's live rules, no narration.
+- Not done: no listening test (of the plain or the narrated cuts), no test in the apps themselves (LinkedIn, Reddit and Instagram uploaders), no read of any subreddit's live rules.
 
 ## Unverified (from `research.md`, section E)
 
@@ -142,7 +149,9 @@ python3 -I verify.py                                 # after assemble.sh: the in
 
 To re-cut after the demos are re-filmed again: `marketing/reels/tools/detect_captions.py` and `silencedetect` for the caption and sound windows (put them in the reels' `spec.py`), `tools/grid.py` (a gridded native frame of a demo, in source pixels) to place the regions in `launch.py`'s `REG` and each callout, `launch.py <key> still ...` to check, then `render`, `assemble.sh`, `verify.py`. `Plan.clip` refuses a shot outside its caption's window, a silent shot that would let the app's sound in, and a Listen shot that does not start on the sound.
 
-### Re-narrating (not done: no ElevenLabs key)
+### Re-narrating
+
+The 2026-12-20 narration was generated through the ElevenLabs MCP connector (one `creative_generate_speech` call per line, Roger, `eleven_v4`), the files downloaded into `out/narration/`, each line's spoken length checked against the gap to the next caption, and mixed from `tools/` with `python3.12 -I audio.py mix ../work/cues_<key>.json ../out/picture-only/launch-<cut>-picture-only.mp4 ../out/launch-<cut>-narrated.mp4 --narration ../out/narration/narr_<key>.json` (`launch.py <key> cues` writes the cue file). With an API key instead, the older route below still works:
 
 ```
 # the lines in ../out/narration/*/lines_*.json and script.md were written for the earlier takes: check them against the new footage, re-time them to

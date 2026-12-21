@@ -9,7 +9,7 @@ The procedure for every demo, reel, launch cut, feature short and tutorial. The 
 | Which ideas get made, and in what order | decides | proposes from the research file's list |
 | A first-person line, the founder's face or voice, a hook that speaks for the owner | decides, or records it | never writes one as fact |
 | The narration voice for the series, and whether a cut has a voice at all | picks from 2-3 samples | makes the samples |
-| Any music that is not synthesised or cut from the app's own fixtures | decides (licence) | defaults to none |
+| Any music that is not synthesised or cut from the app's own fixtures | decides (licence); ElevenLabs Music (Starter) is decided: organic posts only, not paid ads | defaults to none |
 | Spend: ElevenLabs credits over 10,000 in a month; model spend over the story's `BUDGET_USD` | approves | stays under, reports usage |
 | Remotion Free License eligibility (individual or a team of three or fewer) | confirms once, and before any Remotion upgrade | re-reads the licence before upgrading |
 | Listening sign-off of every cut (the agent cannot hear) | signs off | measures |
@@ -197,14 +197,14 @@ Footage: **new story needed.** There is no podcast demo yet. The raw take must b
 
 | Time | Beat | Footage | On screen | Voice | Sound |
 |---|---|---|---|---|---|
-| 0.0-3.0 | Situation | clock on the desk, then the app with a long waveform | 11:40 PM · OUT AT 6 | "Eleven forty. It goes out at six." | room hum |
-| 3.0-8.0 | Annoyance (but) | timeline: hand-scrubbing, a long silence highlighted | MINUTE 14 OF 52 | "The guest recorded in a café." (3.0-5.7) | from 6.0, 2 s of the raw answer, the grinder audible |
-| 8.0-12.5 | Attempt (so) | a hand cut in the timeline; a playhead crosses it | 4× SPEED badge | "I cut by hand. Every cut clicks." (8.0-11.2) | the audible splice, once, at 11.5 |
+| 0.0-3.0 | Situation | clock on the desk, then the app with a long waveform | 11:40 PM · OUT AT 6 | "Eleven forty. Due at six." | room hum |
+| 3.0-8.0 | Annoyance (but) | timeline: hand-scrubbing, a long silence highlighted | MINUTE 14 OF 52 | "The guest chose a café." (3.0-5.7) | from 6.0, 2 s of the raw answer, the grinder audible |
+| 8.0-12.5 | Attempt (so) | a hand cut in the timeline; a playhead crosses it | 4× SPEED badge | "Cut by hand, every cut clicks." (8.0-11.2) | the audible splice, once, at 11.5 |
 | 12.5-16.0 | Turn (until) | composer, typed at real speed: "Learn the noise from the first two seconds, cut the long pauses, show me the ums before you remove them." | (none) | (none) | tick on send, then 0.4 s near-silence |
-| 16.0-25.0 | Payoff | the reply: the filler list shown first; "apply"; steps appear in the chat; play the same answer | IT LISTS THEM FIRST | "It lists every 'um' before it touches one." (16.0-19.5), then nothing | from 19.8, **the cleaned answer, app playback** |
+| 16.0-25.0 | Payoff | the reply: the filler list shown first; "apply"; steps appear in the chat; play the same answer | IT LISTS THEM FIRST | "It lists every 'um' before cutting." (16.0-19.5), then nothing | from 19.8, **the cleaned answer, app playback** |
 | 25.0-30.0 | Sign-off (so) | export dialog, then MP3; end card | edytlab · edit lab | "Your audio stays on your laptop. Go to bed." | room hum out |
 
-Voice: 37 words over 17.4 s of voice window (3.0 + 2.7 + 3.2 + 3.5 + 5.0), so 2.1 words a second; no row is over 2.4. The grinder is heard, not said.
+Voice: 31 words over 17.4 s of voice window (3.0 + 2.7 + 3.2 + 3.5 + 5.0), so 1.8 words a second; no row is over 1.9, inside even the calm read's 2.2. The grinder is heard, not said.
 
 Claims ledger rows:
 
@@ -212,7 +212,7 @@ Claims ledger rows:
 |---|---|
 | Noise learned from a chosen stretch | `docs/tools-reference.md`, `noise_reduction`: "the first `noise_duration_sec` seconds of the clip are used as the noise profile", or `noise_from` and `noise_to` for another stretch |
 | Long pauses removed | `docs/tools-reference.md`, `truncate_silence`: "Find and remove silent regions in a track" |
-| "It lists every 'um' before it touches one" | `docs/tools-reference.md`, `remove_fillers`: "Reports by default without changing anything … says what it found and waits" |
+| "It lists every 'um' before cutting" | `docs/tools-reference.md`, `remove_fillers`: "Reports by default without changing anything … says what it found and waits" |
 | The "um" removal needs a transcript made on the computer, after a one-time download | `docs/tools-reference.md`, `transcribe`: "on this computer. It needs the speech model the user downloads once in Settings → Account" |
 | Steps shown and undoable | `docs/tools-reference.md` intro: "Every edit is non-destructive and reversible"; `revert_to`: "Nothing is deleted" |
 | Export to MP3 | `docs/tools-reference.md`, `render_final`: "mp3 for compatibility" |
@@ -230,14 +230,14 @@ Footage: the existing demo story `8-demo-dj-beatmatched-transition` in `apps/des
 
 | Time | Beat | Footage | On screen | Voice | Sound |
 |---|---|---|---|---|---|
-| 0.0-3.0 | Situation | the app with two tracks loaded; prompt "What am I working with?" | TWO TRACKS. TWO TEMPOS. | "They don't sit at the same tempo." | Midnight Drive, ducked under the voice |
-| 3.0-7.5 | Annoyance (so) | both tracks played together, unmatched | (none) | "Play both and the kicks flam." (3.0-5.7) | from 6.0, the flam, 1.5 s, app playback |
+| 0.0-3.0 | Situation | the app with two tracks loaded; prompt "What am I working with?" | TWO TRACKS. TWO TEMPOS. | "They don't share a tempo." | Midnight Drive, ducked under the voice |
+| 3.0-7.5 | Annoyance (so) | both tracks played together, unmatched | (none) | "Played together, the drums clash." (3.0-5.7) | from 6.0, the clash, 1.5 s, app playback |
 | 7.5-12.5 | Attempt (but) | Neon Rush slowed with `change_speed`; play | WRONG WAY | "Slow one down. Its pitch sags." (7.5-10.7) | from 11.0, the sagging track, 1.5 s |
 | 12.5-16.0 | Turn (until) | undo; composer at real speed: "Bring Neon Rush to Midnight Drive's tempo, keep its pitch, start it under the last 8 bars." | KEEP ITS PITCH | (none) | tick on send, 0.4 s near-silence |
-| 16.0-25.5 | Payoff | the steps appear: stretch, move, low-pass and fade on the outgoing track; play the blend | REAL APP · REAL CLAUDE | "Same pitch, under the last eight bars." (16.0-19.0), then nothing | from 19.3, **the blend, app playback, never sped up** |
-| 25.5-30.0 | Sign-off | end card | edytlab · edit lab | "It's for prep, not live sets. You stay the DJ." | blend tail, ducked |
+| 16.0-25.5 | Payoff | the steps appear: stretch, move, low-pass and fade on the outgoing track; play the blend | REAL APP · REAL CLAUDE | "Same pitch, last eight bars." (16.0-19.0), then nothing | from 19.3, **the blend, app playback, never sped up** |
+| 25.5-30.0 | Sign-off | end card | edytlab · edit lab | "For prep, not live sets. You stay the DJ." | blend tail, ducked |
 
-Voice: 36 words over 16.4 s of voice window (3.0 + 2.7 + 3.2 + 3.0 + 4.5), so 2.2 words a second; no row is over 2.4. The on-screen words are not read aloud.
+Voice: 30 words over 16.4 s of voice window (3.0 + 2.7 + 3.2 + 3.0 + 4.5), so 1.8 words a second; no row is over 2.0, inside even the calm read's 2.2. The on-screen words are not read aloud.
 
 Claims ledger rows:
 

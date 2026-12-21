@@ -29,6 +29,7 @@ import {
   trackFor,
 } from "./backend";
 import { expect, test, type App } from "./fixtures";
+import { FILE_ROUTE } from "./routes";
 
 const TONE = fixturePath("tone3s");
 const TONE_B = fixturePath("tone3sB");
@@ -226,6 +227,77 @@ test.describe("Play with no preview", () => {
     expect(await app.requestsFor("render_preview"), "Play joined Preview's render").toEqual([
       { node: nodeId(1) },
     ]);
+    await stop(page);
+  });
+});
+
+/** Each mix player's `<audio>`, in order: whether it holds a file, plays, and where it is. */
+function players(page: Page): Promise<{ loaded: boolean; paused: boolean; time: number }[]> {
+  return page
+    .locator("[data-testid=timeline-mix-player] audio")
+    .evaluateAll((els) =>
+      (els as HTMLAudioElement[]).map((a) => ({ loaded: Boolean(a.src), paused: a.paused, time: a.currentTime })),
+    );
+}
+
+// Preview, then Play before the new mix has loaded (#1119). The render has
+// answered, so the mix is current, and Play is enabled by the previous
+// mix: the press used to start the player still holding the mix of the
+// node before the edit. The beatmatch demo was recorded that way.
+test.describe("Play after Preview, while the new mix is still loading", () => {
+  test("waits for the new mix and plays it, never the old one", async ({ app }) => {
+    await open(app, { render_preview: ok(TONE) });
+    const page = app.page;
+    const button = page.getByTestId("play-pause-button");
+
+    // The first head's mix, previewed and loaded.
+    await page.getByTestId("render-preview-button").click();
+    await expect(button).toHaveAttribute("data-mix-loaded", "true");
+    const first = await players(page);
+    const old = first.findIndex((p) => p.loaded);
+    expect(old, "one player holds the first mix").toBeGreaterThanOrEqual(0);
+
+    // An edit lands; its mix is another file, whose load is held in flight.
+    let releaseLoad!: () => void;
+    const loadHeld = new Promise<void>((r) => (releaseLoad = r));
+    await page.route(`**${FILE_ROUTE}${encodeURIComponent(TONE_B)}*`, async (route) => {
+      await loadHeld;
+      await route.continue();
+    });
+    await app.become({ ...sessionWith([track()]), render_preview: ok(TONE_B) });
+    await app.emit("agent://node-created", { node_id: nodeId(2) });
+    await expect(page.getByTestId("status-bar-mix-missing")).toBeVisible();
+
+    await page.getByTestId("render-preview-button").click();
+    await expect
+      .poll(() => app.requestsFor("render_preview"), { message: "Preview rendered the edited head" })
+      .toEqual([{ node: nodeId(1) }, { node: nodeId(2) }]);
+    await expect(page.getByTestId("status-bar-state")).toContainText("ready");
+    await expect(page.getByTestId("status-bar-mix-missing")).toHaveCount(0);
+    // Rendered, but not loaded: Play is offered all the same.
+    await expect(button).toHaveAttribute("data-mix-loaded", "false");
+    await expect(button).toBeEnabled();
+
+    await button.click();
+
+    // It waits, and says so; the old mix stays silent.
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await page.waitForTimeout(500);
+    const waiting = await players(page);
+    expect(waiting[old].paused, "Play sounded the mix of the node before the edit").toBe(true);
+    expect(waiting[old].time).toBe(0);
+
+    releaseLoad();
+
+    await expect(button).toHaveAttribute("data-mix-loaded", "true");
+    await expect(button).toHaveAccessibleName("Pause");
+    const fresh = 1 - old;
+    await expect
+      .poll(async () => (await players(page))[fresh].time, { message: "the new mix plays" })
+      .toBeGreaterThan(0.2);
+    const now = await players(page);
+    expect(now[fresh].paused).toBe(false);
+    expect(now[old].paused, "the old mix is still silent").toBe(true);
     await stop(page);
   });
 });
