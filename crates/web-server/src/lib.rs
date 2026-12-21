@@ -26,7 +26,9 @@ pub mod cmd;
 pub mod host;
 pub mod quota;
 pub mod registry;
+/// Every route, in one table.
 pub mod routes;
+/// Supabase Auth access tokens, verified locally.
 pub mod supabase;
 
 pub use host::ServerHost;
