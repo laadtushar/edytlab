@@ -21,7 +21,7 @@ dirs = "7"
 
 # Windows: a folder's volume serial number and 128-bit file id
 # (`GetFileInformationByHandleEx` with `FileIdInfo`), which std only offers behind
-# an unstable feature. 0.61.2 is the version already in the lock.
+# an unstable feature. 0.101.0 is the version already in the lock.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
