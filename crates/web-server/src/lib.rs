@@ -23,6 +23,7 @@ use app_core::state::Workspace;
 
 pub mod auth;
 pub mod cmd;
+/// The file route, uploads and export downloads (ADR 0013 §2, §7).
 pub mod files;
 pub mod host;
 pub mod routes;
