@@ -15,6 +15,7 @@ pub struct TauriHost<R: Runtime> {
 }
 
 impl<R: Runtime> TauriHost<R> {
+    /// A host that emits to, and grants asset access on, `app`.
     pub fn new(app: AppHandle<R>) -> Self {
         Self { app }
     }

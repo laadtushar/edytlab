@@ -206,6 +206,70 @@ mod tests {
         );
     }
 
+    /// The rest of the variants: a started call, a finished one with no
+    /// view, a moved head (hex), a plan awaiting approval and a missing plan.
+    #[test]
+    fn forward_agent_event_sends_calls_heads_and_plans() {
+        let host = crate::host::test_support::CollectingHost::default();
+        forward_agent_event(
+            &host,
+            ai::AgentEvent::ToolCallStart {
+                name: "trim".into(),
+                id: "t1".into(),
+            },
+        );
+        forward_agent_event(
+            &host,
+            ai::AgentEvent::ToolCallEnd {
+                id: "t1".into(),
+                ok: true,
+                view: None,
+            },
+        );
+        forward_agent_event(
+            &host,
+            ai::AgentEvent::NodeCreated(session::NodeId([0xab; 32])),
+        );
+        forward_agent_event(
+            &host,
+            ai::AgentEvent::Plan {
+                steps: vec![serde_json::json!({ "tool": "trim" })],
+            },
+        );
+        forward_agent_event(
+            &host,
+            ai::AgentEvent::PlanUnavailable {
+                reason: "no plan".into(),
+                first_edit_held: true,
+            },
+        );
+        assert_eq!(
+            host.events(),
+            vec![
+                (
+                    TOOL_CALL.to_string(),
+                    serde_json::json!({ "name": "trim", "id": "t1" })
+                ),
+                (
+                    TOOL_CALL_END.to_string(),
+                    serde_json::json!({ "id": "t1", "ok": true, "not_run": false })
+                ),
+                (
+                    NODE_CREATED.to_string(),
+                    serde_json::json!({ "node_id": "ab".repeat(32) })
+                ),
+                (
+                    PLAN.to_string(),
+                    serde_json::json!({ "steps": [{ "tool": "trim" }] })
+                ),
+                (
+                    PLAN_UNAVAILABLE.to_string(),
+                    serde_json::json!({ "reason": "no plan", "first_edit_held": true })
+                ),
+            ]
+        );
+    }
+
     /// The frontend reads `first_edit_held` to choose between "the first
     /// edit will be shown for your approval" and "continuing without",
     /// so the field name on the wire is part of the contract (#415).

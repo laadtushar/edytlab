@@ -87,9 +87,13 @@ pub mod test_support {
     /// One thing a [`CollectingHost`] was asked to do.
     #[derive(Debug, Clone, PartialEq)]
     pub enum Call {
+        /// [`Host::emit`]: the event name and its payload.
         Emit(String, serde_json::Value),
+        /// [`Host::grant_read_dir`].
         GrantDir(PathBuf),
+        /// [`Host::grant_read_file`].
         GrantFile(PathBuf),
+        /// [`Host::open_url`].
         OpenUrl(String),
     }
 
@@ -100,6 +104,7 @@ pub mod test_support {
     }
 
     impl CollectingHost {
+        /// Every call so far, in order.
         pub fn calls(&self) -> Vec<Call> {
             self.calls.lock().expect("host log").clone()
         }
@@ -163,6 +168,24 @@ mod tests {
                 "{granted:?} is not the {name} cache"
             );
         }
+    }
+
+    #[test]
+    fn collecting_host_records_file_grants_and_refuses_urls() {
+        let host = CollectingHost::default();
+        host.grant_read_file(Path::new("/projects/set/take.wav"));
+        assert!(matches!(
+            host.open_url("https://example.com"),
+            Err(HostError::Unsupported)
+        ));
+        assert_eq!(
+            host.calls(),
+            vec![
+                Call::GrantFile("/projects/set/take.wav".into()),
+                Call::OpenUrl("https://example.com".into()),
+            ]
+        );
+        assert!(host.events().is_empty());
     }
 
     #[test]
