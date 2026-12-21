@@ -572,4 +572,95 @@ mod tests {
         encryption["use"] = "enc".into();
         assert!(usable_key(encryption).is_none());
     }
+
+    #[test]
+    fn a_p256_key_needs_32_byte_coordinates() {
+        let short = serde_json::json!({
+            "kty": "EC", "crv": "P-256",
+            "x": URL_SAFE_NO_PAD.encode([1u8; 31]), "y": URL_SAFE_NO_PAD.encode([2u8; 32]),
+        });
+        assert!(usable_key(short).is_none());
+    }
+
+    #[test]
+    fn a_token_without_kid_needs_exactly_one_key_of_its_kind() {
+        let ec = |n: u8| {
+            usable_key(serde_json::json!({
+                "kty": "EC", "crv": "P-256",
+                "x": URL_SAFE_NO_PAD.encode([n; 32]), "y": URL_SAFE_NO_PAD.encode([2u8; 32]),
+            }))
+            .expect("a P-256 key")
+        };
+        let one = KeyCache {
+            keys: vec![ec(1)],
+            fetched_at: None,
+        };
+        assert!(one.find("ES256", None).is_some());
+        let two = KeyCache {
+            keys: vec![ec(1), ec(3)],
+            fetched_at: None,
+        };
+        assert!(two.find("ES256", None).is_none());
+    }
+
+    #[test]
+    fn an_oversized_or_incomplete_token_is_malformed() {
+        let long = "a".repeat(MAX_TOKEN_BYTES + 1);
+        assert!(matches!(
+            split_compact_jws(&long),
+            Err(Refused::Malformed("too long"))
+        ));
+        for token in ["a..c", ".b.c", "a.b."] {
+            assert!(
+                matches!(
+                    split_compact_jws(token),
+                    Err(Refused::Malformed("an empty part"))
+                ),
+                "{token}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_audience_may_be_a_list_that_names_signed_in_users() {
+        let issuer = "https://abcd.supabase.co/auth/v1";
+        let claims = |aud: Value| {
+            serde_json::to_vec(&serde_json::json!({
+                "iss": issuer, "aud": aud, "role": "authenticated",
+                "sub": "0E4B6C1A-2D3F-4A5B-8C6D-7E8F9A0B1C2D", "exp": 2_000_000_000u64,
+            }))
+            .expect("json")
+        };
+        let now = UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+        let ok = check_claims(
+            &claims(serde_json::json!(["other", "authenticated"])),
+            issuer,
+            now,
+        )
+        .expect("a list naming authenticated");
+        assert_eq!(ok.user, "0e4b6c1a-2d3f-4a5b-8c6d-7e8f9a0b1c2d");
+        assert!(matches!(
+            check_claims(&claims(serde_json::json!(["other"])), issuer, now),
+            Err(Refused::Claims(_))
+        ));
+    }
+
+    #[test]
+    fn debug_output_names_no_keys() {
+        let supabase = Supabase::new("https://abcd.supabase.co").expect("an origin");
+        let shown = format!("{supabase:?}");
+        assert!(
+            shown.contains("https://abcd.supabase.co/auth/v1"),
+            "{shown}"
+        );
+        assert!(!shown.contains("jwks"), "{shown}");
+        let verified = Verified {
+            user: "u".into(),
+            expires_at: 1,
+        };
+        assert_eq!(
+            format!("{verified:?}"),
+            r#"Verified { user: "u", expires_at: 1 }"#
+        );
+    }
 }

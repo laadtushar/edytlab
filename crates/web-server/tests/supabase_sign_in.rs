@@ -422,6 +422,18 @@ async fn keys_that_cannot_be_fetched_answer_503() {
 }
 
 #[tokio::test]
+async fn an_oversized_key_set_is_not_read_and_answers_503() {
+    // Past the 64 KiB cap: the server stops reading rather than buffer it.
+    let padding = "x".repeat(70 * 1024);
+    let mut jwks = json!({ "keys": [ec().jwk("ec1")] });
+    jwks["padding"] = padding.into();
+    let server = project(jwks).await;
+    let res = sign_in(&app(&server), &es256("ec1", &claims(&server))).await;
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(set_cookie(&res).is_none());
+}
+
+#[tokio::test]
 async fn a_sign_in_from_another_site_or_without_a_token_is_refused() {
     let server = both_keys().await;
     let app = app(&server);
