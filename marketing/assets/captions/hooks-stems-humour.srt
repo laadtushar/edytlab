@@ -1,0 +1,11 @@
+1
+00:00:00,100 --> 00:00:01,900
+The drummer wants the drums louder.
+
+2
+00:00:02,440 --> 00:00:03,140
+Fine.
+
+3
+00:00:03,180 --> 00:00:04,480
+Here are just the drums.
