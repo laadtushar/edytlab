@@ -6,6 +6,10 @@
 //! lazily once both have been provided.
 
 pub mod commands;
+/// The desktop's answer to what the core needs from its program (ADR 0013, §3).
+pub mod host;
+/// The desktop's secret store, the OS keychain (ADR 0013, §3).
+pub mod keychain;
 
 /// The modules that moved into `app-core` (ADR 0012), under the paths they
 /// have always had here: `crate::state::AppState`, `crate::agent_settings::..`
@@ -43,7 +47,7 @@ use crate::commands::{
 use crate::state::AppState;
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder},
-    Emitter, Manager,
+    Manager,
 };
 
 /// Event name the frontend listens for when the user picks `File > Open
@@ -124,7 +128,10 @@ pub fn run() {
         tauri::async_runtime::spawn(task);
     });
 
-    let app_state = AppState::new();
+    // Keys, provider settings and the ChatGPT refresh token live in the OS
+    // keychain and the settings file beside it; the core reaches them only
+    // through this store (ADR 0013, §3).
+    let app_state = AppState::with_secrets(std::sync::Arc::new(keychain::OsKeychain));
     // Panics are reported once the person turns crash reports on (#958). The
     // hook goes in now, before anything can panic, and only in a build with
     // a DSN; until the choice is read (in `setup`) and is on, it reports
@@ -144,9 +151,9 @@ pub fn run() {
             // once, here, because `tools` reports without knowing who
             // is listening — see `tools::progress`. The handle is
             // cloned into the closure so the sink outlives setup.
-            let progress_handle = app.handle().clone();
+            let progress_host = crate::host::TauriHost::new(app.handle().clone());
             tools::progress::set_sink(move |event| {
-                let _ = progress_handle.emit("tool-progress", event);
+                app_core::host::emit(&progress_host, "tool-progress", event);
             });
 
             // What no crash report may name (#958): the home folder, and the
@@ -220,9 +227,9 @@ pub fn run() {
             // the keychain is not (the startup thread below does, after the
             // other reads), and every change of its status is sent to the
             // window on `chatgpt://status`.
-            let status_handle = app.handle().clone();
+            let status_host = crate::host::TauriHost::new(app.handle().clone());
             app_state.chatgpt.set_notifier(move |status| {
-                let _ = status_handle.emit(events::CHATGPT_STATUS, status);
+                app_core::host::emit(&status_host, events::CHATGPT_STATUS, status);
             });
             match app.path().app_config_dir() {
                 Ok(dir) => {
@@ -380,7 +387,11 @@ pub fn run() {
             app.set_menu(menu)?;
             app.on_menu_event(|app_handle, event| match event.id().as_ref() {
                 "open_audio" => {
-                    let _ = app_handle.emit(MENU_OPEN_FILE_EVENT, ());
+                    app_core::host::emit(
+                        &crate::host::TauriHost::new(app_handle.clone()),
+                        MENU_OPEN_FILE_EVENT,
+                        (),
+                    );
                 }
                 "quit" => {
                     app_handle.exit(0);

@@ -490,7 +490,7 @@ function ytLong() {
   const h2 = /^5\. YouTube long-form/;
   const titles = bullets(section("social-kit/more.md", h2).filter((l) => /^\d\. `/.test(l))).map((s) => s.replace(/^`|`$/g, ""));
   const body = MORE.filter((b) => h2.test(b.h2));
-  return `<div id="yt-long">${h3("YouTube long form: the three full recordings")}${titles.map((t, i) => card("yt-title-" + i, "Title option " + (i + 1), t, { limit: 100 })).join("")}${card("yt-desc", "Description (with chapters)", body[0].text, { limit: 5000 })}${card("yt-tags", "Tags (comma separated)", body[1].text, { nolimit: true })}<p class="sub">The chapter times (0:00, 3:14, 5:17) are arithmetic on the durations; check them against the real upload.</p></div>`;
+  return `<div id="yt-long">${h3("YouTube long form: the three full recordings")}${titles.map((t, i) => card("yt-title-" + i, "Title option " + (i + 1), t, { limit: 100 })).join("")}${card("yt-desc", "Description (with chapters)", body[0].text, { limit: 5000 })}${card("yt-tags", "Tags (comma separated)", body[1].text, { nolimit: true })}<p class="sub">The chapter times (0:00, 3:45, 6:23) are arithmetic on the durations; check them against the real upload.</p></div>`;
 }
 
 // --- Bluesky, Mastodon, Threads

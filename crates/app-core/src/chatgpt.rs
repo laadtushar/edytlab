@@ -72,6 +72,8 @@ use ai::oauth::loopback::LoopbackError;
 use ai::oauth::SecretString;
 use serde::Serialize;
 
+use crate::secrets::{SecretError, SecretStore};
+
 // ---------------------------------------------------------------------------
 // The refresh token's keychain slot
 // ---------------------------------------------------------------------------
@@ -80,27 +82,29 @@ use serde::Serialize;
 /// the store sees it. A trait so a test can stand in for the OS.
 pub trait TokenSlot: Send + Sync + 'static {
     fn load(&self) -> Result<Option<String>, KeychainError>;
-    fn save(&self, token: &str) -> Result<Persistence, keyring::Error>;
-    fn delete(&self) -> Result<(), keyring::Error>;
-    /// Where a value saved now would end up (see `ai::keychain::persistence`).
+    fn save(&self, token: &str) -> Result<Persistence, SecretError>;
+    fn delete(&self) -> Result<(), SecretError>;
+    /// Where a value saved now would end up ([`SecretStore::persistence`]).
     fn persistence(&self) -> Persistence;
 }
 
-/// The OS keychain, through `ai::keychain`'s one slot for the refresh token.
-pub struct OsTokenSlot;
+/// The refresh token's slot in the program's [`SecretStore`]: the OS keychain
+/// on the desktop (`OsKeychain` in the desktop crate), whatever the host gave
+/// [`crate::state::AppState::with_secrets`] elsewhere.
+pub struct StoreTokenSlot(pub Arc<dyn SecretStore>);
 
-impl TokenSlot for OsTokenSlot {
+impl TokenSlot for StoreTokenSlot {
     fn load(&self) -> Result<Option<String>, KeychainError> {
-        ai::keychain::try_load_chatgpt_refresh_token()
+        self.0.try_load_chatgpt_refresh_token()
     }
-    fn save(&self, token: &str) -> Result<Persistence, keyring::Error> {
-        ai::keychain::save_chatgpt_refresh_token(token)
+    fn save(&self, token: &str) -> Result<Persistence, SecretError> {
+        self.0.save_chatgpt_refresh_token(token)
     }
-    fn delete(&self) -> Result<(), keyring::Error> {
-        ai::keychain::delete_chatgpt_refresh_token()
+    fn delete(&self) -> Result<(), SecretError> {
+        self.0.delete_chatgpt_refresh_token()
     }
     fn persistence(&self) -> Persistence {
-        ai::keychain::persistence()
+        self.0.persistence()
     }
 }
 
@@ -1315,7 +1319,7 @@ mod tests {
         token: Mutex<Option<String>>,
         loads: AtomicUsize,
         durable: bool,
-        fail_save: Mutex<Option<fn() -> keyring::Error>>,
+        fail_save: Mutex<Option<fn() -> SecretError>>,
     }
 
     impl FakeSlot {
@@ -1335,14 +1339,14 @@ mod tests {
             self.loads.fetch_add(1, Ordering::SeqCst);
             Ok(lock(&self.token).clone())
         }
-        fn save(&self, token: &str) -> Result<Persistence, keyring::Error> {
+        fn save(&self, token: &str) -> Result<Persistence, SecretError> {
             if let Some(fail) = *lock(&self.fail_save) {
                 return Err(fail());
             }
             *lock(&self.token) = Some(token.to_string());
             Ok(self.persistence())
         }
-        fn delete(&self) -> Result<(), keyring::Error> {
+        fn delete(&self) -> Result<(), SecretError> {
             *lock(&self.token) = None;
             Ok(())
         }
@@ -1433,7 +1437,7 @@ mod tests {
     #[test]
     fn a_token_too_long_for_the_keychain_is_reported_as_such_and_never_echoed() {
         let slot = FakeSlot::durable();
-        *lock(&slot.fail_save) = Some(|| keyring::Error::TooLong("password".into(), 2560));
+        *lock(&slot.fail_save) = Some(|| SecretError::TooLong);
         let store = KeychainTokenStore::new(slot, never_refused());
         let err = store
             .save(&SecretString::new("RT-secret-value"))

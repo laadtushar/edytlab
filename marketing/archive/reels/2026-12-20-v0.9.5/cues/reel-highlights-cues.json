@@ -1,0 +1,167 @@
+{
+  "video": "reel-highlights.mp4",
+  "duration": 61.5,
+  "fps": 30,
+  "size": "1080x1920",
+  "note": "Plain reel: app audio only, no narration. Cut lengths are the edit list's (spec.py). The narration lines for the earlier takes are in transcripts.md.",
+  "cues": [
+    {
+      "id": "R01",
+      "kind": "hook",
+      "start": 0.0,
+      "end": 2.5,
+      "onscreen": "Describe the blend. Hear the mix.",
+      "title": [
+        "Describe",
+        "the blend.",
+        "Hear the mix."
+      ],
+      "sub": "A real screen recording of edytlab"
+    },
+    {
+      "id": "R02",
+      "kind": "step",
+      "start": 2.5,
+      "end": 7.3,
+      "onscreen": "2 · Beatmatch",
+      "source": {
+        "demo": "dj-beatmatched-transition",
+        "code": "BT",
+        "caption": "BT05",
+        "start": 41.133,
+        "end": 45.933
+      }
+    },
+    {
+      "id": "R03",
+      "kind": "step",
+      "start": 7.3,
+      "end": 12.1,
+      "onscreen": "4 · Blend: crossfade, low-pass on the outgoing track",
+      "source": {
+        "demo": "dj-beatmatched-transition",
+        "code": "BT",
+        "caption": "BT07",
+        "start": 74.6,
+        "end": 79.4
+      }
+    },
+    {
+      "id": "R04",
+      "kind": "listen",
+      "start": 12.1,
+      "end": 20.833,
+      "onscreen": "Listen: the transition, from 0:12",
+      "source": {
+        "demo": "dj-beatmatched-transition",
+        "code": "BT",
+        "caption": "BT08",
+        "start": 92.4,
+        "end": 101.133
+      },
+      "sound": [
+        12.35,
+        20.833
+      ]
+    },
+    {
+      "id": "R05",
+      "kind": "step",
+      "start": 20.833,
+      "end": 25.633,
+      "onscreen": "2 · Extend the intro, then add a filter that opens into the drop",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI05",
+        "start": 41.733,
+        "end": 46.533
+      }
+    },
+    {
+      "id": "R06",
+      "kind": "step",
+      "start": 25.633,
+      "end": 30.433,
+      "onscreen": "2 · Extend the intro, then add a filter that opens into the drop",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI05",
+        "start": 53.6,
+        "end": 58.4
+      }
+    },
+    {
+      "id": "R07",
+      "kind": "listen",
+      "start": 30.433,
+      "end": 39.633,
+      "onscreen": "Listen: the low end arrives at the drop (0:31)",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI08",
+        "start": 106.267,
+        "end": 115.467
+      },
+      "sound": [
+        30.647,
+        39.633
+      ]
+    },
+    {
+      "id": "R08",
+      "kind": "step",
+      "start": 39.633,
+      "end": 44.433,
+      "onscreen": "1 · Match every track to one tempo",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM03",
+        "start": 14.2,
+        "end": 19.0
+      }
+    },
+    {
+      "id": "R09",
+      "kind": "step",
+      "start": 44.433,
+      "end": 49.233,
+      "onscreen": "2 · Sequence with 4-bar overlaps",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM04",
+        "start": 30.333,
+        "end": 35.133
+      }
+    },
+    {
+      "id": "R10",
+      "kind": "listen",
+      "start": 49.233,
+      "end": 58.5,
+      "onscreen": "Listen: Midnight Drive into Solar Flare (0:23)",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM06",
+        "start": 102.533,
+        "end": 111.8
+      },
+      "sound": [
+        49.49,
+        58.5
+      ]
+    },
+    {
+      "id": "R11",
+      "kind": "end",
+      "start": 58.5,
+      "end": 61.5,
+      "onscreen": "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux"
+    }
+  ]
+}

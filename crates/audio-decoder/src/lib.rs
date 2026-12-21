@@ -46,29 +46,31 @@ use symphonia::core::meta::MetadataOptions;
 /// `opus` is Opus in an Ogg file (RFC 7845), and so is an `ogg` file that
 /// holds Opus rather than Vorbis: the container is found from the bytes.
 ///
-/// Left out on purpose (#764): `m4a`, which is not on every platform (see
-/// [`OS_DECODER_EXTENSIONS`]). A file of that kind that the platform cannot
-/// open is named in [`DecodeError::UnsupportedFormat`].
+/// Left out on purpose (#764): `m4a`, whose AAC only the operating system
+/// decodes (see [`OS_DECODER_EXTENSIONS`]).
 pub const SUPPORTED_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "aif", "aiff"];
 
-/// Extensions opened only by the operating system's own decoder, so only on
-/// the platforms that have one: M4A/AAC on macOS (AudioToolbox) and Windows
-/// (Media Foundation). No AAC decoder is built into the app, because AAC
-/// decoders need a patent licence the project does not hold (#764); Linux has
-/// no system decoder and refuses the file.
+/// Container extensions whose audio is decoded by codec, not by extension:
+/// M4A. ALAC (Apple Lossless) in it is decoded in the app on every platform
+/// (#867); AAC in it only by the operating system's own decoder, on macOS
+/// (AudioToolbox) and Windows (Media Foundation), because AAC decoders need a
+/// patent licence the project does not hold (#764). It is offered on every
+/// platform (#1120); an AAC file where the system has no decoder (Linux) is
+/// refused with [`DecodeError::OsDecoderUnavailable`], naming AAC and the
+/// platform.
 pub const OS_DECODER_EXTENSIONS: &[&str] = &["m4a"];
 
-/// Whether this platform has an operating-system decoder for
+/// Whether this platform has an operating-system decoder for the AAC in
 /// [`OS_DECODER_EXTENSIONS`]: true on macOS and Windows.
 pub const OS_DECODER_AVAILABLE: bool = os_aac::AVAILABLE;
 
-/// The extensions the app imports on this platform: [`SUPPORTED_EXTENSIONS`],
-/// and [`OS_DECODER_EXTENSIONS`] where the system decodes them.
+/// The extensions the app imports on this platform: [`SUPPORTED_EXTENSIONS`]
+/// and [`OS_DECODER_EXTENSIONS`], on every platform (#1120). Every platform
+/// decodes ALAC in an M4A; whether AAC in one decodes is
+/// [`OS_DECODER_AVAILABLE`], and where it does not the file is refused by name.
 pub fn supported_extensions() -> Vec<&'static str> {
     let mut all = SUPPORTED_EXTENSIONS.to_vec();
-    if OS_DECODER_AVAILABLE {
-        all.extend_from_slice(OS_DECODER_EXTENSIONS);
-    }
+    all.extend_from_slice(OS_DECODER_EXTENSIONS);
     all
 }
 
@@ -96,8 +98,9 @@ pub enum DecodeError {
     NoAudioTrack,
 
     /// The operating system's own decoder (used for M4A/AAC on macOS and
-    /// Windows) is missing or cannot be used. The text is the whole message,
-    /// written for the person, and says what to install or do instead.
+    /// Windows) is missing or cannot be used, or the platform has none (AAC on
+    /// Linux). The text is the whole message, written for the person, and says
+    /// what to install or do instead.
     #[error("{0}")]
     OsDecoderUnavailable(String),
 
@@ -150,9 +153,10 @@ fn first_audio_track(format: &dyn FormatReader) -> Option<(u32, &AudioCodecParam
 
 /// Decode a full audio file from disk.
 ///
-/// An M4A/MP4 file (by its bytes) goes to the operating system's decoder on
-/// macOS and Windows; on other platforms it is refused as
-/// [`DecodeError::UnsupportedFormat`].
+/// An M4A/MP4 file (by its bytes) holding ALAC is decoded in the app; one
+/// holding AAC goes to the operating system's decoder on macOS and Windows,
+/// and on other platforms is refused as [`DecodeError::OsDecoderUnavailable`],
+/// naming AAC and the platform.
 pub fn decode_file(path: &Path) -> Result<DecodedAudio> {
     // Only the first bytes are read before the decoder is chosen. An M4A is
     // handed to the system decoder by its path (the system decoders open
@@ -212,8 +216,9 @@ pub fn probe_sample_rate(path: &Path) -> Result<u32> {
     if let Some(decoded) = os_aac::decode_file_if_m4a(path, &head) {
         return decoded.map(|d| d.sample_rate);
     }
-    // symphonia's isomp4 reads an AAC file's header happily, but the app does
-    // not decode AAC itself, so say what a decode says: only ALAC is in-app.
+    // symphonia's isomp4 reads the header of a file whose codec the app does
+    // not decode (AAC is refused above; this is anything else), so say what a
+    // decode says: only ALAC is in-app.
     if !os_aac::AVAILABLE && os_aac::is_m4a(&head) && !isom::is_alac(&mut file) {
         return Err(DecodeError::UnsupportedFormat("M4A and MP4"));
     }

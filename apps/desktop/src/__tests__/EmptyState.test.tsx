@@ -72,39 +72,25 @@ describe("EmptyState", () => {
 
   /**
    * The landing screen advertises what `audio-decoder` opens on this
-   * computer: symphonia is built with mp3, wav, flac, ogg + vorbis and aiff,
-   * `opus-decoder` covers Opus everywhere, and M4A/AAC goes to the operating
-   * system's own decoder on macOS and Windows only (#764). Linux has no system
-   * AAC decoder, so an .m4a advertised there would fail on open.
-   * `crates/audio-decoder/tests/supported_extensions.rs` holds
+   * computer: symphonia is built with mp3, wav, flac, ogg + vorbis, aiff and
+   * ALAC in M4A, and `opus-decoder` covers Opus, on every platform. M4A is
+   * named everywhere (#1120): ALAC in it decodes on Linux too, and AAC in it
+   * goes to the system's decoder on macOS and Windows (#764) and is refused by
+   * name on Linux. `crates/audio-decoder/tests/supported_extensions.rs` holds
    * `lib/importFormats.ts` equal to the decoder's own lists.
    */
-  it("advertises only formats the decoder can actually open", () => {
-    vi.stubGlobal("navigator", { platform: "Linux x86_64", userAgent: "X11; Linux x86_64" });
-    render(<EmptyState onOpen={() => {}} />);
-    const formats = screen.getByText(/wav/i, { selector: "p" });
-
-    for (const name of ["wav", "mp3", "flac", "ogg", "opus", "aiff"]) {
-      expect(formats.textContent).toContain(name);
-    }
-
-    for (const name of ["m4a", "aac"]) {
-      expect(
-        formats.textContent,
-        `${name} has no decoder on this platform; loading one fails`,
-      ).not.toContain(name);
-    }
-  });
-
   it.each([
+    ["Linux", { platform: "Linux x86_64", userAgent: "X11; Linux x86_64" }],
     ["macOS", { platform: "MacIntel", userAgent: "Macintosh" }],
     ["Windows", { platform: "Win32", userAgent: "Windows NT" }],
-  ])("also advertises m4a on %s, where the system decodes it", (_name, nav) => {
+  ])("advertises the formats the decoder opens on %s, m4a included", (_name, nav) => {
     vi.stubGlobal("navigator", nav);
     render(<EmptyState onOpen={() => {}} />);
     const formats = screen.getByText(/wav/i, { selector: "p" });
-    expect(formats.textContent).toContain("m4a");
-    expect(formats.textContent).not.toContain("aac");
+    for (const name of ["wav", "mp3", "flac", "ogg", "opus", "aiff", "m4a"]) {
+      expect(formats.textContent).toContain(name);
+    }
+    expect(formats.textContent, "a bare .aac has no decoder").not.toContain("aac");
   });
 
   /**

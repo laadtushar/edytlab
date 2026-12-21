@@ -150,8 +150,26 @@ for (const story of stories) {
         const input = region ? `:99+${region.x},${region.y}` : ":99";
         const args = ["-y", "-loglevel", region ? "info" : "error"];
         if (audio) args.push("-copyts");
-        args.push("-thread_queue_size", "1024", "-f", "x11grab", "-video_size", size, "-framerate", String(fps), "-i", input);
+        // x11grab hands every frame over in a MIT-SHM segment from a pool
+        // that grows to the longest the input queue has ever been and never
+        // shrinks, and the X server maps each segment too. Shared memory
+        // cannot be reclaimed or swapped, so a queue of 1024 frames of a
+        // scale-2 page (3200x2000x4 = 25.6 MB each) could pin 26 GB: on a
+        // loaded machine the encoder fell 14 s behind, the pool passed
+        // 10 GB, the app stopped answering WebDriver and the OOM killer
+        // took Xvfb. The queue is bounded by bytes instead (RECORD_QUEUE_MB,
+        // 1024 by default: 40 frames at scale 2, the 1024 cap at scale 1);
+        // an encoder further behind than that makes ffmpeg log dropped
+        // frames, which the frame-health check catches, not a hung run.
+        const [gw, gh] = size.split("x").map(Number);
+        const queueFrames = Math.max(8, Math.min(1024, Math.floor((Number(process.env.RECORD_QUEUE_MB ?? 1024) * 2 ** 20) / (gw * gh * 4))));
+        // The sound is opened first. ffmpeg opens its inputs one after the
+        // other and starts reading only once all are open, and PulseAudio
+        // takes over a second to open: with x11grab first, its clock ran on
+        // meanwhile and the first 2 s of every take were lost (60 frames,
+        // logged as dropped). The output keeps video as stream 0.
         if (audio) args.push("-thread_queue_size", "1024", "-f", "pulse", "-fragment_size", "3840", "-i", audio);
+        args.push("-thread_queue_size", String(queueFrames), "-f", "x11grab", "-video_size", size, "-framerate", String(fps), "-i", input);
         args.push("-c:v", "libx264", "-preset", preset, "-crf", String(crf), "-pix_fmt", "yuv420p");
         if (audio) args.push("-c:a", "pcm_s16le");
         args.push(join(OUT, file));

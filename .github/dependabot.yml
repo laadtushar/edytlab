@@ -35,6 +35,11 @@ updates:
       # with ml.yml run on it.
       - dependency-name: "ort"
       - dependency-name: "ort-sys"
+      # audio-decoder's `windows` stays on the version Tauri pulls (0.62 now;
+      # docs/agents/formats.md), so the Windows app builds one windows-rs
+      # family, not two. Move it by hand when Tauri moves (#1123 was closed
+      # for this).
+      - dependency-name: "windows"
     groups:
       tauri-patch:
         patterns: ["tauri*"]

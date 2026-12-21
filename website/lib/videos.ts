@@ -1,7 +1,7 @@
 /**
  * The videos on `/videos`: the launch video and five short vertical
  * reels, which are copies of files under `marketing/`
- * (`videos`, below), and the three full demos, which are `lib/demos.ts`
+ * (`videos`, below), and the four full demos, which are `lib/demos.ts`
  * and play from `public/demos/` (`demoVideos`). Every one of them has a
  * page of its own, `/videos/<slug>`, where it is the main content
  * (`watchVideos`); the demos also play on the home page and the DJ page,
@@ -111,7 +111,7 @@ export interface SiteVideo extends WatchVideo {
   posterAt: number;
 }
 
-/** One of the three full demos, played from `public/demos/` (no copy). */
+/** One of the four full demos, played from `public/demos/` (no copy). */
 export interface DemoVideo extends WatchVideo {
   kind: "demo";
 }
@@ -165,8 +165,8 @@ export const videos: readonly SiteVideo[] = [
       "A moment from each of the three demos with the sound of the app: beatmatching two tracks and blending them with a crossfade and a low-pass on the outgoing track, extending an intro with a filter that opens into the drop, and a three-track mini-mix.",
     description:
       "A one-minute vertical video of the edytlab desktop app with a moment from three DJ jobs: a beatmatched blend, an extended intro and a three-track mini-mix.",
-    seconds: 62,
-    uploadDate: "2026-10-10",
+    seconds: 61,
+    uploadDate: "2026-12-21",
     width: 1080,
     height: 1920,
     source: "marketing/reels/reel-highlights.mp4",
@@ -182,7 +182,7 @@ export const videos: readonly SiteVideo[] = [
       { at: 39.633, text: "1 · Match every track to one tempo" },
       { at: 44.433, text: "2 · Sequence with 4-bar overlaps" },
       { at: 49.233, text: "Listen: Midnight Drive into Solar Flare (0:23)" },
-      { at: 58.5, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
+      { at: 58.467, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
     ],
     momentsSource: "marketing/reels/reel-highlights-cues.json",
   },
@@ -197,7 +197,7 @@ export const videos: readonly SiteVideo[] = [
     description:
       "A fifteen-second vertical video of the edytlab desktop app: a request for a blend, the beatmatch, the crossfade and a few seconds of the result.",
     seconds: 15,
-    uploadDate: "2026-10-10",
+    uploadDate: "2026-12-21",
     width: 1080,
     height: 1920,
     source: "marketing/reels/reel-teaser.mp4",
@@ -221,8 +221,8 @@ export const videos: readonly SiteVideo[] = [
       "Midnight Drive into Neon Rush: what the two tracks are, the beatmatch, lining up the overlap, the crossfade with a low-pass on the outgoing track, both listening moments, mastering for streaming (asked for −14 LUFS), and the exported WAV.",
     description:
       "A vertical video of the edytlab desktop app: two tracks are beatmatched, blended with a crossfade and a low-pass, mastered for streaming and exported as a WAV.",
-    seconds: 51,
-    uploadDate: "2026-10-10",
+    seconds: 50,
+    uploadDate: "2026-12-21",
     width: 1080,
     height: 1920,
     source: "marketing/reels/reel-beatmatched-transition.mp4",
@@ -234,10 +234,10 @@ export const videos: readonly SiteVideo[] = [
       { at: 12.1, text: "3 · Line up the overlap" },
       { at: 16.9, text: "4 · Blend: crossfade, low-pass on the outgoing track" },
       { at: 21.7, text: "Listen: the transition, from 0:12" },
-      { at: 31.967, text: "5 · Master for streaming" },
-      { at: 36.767, text: "The mastered mix, from 0:20" },
-      { at: 43.5, text: "Done: midnight-into-neon.wav, 0:50" },
-      { at: 47.5, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
+      { at: 31.933, text: "5 · Master for streaming" },
+      { at: 36.733, text: "The mastered mix, from 0:20" },
+      { at: 43.467, text: "Done: midnight-into-neon.wav, 0:50" },
+      { at: 47.467, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
     ],
     momentsSource: "marketing/reels/reel-beatmatched-transition-cues.json",
   },
@@ -252,7 +252,7 @@ export const videos: readonly SiteVideo[] = [
     description:
       "A vertical video of the edytlab desktop app: a track's first eight bars become a 16-bar intro, a high-pass opens into the drop, and it is exported.",
     seconds: 39,
-    uploadDate: "2026-10-10",
+    uploadDate: "2026-12-21",
     width: 1080,
     height: 1920,
     source: "marketing/reels/reel-extended-club-intro.mp4",
@@ -280,7 +280,7 @@ export const videos: readonly SiteVideo[] = [
     description:
       "A vertical video of the edytlab desktop app: three tracks are matched to one tempo, joined with overlapping crossfades, loudness-matched and exported as a mix.",
     seconds: 42,
-    uploadDate: "2026-10-10",
+    uploadDate: "2026-12-21",
     width: 1080,
     height: 1920,
     source: "marketing/reels/reel-mini-mix.mp4",
@@ -291,17 +291,17 @@ export const videos: readonly SiteVideo[] = [
       { at: 7.3, text: "2 · Sequence with 4-bar overlaps" },
       { at: 12.1, text: "3 · Match loudness, limit the master" },
       { at: 16.9, text: "Listen: Midnight Drive into Solar Flare (0:23)" },
-      { at: 23.667, text: "Listen: Solar Flare into Neon Rush (0:46)" },
-      { at: 30.367, text: "4 · Export the mix" },
-      { at: 35.167, text: "Done: mini-mix-124bpm.wav, 1:19" },
-      { at: 39.1, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
+      { at: 23.633, text: "Listen: Solar Flare into Neon Rush (0:47)" },
+      { at: 30.333, text: "4 · Export the mix" },
+      { at: 35.133, text: "Done: mini-mix-124bpm.wav, 1:20" },
+      { at: 39.067, text: "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux" },
     ],
     momentsSource: "marketing/reels/reel-mini-mix-cues.json",
   },
 ];
 
 /**
- * The three full demos as videos with a page of their own. Everything
+ * The four full demos as videos with a page of their own. Everything
  * but the moments comes from `lib/demos.ts`, so the page, the card on
  * the home page and the DJ page cannot say different things; the files
  * are the demos' own in `public/demos/`, not copies.
@@ -315,38 +315,44 @@ const DEMO_MOMENTS: Record<string, readonly Moment[]> = {
   "dj-beatmatched-transition": [
     { at: 0.0, text: "A DJ blends Midnight Drive into Neon Rush" },
     { at: 2.467, text: "Open the tracks" },
-    { at: 10.133, text: "Before: both tracks from the top, at different tempos" },
-    { at: 22.467, text: "1 · What am I working with?" },
-    { at: 37.467, text: "2 · Beatmatch" },
-    { at: 52.2, text: "3 · Line up the overlap" },
-    { at: 65.133, text: "4 · Blend: crossfade, low-pass on the outgoing track" },
-    { at: 87.4, text: "Listen: the transition, from 0:12" },
-    { at: 110.8, text: "5 · Master for streaming" },
-    { at: 148.467, text: "6 · Export" },
-    { at: 171.933, text: "The mastered mix, from 0:20" },
-    { at: 189.533, text: "Done: midnight-into-neon.wav, 0:50" },
+    { at: 10.467, text: "Before: both tracks from the top, at different tempos" },
+    { at: 27.333, text: "1 · What am I working with?" },
+    { at: 47.467, text: "2 · Beatmatch" },
+    { at: 64.133, text: "3 · Line up the overlap" },
+    { at: 81.0, text: "4 · Blend: crossfade, low-pass on the outgoing track" },
+    { at: 109.667, text: "Listen: the transition, from 0:12" },
+    { at: 137.0, text: "5 · Master for streaming" },
+    { at: 177.6, text: "6 · Export" },
+    { at: 199.4, text: "The mastered mix, from 0:20" },
+    { at: 220.867, text: "Done: midnight-into-neon.wav, 0:50" },
   ],
   "dj-extended-club-intro": [
     { at: 0.0, text: "A DJ makes a mixable intro for Solar Flare" },
-    { at: 2.467, text: "Open the tracks" },
-    { at: 9.733, text: "Before: the original intro" },
-    { at: 22.933, text: "1 · Tempo and bar length" },
-    { at: 37.333, text: "2 · Extend the intro, then add a filter that opens into the drop" },
-    { at: 61.933, text: "3 · Fade in and export" },
-    { at: 87.733, text: "Listen: the new intro fades in" },
-    { at: 102.2, text: "Listen: the low end arrives at the drop (0:31)" },
-    { at: 118.6, text: "Done: solar-flare-extended-intro.wav, a 16-bar intro" },
+    { at: 2.267, text: "Open the tracks" },
+    { at: 9.133, text: "Before: the original intro" },
+    { at: 25.8, text: "1 · Tempo and bar length" },
+    { at: 43.6, text: "2 · Extend the intro, then add a filter that opens into the drop" },
+    { at: 72.267, text: "3 · Fade in and export" },
+    { at: 118.067, text: "Listen: the new intro fades in" },
+    { at: 136.067, text: "Listen: the low end arrives at the drop (0:31)" },
+    { at: 153.4, text: "Done: solar-flare-extended-intro.wav, a 16-bar intro" },
   ],
   "dj-mini-mix": [
     { at: 0.0, text: "A DJ builds a three-track mini-mix at one tempo" },
-    { at: 2.467, text: "Open the tracks" },
-    { at: 11.267, text: "1 · Match every track to one tempo" },
-    { at: 26.267, text: "2 · Sequence with 4-bar overlaps" },
-    { at: 56.2, text: "3 · Match loudness, limit the master" },
-    { at: 96.467, text: "Listen: Midnight Drive into Solar Flare (0:23)" },
-    { at: 115.8, text: "Listen: Solar Flare into Neon Rush (0:46)" },
-    { at: 133.133, text: "4 · Export the mix" },
-    { at: 150.933, text: "Done: mini-mix-124bpm.wav, 1:19" },
+    { at: 2.2, text: "Open the tracks" },
+    { at: 10.267, text: "1 · Match every track to one tempo" },
+    { at: 26.533, text: "2 · Sequence with 4-bar overlaps" },
+    { at: 54.133, text: "3 · Match loudness, limit the master" },
+    { at: 89.133, text: "Listen: Midnight Drive into Solar Flare (0:23)" },
+    { at: 112.533, text: "Listen: Solar Flare into Neon Rush (0:47)" },
+    { at: 130.8, text: "4 · Export the mix" },
+    { at: 149.333, text: "Done: mini-mix-124bpm.wav, 1:20" },
+  ],
+  "dj-one-prompt-transition": [
+    { at: 0.0, text: "One sentence. One DJ transition." },
+    { at: 2.2, text: "Open the tracks" },
+    { at: 9.867, text: "One request" },
+    { at: 40.8, text: "Listen: the transition, from 0:12" },
   ],
 };
 
@@ -362,6 +368,10 @@ const DEMO_COPY: Record<string, { blurb: string; disclosure: string }> = {
   },
   "dj-mini-mix": {
     blurb: "Match three tracks to one tempo, join them with overlapping crossfades and export the mix.",
+    disclosure: "Recorded in the real app with Claude, on short synthetic demo tracks. Waits sped up.",
+  },
+  "dj-one-prompt-transition": {
+    blurb: "Ask for the whole transition in one sentence and hear it play.",
     disclosure: "Recorded in the real app with Claude, on short synthetic demo tracks. Waits sped up.",
   },
 };

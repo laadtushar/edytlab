@@ -110,12 +110,17 @@ mod tests {
     /// longer fits says that and what to do, and names no value.
     #[test]
     fn a_credential_that_is_too_long_says_what_may_make_room() {
-        let text = CommandError::from(keyring::Error::TooLong("secret".into(), 2560)).to_string();
+        use app_core::secrets::SecretError;
+        let text = CommandError::from(SecretError::from_os(keyring::Error::TooLong(
+            "secret".into(),
+            2560,
+        )))
+        .to_string();
         assert!(text.starts_with("keychain error: "), "{text}");
         assert!(text.contains("does not fit"), "{text}");
         assert!(text.contains("may make room"), "{text}");
         assert_eq!(
-            CommandError::from(keyring::Error::NoEntry).to_string(),
+            CommandError::from(SecretError::from_os(keyring::Error::NoEntry)).to_string(),
             format!("keychain error: {}", keyring::Error::NoEntry)
         );
     }

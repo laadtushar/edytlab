@@ -46,10 +46,12 @@ Thumbs.db
 # `settings.json` is the exception: it is the shared project config —
 # which plugins the repo enables, and the marketplace they come from —
 # and Claude Code's own convention is to commit it, while
-# `settings.local.json` stays personal. `.claude/*` rather than `.claude/`
-# because git cannot re-include a file inside a directory it ignores.
+# `settings.local.json` stays personal. `skills/` holds the project's
+# skills, committed so every session gets them. `.claude/*` rather than
+# `.claude/` because git cannot re-include a file inside a directory it ignores.
 .claude/*
 !.claude/settings.json
+!.claude/skills/
 
 # Graphify tool output (local-only knowledge-graph cache)
 .graphify_python

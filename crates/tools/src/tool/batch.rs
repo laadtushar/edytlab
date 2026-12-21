@@ -32,8 +32,9 @@ use crate::schema::anthropic_tool;
 use crate::tool::util::parse_args;
 use crate::{recipe, Tool, ToolContext, ToolDispatcher, ToolResult};
 
-/// Extensions the decoder can actually open on this platform (M4A only where
-/// the system decodes it, #764). Anything else in the folder is skipped
+/// Extensions the decoder opens on this platform. M4A is on it everywhere
+/// (#1120): an AAC M4A where the system has no decoder fails by name, as a
+/// failure in the report, not skipped. Anything else in the folder is skipped
 /// without comment — a batch over a music directory should not report every
 /// `.txt` in it as a failure.
 fn audio_extensions() -> Vec<&'static str> {

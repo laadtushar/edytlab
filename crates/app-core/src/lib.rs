@@ -18,12 +18,17 @@ pub mod compare;
 pub mod crash_reports;
 pub mod error;
 pub mod events;
+/// What the core needs from the program it runs in (ADR 0013, §3).
+pub mod host;
 pub mod mcp_tool;
 pub mod open_project;
 pub mod project;
 pub mod punch;
 pub mod reclaimer;
 pub mod runtime;
+/// Where the core keeps secrets: the `SecretStore` seam and its own error
+/// (ADR 0013, §3).
+pub mod secrets;
 pub mod settings;
 pub mod state;
 pub mod support;

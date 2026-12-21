@@ -122,9 +122,13 @@ pub async fn has_api_key_for(state: State<'_, AppState>, provider: String) -> Cm
 /// Secret Service (GNOME Keyring, KWallet, KeePassXC) answers, and the
 /// frontend says so once instead of letting the Welcome screen be the
 /// first the user hears of it (#394).
+///
+/// Asks the state's secret store (ADR 0013, §3), the OS keychain here.
 #[tauri::command]
-pub async fn get_keychain_persistence() -> CmdResult<KeychainPersistenceDto> {
-    Ok(ai::keychain::persistence().into())
+pub async fn get_keychain_persistence(
+    state: State<'_, AppState>,
+) -> CmdResult<KeychainPersistenceDto> {
+    Ok(state.agent_settings.keychain().persistence().into())
 }
 
 /// Remove the stored API key for `provider` and, when it is the active

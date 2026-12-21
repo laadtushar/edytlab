@@ -309,6 +309,7 @@ describe("the three full demos have pages of their own", () => {
       "dj-beatmatched-transition",
       "dj-extended-club-intro",
       "dj-mini-mix",
+      "dj-one-prompt-transition",
       "reel-highlights",
       "reel-teaser",
       "reel-beatmatched-transition",

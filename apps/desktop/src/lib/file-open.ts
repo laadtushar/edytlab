@@ -15,8 +15,10 @@ import { importExtensions } from "./importFormats";
 // What the decoder opens on this computer, and nothing more: a type the
 // picker offers but the decoder cannot open fails after the person chose it.
 // The list is `importFormats.ts`, which `crates/audio-decoder/tests/
-// supported_extensions.rs` holds equal to the decoder's own. M4A/AAC is in it
-// on macOS and Windows only (the system's decoder, #764); Opus is on every platform (a pure-Rust codec).
+// supported_extensions.rs` holds equal to the decoder's own. M4A is in it on
+// every platform (#1120: ALAC decodes in the app; AAC by the system's decoder
+// on macOS and Windows, #764, and is refused by name on Linux); Opus is on
+// every platform (a pure-Rust codec).
 const audioFilters = () => [{ name: "Audio", extensions: importExtensions() }];
 
 /**
