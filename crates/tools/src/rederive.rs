@@ -190,7 +190,9 @@ pub fn replay(store: &session::Store, node: session::NodeId) -> Result<Replay, S
     let mut clipboard: Option<crate::Clipboard> = None;
 
     let dispatcher = ToolDispatcher::default_dispatcher();
-    {
+    // Under a guard (a call on the server), the recorded paths are checked
+    // again against this project rather than the scratch one.
+    crate::confine::replaying(store.project_dir(), || -> Result<(), String> {
         let mut ctx = ToolContext {
             store: &mut scratch_store,
             user_message: "",
@@ -214,7 +216,8 @@ pub fn replay(store: &session::Store, node: session::NodeId) -> Result<Replay, S
                 Err(e) => return Err(format!("replaying `{}` failed: {e}", step.tool)),
             }
         }
-    }
+        Ok(())
+    })?;
 
     // What it wrote, by every name a node may record for each file: the
     // names a clip the step wrote says the file had before #620 come from

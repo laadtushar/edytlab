@@ -612,6 +612,33 @@ impl Workspace {
         *self.selection.lock().expect("selection mutex poisoned")
     }
 
+    /// Make this a web user's workspace (ADR 0013 §7): its dispatcher keeps
+    /// only the web's tools ([`tools::tiers::web`], so `batch_apply` and
+    /// `apply_recipe`, whose paths sit inside a recipe, are gone), and every
+    /// path argument of every call it runs, nested ones included, must land
+    /// in the open project, which must be inside `user_dir`, or in one of
+    /// its `read_subdirs` for a read ([`tools::confine::Guard`]). Writes land
+    /// only in the project's `exports/`.
+    ///
+    /// Call it once, on a new workspace, before it opens a project. The
+    /// desktop never calls it.
+    pub fn confine_tools(
+        &self,
+        user_dir: &std::path::Path,
+        read_subdirs: &[&str],
+    ) -> Result<(), String> {
+        let guard = Arc::new(tools::confine::Guard::new(user_dir, read_subdirs)?);
+        let web: std::collections::HashSet<&str> = tools::tiers::web().into_iter().collect();
+        let mut dispatcher = self.dispatcher.lock().expect("dispatcher mutex poisoned");
+        for name in dispatcher.tool_names() {
+            if !web.contains(name.as_str()) {
+                dispatcher.unregister(&name);
+            }
+        }
+        dispatcher.set_guard(guard);
+        Ok(())
+    }
+
     /// Names of every tool registered in the dispatcher.
     pub fn all_tool_names(&self) -> Vec<String> {
         self.dispatcher
