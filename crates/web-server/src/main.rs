@@ -28,6 +28,11 @@ struct Args {
     /// session have one (`open_project` is not served yet).
     #[arg(long)]
     project: Option<PathBuf>,
+    /// An origin the page may connect to besides this server, such as the
+    /// Supabase project (`https://<ref>.supabase.co`); repeatable. It joins
+    /// the CSP's `connect-src`.
+    #[arg(long = "connect-src")]
+    connect_src: Vec<String>,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -52,6 +57,10 @@ async fn main() -> ExitCode {
     }
     let mut state = AppState::new(Workspace::new(), user);
     state.dev_login = true;
+    state.security = match web_server::security::Headers::new(&args.connect_src) {
+        Ok(headers) => headers,
+        Err(e) => return refuse(&format!("--connect-src: {e}")),
+    };
     if let Some(dir) = args.project {
         if let Err(e) =
             app_core::open_project::open_project_with(&state.workspace, dir.clone(), |_, _| {})

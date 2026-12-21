@@ -25,6 +25,8 @@ pub mod cmd;
 pub mod host;
 /// The one route table and the router built from it.
 pub mod routes;
+/// CSP, HSTS and `nosniff` on every response (§7, #1192).
+pub mod security;
 
 pub use host::ServerHost;
 pub use routes::router;
@@ -53,6 +55,8 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// The security headers every response carries.
+    pub security: security::Headers,
 }
 
 impl AppState {
@@ -67,6 +71,7 @@ impl AppState {
             dev_login: false,
             origin: None,
             job_after: JOB_AFTER,
+            security: security::Headers::default(),
         }
     }
 }
