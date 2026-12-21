@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State};
 
 use crate::open_project::run_track_tool;
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -62,14 +62,14 @@ pub struct EnvelopePointSummary {
 #[tauri::command]
 pub async fn list_tracks<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<Vec<TrackSummary>> {
     blocking(&state, move |state| list_tracks_inner(&app, state)).await
 }
 
 fn list_tracks_inner<R: Runtime>(
     app: &AppHandle<R>,
-    state: &AppState,
+    state: &Workspace,
 ) -> CmdResult<Vec<TrackSummary>> {
     // The folder is read with the node, under the store's lock: flattening a
     // multi-clip track writes its result into the project's own derived
@@ -190,7 +190,7 @@ const GAIN_FLOOR_DB: f32 = -60.0;
 // workers (#498).
 #[tauri::command]
 pub async fn set_track_gain(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     gain_db: f32,
 ) -> CmdResult<String> {
@@ -201,7 +201,7 @@ pub async fn set_track_gain(
 }
 
 pub(crate) fn set_track_gain_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     gain_db: f32,
 ) -> CmdResult<String> {
@@ -231,14 +231,14 @@ pub(crate) fn set_track_gain_inner(
 // workers (#498).
 #[tauri::command]
 pub async fn set_track_pan(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     pan: f32,
 ) -> CmdResult<String> {
     blocking(&state, move |state| set_track_pan_inner(state, track, pan)).await
 }
 
-pub(crate) fn set_track_pan_inner(state: &AppState, track: usize, pan: f32) -> CmdResult<String> {
+pub(crate) fn set_track_pan_inner(state: &Workspace, track: usize, pan: f32) -> CmdResult<String> {
     if !pan.is_finite() || !(-1.0..=1.0).contains(&pan) {
         return Err(CommandError::InvalidTrackControl(format!(
             "pan must be finite and between -1.0 and 1.0; got {pan}"
@@ -263,7 +263,7 @@ pub(crate) fn set_track_pan_inner(state: &AppState, track: usize, pan: f32) -> C
 // workers (#498).
 #[tauri::command]
 pub async fn rename_track(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     name: String,
 ) -> CmdResult<String> {
@@ -271,7 +271,7 @@ pub async fn rename_track(
 }
 
 pub(crate) fn rename_track_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     name: String,
 ) -> CmdResult<String> {
@@ -301,11 +301,11 @@ pub(crate) fn rename_track_inner(
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
 #[tauri::command]
-pub async fn remove_track(state: State<'_, AppState>, track: usize) -> CmdResult<String> {
+pub async fn remove_track(state: State<'_, Workspace>, track: usize) -> CmdResult<String> {
     blocking(&state, move |state| remove_track_inner(state, track)).await
 }
 
-pub(crate) fn remove_track_inner(state: &AppState, track: usize) -> CmdResult<String> {
+pub(crate) fn remove_track_inner(state: &Workspace, track: usize) -> CmdResult<String> {
     run_track_tool(state, "remove_track", serde_json::json!({ "track": track }))
 }
 
@@ -316,11 +316,11 @@ pub(crate) fn remove_track_inner(state: &AppState, track: usize) -> CmdResult<St
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
 #[tauri::command]
-pub async fn duplicate_track(state: State<'_, AppState>, track: usize) -> CmdResult<String> {
+pub async fn duplicate_track(state: State<'_, Workspace>, track: usize) -> CmdResult<String> {
     blocking(&state, move |state| duplicate_track_inner(state, track)).await
 }
 
-pub(crate) fn duplicate_track_inner(state: &AppState, track: usize) -> CmdResult<String> {
+pub(crate) fn duplicate_track_inner(state: &Workspace, track: usize) -> CmdResult<String> {
     run_track_tool(
         state,
         "duplicate_track",
@@ -335,7 +335,7 @@ pub(crate) fn duplicate_track_inner(state: &AppState, track: usize) -> CmdResult
 // workers (#498).
 #[tauri::command]
 pub async fn set_track_muted(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     muted: bool,
 ) -> CmdResult<String> {
@@ -346,7 +346,7 @@ pub async fn set_track_muted(
 }
 
 pub(crate) fn set_track_muted_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     muted: bool,
 ) -> CmdResult<String> {
@@ -366,11 +366,11 @@ pub(crate) fn set_track_muted_inner(
 // the wait is on the blocking pool, off the main thread (#421) and off the
 // runtime's workers (#498).
 #[tauri::command]
-pub async fn get_sync_lock(state: State<'_, AppState>) -> CmdResult<bool> {
+pub async fn get_sync_lock(state: State<'_, Workspace>) -> CmdResult<bool> {
     blocking(&state, get_sync_lock_inner).await
 }
 
-fn get_sync_lock_inner(state: &AppState) -> CmdResult<bool> {
+fn get_sync_lock_inner(state: &Workspace) -> CmdResult<bool> {
     let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
     let store = lock_std(&store_arc, "store")?;
     let Some(head) = store.head() else {
@@ -393,11 +393,11 @@ fn get_sync_lock_inner(state: &AppState) -> CmdResult<bool> {
 // on the blocking pool, off the main thread (#421) and off the runtime's
 // workers (#498).
 #[tauri::command]
-pub async fn set_sync_lock(state: State<'_, AppState>, enabled: bool) -> CmdResult<String> {
+pub async fn set_sync_lock(state: State<'_, Workspace>, enabled: bool) -> CmdResult<String> {
     blocking(&state, move |state| set_sync_lock_inner(state, enabled)).await
 }
 
-pub(crate) fn set_sync_lock_inner(state: &AppState, enabled: bool) -> CmdResult<String> {
+pub(crate) fn set_sync_lock_inner(state: &Workspace, enabled: bool) -> CmdResult<String> {
     run_track_tool(
         state,
         "set_sync_lock",
@@ -412,7 +412,7 @@ pub(crate) fn set_sync_lock_inner(state: &AppState, enabled: bool) -> CmdResult<
 // workers (#498).
 #[tauri::command]
 pub async fn set_track_soloed(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     soloed: bool,
 ) -> CmdResult<String> {
@@ -423,7 +423,7 @@ pub async fn set_track_soloed(
 }
 
 pub(crate) fn set_track_soloed_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     soloed: bool,
 ) -> CmdResult<String> {
@@ -461,7 +461,7 @@ const ENVELOPE_MAX_DB: f32 = 12.0;
 // workers (#498).
 #[tauri::command]
 pub async fn set_clip_envelope(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     clip: usize,
     points: Vec<EnvelopePointSummary>,
@@ -473,7 +473,7 @@ pub async fn set_clip_envelope(
 }
 
 pub(crate) fn set_clip_envelope_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     clip: usize,
     points: Vec<EnvelopePointSummary>,
@@ -527,7 +527,7 @@ pub(crate) fn set_clip_envelope_inner(
 // workers (#498).
 #[tauri::command]
 pub async fn move_clip(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     clip: usize,
     start_sec: f64,
@@ -539,7 +539,7 @@ pub async fn move_clip(
 }
 
 pub(crate) fn move_clip_inner(
-    state: &AppState,
+    state: &Workspace,
     track: usize,
     clip: usize,
     start_sec: f64,
@@ -564,14 +564,14 @@ pub(crate) fn move_clip_inner(
 // workers (#498).
 #[tauri::command]
 pub async fn remove_clip(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     clip: usize,
 ) -> CmdResult<String> {
     blocking(&state, move |state| remove_clip_inner(state, track, clip)).await
 }
 
-pub(crate) fn remove_clip_inner(state: &AppState, track: usize, clip: usize) -> CmdResult<String> {
+pub(crate) fn remove_clip_inner(state: &Workspace, track: usize, clip: usize) -> CmdResult<String> {
     run_track_tool(
         state,
         "remove_clip",
@@ -592,8 +592,8 @@ mod tests {
     /// A project with `n` tracks at the head, ready for the mixer
     /// commands. The tracks carry no clips — gain, pan, mute and solo
     /// are all track metadata, and none of them needs audio to be set.
-    fn state_with_tracks(tmp: &std::path::Path, n: usize) -> AppState {
-        let state = AppState::new();
+    fn state_with_tracks(tmp: &std::path::Path, n: usize) -> Workspace {
+        let state = Workspace::new();
         open_project_for_test(&state, tmp).unwrap();
         let mut session_state = empty_session_state();
         for i in 0..n {
@@ -626,14 +626,14 @@ mod tests {
         state
     }
 
-    fn head_tracks(state: &AppState) -> Vec<session::Track> {
+    fn head_tracks(state: &Workspace) -> Vec<session::Track> {
         let handle = state.store_handle().unwrap();
         let store = handle.lock().unwrap();
         let head = store.head().unwrap();
         store.get(head).unwrap().state.tracks
     }
 
-    fn node_count(state: &AppState) -> usize {
+    fn node_count(state: &Workspace) -> usize {
         let handle = state.store_handle().unwrap();
         let store = handle.lock().unwrap();
         let mut n = 0usize;
@@ -736,7 +736,7 @@ mod tests {
     /// write to. The clip is a one-second 48 kHz WAV: nothing here decodes
     /// its audio, but the envelope is counted in the clip's own frames
     /// (#677), so the tool reads its header for the rate.
-    fn state_with_one_clip(tmp: &std::path::Path) -> AppState {
+    fn state_with_one_clip(tmp: &std::path::Path) -> Workspace {
         let frames: u32 = 48_000;
         let data_len = frames * 2;
         let mut wav = Vec::new();
@@ -787,7 +787,7 @@ mod tests {
         state
     }
 
-    fn head_envelope(state: &AppState) -> Vec<session::EnvelopePoint> {
+    fn head_envelope(state: &Workspace) -> Vec<session::EnvelopePoint> {
         head_tracks(state)[0].clips[0].volume_envelope.clone()
     }
 

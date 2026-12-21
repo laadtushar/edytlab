@@ -18,7 +18,7 @@
 use tools::preview_cache::Held;
 
 /// The compare whose renders are held, if any. Lives in
-/// [`crate::state::AppState::compare`]. Generic over what a hold is only so
+/// [`crate::state::Workspace::compare`]. Generic over what a hold is only so
 /// its tests can watch holds being dropped.
 #[derive(Debug)]
 pub struct CompareHolds<H = Held> {
