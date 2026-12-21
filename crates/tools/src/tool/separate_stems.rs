@@ -463,7 +463,7 @@ impl SeparateStemsTool {
                 crate::progress::begin();
                 let strip = ProgressStrip::new("separate_stems", what.clone());
                 // On a server, wait for a turn; on the desktop this is free.
-                let _permit = MlPermit::acquire(
+                let mut permit = MlPermit::acquire(
                     MlJob::Stems,
                     duration_sec,
                     &|| crate::progress::cancelled(),
@@ -484,6 +484,8 @@ impl SeparateStemsTool {
                 );
                 match result {
                     Ok(done) => {
+                        // Finished: the user's allowance keeps the charge.
+                        permit.commit();
                         let removed = ml_demucs::prune(&root, self.cache_cap, &dest);
                         (done.paths, false, done.clipped, removed)
                     }

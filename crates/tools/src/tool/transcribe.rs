@@ -725,7 +725,7 @@ impl Tool for TranscribeTool {
             crate::progress::begin();
             let strip = Strip::new(source.label.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let _permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire(
                 MlJob::Transcribe,
                 duration_sec,
                 &|| crate::progress::cancelled(),
@@ -746,7 +746,11 @@ impl Tool for TranscribeTool {
                 &|| crate::progress::cancelled(),
             );
             match result {
-                Ok(spoken) => Ok(spoken),
+                Ok(spoken) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(spoken)
+                }
                 Err(e) => {
                     strip.cancelled.set(e == SpeechError::Cancelled);
                     failure = Some(e);

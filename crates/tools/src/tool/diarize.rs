@@ -478,7 +478,7 @@ impl DiarizeTool {
             crate::progress::begin();
             let strip = ProgressStrip::new("diarize", what.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let _permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire(
                 MlJob::Diarize,
                 duration_sec,
                 &|| crate::progress::cancelled(),
@@ -499,7 +499,11 @@ impl DiarizeTool {
                 &|| crate::progress::cancelled(),
             );
             match result {
-                Ok(heard) => Ok(heard),
+                Ok(heard) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(heard)
+                }
                 Err(e) => {
                     strip.set_cancelled(e == DiarizeFailure::Cancelled);
                     failure = Some(e);

@@ -17,7 +17,7 @@ use std::time::Duration;
 use audio_decoder::DecodedAudio;
 use ml_demucs::{Control, Separated};
 use serde_json::json;
-use tools::ml_permit::{self, ServerLimits};
+use tools::ml_permit::{self, MlJob, MlMeter, OverAllowance, ServerLimits};
 use tools::tool::separate_stems::{ModelRef, SeparateStemsTool, StemFailure, StemModel};
 
 #[path = "support/harness.rs"]
@@ -133,4 +133,74 @@ fn a_missing_model_on_a_server_is_the_operators_to_fix() {
 fn with_no_memory_floor_stems_stay_possible() {
     server();
     assert!(ml_permit::stems_possible());
+}
+
+/// One user's allowance, as the server keeps it.
+struct Allowance {
+    allowance: Duration,
+    used: Mutex<Duration>,
+    charges: AtomicUsize,
+}
+
+impl MlMeter for Allowance {
+    fn charge(&self, _job: MlJob, audio: Duration) -> Result<(), OverAllowance> {
+        let mut used = self.used.lock().unwrap();
+        if *used + audio > self.allowance {
+            return Err(OverAllowance {
+                used: *used,
+                allowance: self.allowance,
+            });
+        }
+        *used += audio;
+        self.charges.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    fn refund(&self, _job: MlJob, audio: Duration) {
+        let mut used = self.used.lock().unwrap();
+        *used = used.saturating_sub(audio);
+    }
+}
+
+fn allowance(secs: u64) -> Arc<Allowance> {
+    Arc::new(Allowance {
+        allowance: Duration::from_secs(secs),
+        used: Mutex::new(Duration::ZERO),
+        charges: AtomicUsize::new(0),
+    })
+}
+
+#[test]
+fn the_dispatchers_meter_is_charged_and_a_failed_run_is_refunded() {
+    server();
+    let fake = Fake::new(Ok(model()));
+    let (mut p, path) = session_with(Arc::clone(&fake), 5.0);
+    let day = allowance(60);
+    p.dispatcher
+        .set_ml_meter(Arc::clone(&day) as Arc<dyn MlMeter>);
+    let text = p.err("separate_stems", json!({ "path": path }));
+    assert!(text.contains("the fake ran"), "{text}");
+    assert_eq!(
+        day.charges.load(Ordering::SeqCst),
+        1,
+        "charged before the run"
+    );
+    assert_eq!(
+        *day.used.lock().unwrap(),
+        Duration::ZERO,
+        "refunded: it failed"
+    );
+}
+
+#[test]
+fn audio_past_the_users_allowance_is_refused_before_the_model_runs() {
+    server();
+    let fake = Fake::new(Ok(model()));
+    let (mut p, path) = session_with(Arc::clone(&fake), 5.0);
+    let day = allowance(3);
+    p.dispatcher
+        .set_ml_meter(Arc::clone(&day) as Arc<dyn MlMeter>);
+    let text = p.err("separate_stems", json!({ "path": path }));
+    assert_eq!(fake.runs.load(Ordering::SeqCst), 0);
+    assert!(text.contains("a day for each person"), "{text}");
+    assert!(text.contains("midnight UTC"), "{text}");
 }
