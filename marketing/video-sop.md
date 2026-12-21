@@ -9,7 +9,7 @@ The procedure for every demo, reel, launch cut, feature short and tutorial. The 
 | Which ideas get made, and in what order | decides | proposes from the research file's list |
 | A first-person line, the founder's face or voice, a hook that speaks for the owner | decides, or records it | never writes one as fact |
 | The narration voice for the series, and whether a cut has a voice at all | picks from 2-3 samples | makes the samples |
-| Any music that is not synthesised or cut from the app's own fixtures | decides (licence) | defaults to none |
+| Any music that is not synthesised or cut from the app's own fixtures | decides (licence); ElevenLabs Music (Starter) is decided: organic posts only, not paid ads | defaults to none |
 | Spend: ElevenLabs credits over 10,000 in a month; model spend over the story's `BUDGET_USD` | approves | stays under, reports usage |
 | Remotion Free License eligibility (individual or a team of three or fewer) | confirms once, and before any Remotion upgrade | re-reads the licence before upgrading |
 | Listening sign-off of every cut (the agent cannot hear) | signs off | measures |

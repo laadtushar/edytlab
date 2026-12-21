@@ -219,7 +219,7 @@ def max_words(max_seconds):
 # before re-narrating.
 # Listen moments carry only a short lead-in line, spoken before the music
 # starts; "" means the cue is silent. Numbers are written the way they are
-# spoken, BPM as letters, LUFS as "loofs", the app's file names never read out.
+# spoken, BPM and LUFS as letters, the app's file names never read out.
 # ---------------------------------------------------------------------------
 LINES = {
     "BT01": "Blending two tracks.",
@@ -233,7 +233,7 @@ LINES = {
     "BT09": "{5|Five}: master it for streaming.",
     "BT10": "{6|Six}: export the file.",
     "BT11": "Now, the mastered mix.",
-    "BT12": "Done: exported, {-14|minus fourteen} {LUFS|loofs}.",
+    "BT12": "Done: exported, {-14|minus fourteen} {LUFS|L U F S}.",
     "EI01": "A mixable intro.",
     "EI02": "First, open the track.",
     "EI03": "First, the original intro.",
