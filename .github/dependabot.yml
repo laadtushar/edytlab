@@ -40,12 +40,37 @@ updates:
       # family, not two. Move it by hand when Tauri moves (#1123 was closed
       # for this).
       - dependency-name: "windows"
+      # rmcp has its own block below, with a 14-day cooldown.
+      - dependency-name: "rmcp"
     groups:
       tauri-patch:
         patterns: ["tauri*"]
       cargo-minor-and-patch:
         update-types: [minor, patch]
         exclude-patterns: ["tauri*"]
+
+  # rmcp alone. ADR 0010 pins an exact 3.x release that is at least two weeks
+  # old, and the block above waits only 7 days, so it proposed versions the
+  # rule did not allow yet (#1079, #1155). cooldown has no per-dependency
+  # days, so rmcp gets its own block. Workaround: two blocks for one ecosystem
+  # and directory must differ in target-branch, so this one names main
+  # explicitly.
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: chore
+      include: scope
+    allow:
+      - dependency-name: "rmcp"
 
   # Desktop app (the pnpm workspace: root package.json, apps/*).
   - package-ecosystem: npm
