@@ -42,6 +42,8 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
         Refusal::Busy => StatusCode::CONFLICT,
         Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
         Refusal::NotOpen => StatusCode::NOT_FOUND,
+        Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
+        Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 

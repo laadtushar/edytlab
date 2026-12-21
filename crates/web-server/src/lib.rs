@@ -18,12 +18,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
+/// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Per-user rate limits and work in flight.
 pub mod limits;
+/// The per-user storage quota.
 pub mod quota;
+/// Live workspaces per user, idle eviction and per-user folders.
 pub mod registry;
+/// The one route table and the router built from it.
 pub mod routes;
 
 pub use host::ServerHost;

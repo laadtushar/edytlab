@@ -452,11 +452,24 @@ fn count_files(dir: &Path) -> usize {
 /// Where the recents list lives — outside every project, since a list
 /// of projects cannot live inside one of them.
 pub fn recents_path(home: &Path) -> PathBuf {
-    home.join(".edytlab").join("recents.json")
+    recents_path_in(&home.join(".edytlab"))
+}
+
+/// The recents list inside the config folder `config` (`~/.edytlab` on the
+/// desktop, a user's own folder on the server: [`Workspace::config_dir`]).
+///
+/// [`Workspace::config_dir`]: crate::state::Workspace::config_dir
+pub fn recents_path_in(config: &Path) -> PathBuf {
+    config.join("recents.json")
 }
 
 pub fn read_recents(home: &Path) -> Vec<RecentProject> {
-    std::fs::read_to_string(recents_path(home))
+    read_recents_in(&home.join(".edytlab"))
+}
+
+/// [`read_recents`] for the config folder `config`.
+pub fn read_recents_in(config: &Path) -> Vec<RecentProject> {
+    std::fs::read_to_string(recents_path_in(config))
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<RecentProject>>(&t).ok())
         .unwrap_or_default()
@@ -469,30 +482,35 @@ pub fn read_recents(home: &Path) -> Vec<RecentProject> {
 /// moves it to the top rather than adding a second row for the same
 /// folder, which is what makes the list usable after a week.
 pub fn push_recent(home: &Path, entry: RecentProject) -> std::io::Result<Vec<RecentProject>> {
-    let mut list = read_recents(home);
+    push_recent_in(&home.join(".edytlab"), entry)
+}
+
+/// [`push_recent`] for the config folder `config`.
+pub fn push_recent_in(config: &Path, entry: RecentProject) -> std::io::Result<Vec<RecentProject>> {
+    let mut list = read_recents_in(config);
     list.retain(|r| r.path != entry.path);
     list.insert(0, entry);
     list.truncate(MAX_RECENTS);
-
-    let path = recents_path(home);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, serde_json::to_string_pretty(&list)?)?;
+    write_recents(config, &list)?;
     Ok(list)
 }
 
 /// Drop an entry — for a project the user moved or deleted, where the
 /// row is now a dead link.
 pub fn forget_recent(home: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
-    let mut list = read_recents(home);
+    let config = home.join(".edytlab");
+    let mut list = read_recents_in(&config);
     list.retain(|r| r.path != project_path);
-    let path = recents_path(home);
+    write_recents(&config, &list)?;
+    Ok(list)
+}
+
+fn write_recents(config: &Path, list: &[RecentProject]) -> std::io::Result<()> {
+    let path = recents_path_in(config);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&list)?)?;
-    Ok(list)
+    std::fs::write(&path, serde_json::to_string_pretty(list)?)
 }
 
 #[cfg(test)]
