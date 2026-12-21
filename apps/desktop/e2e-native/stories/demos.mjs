@@ -95,6 +95,10 @@ function library(ctx, folder, ...keys) {
   };
 }
 
+/** The head the transport's mix was last loaded for (a mix is the render
+ * of one head; Preview loads a new one only when the head has moved). */
+let mixHead = null;
+
 /** `stage`: film only the page, at a fixed size and the display's scale,
  * at 30 fps (marketing/video-sop.md stage 3; run with GDK_SCALE=2 and
  * SCREEN=3300x2200x24 as promo.mjs does). The older demos keep the
@@ -161,10 +165,6 @@ async function togglePlay(ctx) {
   if (await hasPlayButton(ctx)) await press(ctx, "[data-testid='play-pause-button']");
   else await ctx.d.keys(" ");
 }
-
-/** The head the transport's mix was last loaded for (a mix is the render
- * of one head; Preview loads a new one only when the head has moved). */
-let mixHead = null;
 
 /** What the two mix players (Timeline's `audio[data-mix-side]`) hold. */
 const mixMedia = (d) =>

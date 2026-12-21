@@ -147,7 +147,7 @@ for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
       `drawtext=${text}:fontcolor=${TEXT}:box=1:boxcolor=${CARD}@0.94:boxborderw=16|24|16|24:${when}`
     );
   });
-  const video = `[0:v]setpts=PTS-STARTPTS,crop=${CROP}${maskFilter()}${WIDTH ? `,scale=${WIDTH}:-2:flags=lanczos` : ""}${draws.length ? "," + draws.join(",") : ""}[v]`;
+  const video = `[0:v]setpts=PTS-STARTPTS,crop=${CROP}${maskFilter()}${WIDTH ? `,scale=${WIDTH}:-2:flags=lanczos` : ""}${draws.length ? `,${draws.join(",")}` : ""}[v]`;
   const inter = join(work, "inter.mkv");
   if (a0 !== null) {
     const offset = (wallClock ? a0 - v0 : 0) + AV_SKEW;
