@@ -1,0 +1,21 @@
+//! The bodies of the commands that have moved out of the desktop crate (ADR
+//! 0013, §9 row 1), one file per family, named as the desktop's
+//! `commands/` files are.
+//!
+//! Each body is a plain function of the workspace, the host and the
+//! command's own arguments, in the order and with the names the desktop's
+//! command takes them, and fails with a [`CommandError`], whose
+//! kind a server maps to an HTTP status (the desktop answers its text). It is
+//! synchronous: whoever calls it puts it where it may block, which for the
+//! desktop is its `blocking(..)` helper and for the [`crate::registry`] is
+//! Tokio's blocking pool. Keeping the wait outside the body is what lets the
+//! desktop's lock scans (`tests/main_thread_commands.rs`) read a shim the same
+//! way they read a command whose body never moved.
+//!
+//! A body moved here is listed in [`crate::registry`] with its arguments, and
+//! the desktop's command becomes a shim that calls it.
+//!
+//! [`CommandError`]: crate::error::CommandError
+
+pub mod history;
+pub mod markers;

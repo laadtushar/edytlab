@@ -1,0 +1,467 @@
+//! The name-to-function table of every command (ADR 0013, §2 and §9 row 1).
+//!
+//! The desktop reaches a command through Tauri's `generate_handler!` list; a
+//! hosted server has no such list, so it looks the name up here and calls
+//! [`call`] with the request's JSON. The two lists hold the same names, which
+//! the desktop crate's `tests/command_registry.rs` checks, so a new command
+//! cannot reach one side only.
+//!
+//! An entry is either a [`Body::Blocking`] body from [`crate::commands`],
+//! with the names of its arguments, or [`Body::NotMoved`]: the command still
+//! has its body in the desktop crate, and a server answers it
+//! [`CallError::NotServed`]. Bodies move here a family at a time.
+//!
+//! Arguments arrive as the frontend sends them to Tauri: one JSON object whose
+//! keys are the camel-cased parameter names (`nodeId` for `node_id`), with an
+//! absent key read as `None` for an optional one and an unknown key ignored,
+//! which is what Tauri does with a command's arguments. Only the top-level
+//! keys are renamed; a nested value keeps its own type's serde names.
+
+use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::commands::{history, markers};
+use crate::error::CommandError;
+use crate::host::Host;
+use crate::state::Workspace;
+
+/// A blocking command body behind the registry: it takes the workspace, the
+/// host and the request's JSON arguments, and answers with the JSON result.
+pub type BlockingFn = fn(&Workspace, &dyn Host, Value) -> Result<Value, CallError>;
+
+/// How a command is run.
+#[derive(Clone, Copy)]
+pub enum Body {
+    /// Runs on Tokio's blocking pool: like every session command it may wait
+    /// on a lock a running tool holds (#421, #498).
+    Blocking(BlockingFn),
+    /// Its body is still in the desktop crate.
+    NotMoved,
+}
+
+/// One command: its name as the frontend invokes it, the names of its
+/// arguments as the body takes them (snake case, in order; empty for a
+/// [`Body::NotMoved`] command), and its body.
+#[derive(Clone, Copy)]
+pub struct Command {
+    pub name: &'static str,
+    pub args: &'static [&'static str],
+    pub body: Body,
+}
+
+/// Why a call through the registry did not answer with a result. Each kind is
+/// its own HTTP status on the web (§2).
+#[derive(Debug, thiserror::Error)]
+pub enum CallError {
+    /// No command has this name.
+    #[error("unknown command: {0}")]
+    Unknown(String),
+    /// The command exists but is not served through the registry; the text
+    /// says why.
+    #[error("{0}")]
+    NotServed(&'static str),
+    /// The arguments are not what the command takes.
+    #[error("invalid arguments: {0}")]
+    BadArgs(String),
+    /// The command ran and failed, with the error the desktop answers.
+    #[error(transparent)]
+    Failed(#[from] CommandError),
+    /// The command's result would not serialise: a bug in a result type.
+    #[error("could not encode the result: {0}")]
+    BadReply(String),
+}
+
+/// What a server answers for a command whose body has not moved here yet.
+pub const NOT_MOVED: &str = "this command is not served here yet";
+
+/// The command named `name`, if there is one.
+pub fn find(name: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|c| c.name == name)
+}
+
+/// Every command, in the order of the desktop's `generate_handler!` list.
+pub fn commands() -> &'static [Command] {
+    COMMANDS
+}
+
+/// Runs the command named `name` with `args` (the JSON object the frontend
+/// sends; `null` for none) on `ws`, sending its events through `host`.
+///
+/// A blocking body runs on Tokio's blocking pool, so this must be awaited
+/// inside a Tokio runtime. A panic in the body comes back as
+/// [`CommandError::TaskFailed`], as the desktop's `blocking` helper answers.
+pub async fn call(
+    name: &str,
+    ws: Workspace,
+    host: Arc<dyn Host>,
+    args: Value,
+) -> Result<Value, CallError> {
+    let command = find(name).ok_or_else(|| CallError::Unknown(name.to_owned()))?;
+    match command.body {
+        Body::NotMoved => Err(CallError::NotServed(NOT_MOVED)),
+        Body::Blocking(body) => tokio::task::spawn_blocking(move || body(&ws, &*host, args))
+            .await
+            .map_err(|e| CallError::Failed(CommandError::TaskFailed(e.to_string())))?,
+    }
+}
+
+/// Reads a command's arguments; `null` is no arguments.
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T, CallError> {
+    let args = if args.is_null() {
+        Value::Object(serde_json::Map::default())
+    } else {
+        args
+    };
+    serde_json::from_value(args).map_err(|e| CallError::BadArgs(e.to_string()))
+}
+
+/// Encodes a command's result; `()` is `null`, as Tauri answers it.
+fn reply<T: Serialize>(result: T) -> Result<Value, CallError> {
+    serde_json::to_value(result).map_err(|e| CallError::BadReply(e.to_string()))
+}
+
+/// An entry for a body in [`crate::commands`]: `blocking!(name = family(arg:
+/// Type, ..))` declares the arguments once, so the names the registry lists
+/// are the names it reads.
+macro_rules! blocking {
+    ($name:ident = $family:ident ( $($arg:ident : $ty:ty),* $(,)? )) => {
+        Command {
+            name: stringify!($name),
+            args: &[$(stringify!($arg)),*],
+            body: Body::Blocking(|ws, host, args| {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                    $($arg: $ty,)*
+                }
+                #[allow(unused_variables)]
+                let Args { $($arg),* } = parse(args)?;
+                reply($family::$name(ws, host, $($arg),*)?)
+            }),
+        }
+    };
+}
+
+/// An entry for a command whose body is still in the desktop crate.
+macro_rules! not_moved {
+    ($name:ident) => {
+        Command {
+            name: stringify!($name),
+            args: &[],
+            body: Body::NotMoved,
+        }
+    };
+}
+
+static COMMANDS: &[Command] = &[
+    not_moved!(open_project),
+    not_moved!(batch_load),
+    not_moved!(send_message),
+    not_moved!(save_provider_settings),
+    not_moved!(get_base_url_for),
+    not_moved!(default_base_url_for),
+    not_moved!(get_effort_for),
+    not_moved!(set_plan_first),
+    not_moved!(get_plan_first),
+    not_moved!(reject_plan),
+    not_moved!(has_api_key),
+    not_moved!(has_api_key_for),
+    not_moved!(get_keychain_persistence),
+    not_moved!(ml_runtime_status),
+    not_moved!(third_party_notices),
+    not_moved!(get_crash_reports),
+    not_moved!(set_crash_reports),
+    not_moved!(report_webview_error),
+    not_moved!(ml_model_status),
+    not_moved!(download_ml_model),
+    not_moved!(cancel_ml_model_download),
+    not_moved!(remove_ml_model),
+    not_moved!(clear_api_key_for),
+    not_moved!(test_api_key),
+    not_moved!(test_api_key_for),
+    not_moved!(list_providers),
+    not_moved!(list_models_for),
+    not_moved!(get_active_provider),
+    not_moved!(get_active_model),
+    blocking!(get_session_head = history()),
+    blocking!(get_node = history(id: String)),
+    blocking!(get_graph = history()),
+    not_moved!(render_preview),
+    not_moved!(get_render_warnings),
+    not_moved!(render_range),
+    not_moved!(prepare_compare),
+    not_moved!(end_compare),
+    not_moved!(accept_b),
+    not_moved!(approve_plan),
+    not_moved!(set_selection_context),
+    blocking!(add_marker = markers(time: f64, name: String)),
+    blocking!(remove_marker = markers(id: String)),
+    blocking!(update_marker = markers(id: String, name: Option<String>, time: Option<f64>, start: Option<f64>, end: Option<f64>)),
+    not_moved!(cancel_long_running_tool),
+    blocking!(list_markers = markers()),
+    not_moved!(get_transcript),
+    not_moved!(cut_transcript_words),
+    not_moved!(list_tracks),
+    not_moved!(set_track_gain),
+    not_moved!(set_track_pan),
+    not_moved!(set_track_muted),
+    not_moved!(rename_track),
+    not_moved!(remove_track),
+    not_moved!(duplicate_track),
+    not_moved!(get_project_meta),
+    not_moved!(set_project_meta),
+    not_moved!(get_view_state),
+    not_moved!(save_view_state),
+    not_moved!(get_head_trail),
+    not_moved!(save_head_trail),
+    not_moved!(save_project_as),
+    not_moved!(list_recent_projects),
+    not_moved!(forget_recent_project),
+    not_moved!(set_track_soloed),
+    not_moved!(set_sync_lock),
+    not_moved!(get_sync_lock),
+    not_moved!(set_clip_envelope),
+    not_moved!(move_clip),
+    not_moved!(remove_clip),
+    blocking!(set_head_to = history(node_id: String)),
+    blocking!(rename_node = history(node_id: String, label: String)),
+    not_moved!(list_capabilities),
+    not_moved!(list_skills),
+    not_moved!(read_skill),
+    not_moved!(upsert_skill),
+    not_moved!(delete_skill),
+    not_moved!(list_agent_profiles),
+    not_moved!(read_agent_profile),
+    not_moved!(upsert_agent_profile),
+    not_moved!(delete_agent_profile),
+    not_moved!(get_active_agent_profile),
+    not_moved!(set_active_agent_profile),
+    not_moved!(list_mcp_servers),
+    not_moved!(read_mcp_server),
+    not_moved!(upsert_mcp_server),
+    not_moved!(delete_mcp_server),
+    not_moved!(restart_mcp_server),
+    not_moved!(chatgpt_status),
+    not_moved!(chatgpt_sign_in),
+    not_moved!(chatgpt_cancel_sign_in),
+    not_moved!(chatgpt_sign_out),
+    not_moved!(chatgpt_forget_registration),
+    not_moved!(chatgpt_take_pending_message),
+    not_moved!(open_chatgpt_usage),
+    not_moved!(read_memory),
+    not_moved!(write_memory),
+    not_moved!(list_templates),
+    not_moved!(apply_template),
+    not_moved!(start_recording),
+    not_moved!(calibrate_recording_latency),
+    not_moved!(cancel_recording_latency),
+    not_moved!(get_recording_latency),
+    not_moved!(set_recording_latency),
+    not_moved!(punch_record),
+    not_moved!(cancel_punch_record),
+    not_moved!(timer_record),
+    not_moved!(stop_recording),
+    not_moved!(install_bundled_skills),
+    not_moved!(install_plugin),
+];
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::host::test_support::CollectingHost;
+
+    /// A project whose head is one empty ten-second node, opened.
+    fn opened() -> (tempfile::TempDir, Workspace) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        {
+            let mut store = session::Store::open(dir.path()).expect("store");
+            store
+                .append(session::SessionNode {
+                    id: session::NodeId([0u8; 32]),
+                    parent: None,
+                    created_at: chrono::Utc::now(),
+                    label: Some("start".into()),
+                    reasoning: None,
+                    state: session::SessionState {
+                        tracks: Vec::new(),
+                        bus_routing: session::BusGraph::default(),
+                        master_chain: Vec::new(),
+                        tempo_map: session::TempoMap::default(),
+                        key_map: None,
+                        transcript: None,
+                        sample_rate: 48_000,
+                        length_samples: 480_000,
+                        annotations: Vec::new(),
+                        sync_lock: false,
+                    },
+                    op: None,
+                })
+                .expect("append");
+        }
+        let ws = Workspace::new();
+        crate::open_project::open_project_with(&ws, dir.path().to_path_buf(), |_, _| {})
+            .expect("open");
+        (dir, ws)
+    }
+
+    #[test]
+    fn every_name_is_listed_once() {
+        let mut seen = BTreeSet::new();
+        for c in commands() {
+            assert!(seen.insert(c.name), "`{}` is listed twice", c.name);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_name_is_unknown() {
+        let err = call(
+            "no_such_command",
+            Workspace::new(),
+            Arc::new(CollectingHost::default()),
+            Value::Null,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, CallError::Unknown(ref n) if n == "no_such_command"),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_whose_body_has_not_moved_is_not_served() {
+        assert!(matches!(
+            find("send_message").map(|c| c.body),
+            Some(Body::NotMoved)
+        ));
+        let err = call(
+            "send_message",
+            Workspace::new(),
+            Arc::new(CollectingHost::default()),
+            json!({}),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CallError::NotServed(NOT_MOVED)), "{err:?}");
+    }
+
+    /// A missing required argument and a wrong type are the caller's
+    /// mistake, told apart from a command that ran and failed.
+    #[tokio::test]
+    async fn arguments_that_do_not_fit_are_bad_arguments() {
+        let host: Arc<dyn Host> = Arc::new(CollectingHost::default());
+        for args in [
+            json!({}),
+            json!({"time": "soon", "name": "x"}),
+            json!([1, 2]),
+        ] {
+            let err = call(
+                "add_marker",
+                Workspace::new(),
+                Arc::clone(&host),
+                args.clone(),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, CallError::BadArgs(_)), "{args}: {err:?}");
+        }
+    }
+
+    /// The body's own error comes back as the desktop's: no project is open.
+    #[tokio::test]
+    async fn a_body_that_fails_answers_its_command_error() {
+        let err = call(
+            "get_session_head",
+            Workspace::new(),
+            Arc::new(CollectingHost::default()),
+            Value::Null,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, CallError::Failed(CommandError::NoSession)),
+            "{err:?}"
+        );
+        assert_eq!(err.to_string(), CommandError::NoSession.to_string());
+    }
+
+    /// Through the registry, a label is written, its event is sent through
+    /// the host the call was given, and the listing and the graph see it;
+    /// `nodeId` reaches `node_id` and an absent optional is `None`, as Tauri
+    /// reads them.
+    #[tokio::test]
+    async fn a_marker_added_through_the_registry_is_listed_and_announced() {
+        let (_dir, ws) = opened();
+        let host = Arc::new(CollectingHost::default());
+        let as_host = || -> Arc<dyn Host> { Arc::clone(&host) as Arc<dyn Host> };
+
+        let head = call(
+            "add_marker",
+            ws.clone(),
+            as_host(),
+            json!({"time": 1.5, "name": "verse"}),
+        )
+        .await
+        .expect("add_marker");
+        let head = head.as_str().expect("head is a string").to_owned();
+        assert_eq!(
+            host.events(),
+            vec![(markers::MARKER_CHANGED.to_owned(), Value::Null)]
+        );
+
+        let listed = call("list_markers", ws.clone(), as_host(), Value::Null)
+            .await
+            .expect("list");
+        let listed = listed.as_array().expect("an array");
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        let id = listed[0]["id"].as_str().expect("id").to_owned();
+
+        let moved = call(
+            "update_marker",
+            ws.clone(),
+            as_host(),
+            json!({"id": id, "name": "chorus", "unknownKey": true}),
+        )
+        .await
+        .expect("update_marker");
+        assert_ne!(moved, json!(head));
+
+        let graph = call("get_graph", ws.clone(), as_host(), json!({}))
+            .await
+            .expect("graph");
+        assert_eq!(graph["head"], moved);
+
+        let renamed = call(
+            "rename_node",
+            ws.clone(),
+            as_host(),
+            json!({"nodeId": head, "label": "first label"}),
+        )
+        .await
+        .expect("rename_node");
+        assert_eq!(renamed, Value::Null, "a unit result is null");
+
+        let back = call(
+            "set_head_to",
+            ws.clone(),
+            as_host(),
+            json!({"nodeId": head}),
+        )
+        .await
+        .expect("set_head_to");
+        assert_eq!(back, json!(head));
+        assert_eq!(
+            call("get_session_head", ws, as_host(), Value::Null)
+                .await
+                .expect("head"),
+            json!(head)
+        );
+    }
+}
