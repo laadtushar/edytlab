@@ -235,6 +235,26 @@ impl UsageLedger {
         Ok(budget.map(|b| (b - used - secs).max(0.0)))
     }
 
+    /// When today's counts start again: the next midnight UTC.
+    pub fn resets_at(&self) -> DateTime<Utc> {
+        let tomorrow = (self.now)().date_naive() + chrono::Days::new(1);
+        tomorrow.and_time(chrono::NaiveTime::MIN).and_utc()
+    }
+
+    /// The body a refusal answers with (429): `{"error": text, "limit":
+    /// meter, "used", "left", "budget"` in seconds, `"resetsAt"` RFC 3339}`.
+    /// No `Retry-After`, which is what tells it from a request-rate 429.
+    pub fn refusal_body(&self, over: &OverBudget) -> Value {
+        json!({
+            "error": over.to_string(),
+            "limit": over.meter.name(),
+            "used": over.budget - over.left,
+            "left": over.left,
+            "budget": over.budget,
+            "resetsAt": self.resets_at().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        })
+    }
+
     /// Every meter for `user` today: `{name: {used, left, budget}}` in
     /// seconds, `left` and `budget` null without a limit.
     pub fn status(&self, user: &str) -> Value {
@@ -393,6 +413,10 @@ mod tests {
         assert_eq!(ledger.charge("dana", Meter::Render, 180.0), Ok(Some(0.0)));
         assert!(ledger.check("dana", Meter::Render).is_err());
         assert!(refused.to_string().contains("3 of 10 minutes left"));
+        let body = ledger.refusal_body(&refused);
+        assert_eq!(body["limit"], "render");
+        assert_eq!(body["used"], 420.0);
+        assert_eq!(body["resetsAt"], "2026-12-22T00:00:00Z");
     }
 
     #[test]

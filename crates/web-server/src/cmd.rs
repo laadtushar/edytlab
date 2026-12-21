@@ -216,7 +216,8 @@ pub async fn invoke(
         match RenderRun::begin(&state.usage, &state.renders, &user, &name, &args) {
             Ok(run) => Some(run),
             Err(over) => {
-                return error_body(StatusCode::TOO_MANY_REQUESTS, &over.to_string()).into_response()
+                let body = state.usage.refusal_body(&over);
+                return (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
             }
         }
     } else {
