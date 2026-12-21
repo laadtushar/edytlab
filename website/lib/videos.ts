@@ -134,7 +134,7 @@ export const videos: readonly SiteVideo[] = [
     description:
       "A one-minute video of the edytlab desktop app: a DJ describes a blend in plain English, the agent calls its tools, and the mix is exported.",
     seconds: 54,
-    uploadDate: "2026-10-10",
+    uploadDate: "2026-12-21",
     width: 1920,
     height: 1080,
     source: "marketing/launch-video/out/launch-reddit.mp4",
@@ -145,7 +145,7 @@ export const videos: readonly SiteVideo[] = [
       { at: 0.55, text: "Title: an open-source audio editor you drive in plain English." },
       { at: 4.35, text: "Step 1, describe it in plain English: a request is typed asking what tempo each track is, without changing anything yet." },
       { at: 9.05, text: "Step 2, the agent calls a tool: asked to time-stretch one track to the other's tempo and keep its pitch, it runs the Time stretch tool." },
-      { at: 12.25, text: "Step 3, it reports what changed: a second request starts one track under the other, the tool runs, and the reply explains the overlap." },
+      { at: 12.25, text: "Step 3, it reports what changed: the reply says the track was slowed to the other's tempo, 120 BPM, with its pitch kept, so the beats now line up." },
       { at: 16.15, text: "Step 4, describe the blend: fade one track out and the other in, with a low-pass filter on the outgoing track, which becomes three tool calls." },
       { at: 23.85, text: "Step 5, hear it: the transition plays in real time." },
       { at: 32.75, text: "Step 6, master and export: the tool calls run one after another and the mix is exported as a WAV." },
