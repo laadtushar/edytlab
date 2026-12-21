@@ -16,8 +16,8 @@ computer and never uploaded, only the chat goes to the provider you choose;
 Ollama runs locally with no key; every edit is a node in a history graph. No
 caption claims anything that has not shipped, and none carries a version number
 or a user count. The `edytlab.com/videos/<slug>` pages are the site's own watch
-pages. The frames of themes 1, 5 and 6 come from the v0.7.0 video
-(`marketing/promo-v0.7.0/out/`), which the site stopped serving after v0.9.1, so
+pages. The frames of themes 1, 5 and 6 come from the v0.7.0 video (retired from the
+tree on 2026-12-20; new frames are #1129), which the site stopped serving after v0.9.1, so
 theme 1 links the launch video (a typed request becoming tool calls) and theme 5
 the videos page.
 

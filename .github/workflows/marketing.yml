@@ -9,24 +9,28 @@ on:
     branches: [main]
     paths:
       - marketing/launch-video/**
-      - marketing/promo-v0.7.0/**
       - marketing/reels/**
       - marketing/social-kit/**
       - marketing/studio/scripts/*.py
-      # The shared site files the reels, launch video and promo read their look
-      # from (marketing/reels/tools/brand.py, promo-v0.7.0/remotion/scripts/tokens.ts).
+      # The TypeScript compiler the syntax check below borrows from the studio's lockfile.
+      - marketing/studio/package.json
+      - marketing/studio/pnpm-lock.yaml
+      # The shared site files the reels and launch video read their look
+      # from (marketing/reels/tools/brand.py).
       - website/app/globals.css
       - website/public/logo.svg
       - .github/workflows/marketing.yml
   pull_request:
     paths:
       - marketing/launch-video/**
-      - marketing/promo-v0.7.0/**
       - marketing/reels/**
       - marketing/social-kit/**
       - marketing/studio/scripts/*.py
-      # The shared site files the reels, launch video and promo read their look
-      # from (marketing/reels/tools/brand.py, promo-v0.7.0/remotion/scripts/tokens.ts).
+      # The TypeScript compiler the syntax check below borrows from the studio's lockfile.
+      - marketing/studio/package.json
+      - marketing/studio/pnpm-lock.yaml
+      # The shared site files the reels and launch video read their look
+      # from (marketing/reels/tools/brand.py).
       - website/app/globals.css
       - website/public/logo.svg
       - .github/workflows/marketing.yml
@@ -58,11 +62,8 @@ jobs:
       - name: Narration transactions
         if: runner.os == 'Windows'
         run: python -m unittest discover -s marketing/launch-video/tools -p test_narration_transactions.py
-      - name: Promo fit path contracts
-        if: runner.os == 'Windows'
-        run: python -m unittest discover -s marketing/promo-v0.7.0/narration/tools -p test_fit_paths.py
       # Shell fixtures and literal LF subtitle bytes have POSIX contracts.
-      # Run launch, reels and promo regressions on Linux; retain Windows lock coverage.
+      # Run launch and reels regressions on Linux; retain Windows lock coverage.
       - name: Install marketing test dependencies
         if: runner.os == 'Linux'
         run: >-
@@ -74,12 +75,6 @@ jobs:
       - name: Reel path and shell contracts
         if: runner.os == 'Linux'
         run: python -m unittest discover -s marketing/reels/tools -p "test_*.py"
-      - name: Promo narration contracts
-        if: runner.os == 'Linux'
-        run: python -m unittest discover -s marketing/promo-v0.7.0/narration/tools -p "test_*.py"
-      - name: Promo Remotion path contracts
-        if: runner.os == 'Linux'
-        run: python -m unittest discover -s marketing/promo-v0.7.0/remotion/tools -p "test_*.py"
       - name: Studio script lint
         if: runner.os == 'Linux'
         run: python -m unittest discover -s marketing/studio/scripts -p "test_*.py"
@@ -88,14 +83,16 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-      - name: Install pnpm for Remotion typecheck
+      - name: Install pnpm for the TypeScript compiler
         if: runner.os == 'Linux'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Read the existing root packageManager pin, as the core CI jobs do.
-      # Only syntax/type checks run here: skip lifecycle scripts and browser/media setup.
-      - name: Install Remotion typecheck dependencies
+      # The syntax check needs only TypeScript, pinned in the studio's lockfile:
+      # skip lifecycle scripts and browser/media setup. The studio itself is not
+      # checked here.
+      - name: Install the TypeScript compiler
         if: runner.os == 'Linux'
-        working-directory: marketing/promo-v0.7.0/remotion
+        working-directory: marketing/studio
         run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts
       - name: Marketing tool syntax
         if: runner.os == 'Linux'
@@ -109,10 +106,8 @@ jobs:
           import tempfile
 
           roots = tuple(map(Path, (
-              "marketing/launch-video", "marketing/promo-v0.7.0",
-              "marketing/reels", "marketing/social-kit",
+              "marketing/launch-video", "marketing/reels", "marketing/social-kit",
           )))
-          remotion = Path("marketing/promo-v0.7.0/remotion")
           tracked = subprocess.run(
               ["git", "ls-files", "-z", "--", *map(str, roots)],
               stdout=subprocess.PIPE, check=True,
@@ -137,32 +132,18 @@ jobs:
                   if path.suffix == ".py":
                       py_compile.compile(path, cfile=str(Path(cache) / f"{index}.pyc"), doraise=True)
                   elif path.suffix in (".ts", ".tsx"):
-                      if path.suffix == ".tsx" and (
-                          not path.is_relative_to(remotion)
-                          or not resolved.is_relative_to(remotion.resolve())
-                      ):
-                          raise ValueError(f"TSX source requires the Remotion typecheck: {path!r}")
+                      if path.suffix == ".tsx":
+                          raise ValueError(f"TSX source requires a project typecheck: {path!r}")
                       typescript_files.append(str(path))
                   else:
                       subprocess.run([*commands[path.suffix], str(path)], check=True)
                   counts[path.suffix] += 1
 
-          # Use the real compiler for TypeScript syntax, including plain scripts and JSX.
-          # Remotion's full typecheck below also checks types; external TS only needs syntax.
+          # Use the real compiler for TypeScript syntax; these scripts only need syntax.
           compiler = r"""
           const fs = require("node:fs");
-          const {resolve} = require("node:path");
-          const ts = require("./marketing/promo-v0.7.0/remotion/node_modules/typescript");
-          const remotion = resolve("marketing/promo-v0.7.0/remotion");
-          const config = ts.readConfigFile(resolve(remotion, "tsconfig.json"), ts.sys.readFile);
-          if (config.error) throw new Error("Cannot read Remotion tsconfig.json");
-          const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, remotion);
-          if (parsed.errors.length) throw new Error("Invalid Remotion tsconfig.json");
-          const configured = new Set(parsed.fileNames.map((file) => resolve(file)));
+          const ts = require("./marketing/studio/node_modules/typescript");
           for (const file of JSON.parse(fs.readFileSync(0, "utf8"))) {
-            if (file.endsWith(".tsx") && !configured.has(resolve(file))) {
-              throw new Error(`TSX source is outside the Remotion compiler program: ${file}`);
-            }
             const result = ts.transpileModule(fs.readFileSync(file, "utf8"), {
               fileName: file,
               compilerOptions: {
@@ -188,15 +169,8 @@ jobs:
               )
           print(f"Syntax checks passed: {counts}")
           PY
-      - name: Promo recording and Remotion JavaScript path contracts
+      - name: Social-kit JavaScript path contracts
         if: runner.os == 'Linux'
         run: >-
-          node --test marketing/promo-v0.7.0/record/paths.test.mjs
-          marketing/promo-v0.7.0/remotion/scripts/paths.test.ts
-          marketing/promo-v0.7.0/remotion/scripts/tokens.test.ts
-          marketing/social-kit/artifact/paths.test.mjs
+          node --test marketing/social-kit/artifact/paths.test.mjs
           marketing/social-kit/linkedin/tokens.test.mjs
-      - name: Promo Remotion TypeScript contracts
-        if: runner.os == 'Linux'
-        working-directory: marketing/promo-v0.7.0/remotion
-        run: pnpm typecheck

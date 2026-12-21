@@ -30,7 +30,8 @@
  * and nothing else.
  *
  * No video here is about one release. The v0.7.0 release video and its
- * three reels (`marketing/promo-v0.7.0/out/`) were on the site until
+ * three reels (from the v0.7.0 promo, retired from the tree on 2026-12-20
+ * and kept in git history) were on the site until
  * v0.9.1, when a section of what an old release changed read as stale;
  * their pages and files now redirect to `/videos` (`next.config.mjs`,
  * pinned by `redirects.test.ts`). A video made for one release dates the
