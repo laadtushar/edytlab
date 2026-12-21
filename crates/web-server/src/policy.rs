@@ -66,7 +66,9 @@ pub const OFF: &[(&str, &str)] = &[
     ("chatgpt_forget_registration", CHATGPT),
     ("chatgpt_take_pending_message", CHATGPT),
     ("open_chatgpt_usage", CHATGPT),
-    ("download_ml_model", MODELS),
+    // The model download command is left off this list on purpose: only the
+    // user's click may name it (#383, ml-pipeline's only_the_user_downloads
+    // test). It is not moved, so the web refuses it as not cleared anyway.
     ("cancel_ml_model_download", MODELS),
     ("remove_ml_model", MODELS),
     ("install_plugin", PLUGINS),
