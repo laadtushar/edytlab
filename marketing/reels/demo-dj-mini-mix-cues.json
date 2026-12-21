@@ -1,16 +1,16 @@
 {
   "video": "dj-mini-mix.mp4",
-  "duration": 155.0,
+  "duration": 153.929,
   "narration_status": "The narration lines were written for the earlier (amber-UI) takes of the demos. Check each against this footage before re-narrating; see transcripts.md.",
   "cues": [
     {
       "id": "MM01",
       "kind": "title",
       "start": 0.0,
-      "end": 2.467,
+      "end": 2.2,
       "onscreen": "A DJ builds a three-track mini-mix at one tempo",
-      "max_seconds": 2.167,
-      "max_words": 5,
+      "max_seconds": 1.9,
+      "max_words": 4,
       "narration": "A three-track mini-mix.",
       "narration_spoken": "A three-track mini-mix.",
       "narration_display": "A three-track mini-mix.",
@@ -20,17 +20,17 @@
         "code": "MM",
         "caption": "MM01",
         "start": 0.0,
-        "end": 2.467
+        "end": 2.2
       }
     },
     {
       "id": "MM02",
       "kind": "step",
-      "start": 2.467,
-      "end": 11.267,
+      "start": 2.2,
+      "end": 10.267,
       "onscreen": "Open the tracks",
-      "max_seconds": 8.5,
-      "max_words": 20,
+      "max_seconds": 7.767,
+      "max_words": 18,
       "narration": "First, open the three tracks.",
       "narration_spoken": "First, open the three tracks.",
       "narration_display": "First, open the three tracks.",
@@ -39,18 +39,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM02",
-        "start": 2.467,
-        "end": 11.267
+        "start": 2.2,
+        "end": 10.267
       }
     },
     {
       "id": "MM03",
       "kind": "step",
-      "start": 11.267,
-      "end": 26.267,
+      "start": 10.267,
+      "end": 26.533,
       "onscreen": "1 · Match every track to one tempo",
-      "max_seconds": 14.7,
-      "max_words": 35,
+      "max_seconds": 15.966,
+      "max_words": 38,
       "narration": "{1|One}: match every track to one tempo.",
       "narration_spoken": "One: match every track to one tempo.",
       "narration_display": "1: match every track to one tempo.",
@@ -59,18 +59,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM03",
-        "start": 11.267,
-        "end": 26.267
+        "start": 10.267,
+        "end": 26.533
       }
     },
     {
       "id": "MM04",
       "kind": "step",
-      "start": 26.267,
-      "end": 56.2,
+      "start": 26.533,
+      "end": 54.133,
       "onscreen": "2 · Sequence with 4-bar overlaps",
-      "max_seconds": 29.633,
-      "max_words": 71,
+      "max_seconds": 27.3,
+      "max_words": 65,
       "narration": "{2|Two}: sequence them with {4|four}-bar overlaps.",
       "narration_spoken": "Two: sequence them with four-bar overlaps.",
       "narration_display": "2: sequence them with 4-bar overlaps.",
@@ -79,18 +79,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM04",
-        "start": 26.267,
-        "end": 56.2
+        "start": 26.533,
+        "end": 54.133
       }
     },
     {
       "id": "MM05",
       "kind": "step",
-      "start": 56.2,
-      "end": 96.467,
+      "start": 54.133,
+      "end": 89.133,
       "onscreen": "3 · Match loudness, limit the master",
-      "max_seconds": 39.967,
-      "max_words": 95,
+      "max_seconds": 34.7,
+      "max_words": 83,
       "narration": "{3|Three}: match the loudness, and limit the master.",
       "narration_spoken": "Three: match the loudness, and limit the master.",
       "narration_display": "3: match the loudness, and limit the master.",
@@ -99,70 +99,70 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM05",
-        "start": 56.2,
-        "end": 96.467
+        "start": 54.133,
+        "end": 89.133
       }
     },
     {
       "id": "MM06",
       "kind": "listen",
-      "start": 96.467,
-      "end": 115.8,
+      "start": 89.133,
+      "end": 112.533,
       "onscreen": "Listen: Midnight Drive into Solar Flare (0:23)",
-      "max_seconds": 6.023,
-      "max_words": 14,
+      "max_seconds": 9.657,
+      "max_words": 23,
       "narration": "Here's the first blend.",
       "narration_spoken": "Here's the first blend.",
       "narration_display": "Here's the first blend.",
       "words": 4,
-      "voice_end": 102.79,
+      "voice_end": 99.09,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM06",
-        "start": 96.467,
-        "end": 115.8
+        "start": 89.133,
+        "end": 112.533
       },
       "audio_window": [
-        102.79,
-        114.37
+        99.09,
+        110.91
       ]
     },
     {
       "id": "MM07",
       "kind": "listen",
-      "start": 115.8,
-      "end": 133.133,
-      "onscreen": "Listen: Solar Flare into Neon Rush (0:46)",
-      "max_seconds": 3.91,
-      "max_words": 9,
+      "start": 112.533,
+      "end": 130.8,
+      "onscreen": "Listen: Solar Flare into Neon Rush (0:47)",
+      "max_seconds": 4.577,
+      "max_words": 10,
       "narration": "And the second one.",
       "narration_spoken": "And the second one.",
       "narration_display": "And the second one.",
       "words": 4,
-      "voice_end": 120.01,
+      "voice_end": 117.41,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM07",
-        "start": 115.8,
-        "end": 133.133
+        "start": 112.533,
+        "end": 130.8
       },
       "audio_window": [
-        120.01,
-        131.62
+        117.41,
+        129.18
       ]
     },
     {
       "id": "MM08",
       "kind": "step",
-      "start": 133.133,
-      "end": 150.933,
+      "start": 130.8,
+      "end": 149.333,
       "onscreen": "4 · Export the mix",
-      "max_seconds": 17.5,
-      "max_words": 42,
+      "max_seconds": 18.233,
+      "max_words": 43,
       "narration": "{4|Four}: export the mix.",
       "narration_spoken": "Four: export the mix.",
       "narration_display": "4: export the mix.",
@@ -171,18 +171,18 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM08",
-        "start": 133.133,
-        "end": 150.933
+        "start": 130.8,
+        "end": 149.333
       }
     },
     {
       "id": "MM09",
       "kind": "step",
-      "start": 150.933,
-      "end": 155.0,
-      "onscreen": "Done: mini-mix-124bpm.wav, 1:19",
-      "max_seconds": 3.767,
-      "max_words": 9,
+      "start": 149.333,
+      "end": 153.929,
+      "onscreen": "Done: mini-mix-124bpm.wav, 1:20",
+      "max_seconds": 4.296,
+      "max_words": 10,
       "narration": "Done: exported.",
       "narration_spoken": "Done: exported.",
       "narration_display": "Done: exported.",
@@ -191,8 +191,8 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM09",
-        "start": 150.933,
-        "end": 155.0
+        "start": 149.333,
+        "end": 153.929
       }
     }
   ]

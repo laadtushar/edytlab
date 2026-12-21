@@ -28,8 +28,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI04",
-        "start": 28.267,
-        "end": 33.067
+        "start": 31.133,
+        "end": 35.933
       }
     },
     {
@@ -42,8 +42,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI05",
-        "start": 41.733,
-        "end": 46.533
+        "start": 48.0,
+        "end": 52.8
       }
     },
     {
@@ -56,8 +56,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI05",
-        "start": 53.6,
-        "end": 58.4
+        "start": 59.867,
+        "end": 64.667
       }
     },
     {
@@ -70,8 +70,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI06",
-        "start": 65.933,
-        "end": 70.733
+        "start": 76.267,
+        "end": 81.067
       }
     },
     {
@@ -84,11 +84,11 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI08",
-        "start": 106.267,
-        "end": 116.867
+        "start": 140.8,
+        "end": 151.4
       },
       "sound": [
-        21.913,
+        21.9,
         32.3
       ]
     },
@@ -102,8 +102,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI09",
-        "start": 118.667,
-        "end": 122.733
+        "start": 153.467,
+        "end": 157.533
       }
     },
     {

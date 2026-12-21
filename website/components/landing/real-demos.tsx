@@ -91,8 +91,8 @@ export function RealDemos() {
             DJ jobs, recorded in the real app.
           </h2>
           <p className="mt-4 text-pretty text-lg text-muted-foreground">
-            Screen recordings of the desktop app, each one a DJ job ending in an
-            exported file. See also the{" "}
+            Screen recordings of the desktop app, each one a DJ job, from the
+            request to the finished result. See also the{" "}
             <Link
               href="/use-cases/dj"
               className="text-primary underline underline-offset-4"

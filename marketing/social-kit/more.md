@@ -18,8 +18,8 @@ DJ recordings <https://edytlab.com/use-cases/dj>
 **Videos:** `reel-highlights.mp4`, `reel-beatmatched-transition.mp4`,
 `reel-extended-club-intro.mp4`, `reel-mini-mix.mp4`, `reel-teaser.mp4` (no
 voiceover yet). The full recordings are
-`website/public/demos/dj-beatmatched-transition.mp4` (3:14),
-`dj-extended-club-intro.mp4` (2:03) and `dj-mini-mix.mp4` (2:35), also at
+`website/public/demos/dj-beatmatched-transition.mp4` (3:45),
+`dj-extended-club-intro.mp4` (2:38) and `dj-mini-mix.mp4` (2:34), also at
 `https://edytlab.com/demos/<name>.mp4`.
 
 ---
@@ -252,9 +252,9 @@ Title options:
 1. `edytlab: three DJ jobs by describing them (beatmatch, extended intro, mini-mix)`
 2. `I built an audio editor you talk to: three full DJ demos, with sound`
 
-**Chapters.** The three recordings are 3:14, 2:03 and 2:35. If you upload them
-back to back with no title cards, the chapters are 0:00, 3:14 and 5:17 and the
-total is 7:52. That is arithmetic on the durations in `website/lib/demos.ts`,
+**Chapters.** The three recordings are 3:45, 2:38 and 2:34. If you upload them
+back to back with no title cards, the chapters are 0:00, 3:45 and 6:23 and the
+total is 8:57. That is arithmetic on the durations in `website/lib/demos.ts`,
 not a measurement of the finished file: **check them against the actual
 upload and change the numbers if you added intros or cards.** Per-step chapters
 inside each demo are left out because the step times are not in the repo.
@@ -266,8 +266,8 @@ A few things about how they were made. The three tracks are short synthetic loop
 
 Chapters
 0:00 Beatmatch and blend two tracks
-3:14 Extend an intro for mixing
-5:17 A three-track mini-mix
+3:45 Extend an intro for mixing
+6:23 A three-track mini-mix
 
 What happens in each
 1. Two tracks, one at 120 BPM and one at 128. The DJ asks for each tempo first, without changing anything. Then the 128 is slowed to 120 and started under the last 8 bars of the other, which fades out under a low-pass filter while the new one fades in. The mix is mastered for streaming and exported as a WAV.

@@ -1,16 +1,16 @@
 {
   "video": "dj-extended-club-intro.mp4",
-  "duration": 122.733,
+  "duration": 157.919,
   "narration_status": "The narration lines were written for the earlier (amber-UI) takes of the demos. Check each against this footage before re-narrating; see transcripts.md.",
   "cues": [
     {
       "id": "EI01",
       "kind": "title",
       "start": 0.0,
-      "end": 2.467,
+      "end": 2.267,
       "onscreen": "A DJ makes a mixable intro for Solar Flare",
-      "max_seconds": 2.167,
-      "max_words": 5,
+      "max_seconds": 1.967,
+      "max_words": 4,
       "narration": "A mixable intro.",
       "narration_spoken": "A mixable intro.",
       "narration_display": "A mixable intro.",
@@ -20,17 +20,17 @@
         "code": "EI",
         "caption": "EI01",
         "start": 0.0,
-        "end": 2.467
+        "end": 2.267
       }
     },
     {
       "id": "EI02",
       "kind": "step",
-      "start": 2.467,
-      "end": 9.733,
+      "start": 2.267,
+      "end": 9.133,
       "onscreen": "Open the tracks",
-      "max_seconds": 6.966,
-      "max_words": 16,
+      "max_seconds": 6.566,
+      "max_words": 15,
       "narration": "First, open the track.",
       "narration_spoken": "First, open the track.",
       "narration_display": "First, open the track.",
@@ -39,44 +39,44 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI02",
-        "start": 2.467,
-        "end": 9.733
+        "start": 2.267,
+        "end": 9.133
       }
     },
     {
       "id": "EI03",
       "kind": "listen",
-      "start": 9.733,
-      "end": 22.933,
+      "start": 9.133,
+      "end": 25.8,
       "onscreen": "Before: the original intro",
-      "max_seconds": 4.917,
-      "max_words": 11,
+      "max_seconds": 7.977,
+      "max_words": 19,
       "narration": "First, the original intro.",
       "narration_spoken": "First, the original intro.",
       "narration_display": "First, the original intro.",
       "words": 4,
-      "voice_end": 14.95,
+      "voice_end": 17.41,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI03",
-        "start": 9.733,
-        "end": 22.933
+        "start": 9.133,
+        "end": 25.8
       },
       "audio_window": [
-        14.95,
-        21.51
+        17.41,
+        24.19
       ]
     },
     {
       "id": "EI04",
       "kind": "step",
-      "start": 22.933,
-      "end": 37.333,
+      "start": 25.8,
+      "end": 43.6,
       "onscreen": "1 · Tempo and bar length",
-      "max_seconds": 14.1,
-      "max_words": 33,
+      "max_seconds": 17.5,
+      "max_words": 42,
       "narration": "{1|One}: check the tempo and bar length.",
       "narration_spoken": "One: check the tempo and bar length.",
       "narration_display": "1: check the tempo and bar length.",
@@ -85,18 +85,18 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI04",
-        "start": 22.933,
-        "end": 37.333
+        "start": 25.8,
+        "end": 43.6
       }
     },
     {
       "id": "EI05",
       "kind": "step",
-      "start": 37.333,
-      "end": 61.933,
+      "start": 43.6,
+      "end": 72.267,
       "onscreen": "2 · Extend the intro, then add a filter that opens into the drop",
-      "max_seconds": 24.3,
-      "max_words": 58,
+      "max_seconds": 28.367,
+      "max_words": 68,
       "narration": "{2|Two}: extend the intro, and add a filter that opens into the drop.",
       "narration_spoken": "Two: extend the intro, and add a filter that opens into the drop.",
       "narration_display": "2: extend the intro, and add a filter that opens into the drop.",
@@ -105,18 +105,18 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI05",
-        "start": 37.333,
-        "end": 61.933
+        "start": 43.6,
+        "end": 72.267
       }
     },
     {
       "id": "EI06",
       "kind": "step",
-      "start": 61.933,
-      "end": 87.733,
+      "start": 72.267,
+      "end": 118.067,
       "onscreen": "3 · Fade in and export",
-      "max_seconds": 25.5,
-      "max_words": 61,
+      "max_seconds": 45.5,
+      "max_words": 109,
       "narration": "{3|Three}: fade it in, and export.",
       "narration_spoken": "Three: fade it in, and export.",
       "narration_display": "3: fade it in, and export.",
@@ -125,70 +125,70 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI06",
-        "start": 61.933,
-        "end": 87.733
+        "start": 72.267,
+        "end": 118.067
       }
     },
     {
       "id": "EI07",
       "kind": "listen",
-      "start": 87.733,
-      "end": 102.2,
+      "start": 118.067,
+      "end": 136.067,
       "onscreen": "Listen: the new intro fades in",
-      "max_seconds": 5.167,
-      "max_words": 12,
+      "max_seconds": 8.403,
+      "max_words": 20,
       "narration": "Listen to the intro fade in.",
       "narration_spoken": "Listen to the intro fade in.",
       "narration_display": "Listen to the intro fade in.",
       "words": 6,
-      "voice_end": 93.2,
+      "voice_end": 126.77,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI07",
-        "start": 87.733,
-        "end": 102.2
+        "start": 118.067,
+        "end": 136.067
       },
       "audio_window": [
-        93.2,
-        100.78
+        126.77,
+        134.47
       ]
     },
     {
       "id": "EI08",
       "kind": "listen",
-      "start": 102.2,
-      "end": 118.6,
+      "start": 136.067,
+      "end": 153.4,
       "onscreen": "Listen: the low end arrives at the drop (0:31)",
-      "max_seconds": 3.98,
-      "max_words": 9,
+      "max_seconds": 4.633,
+      "max_words": 11,
       "narration": "Wait for the drop.",
       "narration_spoken": "Wait for the drop.",
       "narration_display": "Wait for the drop.",
       "words": 4,
-      "voice_end": 106.48,
+      "voice_end": 141.0,
       "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
       "source": {
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI08",
-        "start": 102.2,
-        "end": 118.6
+        "start": 136.067,
+        "end": 153.4
       },
       "audio_window": [
-        106.48,
-        117.11
+        141.0,
+        151.74
       ]
     },
     {
       "id": "EI09",
       "kind": "step",
-      "start": 118.6,
-      "end": 122.733,
+      "start": 153.4,
+      "end": 157.919,
       "onscreen": "Done: solar-flare-extended-intro.wav, a 16-bar intro",
-      "max_seconds": 3.833,
-      "max_words": 9,
+      "max_seconds": 4.219,
+      "max_words": 10,
       "narration": "Done: a {16|sixteen}-bar intro, exported.",
       "narration_spoken": "Done: a sixteen-bar intro, exported.",
       "narration_display": "Done: a 16-bar intro, exported.",
@@ -197,8 +197,8 @@
         "demo": "dj-extended-club-intro",
         "code": "EI",
         "caption": "EI09",
-        "start": 118.6,
-        "end": 122.733
+        "start": 153.4,
+        "end": 157.919
       }
     }
   ]

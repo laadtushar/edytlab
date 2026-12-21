@@ -89,7 +89,7 @@ export default function VideosPage() {
         title="Full walkthroughs"
         lead={
           <>
-            Three complete DJ jobs, from the request to an exported file. {demoVideos[0].disclosure} More on the{" "}
+            Four complete DJ jobs, from the request to the finished result. {demoVideos[0].disclosure} More on the{" "}
             <Link href="/use-cases/dj" className="text-primary underline underline-offset-4">
               AI audio editor for DJs
             </Link>{" "}
@@ -97,8 +97,8 @@ export default function VideosPage() {
           </>
         }
       >
-        {/* Three cards: one column on a phone, three from `md`, so no card is alone in a row. */}
-        <div className="grid gap-4 md:grid-cols-3 md:gap-5">
+        {/* Four cards: one column on a phone, two from `md`, so no card is alone in a row. */}
+        <div className="grid gap-4 md:grid-cols-2 md:gap-5">
           {demoVideos.map((video) => (
             <VideoLinkCard key={video.slug} video={video} disclosure={false} />
           ))}
