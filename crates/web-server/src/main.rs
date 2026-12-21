@@ -53,6 +53,10 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
+    /// The browser build to serve at `/` (the output folder of
+    /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
+    #[arg(long)]
+    web_root: Option<PathBuf>,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -102,6 +106,15 @@ async fn main() -> ExitCode {
         Ok(headers) => headers,
         Err(e) => return refuse(&format!("--connect-src: {e}")),
     };
+    if let Some(root) = args.web_root {
+        if !root.join("index.html").is_file() {
+            return refuse(&format!(
+                "--web-root {}: no index.html there; build the web app into it first",
+                root.display()
+            ));
+        }
+        state.web_root = Some(root);
+    }
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),

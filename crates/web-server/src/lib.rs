@@ -14,6 +14,7 @@
 //! Not here yet: the event stream (row 4), the file route and uploads
 //! (row 5).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,6 +34,8 @@ pub mod registry;
 pub mod routes;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// The built web app: `index.html` and its hashed assets (#1192).
+pub mod web;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -59,6 +62,9 @@ pub struct AppState {
     pub job_after: Duration,
     /// The security headers every response carries.
     pub security: security::Headers,
+    /// The browser build to serve at `/` and `/assets/` ([`web`]); none
+    /// means both answer 404.
+    pub web_root: Option<PathBuf>,
 }
 
 impl AppState {
@@ -72,6 +78,7 @@ impl AppState {
             origin: None,
             job_after: JOB_AFTER,
             security: security::Headers::default(),
+            web_root: None,
         }
     }
 }

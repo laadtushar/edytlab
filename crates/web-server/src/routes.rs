@@ -11,7 +11,7 @@ use axum::middleware;
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::Router;
 
-use crate::{auth, cmd, security, AppState};
+use crate::{auth, cmd, security, web, AppState};
 
 /// One route: method, path (axum syntax) and whether it needs no session.
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +37,16 @@ pub const ROUTES: &[Route] = &[
         public: true,
     },
     Route {
+        method: "GET",
+        path: "/",
+        public: true,
+    },
+    Route {
+        method: "GET",
+        path: "/assets/{*file}",
+        public: true,
+    },
+    Route {
         method: "POST",
         path: "/api/cmd/{name}",
         public: false,
@@ -57,6 +67,8 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
     match route.path {
         "/healthz" => on(filter, healthz),
         "/auth/dev-login" => on(filter, auth::dev_login),
+        "/" => on(filter, web::index),
+        "/assets/{*file}" => on(filter, web::asset),
         "/api/cmd/{name}" => on(filter, cmd::invoke),
         other => unreachable!("ROUTES names a path with no handler: {other}"),
     }
