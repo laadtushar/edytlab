@@ -153,13 +153,25 @@ pub struct AppState {
 
 impl AppState {
     /// Build a fresh `AppState` with the default Phase-1 dispatcher. The agent, store, and api key start empty.
+    ///
+    /// It has no secret store ([`crate::secrets::Unconfigured`]): every key,
+    /// setting and sign-in token it is asked to keep is refused. The program
+    /// that has one says so with [`AppState::with_secrets`].
     pub fn new() -> Self {
+        Self::with_secrets(Arc::new(crate::secrets::Unconfigured))
+    }
+
+    /// [`AppState::new`], keeping the keys, the provider settings and the
+    /// ChatGPT refresh token in `secrets` (ADR 0013 §3): the OS keychain on
+    /// the desktop (`OsKeychain`, in the desktop crate). The core reaches no
+    /// keychain but through it.
+    pub fn with_secrets(secrets: Arc<dyn crate::secrets::SecretStore>) -> Self {
         Self {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
             dispatcher: Arc::new(Mutex::new(ToolDispatcher::default_dispatcher())),
             store: Arc::new(Mutex::new(None)),
             project_dir: Arc::new(Mutex::new(None)),
-            agent_settings: crate::agent_settings::AgentSettings::default(),
+            agent_settings: crate::agent_settings::AgentSettings::with_keychain(secrets),
             plan_gate: ai::PlanGate::new(),
             plan_first: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             settings_path: Arc::new(Mutex::new(PathBuf::new())),
@@ -201,7 +213,7 @@ impl AppState {
 
         let refusal: crate::chatgpt::Refusal = self.agent_settings.refusal();
         let tokens = Arc::new(crate::chatgpt::KeychainTokenStore::new(
-            crate::chatgpt::OsTokenSlot,
+            crate::chatgpt::StoreTokenSlot(self.agent_settings.secret_store()),
             Arc::clone(&refusal),
         ));
         let session = match ChatGptSession::open(SessionConfig::new(app_config_dir), tokens.clone())

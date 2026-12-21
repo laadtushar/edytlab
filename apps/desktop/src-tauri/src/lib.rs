@@ -8,6 +8,8 @@
 pub mod commands;
 /// The desktop's answer to what the core needs from its program (ADR 0013, §3).
 pub mod host;
+/// The desktop's secret store, the OS keychain (ADR 0013, §3).
+pub mod keychain;
 
 /// The modules that moved into `app-core` (ADR 0012), under the paths they
 /// have always had here: `crate::state::AppState`, `crate::agent_settings::..`
@@ -126,7 +128,10 @@ pub fn run() {
         tauri::async_runtime::spawn(task);
     });
 
-    let app_state = AppState::new();
+    // Keys, provider settings and the ChatGPT refresh token live in the OS
+    // keychain and the settings file beside it; the core reaches them only
+    // through this store (ADR 0013, §3).
+    let app_state = AppState::with_secrets(std::sync::Arc::new(keychain::OsKeychain));
     // Panics are reported once the person turns crash reports on (#958). The
     // hook goes in now, before anything can panic, and only in a build with
     // a DSN; until the choice is read (in `setup`) and is on, it reports

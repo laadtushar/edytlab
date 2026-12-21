@@ -672,7 +672,8 @@ function emptyProject(): Backend {
  * A Linux machine with no Secret Service running: the keychain answers
  * every read, but nothing saved to it survives a reboot.
  *
- * `get_keychain_persistence` is `ai::keychain::persistence().into()`, and
+ * `get_keychain_persistence` is the state's store's `persistence().into()`,
+ * which on the desktop (`OsKeychain`) is `ai::keychain::persistence()`, and
  * `probe` turns an unreachable service (the keyring's `PlatformFailure`)
  * into `SessionOnly { reason: e.to_string() }`, which `From` maps to
  * `persistent: false` with that reason. The reason is the text a real run

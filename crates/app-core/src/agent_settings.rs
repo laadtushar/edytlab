@@ -19,9 +19,10 @@
 //! * The agent's configuration has one producer: [`reapply`],
 //!   [`reapply_soon`] and [`reapply_if_missing`] are how anything else (a
 //!   profile, a project, the ChatGPT sign-in) asks for a new agent.
-//! * The slots are behind [`Keychain`]; production is [`OsKeychain`] and the
-//!   tests use an in-memory adapter, so nothing here needs Tauri or an OS
-//!   keychain to be tested.
+//! * The slots are behind [`SecretStore`] (`crate::secrets`); the desktop
+//!   hands over the OS keychain (`OsKeychain`, in the desktop crate), a state
+//!   given none has [`Unconfigured`], and the tests use an in-memory adapter,
+//!   so nothing here needs Tauri or an OS keychain to be tested.
 //!
 //! The ChatGPT plan's rule lives here too: it is the active provider only
 //! while its session is signed in, and it has no key or address to save.
@@ -33,6 +34,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use crate::error::{CmdResult, CommandError};
+use crate::secrets::{SecretStore, Unconfigured};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -81,151 +83,6 @@ impl From<ai::keychain::Persistence> for KeychainPersistenceDto {
 }
 
 // ---------------------------------------------------------------------------
-// The keychain seam
-// ---------------------------------------------------------------------------
-
-/// Every slot this module touches, as a trait so a test can say where each
-/// write landed and what each read answers without an OS keychain.
-/// [`OsKeychain`] is the real one: `ai::keychain`'s own functions, whose
-/// `Persistence` is what a save reports.
-pub trait Keychain: Send + Sync {
-    fn save_api_key(
-        &self,
-        provider: &str,
-        key: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error>;
-    fn delete_api_key(&self, provider: &str) -> Result<(), keyring::Error>;
-    fn save_active_provider(
-        &self,
-        provider: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error>;
-    fn save_base_url(
-        &self,
-        provider: &str,
-        base_url: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error>;
-    fn delete_base_url(&self, provider: &str) -> Result<(), keyring::Error>;
-    fn save_effort(
-        &self,
-        provider: &str,
-        effort: ai::Effort,
-    ) -> Result<ai::keychain::Persistence, keyring::Error>;
-    fn delete_effort(&self, provider: &str) -> Result<(), keyring::Error>;
-    fn save_model(
-        &self,
-        provider: &str,
-        model: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error>;
-
-    /// A read that cannot fail loudly: an unreadable slot is `None`.
-    fn load_api_key(&self, provider: &str) -> Option<String>;
-    fn load_base_url(&self, provider: &str) -> Option<String>;
-    fn load_effort(&self, provider: &str) -> Option<ai::Effort>;
-
-    /// A read where an unreadable keychain is an error and not `None`.
-    fn try_load_active_provider(&self) -> Result<Option<String>, ai::keychain::KeychainError>;
-    fn try_load_api_key(
-        &self,
-        provider: &str,
-    ) -> Result<Option<String>, ai::keychain::KeychainError>;
-    fn try_load_model(&self, provider: &str)
-        -> Result<Option<String>, ai::keychain::KeychainError>;
-    fn try_load_base_url(
-        &self,
-        provider: &str,
-    ) -> Result<Option<String>, ai::keychain::KeychainError>;
-    fn try_load_effort(
-        &self,
-        provider: &str,
-    ) -> Result<Option<ai::Effort>, ai::keychain::KeychainError>;
-}
-
-/// The OS keychain and the settings file beside it (`ai::keychain`).
-pub struct OsKeychain;
-
-impl Keychain for OsKeychain {
-    fn save_api_key(
-        &self,
-        provider: &str,
-        key: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error> {
-        ai::keychain::save_api_key(provider, key)
-    }
-    fn delete_api_key(&self, provider: &str) -> Result<(), keyring::Error> {
-        ai::keychain::delete_api_key(provider)
-    }
-    fn save_active_provider(
-        &self,
-        provider: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error> {
-        ai::keychain::save_active_provider(provider)
-    }
-    fn save_base_url(
-        &self,
-        provider: &str,
-        base_url: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error> {
-        ai::keychain::save_base_url(provider, base_url)
-    }
-    fn delete_base_url(&self, provider: &str) -> Result<(), keyring::Error> {
-        ai::keychain::delete_base_url(provider)
-    }
-    fn save_effort(
-        &self,
-        provider: &str,
-        effort: ai::Effort,
-    ) -> Result<ai::keychain::Persistence, keyring::Error> {
-        ai::keychain::save_effort(provider, effort)
-    }
-    fn delete_effort(&self, provider: &str) -> Result<(), keyring::Error> {
-        ai::keychain::delete_effort(provider)
-    }
-    fn save_model(
-        &self,
-        provider: &str,
-        model: &str,
-    ) -> Result<ai::keychain::Persistence, keyring::Error> {
-        ai::keychain::save_model(provider, model)
-    }
-    fn load_api_key(&self, provider: &str) -> Option<String> {
-        ai::keychain::load_api_key(provider)
-    }
-    fn load_base_url(&self, provider: &str) -> Option<String> {
-        ai::keychain::load_base_url(provider)
-    }
-    fn load_effort(&self, provider: &str) -> Option<ai::Effort> {
-        ai::keychain::load_effort(provider)
-    }
-    fn try_load_active_provider(&self) -> Result<Option<String>, ai::keychain::KeychainError> {
-        ai::keychain::try_load_active_provider()
-    }
-    fn try_load_api_key(
-        &self,
-        provider: &str,
-    ) -> Result<Option<String>, ai::keychain::KeychainError> {
-        ai::keychain::try_load_api_key(provider)
-    }
-    fn try_load_model(
-        &self,
-        provider: &str,
-    ) -> Result<Option<String>, ai::keychain::KeychainError> {
-        ai::keychain::try_load_model(provider)
-    }
-    fn try_load_base_url(
-        &self,
-        provider: &str,
-    ) -> Result<Option<String>, ai::keychain::KeychainError> {
-        ai::keychain::try_load_base_url(provider)
-    }
-    fn try_load_effort(
-        &self,
-        provider: &str,
-    ) -> Result<Option<ai::Effort>, ai::keychain::KeychainError> {
-        ai::keychain::try_load_effort(provider)
-    }
-}
-
-// ---------------------------------------------------------------------------
 // The in-memory copy
 // ---------------------------------------------------------------------------
 
@@ -234,7 +91,7 @@ impl Keychain for OsKeychain {
 /// everything.
 #[derive(Clone)]
 pub struct AgentSettings {
-    keychain: Arc<dyn Keychain>,
+    keychain: Arc<dyn SecretStore>,
     /// The key of the *currently active* provider, so building an agent does
     /// not read the keychain for it. When the active provider changes the
     /// slot is reloaded from the new provider's entry.
@@ -276,14 +133,14 @@ pub struct AgentSettings {
 
 impl Default for AgentSettings {
     fn default() -> Self {
-        Self::with_keychain(Arc::new(OsKeychain))
+        Self::with_keychain(Arc::new(Unconfigured))
     }
 }
 
 impl AgentSettings {
     /// Settings over `keychain`: the OS one in the app, an in-memory one in a
-    /// test.
-    pub fn with_keychain(keychain: Arc<dyn Keychain>) -> Self {
+    /// test. [`Default`] is over [`Unconfigured`], which refuses.
+    pub fn with_keychain(keychain: Arc<dyn SecretStore>) -> Self {
         Self {
             keychain,
             api_key: Arc::new(Mutex::new(None)),
@@ -297,8 +154,14 @@ impl AgentSettings {
         }
     }
 
-    pub fn keychain(&self) -> &dyn Keychain {
+    pub fn keychain(&self) -> &dyn SecretStore {
         &*self.keychain
+    }
+
+    /// The store itself, for what keeps a secret beside these settings: the
+    /// ChatGPT sign-in's refresh token (`chatgpt::StoreTokenSlot`).
+    pub fn secret_store(&self) -> Arc<dyn SecretStore> {
+        Arc::clone(&self.keychain)
     }
 
     /// The active provider id. Defaults to `"anthropic"` when no preference
@@ -3089,6 +2952,7 @@ mod tests {
 
     // ---- One save, one answer (#497, #539, ADR 0005) -------------------
 
+    use crate::secrets::SecretError;
     use ai::keychain::Persistence;
 
     fn fell_back(reason: &str) -> Persistence {
@@ -3138,10 +3002,10 @@ mod tests {
             fake
         }
 
-        fn save(&self, what: &'static str) -> Result<Persistence, keyring::Error> {
+        fn save(&self, what: &'static str) -> Result<Persistence, SecretError> {
             self.wrote.lock().unwrap().push(format!("save {what}"));
             if self.failing.contains(&what) {
-                return Err(keyring::Error::PlatformFailure("the store is gone".into()));
+                return Err(SecretError::Failed("the store is gone".into()));
             }
             Ok(if self.session_only.contains(&what) {
                 fell_back(&format!("no secret service for {what}"))
@@ -3150,7 +3014,7 @@ mod tests {
             })
         }
 
-        fn clear(&self, what: &'static str) -> Result<(), keyring::Error> {
+        fn clear(&self, what: &'static str) -> Result<(), SecretError> {
             self.wrote.lock().unwrap().push(format!("clear {what}"));
             Ok(())
         }
@@ -3160,38 +3024,38 @@ mod tests {
         }
     }
 
-    impl Keychain for FakeKeychain {
-        fn save_api_key(&self, p: &str, k: &str) -> Result<Persistence, keyring::Error> {
+    impl SecretStore for FakeKeychain {
+        fn save_api_key(&self, p: &str, k: &str) -> Result<Persistence, SecretError> {
             let at = self.save("api_key")?;
             self.keys.lock().unwrap().insert(p.into(), k.into());
             Ok(at)
         }
-        fn delete_api_key(&self, p: &str) -> Result<(), keyring::Error> {
+        fn delete_api_key(&self, p: &str) -> Result<(), SecretError> {
             self.keys.lock().unwrap().remove(p);
             self.clear("api_key")
         }
-        fn save_active_provider(&self, _: &str) -> Result<Persistence, keyring::Error> {
+        fn save_active_provider(&self, _: &str) -> Result<Persistence, SecretError> {
             self.save("active_provider")
         }
-        fn save_base_url(&self, p: &str, url: &str) -> Result<Persistence, keyring::Error> {
+        fn save_base_url(&self, p: &str, url: &str) -> Result<Persistence, SecretError> {
             let at = self.save("base_url")?;
             self.base_urls.lock().unwrap().insert(p.into(), url.into());
             Ok(at)
         }
-        fn delete_base_url(&self, p: &str) -> Result<(), keyring::Error> {
+        fn delete_base_url(&self, p: &str) -> Result<(), SecretError> {
             self.base_urls.lock().unwrap().remove(p);
             self.clear("base_url")
         }
-        fn save_effort(&self, p: &str, level: ai::Effort) -> Result<Persistence, keyring::Error> {
+        fn save_effort(&self, p: &str, level: ai::Effort) -> Result<Persistence, SecretError> {
             let at = self.save("effort")?;
             self.efforts.lock().unwrap().insert(p.into(), level);
             Ok(at)
         }
-        fn delete_effort(&self, p: &str) -> Result<(), keyring::Error> {
+        fn delete_effort(&self, p: &str) -> Result<(), SecretError> {
             self.efforts.lock().unwrap().remove(p);
             self.clear("effort")
         }
-        fn save_model(&self, _: &str, _: &str) -> Result<Persistence, keyring::Error> {
+        fn save_model(&self, _: &str, _: &str) -> Result<Persistence, SecretError> {
             self.save("model")
         }
         fn load_api_key(&self, p: &str) -> Option<String> {
@@ -3220,6 +3084,18 @@ mod tests {
         }
         fn try_load_effort(&self, p: &str) -> Result<Option<ai::Effort>, KeychainError> {
             Ok(self.load_effort(p))
+        }
+        fn save_chatgpt_refresh_token(&self, _: &str) -> Result<Persistence, SecretError> {
+            self.save("chatgpt_refresh_token")
+        }
+        fn delete_chatgpt_refresh_token(&self) -> Result<(), SecretError> {
+            self.clear("chatgpt_refresh_token")
+        }
+        fn try_load_chatgpt_refresh_token(&self) -> Result<Option<String>, KeychainError> {
+            Ok(None)
+        }
+        fn persistence(&self) -> Persistence {
+            Persistence::Durable
         }
     }
 
@@ -3356,6 +3232,34 @@ mod tests {
         assert_eq!(keychain.wrote(), ["save api_key"], "and went no further");
         assert_eq!(state.agent_settings.api_key_snapshot(), None);
         assert_eq!(state.agent_settings.rebuilds(), 0, "nothing changed");
+    }
+
+    /// A state built without a store (`AppState::new`, ADR 0013 §3) keeps
+    /// nothing and says so: the save is refused in the store's words before
+    /// anything changes, and `has_api_key` rejects instead of answering
+    /// `false`, so the window does not ask for a key it could not keep.
+    #[test]
+    fn a_state_without_a_store_refuses_the_save_and_does_not_say_no_key() {
+        let state = AppState::new();
+        let err = run(
+            &state,
+            SettingsChange {
+                key: Some("sk-test".into()),
+                ..change("openai")
+            },
+        )
+        .expect_err("nowhere to keep it");
+        assert_eq!(
+            err,
+            format!("keychain error: {}", crate::secrets::NO_SECRET_STORE)
+        );
+        assert!(!err.contains("sk-test"), "{err}");
+        assert_eq!(state.agent_settings.api_key_snapshot(), None);
+        assert_eq!(state.agent_settings.rebuilds(), 0, "nothing changed");
+
+        let asked = crate::runtime::block_on(has_api_key(&state));
+        let why = asked.expect_err("unreadable is not \"no key\"");
+        assert!(why.contains(crate::secrets::NO_SECRET_STORE), "{why}");
     }
 
     #[test]
@@ -3945,32 +3849,6 @@ mod tests {
         .expect("settled although the reader panicked");
     }
 
-    /// The real seam, in a process that registered no settings folder (no
-    /// test in this crate does, and `lib.rs`'s `setup` is the only caller):
-    /// every `ai::keychain` call then fails without touching a file or the
-    /// OS keychain (ADR 0009), and `OsKeychain` passes each answer on.
-    #[test]
-    fn the_os_keychain_passes_ai_keychain_through() {
-        assert!(ai::keychain::settings_dir().is_none(), "precondition");
-        let os = OsKeychain;
-        assert!(os.save_api_key("openai", "k").is_err());
-        assert!(os.delete_api_key("openai").is_err());
-        assert!(os.save_active_provider("openai").is_err());
-        assert!(os.save_base_url("openai", "http://x").is_err());
-        assert!(os.delete_base_url("openai").is_err());
-        assert!(os.save_effort("anthropic", ai::Effort::High).is_err());
-        assert!(os.delete_effort("anthropic").is_err());
-        assert!(os.save_model("openai", "m").is_err());
-        assert_eq!(os.load_api_key("openai"), None);
-        assert_eq!(os.load_base_url("openai"), None);
-        assert_eq!(os.load_effort("anthropic"), None);
-        assert!(os.try_load_active_provider().is_err());
-        assert!(os.try_load_api_key("openai").is_err());
-        assert!(os.try_load_model("openai").is_err());
-        assert!(os.try_load_base_url("openai").is_err());
-        assert!(os.try_load_effort("anthropic").is_err());
-    }
-
     /// Everything an agent is built from comes through the seam: a profile
     /// that pins another provider reads that provider's key, address and
     /// level, and the memory and the profile's tool list go on the agent.
@@ -4081,5 +3959,26 @@ mod tests {
         was_read
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the list was read");
+    }
+
+    /// Settings made with no store refuse every write: the app installs the
+    /// OS keychain, so a default only reaches code that forgot to.
+    #[test]
+    fn default_settings_refuse_to_store_secrets() {
+        let settings = AgentSettings::default();
+        assert!(settings.keychain().save_api_key("anthropic", "k").is_err());
+        assert!(settings
+            .secret_store()
+            .delete_chatgpt_refresh_token()
+            .is_err());
+    }
+
+    /// `secret_store` hands out the store the settings write through, so a
+    /// token kept beside them lands in the same keychain.
+    #[test]
+    fn secret_store_is_the_settings_own_store() {
+        let keychain: Arc<dyn SecretStore> = Arc::new(FakeKeychain::default());
+        let settings = AgentSettings::with_keychain(Arc::clone(&keychain));
+        assert!(Arc::ptr_eq(&settings.secret_store(), &keychain));
     }
 }

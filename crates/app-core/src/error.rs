@@ -9,21 +9,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::secrets::SecretError;
 use crate::state::AppState;
-
-/// A keychain failure in the words the window shows. The keys, the sign-in and
-/// the ChatGPT token share one credential, so the platform's size limit
-/// (`TooLong`, Windows' Credential Manager) is about all of them, and the
-/// remedy is to remove one. Never carries a stored value.
-pub fn keychain_error_text(error: &keyring::Error) -> String {
-    match error {
-        keyring::Error::TooLong(..) => "this does not fit in this system's credential store, \
-            which holds every saved key and the sign-in together; if other keys are saved, \
-            removing one you do not use may make room"
-            .to_string(),
-        other => other.to_string(),
-    }
-}
 
 /// Internal error type for the commands layer. Converts to `String`
 /// at the IPC boundary because Tauri's return values must implement
@@ -43,8 +30,10 @@ pub enum CommandError {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("keychain error: {}", keychain_error_text(.0))]
-    Keychain(#[from] keyring::Error),
+    /// A secret could not be written or removed; [`SecretError`] is in the
+    /// words the window shows and never carries a stored value.
+    #[error("keychain error: {0}")]
+    Keychain(#[from] SecretError),
 
     /// Plan first was turned on or off for this launch, but the choice could
     /// not be written to the settings file (#569), so the next launch will

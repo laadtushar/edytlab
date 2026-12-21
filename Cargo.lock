@@ -211,7 +211,6 @@ dependencies = [
  "audio-engine",
  "chrono",
  "hex",
- "keyring",
  "mcp",
  "memory",
  "ml-pipeline",
