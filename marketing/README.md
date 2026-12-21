@@ -1,6 +1,6 @@
 # edytlab launch kit
 
-Copy-paste material for launching edytlab v0.9.5. Everything here is written
+Copy-paste material for launching edytlab v0.10.0. Everything here is written
 to be posted as-is, by the owner, from their own accounts. Nothing in this
 folder posts anywhere by itself, and nothing here opens a PR on another repo.
 
@@ -15,7 +15,7 @@ folder posts anywhere by itself, and nothing here opens a PR on another repo.
 | Press kit page | <https://edytlab.com/press> |
 
 Use `releases/latest` for "download" links in posts. It resolves to the newest
-non-prerelease, which is v0.9.5 today. (The website's own buttons point at the
+non-prerelease, which is v0.10.0 today. (The website's own buttons point at the
 full releases list on purpose, so they can also reach dev builds.)
 
 ## What is in the kit
@@ -155,7 +155,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 | AIFF and Opus (mono and stereo, decoded at 48 kHz) import (v0.9.3); M4A files with AAC audio import on macOS and Windows through the system's own decoder (v0.9.4), not on Linux, where the app says to convert | the v0.9.3 release notes, the v0.9.4 changelog entry, `crates/audio-decoder` |
 | Punch-in (v0.9.4): replaces one region of a track with a new take while the rest of the mix plays; it needs the recording delay for the speakers and microphone measured or typed once in Settings → Audio, and refuses until then | the v0.9.4 changelog entry, `crates/recorder/src/punch.rs` |
 | `separate_stems` (v0.9.4): splits a track or file into vocals, drums, bass and other, on this computer, after the user downloads the stem model (HT-Demucs v4, about 171 MB, two files, from Hugging Face) in Settings → Account; about 4 GB of free memory, about half the audio's length; stems are estimates. Same privacy facts as the speech model (GET requests on the click, no audio, no telemetry, using it makes no request) | `separate_stems` in `docs/tools-reference.md`, `apps/desktop/src/lib/stemModel.ts`, the v0.9.4 changelog entry |
-| macOS universal, Windows, Linux builds; MIT; v0.9.5 | GitHub release v0.9.5 (its page must list the six installers), `LICENSE` |
+| macOS universal, Windows, Linux builds; MIT; v0.10.0 | GitHub release v0.10.0 (its page must list the six installers), `LICENSE` |
 
 ## Known rough edges to be ready for
 
@@ -228,10 +228,10 @@ getting caught.
 
 ## Before the first post
 
-- [ ] Install the v0.9.5 build on at least one machine per OS you will claim
+- [ ] Install the v0.10.0 build on at least one machine per OS you will claim
       (not v0.9.0: its first message after Continue with ChatGPT failed with
       "Unsupported content type", which v0.9.2 and later fix).
-- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.9.5 and send a message.
+- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.10.0 and send a message.
       Until that has worked once, leave every line about the ChatGPT plan out
       of the posts: the fix was checked against a mock of OpenAI's API, not a
       real account.
@@ -249,7 +249,7 @@ getting caught.
       show fake data; the `after-*` set was retaken on 2026-10-26 for v0.9.2 (the status bar says V0.9.2), so it shows the ChatGPT logo on the provider button and the message box at the pane's full width); the `before-*` set is the look v0.5.0 and earlier
       shipped, and the `after-*` set is the violet look the app has had since v0.6.0.
 - [ ] Capture the Product Hunt screenshots listed in
-      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.9.5 build.
+      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.10.0 build.
       The only UI screenshots in the repo are the `docs/brand/` pair above and the staged ones in `social-kit/linkedin/shots/` (fake data, retaken by `social-kit/linkedin/render.mjs --shots`).
 - [ ] Decide how you will answer "was this written by AI?". The commit history
       shows `Co-Authored-By: Claude` trailers on many commits, and the repo has a

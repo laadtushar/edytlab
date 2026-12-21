@@ -41,18 +41,18 @@ Four sentences that can be lifted as they are.
 ## Fact sheet
 
 Checked against the repository and the GitHub releases, most recently for
-v0.9.5, published 2026-12-18. The rows on AI providers, network requests and
+v0.10.0, published 2026-12-21. The rows on AI providers, network requests and
 keys include the ChatGPT sign-in that arrived in v0.9.0.
 
 | | |
 |---|---|
 | Name | edytlab |
 | What it is | A desktop audio editor you drive by chatting with an AI |
-| Latest version | 0.9.5, published 2026-12-18 |
+| Latest version | 0.10.0, published 2026-12-21 |
 | License | MIT |
 | Repository created | 2026-05-05 |
 | Platforms | macOS (one universal build for Apple Silicon and Intel), Windows 10 and 11, and Linux |
-| Installers | A `.dmg` for macOS, an `.msi` and an NSIS `.exe` for Windows, and a `.deb` and an AppImage for Linux |
+| Installers | A `.dmg` for macOS, an `.msi` and an NSIS `.exe` for Windows, and a `.deb` and an AppImage for Linux. From v0.10.0 each release also carries the `edytlab-mcp` server as a `.tar.gz` (macOS, Linux) or `.zip` (Windows) |
 | Signing | The installers are not signed or notarized yet, so macOS and Windows warn on first launch. The release notes give the steps. |
 | Built with | Tauri 2, Rust and React |
 | Audio engine | Written in Rust. Decoding uses `symphonia`, resampling uses `rubato`, and the effects are in a dependency-free `audio-dsp` crate made for the project. |

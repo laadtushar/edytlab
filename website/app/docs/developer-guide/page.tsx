@@ -215,8 +215,7 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         >
           docs/agents/mcp-server.md
         </a>
-        . The binary ships with the app and as a release asset from the release
-        after v0.9.5.
+        . The binary ships with the app and as a release asset from v0.10.0.
       </p>
 
       <h2>Adding a new audio tool</h2>
