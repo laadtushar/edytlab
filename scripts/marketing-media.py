@@ -66,33 +66,50 @@ EXTENSIONS = (
 CHUNK = 1 << 20
 # Scratch the marketing tools write and their .gitignore files drop: never
 # listed. marketing/studio/out/<slug>/ keeps only its finished files.
-SCRATCH_DIRS = {"node_modules", ".git", "work", ".build", ".out", ".agents", ".claude", "__pycache__"}
+SCRATCH_DIRS = {
+    "node_modules", ".git", "work", ".build", ".out", ".agents", ".claude",
+    "__pycache__",
+}
 SCRATCH_PREFIXES = ("marketing/social-kit/artifact/out/",)
 
 
 def die(message: str) -> None:
+    """Print `message` on stderr and exit 1."""
     print(f"marketing-media: {message}", file=sys.stderr)
     sys.exit(1)
 
 
 def load() -> dict:
+    """Read the manifest."""
     return json.loads(MANIFEST.read_text(encoding="utf-8"))
 
 
 def save(manifest: dict) -> None:
+    """Write the manifest back, its files sorted by path."""
     manifest["files"].sort(key=lambda f: f["path"])
     MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
 
 
 def asset_name(entry: dict) -> str:
+    """The release asset's name: the file's SHA-256 and its extension."""
     return entry["sha256"] + Path(entry["path"]).suffix.lower()
 
 
 def asset_url(manifest: dict, entry: dict) -> str:
-    return f"https://github.com/{manifest['repo']}/releases/download/{manifest['release']}/{asset_name(entry)}"
+    """Where the release serves the file's asset."""
+    repo, release = manifest["repo"], manifest["release"]
+    return f"https://github.com/{repo}/releases/download/{release}/{asset_name(entry)}"
+
+
+def open_asset(url: str):
+    """Open a download, refusing anything but https."""
+    if not url.startswith("https://"):
+        die(f"refusing to download from {url}: only https is allowed")
+    return urllib.request.urlopen(url)  # nosec B310 -- the scheme is checked above
 
 
 def digest(path: Path) -> tuple[int, str]:
+    """The file's size and SHA-256."""
     h = hashlib.sha256()
     size = 0
     with path.open("rb") as f:
@@ -103,21 +120,24 @@ def digest(path: Path) -> tuple[int, str]:
 
 
 def matches(path: Path, entry: dict) -> bool:
+    """Whether the file is there with the entry's size and SHA-256."""
     if not path.is_file() or path.stat().st_size != entry["size"]:
         return False
     return digest(path)[1] == entry["sha256"]
 
 
 def is_scratch(key: str) -> bool:
+    """Whether a repository path is scratch a marketing tool writes."""
     if key.startswith(SCRATCH_PREFIXES):
         return True
     if key.startswith("marketing/studio/out/"):
-        kept = key.endswith(".mp4") or key.endswith("-contact.png") or "/picture-only/" in key
+        kept = key.endswith((".mp4", "-contact.png")) or "/picture-only/" in key
         return not kept
     return False
 
 
 def media_on_disk() -> list[Path]:
+    """Every media file under marketing/ that is not scratch, sorted."""
     found = []
     for root, dirs, files in os.walk(MEDIA_ROOT):
         dirs[:] = [d for d in dirs if d not in SCRATCH_DIRS]
@@ -129,12 +149,18 @@ def media_on_disk() -> list[Path]:
 
 
 def rel(path: Path) -> str:
+    """The path relative to the repository, with forward slashes."""
     return path.relative_to(REPO).as_posix()
 
 
 def fetch(prefixes: list[str]) -> None:
+    """Download the listed files under `prefixes` (all if none) not yet in place."""
     manifest = load()
-    wanted = [e for e in manifest["files"] if not prefixes or any(e["path"].startswith(p) for p in prefixes)]
+    wanted = [
+        e
+        for e in manifest["files"]
+        if not prefixes or any(e["path"].startswith(p) for p in prefixes)
+    ]
     if prefixes and not wanted:
         die(f"no listed file starts with {' or '.join(prefixes)}")
     fetched = kept = 0
@@ -144,24 +170,33 @@ def fetch(prefixes: list[str]) -> None:
             kept += 1
             continue
         if target.exists():
-            print(f"marketing-media: {entry['path']} differs from the manifest; downloading it again", file=sys.stderr)
+            print(
+                f"marketing-media: {entry['path']} differs from the manifest;"
+                " downloading it again",
+                file=sys.stderr,
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".fetch-")
         try:
-            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(asset_url(manifest, entry)) as response:
+            url = asset_url(manifest, entry)
+            with os.fdopen(fd, "wb") as out, open_asset(url) as response:
                 while block := response.read(CHUNK):
                     out.write(block)
             if not matches(Path(tmp), entry):
-                die(f"{entry['path']}: the download does not have the listed size and SHA-256")
+                die(f"{entry['path']}: the download is not the listed size and SHA-256")
             os.replace(tmp, target)
             fetched += 1
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
-    print(f"marketing-media: {fetched} downloaded, {kept} already in place", file=sys.stderr)
+    print(
+        f"marketing-media: {fetched} downloaded, {kept} already in place",
+        file=sys.stderr,
+    )
 
 
 def update(prune: bool) -> None:
+    """Hash the media on disk into the manifest; drop missing files if `prune`."""
     manifest = load()
     by_path = {e["path"]: e for e in manifest["files"]}
     changed = 0
@@ -180,19 +215,29 @@ def update(prune: bool) -> None:
             dropped += 1
     manifest["files"] = list(by_path.values())
     save(manifest)
-    print(f"marketing-media: {changed} added or changed, {dropped} dropped, {len(by_path)} listed", file=sys.stderr)
+    print(
+        f"marketing-media: {changed} added or changed, {dropped} dropped,"
+        f" {len(by_path)} listed",
+        file=sys.stderr,
+    )
 
 
 def release_assets(manifest: dict) -> tuple[int, set[str]]:
+    """The release's id and the names of the assets it holds."""
+
     def gh(path: str) -> object:
-        out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
+        """GET a GitHub API path with gh and parse the JSON."""
+        out = subprocess.run(  # skipcq: BAN-B607 -- gh from PATH, as in CI
+            ["gh", "api", path], check=True, capture_output=True, text=True
+        ).stdout
         return json.loads(out)
 
     release = gh(f"repos/{manifest['repo']}/releases/tags/{manifest['release']}")
     names: set[str] = set()
     page = 1
     while True:  # gh's --paginate can stop after the first page; page by hand.
-        batch = gh(f"repos/{manifest['repo']}/releases/{release['id']}/assets?per_page=100&page={page}")
+        assets = f"repos/{manifest['repo']}/releases/{release['id']}/assets"
+        batch = gh(f"{assets}?per_page=100&page={page}")
         names.update(a["name"] for a in batch)
         if len(batch) < 100:
             return release["id"], names
@@ -200,6 +245,7 @@ def release_assets(manifest: dict) -> tuple[int, set[str]]:
 
 
 def upload() -> None:
+    """Upload each listed file whose asset the release does not hold yet."""
     manifest = load()
     release_id, present = release_assets(manifest)
     todo = {}
@@ -210,18 +256,30 @@ def upload() -> None:
     for i, (name, entry) in enumerate(todo.items(), 1):
         path = REPO / entry["path"]
         if not matches(path, entry):
-            die(f"{entry['path']} is not on disk with the listed size and SHA-256; run fetch or update first")
-        subprocess.run(
-            ["gh", "api", "-X", "POST", "-H", "Content-Type: application/octet-stream",
-             f"https://uploads.github.com/repos/{manifest['repo']}/releases/{release_id}/assets?name={name}",
-             "--input", str(path), "--silent"],
+            die(f"{entry['path']} is not on disk as listed; run fetch or update first")
+        target = (
+            f"https://uploads.github.com/repos/{manifest['repo']}"
+            f"/releases/{release_id}/assets?name={name}"
+        )
+        subprocess.run(  # skipcq: BAN-B607 -- gh from PATH, as in CI
+            [
+                "gh", "api", "-X", "POST",
+                "-H", "Content-Type: application/octet-stream",
+                target, "--input", str(path), "--silent",
+            ],
             check=True,
         )
-        print(f"marketing-media: uploaded {i}/{len(todo)} {entry['path']}", file=sys.stderr)
-    print(f"marketing-media: {len(todo)} uploaded, {len(present)} were already in the release", file=sys.stderr)
+        print(f"marketing-media: uploaded {i}/{len(todo)} {entry['path']}",
+              file=sys.stderr)
+    print(
+        f"marketing-media: {len(todo)} uploaded,"
+        f" {len(present)} were already in the release",
+        file=sys.stderr,
+    )
 
 
 def check() -> None:
+    """Fail if a media file on disk is unlisted or differs from its entry."""
     manifest = load()
     by_path = {e["path"]: e for e in manifest["files"]}
     bad = []
@@ -237,8 +295,10 @@ def check() -> None:
 
 
 def main(argv: list[str]) -> None:
+    """Run the command named in `argv`."""
     if not argv:
-        die("usage: marketing-media.py fetch [PREFIX ...] | update [--prune] | upload | check")
+        die("usage: marketing-media.py fetch [PREFIX ...] | update [--prune]"
+            " | upload | check")
     command, rest = argv[0], argv[1:]
     if command == "fetch":
         fetch(rest)
