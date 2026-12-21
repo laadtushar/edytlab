@@ -1,4 +1,6 @@
-//! Which tools a launch mode serves (ADR 0010, section 1).
+//! Which tools a launch mode serves (ADR 0010, section 1). `edytlab-mcp`
+//! re-exports this module as `mcp_server::tier`; the web server will serve
+//! `FULL` plus `transcribe` from it (ADR 0013 §7).
 //!
 //! The tiers are lists pinned by name, as `READ_ONLY` and `OFF_LOCK` are in
 //! `crates/tools/tests`. A tool is in no tier until someone classifies it, so
@@ -26,7 +28,7 @@ pub enum Mode {
 }
 
 /// The `read` tier, alphabetical. `crates/tools/tests/read_only_tools.rs`
-/// pins the registry's non-mutating tools by name; `tests/tiers.rs` here
+/// pins the registry's non-mutating tools by name; `crates/mcp-server/tests/tiers.rs`
 /// checks this list against both that file and the registry, so changing one
 /// without the other fails.
 pub const READ: [&str; 13] = [
@@ -48,7 +50,7 @@ pub const READ: [&str; 13] = [
 /// What `edit` adds to `read`, alphabetical: mutating tools that append a
 /// node and write nothing outside the project's own folders. Pinned by name;
 /// a tool is in no tier until someone lists it here, so a new tool cannot
-/// reach `edit` by being forgotten. `tests/tiers.rs` checks that every name
+/// reach `edit` by being forgotten. `crates/mcp-server/tests/tiers.rs` checks that every name
 /// is registered and mutating, and that each tool left out is one the ADR
 /// puts in `full` or in no tier.
 ///
@@ -160,7 +162,7 @@ pub const EDIT: [&str; 93] = [
 ];
 
 /// What `full` adds to `edit`, alphabetical. Pinned by name like the others:
-/// a tool is in no tier until it is listed. `tests/tiers.rs` checks every name
+/// a tool is in no tier until it is listed. `crates/mcp-server/tests/tiers.rs` checks every name
 /// is registered and mutating, and that what is in neither `edit` nor `full`
 /// is the pinned `NOT_IN_FULL` list.
 ///
