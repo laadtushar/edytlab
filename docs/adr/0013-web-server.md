@@ -307,8 +307,8 @@ any managed key are not built until the owner chooses.
 
 | Model | On disk | CPU and memory | Source |
 |---|---|---|---|
-| `whisper-base` (`transcribe`) | about 139 MB, 3 files | **not in the docs** | `crates/ml-pipeline/models.json` |
-| `speaker-diarization` (`diarize`) | about 33 MB, 2 files | **not in the docs** | same |
+| `whisper-base` (`transcribe`) | about 139 MB, 3 files | 1.74 s per audio-minute (34.5 times real time) on the 4 vCPU GitHub runner, 4 threads available; peak 816 MiB resident for 307 s of speech; loading the model and a 7 s clip, 0.85 s | `crates/ml-pipeline/models.json`; `transcribe_cost_probe`, [ML run 50894303316](https://github.com/laadtushar/edytlab/actions/runs/50894303316) |
+| `speaker-diarization` (`diarize`) | about 33 MB, 2 files | 4.99 s per audio-minute (12.0 times real time) on the same runner, no speaker count given; peak 386 MiB resident for 328 s of a two-person meeting; loading the model and 40 s, 2.82 s | same; `diarize_cost_probe`, same run |
 | `htdemucs` (`separate_stems`) | 170.7 MB, 2 files | 1.6 to 1.7 times real time on 4 vCPUs, using two cores' worth of threads (a 5-minute track in about 3 minutes); peak 2.7 GB for 102 s and 3.0 GB for 306 s; about 4 GB free needed | `docs/agents/ml-models.md`; #868's `stem_memory_probe` reports the resident figures per OS in the `ML` workflow's job summary, not in the docs |
 
 A separation of one audio-minute is about 1.2 core-minutes (3 minutes on 2 cores for 5 minutes),
@@ -324,9 +324,13 @@ against about 1/60 core-minute for a typical edit: roughly **70 times** as much,
   memory for it (about 8 GB, estimate: the 3 GB peak, a render budget and the base). A smaller class
   turns `separate_stems` off in `capabilities`, and the tool list the agent is given omits it.
   GPU workers are saas-eval phase 8.
-- PR 0 measures the missing rows (Whisper and the speaker pipeline: seconds per audio-minute and
-  peak resident) with probes in the style of `stem_memory_probe`, so they go into the doc, not into
-  a guess.
+- PR 0 measured the Whisper and speaker rows with `crates/tools/tests/transcribe_cost_probe.rs`
+  and `diarize_cost_probe.rs` (beside `stem_memory_probe`, run in `ml.yml`'s whisper job, numbers
+  in its summary). The times are wall clock with all four vCPUs available, not CPU time, so one
+  audio-minute costs at most about 7 core-seconds of transcription and 20 of diarization, against
+  about 36 s of wall time (two cores) for stems: both fit the in-process `MlPermit` model, and
+  neither needs the 4 GB check (estimate from the figures above). The audio is a committed fixture
+  repeated to five minutes, so long-meeting clustering cost is not covered.
 
 ### 7. Security
 

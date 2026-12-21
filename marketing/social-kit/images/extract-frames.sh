@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Take the app frames for the social images from the site's own videos.
-#
-# Refuses today (#1129): themes 1, 5 and 6 were cut from the v0.7.0 promo video,
-# which was retired from the tree on 2026-12-20, and no current recording holds
-# those moments yet. Their committed frames in frames/ stay valid. The script
-# still checks every path below before it refuses, and it writes nothing.
+# Take the app frames for the social images from the site's own videos, and for
+# theme 5 from footage/history-graph.mp4, a short take of the History graph kept
+# here (the site's videos never open the Graph tab).
 #
 #   bash marketing/social-kit/images/extract-frames.sh
 #
@@ -25,35 +22,51 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 OUT=marketing/social-kit/images/frames
 D=website/public/demos
-# Themes with no recording until #1129 brings new footage; empty once it does.
-MISSING="1 5 6"
+F=marketing/social-kit/images/footage
 
 # Every frame, as grab <name> <video> <seconds> <x> <y> <w> <h>.
 frames() {
 
-# 1 Describe the edit: no current recording (#1129); frames/t1-*.png came from the retired v0.7.0 video at 11 s.
+# 1 Describe the edit: dj-one-prompt-transition at 36 s (1280x776 recording).
+# The typed request and the five edits it became (Time stretch, Fade, Shift in time, Fade, Low-pass filter),
+# with the lanes beside it. The crops stop at y 496, above the pointer, which rests at x 1136 y 513.
+grab t1-chat $D/dj-one-prompt-transition.mp4 36 575 91 705 406
+grab t1-pin  $D/dj-one-prompt-transition.mp4 36 800 91 480 406
 
-# 2 A DJ transition in one sentence: dj-beatmatched-transition at 84 s (1280x776 recording).
-# After the turn has ended (the pointer has left the chat): Claude's reply on the filter and the bars.
-grab t2-chat $D/dj-beatmatched-transition.mp4 84 575 94 705 467
-grab t2-pin  $D/dj-beatmatched-transition.mp4 84 800 94 480 467
+# 2 A DJ transition in one sentence: dj-beatmatched-transition at 106 s (1280x776 recording).
+# After the blend: Claude's reply on the fades and the filter that cuts in at once. The crops stop at y 493,
+# above the pointer (a text cursor at x 1136 from y 496).
+grab t2-chat $D/dj-beatmatched-transition.mp4 106 575 80 705 414
+grab t2-pin  $D/dj-beatmatched-transition.mp4 106 800 80 480 414
 
-# 3 Extend a club intro: dj-extended-club-intro at 50.5 s. The crop stops at y 398 so the mouse pointer, which rests over the reply below that, is not in it.
-# After the turn: Claude's summary of the 16-bar intro (new length, where the music comes in).
-grab t3-chat $D/dj-extended-club-intro.mp4 50.5 575 100 705 298
-grab t3-pin  $D/dj-extended-club-intro.mp4 52 800 112 480 449
+# 3 Extend a club intro: dj-extended-club-intro at 72 s.
+# After the turn: Claude's summary of the 16-bar intro (the copy, the high-pass until 30.97 s) and the first
+# thing to check by ear. The crops stop at y 479, above the pointer at y 513.
+grab t3-chat $D/dj-extended-club-intro.mp4 72 575 80 705 400
+grab t3-pin  $D/dj-extended-club-intro.mp4 72 800 80 480 400
 
-# 4 Your audio stays on your computer: dj-mini-mix at 72 s.
-# After the turn: Claude's reply on loudness and the limiter, with the third lane beside it.
-grab t4-chat $D/dj-mini-mix.mp4 72 575 176 705 406
-grab t4-pin  $D/dj-mini-mix.mp4 72 800 176 480 406
+# 4 Your audio stays on your computer: dj-mini-mix at 110 s, while the mix plays.
+# Claude's reply on the limiter and the final loudness, with the three lanes beside it (the pointer is on
+# the Play button, above the crops).
+grab t4-chat $D/dj-mini-mix.mp4 110 575 188 705 412
+grab t4-pin  $D/dj-mini-mix.mp4 110 800 188 480 412
 
-# 5 Every edit is a version, 6 Free and open source: no current recording (#1129); frames/t5-*.png and
-# t6-*.png came from the retired v0.7.0 video at 28.5 s and 44 s.
+# 5 Every edit is a version: footage/history-graph.mp4 at 6 s (1600x970; filmed 2026-12-21 from a main build
+# by the 9-promo-s8b-broll-graph story, no model involved). The History graph zoomed in: two abandoned
+# branches and the line that stays, fanning out from the load node. The zoom has settled (5.53 s to 6.67 s).
+# The crops start at y 100, below the load node (its label is the harness's temporary folder), and stop at
+# y 495, above the hand pointer.
+grab t5-chat $F/history-graph.mp4 6 290 100 680 395
+grab t5-pin  $F/history-graph.mp4 6 370 100 500 395
+
+# 6 Free and open source: dj-mini-mix at 78 s. The chat's run of tool calls (Track volume, Measure,
+# Effect settings, three Gain) beside the three lanes. The crops stop at y 511, above the pointer at y 513.
+grab t6-chat $D/dj-mini-mix.mp4 78 575 91 705 421
+grab t6-pin  $D/dj-mini-mix.mp4 78 800 91 480 421
 }
 
 # Check every recording and frame before writing any: the recordings must be the
-# fixed read-only shared sources in ../artifact/paths.mjs, the frames stay here.
+# fixed read-only shared sources in ../artifact/paths.mjs or inside this project, the frames stay here.
 INPUTS=()
 OUTPUTS=("$OUT")
 grab() { INPUTS+=("$2"); OUTPUTS+=("$OUT/$1.png"); }
@@ -69,13 +82,6 @@ try {
   console.error(error.message);
   process.exit(1);
 }' "${#INPUTS[@]}" "${INPUTS[@]}" "${OUTPUTS[@]}"
-
-if [ -n "$MISSING" ]; then
-  echo "Refused: themes $MISSING have no recording to cut frames from since the v0.7.0 promo was retired." >&2
-  echo "Their committed frames in $OUT stay as they are. New footage is tracked in" >&2
-  echo "https://github.com/laadtushar/edytlab/issues/1129; nothing was written." >&2
-  exit 1
-fi
 
 mkdir -p "$OUT"
 grab() {

@@ -8,7 +8,9 @@ One process serves one project over stdio MCP: `edytlab-mcp --project <dir> [--m
 
 Every call goes through `tools::Shared::dispatch(name, args, "", Some(&allowed))` with the default registry, the project's store, a fresh engine and an empty clipboard (lost on restart). The server takes no lock of its own and calls no tool directly. It never loads `~/.edytlab/mcp.json`, so the app's own MCP client tools (`<server>__tool`) are never re-exported; a test asserts no served name contains `__`. `rmcp` is pinned to an exact version in `crates/mcp-server/Cargo.toml`: 3.x broke from 2.x, so read its changelog on each bump.
 
-## Modes and tiers (`src/tier.rs`)
+## Modes and tiers (`crates/tools/src/tiers.rs`)
+
+The tier lists and the path resolver live in `tools` (`tools::tiers`, `tools::confine`) so the web server of ADR 0013 shares them; this crate re-exports them as `mcp_server::tier` and `mcp_server::paths`, and its tests still check them.
 
 - `read`: the `READ` list. The store is opened read-only for every call (`Store::open_read_only`) and re-reads the head each time, so it works beside the window and sees the window's last saved head. It takes no lock.
 - `edit` (the default): `READ` plus `EDIT`, mutating tools that stay inside the project. Each appends a session node, so every edit is undoable. Holds the project's lock for the life of the process.
@@ -18,7 +20,7 @@ Every call goes through `tools::Shared::dispatch(name, args, "", Some(&allowed))
 - `--tools` (narrowing a tier) is not built; ADR 0010 question 10 is still open.
 - The tool list is fixed for the life of the process. Annotations: `readOnlyHint` comes from `mutates()`, `destructiveHint` is set for the `FULL` additions. Hosts may show them; nothing relies on them.
 
-## Paths (`src/paths.rs`)
+## Paths (`crates/tools/src/confine.rs`)
 
 One resolver, `Roots`, rewrites every path argument to an absolute path before dispatch, or refuses with a message the model can read. It canonicalises, so `..` and a symlink out are judged by where they land, never by spelling (the lesson of #653 and `FolderId`).
 
@@ -47,8 +49,8 @@ Both are served in every mode.
 
 ## Adding a tool
 
-1. Classify it in `src/tier.rs`: `EDIT` if it appends a node and writes only inside the project, `FULL` if it writes a caller-named file or rewrites history, `NOT_IN_FULL` (in `tests/tiers.rs`) if neither is safe. Keep each list alphabetical.
-2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `src/paths.rs`. `tests/tiers.rs` walks every served schema and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
+1. Classify it in `crates/tools/src/tiers.rs`: `EDIT` if it appends a node and writes only inside the project, `FULL` if it writes a caller-named file or rewrites history, `NOT_IN_FULL` (in `tests/tiers.rs`) if neither is safe. Keep each list alphabetical.
+2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `crates/tools/src/confine.rs`. `tests/tiers.rs` walks every served schema and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
 3. A read-only tool also goes in `tools`' `READ_ONLY` list (`crates/tools/tests/read_only_tools.rs`) and in `READ`; the tier test compares the two.
 4. A tool that can run long calls `progress::begin`/`report`/`cancelled`.
 
