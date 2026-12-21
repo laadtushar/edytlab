@@ -203,6 +203,9 @@ pub struct Prepared {
     /// The name the caller used. Never `Tool::name()`, which leaks a
     /// `String` per call for an MCP tool.
     name: String,
+    /// The dispatcher's workspace progress, so a call run after the lock is
+    /// dropped still reports to, and is cancelled by, its own workspace.
+    progress: Option<Arc<crate::progress::Progress>>,
 }
 
 impl Prepared {
@@ -226,11 +229,28 @@ impl Prepared {
 #[derive(Default)]
 pub struct ToolDispatcher {
     tools: HashMap<String, Registered>,
+    /// Where the tools this dispatcher runs report progress and read their
+    /// cancel flag. `None` is the process-wide sink and flag of
+    /// [`crate::progress`], which is what the desktop, the CLI and
+    /// `edytlab-mcp` use: one user per process.
+    progress: Option<Arc<crate::progress::Progress>>,
 }
 
 impl ToolDispatcher {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Give this dispatcher a workspace's own progress sink and cancel flag
+    /// (ADR 0013 §9 PR 2). Every tool it runs from now on reports to
+    /// `progress` and stops on its cancel, and on nobody else's.
+    pub fn set_progress(&mut self, progress: Arc<crate::progress::Progress>) {
+        self.progress = Some(progress);
+    }
+
+    /// The workspace progress set by [`Self::set_progress`], if any.
+    pub fn progress(&self) -> Option<&Arc<crate::progress::Progress>> {
+        self.progress.as_ref()
     }
 
     /// Construct a dispatcher pre-populated with the default tool set:
@@ -600,6 +620,7 @@ impl ToolDispatcher {
         Ok(Prepared {
             tool: Arc::clone(&entry.tool),
             name: name.to_string(),
+            progress: self.progress.clone(),
         })
     }
 
@@ -617,7 +638,15 @@ impl ToolDispatcher {
         // tool's file and would drift the first time someone forgot — the
         // failure mode this repo already keeps guard tests for.
         let head_before = ctx.store.head();
-        let result = prepared.tool.invoke(args.clone(), ctx)?;
+        // Inside the workspace's scope when it has one. With none, the
+        // current scope is left alone, so a tool that runs others through a
+        // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
+        let result = match &prepared.progress {
+            Some(progress) => {
+                crate::progress::scoped(progress, || prepared.tool.invoke(args.clone(), ctx))
+            }
+            None => prepared.tool.invoke(args.clone(), ctx),
+        }?;
 
         // A moved head means a node was appended, and that node is the
         // one this call produced.

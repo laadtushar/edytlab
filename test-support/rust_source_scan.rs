@@ -1,5 +1,6 @@
 //! A small Rust lexer shared by the source-scanning guard tests
 //! (`crates/session/tests/no_unregistered_open.rs`,
+//! `crates/tools/tests/progress_scopes.rs`,
 //! `crates/app-core/tests/secrets_only_through_secret_store.rs`,
 //! `crates/ml-pipeline/tests/no_direct_session_builder.rs`).
 //!

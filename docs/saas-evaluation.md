@@ -127,7 +127,7 @@ Compare [architecture.md §1](./architecture.md#1-high-level-architecture): the 
 - `project.rs` already takes `home` as a parameter in functions such as `recents_path`, so some of this is parametrised.
 - Tests that read `commands/` as text have to move with the bodies. `src-tauri/tests/main_thread_commands.rs` scans `#[tauri::command]` bodies, and the free functions and `impl` methods in `src/` they call, for lock use; after the move it would see only shims and pass vacuously unless it is retargeted. The e2e fake backend (`e2e/backend.ts`) answers "from the Rust source" and cites the `commands/` files by name.
 
-**(b) Progress and cancel become per workspace.** Two ways to do it, and the choice is open.
+**(b) Progress and cancel become per workspace.** Two ways to do it. The second was chosen (ADR 0013 §9 PR 2): `tools::progress::Progress` and `scoped`, entered by a dispatcher given one with `ToolDispatcher::set_progress`; every reporting tool reports from its calling thread, and `crates/tools/tests/progress_scopes.rs` keeps it so.
 - Put a reporter and a cancel flag on `ToolContext`. This is explicit, but touches the many construction sites, so a constructor would have to come first.
 - Keep `progress::report` and `progress::cancelled` as the tool-facing API, but resolve the sink and flag from a scope the dispatcher sets around each `invoke`, instead of from process statics. This keeps tool code unchanged. It is sound only while tools report from the thread that called them, which has to be checked for `batch_apply`.
 
