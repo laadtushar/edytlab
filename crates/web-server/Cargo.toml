@@ -42,4 +42,6 @@ session = { path = "../session", features = ["raw-open"] }
 chrono = "0.4"
 http-body-util = "0.1"
 tempfile = "3"
+# The user-folder test writes memory through the store, as the memory commands do.
+memory = { path = "../memory" }
 tower = { version = "0.5", features = ["util"] }

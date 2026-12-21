@@ -42,6 +42,8 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
         Refusal::Busy => StatusCode::CONFLICT,
         Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
         Refusal::NotOpen => StatusCode::NOT_FOUND,
+        Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
+        Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -150,6 +152,21 @@ pub async fn invoke(
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
+    // An unknown or not-yet-moved name answers before the rate is charged:
+    // the answer costs a table lookup, and the app's boot still asks for
+    // commands this server does not serve, which must not eat a reload's
+    // tokens.
+    match registry::find(&name) {
+        None => {
+            let err = CallError::Unknown(name);
+            return error_body(status_of(&err), &err.to_string()).into_response();
+        }
+        Some(command) if matches!(command.body, registry::Body::NotMoved) => {
+            let err = CallError::NotServed(registry::NOT_MOVED);
+            return error_body(status_of(&err), &err.to_string()).into_response();
+        }
+        Some(_) => {}
+    }
     let slot = match state.limits.admit(&user, &name) {
         Ok(slot) => slot,
         Err(Limited::Rate) => {

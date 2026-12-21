@@ -315,6 +315,27 @@ async fn past_the_rate_a_request_is_answered_429() {
     );
 }
 
+/// A name the server does not serve answers 404 or 501 without using up the
+/// rate, so the app's boot, which still asks for such commands, cannot trip it.
+#[tokio::test]
+async fn unserved_names_do_not_use_up_the_rate() {
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.limits = Arc::new(web_server::limits::RateLimits::new(1, 0));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for _ in 0..5 {
+        let (status, _) = support::invoke(&app, &dana, "download_ml_model", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        let (status, _) = support::invoke(&app, &dana, "no_such_command", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "the one token is still there");
+    let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
 /// A second turn while one runs is refused with 409 (§7).
 #[tokio::test]
 async fn a_second_turn_is_answered_409() {
@@ -328,6 +349,17 @@ async fn a_second_turn_is_answered_409() {
     let cookie = support::sign_in(&app).await;
     let (status, body) =
         support::invoke(&app, &cookie, "send_message", json!({"text": "again"})).await;
+    // Until the agent family moves (the registry's `not_moved!` list), the
+    // turn is not served at all and answers 501 before any limit applies;
+    // this test then checks 409 on its own once it is.
+    if matches!(
+        app_core::registry::find("send_message").map(|c| c.body),
+        Some(app_core::registry::Body::NotMoved)
+    ) {
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        drop(running);
+        return;
+    }
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         body,

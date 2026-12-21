@@ -3,7 +3,10 @@
 //! The server sums the user's folder when their workspace opens and after
 //! each command. Over the quota the workspace refuses commands that could
 //! write, and an upload is refused in advance when `used + size > quota`, so
-//! the overshoot is bounded by one command's output.
+//! the overshoot is bounded by one command's output. An upload in flight
+//! holds a [`Reservation`] for its size from before its body streams until
+//! it is imported and counted, so several at once cannot each pass the
+//! check against the same free space.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,6 +20,7 @@ pub struct Quota {
     dir: Option<PathBuf>,
     limit: Option<u64>,
     used: AtomicU64,
+    reserved: AtomicU64,
 }
 
 /// Why an upload or a command was refused.
@@ -32,6 +36,7 @@ impl Quota {
             dir,
             limit,
             used: AtomicU64::new(0),
+            reserved: AtomicU64::new(0),
         };
         quota.recount();
         quota
@@ -60,13 +65,65 @@ impl Quota {
         self.limit.is_some_and(|limit| self.used() > limit)
     }
 
-    /// Refuses an upload of `bytes` that would take the folder over the
-    /// limit.
+    /// Bytes held by uploads in flight.
+    pub fn reserved(&self) -> u64 {
+        self.reserved.load(Ordering::SeqCst)
+    }
+
+    /// Refuses an upload of `bytes` that would take the folder, with the
+    /// uploads already in flight, over the limit.
     pub fn admit(&self, bytes: u64) -> Result<(), OverQuota> {
         match self.limit {
-            Some(limit) if self.used().saturating_add(bytes) > limit => Err(OverQuota),
+            Some(limit)
+                if self
+                    .used()
+                    .saturating_add(self.reserved())
+                    .saturating_add(bytes)
+                    > limit =>
+            {
+                Err(OverQuota)
+            }
             _ => Ok(()),
         }
+    }
+
+    /// Holds `bytes` of the free space for an upload, or refuses it as
+    /// [`Quota::admit`] would. Take it before the body streams, with the
+    /// declared length (else the largest upload allowed), and keep it until
+    /// the file is imported and [`Quota::recount`] has run; dropping it gives
+    /// the space back. Two uploads racing cannot both take the last space.
+    pub fn reserve(&self, bytes: u64) -> Result<Reservation<'_>, OverQuota> {
+        let mut held = self.reserved.load(Ordering::SeqCst);
+        loop {
+            if let Some(limit) = self.limit {
+                if self.used().saturating_add(held).saturating_add(bytes) > limit {
+                    return Err(OverQuota);
+                }
+            }
+            match self.reserved.compare_exchange(
+                held,
+                held.saturating_add(bytes),
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return Ok(Reservation { quota: self, bytes }),
+                Err(now) => held = now,
+            }
+        }
+    }
+}
+
+/// Free space an upload holds until dropped ([`Quota::reserve`]).
+#[derive(Debug)]
+#[must_use = "dropping it gives the space back at once"]
+pub struct Reservation<'a> {
+    quota: &'a Quota,
+    bytes: u64,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.quota.reserved.fetch_sub(self.bytes, Ordering::SeqCst);
     }
 }
 
@@ -113,6 +170,24 @@ fn folder_size(dir: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_in_flight_hold_their_space_until_dropped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let quota = Quota::new(Some(dir.path().into()), Some(1000));
+        let first = quota.reserve(600).expect("room");
+        assert_eq!(
+            quota.reserve(600).err(),
+            Some(OverQuota),
+            "the space is held"
+        );
+        assert_eq!(quota.admit(600), Err(OverQuota));
+        let second = quota.reserve(400).expect("what is left");
+        assert_eq!(quota.reserved(), 1000);
+        drop((first, second));
+        assert_eq!(quota.reserved(), 0);
+        assert!(quota.reserve(1000).is_ok());
+    }
 
     fn write(dir: &Path, name: &str, bytes: usize) {
         std::fs::write(dir.join(name), vec![0u8; bytes]).expect("write");

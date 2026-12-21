@@ -7,31 +7,43 @@
 //! - **One at a time**: one turn (`send_message`) and one render
 //!   (`render_preview`, `render_range`) in flight; a second is answered 409,
 //!   so a user cannot queue work behind their own (saas-eval §7). ML jobs run
-//!   inside a turn on the server, so the turn rule covers them.
+//!   inside a turn on the server, so the turn rule covers them. Uploads
+//!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
+//!   once, so one user cannot stage many 512 MiB bodies together.
 //!
 //! Values are settings. The per-IP limit before sign-in is not needed yet:
 //! the only public routes are the health check and the loopback-only dev
 //! sign-in.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::registry::{Clock, SystemClock};
 
-/// The work in flight, by user and kind.
-type Running = Arc<Mutex<HashSet<(String, Exclusive)>>>;
+/// How many of each kind of work each user has in flight.
+type Running = Arc<Mutex<HashMap<(String, Exclusive), usize>>>;
+
+/// Uploads one user may have streaming at once.
+pub const MAX_UPLOADS_PER_USER: usize = 2;
+
+/// Requests a user may send at once by default.
+pub const DEFAULT_BURST: u32 = 120;
+/// Requests a minute a user's bucket refills by, by default.
+pub const DEFAULT_PER_MINUTE: u32 = 240;
 
 /// The text a request over the rate answers with.
 pub const TOO_MANY: &str = "too many requests; slow down and try again";
 
-/// Work a user may have only one of in flight.
+/// Work a user may have only a few of in flight ([`Exclusive::cap`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Exclusive {
     /// An agent turn.
     Turn,
     /// A render.
     Render,
+    /// A file upload.
+    Upload,
 }
 
 impl Exclusive {
@@ -41,7 +53,16 @@ impl Exclusive {
         match command {
             "send_message" => Some(Self::Turn),
             "render_preview" | "render_range" => Some(Self::Render),
+            "upload" => Some(Self::Upload),
             _ => None,
+        }
+    }
+
+    /// How many a user may have in flight at once.
+    pub fn cap(self) -> usize {
+        match self {
+            Self::Turn | Self::Render => 1,
+            Self::Upload => MAX_UPLOADS_PER_USER,
         }
     }
 
@@ -50,6 +71,7 @@ impl Exclusive {
         match self {
             Self::Turn => "a turn is already running; wait for it to finish",
             Self::Render => "a render is already running; wait for it to finish",
+            Self::Upload => "too many uploads at once; wait for one to finish",
         }
     }
 }
@@ -80,11 +102,13 @@ pub struct RateLimits {
     clock: Arc<dyn Clock>,
 }
 
-/// Starting values: 120 requests a minute with bursts of 60, enough for the
-/// page's polling and a burst of edits, not for a loop hammering the API.
+/// Starting values: 240 requests a minute with bursts of 120. One page load
+/// sends about 20 commands in a second, so a few reloads in a row and a burst
+/// of edits fit; a loop hammering the API does not. `--rate-burst` and
+/// `--rate-per-minute` set them at launch.
 impl Default for RateLimits {
     fn default() -> Self {
-        Self::new(60, 120)
+        Self::new(DEFAULT_BURST, DEFAULT_PER_MINUTE)
     }
 }
 
@@ -100,7 +124,7 @@ impl RateLimits {
             burst,
             per_minute,
             buckets: Mutex::new(HashMap::new()),
-            running: Arc::new(Mutex::new(HashSet::new())),
+            running: Arc::new(Mutex::new(HashMap::new())),
             clock,
         }
     }
@@ -114,8 +138,13 @@ impl RateLimits {
             return Ok(Slot(None));
         };
         let key = (user.to_owned(), kind);
-        if !lock(&self.running).insert(key.clone()) {
-            return Err(Limited::Busy(kind));
+        {
+            let mut running = lock(&self.running);
+            let count = running.entry(key.clone()).or_insert(0);
+            if *count >= kind.cap() {
+                return Err(Limited::Busy(kind));
+            }
+            *count += 1;
         }
         Ok(Slot(Some((Arc::clone(&self.running), key))))
     }
@@ -155,13 +184,19 @@ impl RateLimits {
 
 /// A command's place among a user's one-at-a-time work; empty for a
 /// command that has none.
-#[must_use = "dropping the slot frees the user's turn or render at once"]
+#[must_use = "dropping the slot frees the user's turn, render or upload at once"]
 pub struct Slot(Option<(Running, (String, Exclusive))>);
 
 impl Drop for Slot {
     fn drop(&mut self) {
         if let Some((running, key)) = self.0.take() {
-            lock(&running).remove(&key);
+            let mut running = lock(&running);
+            if let Some(count) = running.get_mut(&key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    running.remove(&key);
+                }
+            }
         }
     }
 }
@@ -222,6 +257,23 @@ mod tests {
         assert!(limits.admit("eve", "send_message").is_ok(), "per user");
         drop(turn);
         assert!(limits.admit("dana", "send_message").is_ok());
+    }
+
+    #[test]
+    fn a_user_may_stream_two_uploads_at_once_not_three() {
+        let limits = RateLimits::new(100, 100);
+        let a = limits.admit("dana", "upload").expect("first");
+        let _b = limits.admit("dana", "upload").expect("second");
+        assert_eq!(
+            limits.admit("dana", "upload").err(),
+            Some(Limited::Busy(Exclusive::Upload))
+        );
+        assert!(limits.admit("eve", "upload").is_ok(), "per user");
+        drop(a);
+        assert!(
+            limits.admit("dana", "upload").is_ok(),
+            "a finished upload frees its place"
+        );
     }
 
     #[test]

@@ -28,8 +28,11 @@ pub mod cmd;
 pub mod events;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Per-user rate limits and work in flight.
 pub mod limits;
+/// The per-user storage quota.
 pub mod quota;
+/// Live workspaces per user, idle eviction and per-user folders.
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
