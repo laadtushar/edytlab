@@ -95,6 +95,12 @@ async fn main() -> ExitCode {
                 if args.project.is_some() {
                     return refuse("--project opens a project for --dev-user only");
                 }
+                if args.data_root.is_none() {
+                    return refuse(
+                        "--supabase-url signs in many users, so it needs --data-root for \
+                         their folders",
+                    );
+                }
                 None
             }
         };
