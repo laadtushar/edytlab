@@ -2037,7 +2037,7 @@ the copyright.
 
 Licences in use
 ---------------
-466 x MIT License (MIT)
+465 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
@@ -6167,7 +6167,6 @@ MIT License (MIT)
 Used by:
   * bitflags 1.3.2 - declared: MIT OR Apache-2.0 - https://github.com/bitflags/bitflags
   * bitflags 2.11.1 - declared: MIT OR Apache-2.0 - https://github.com/bitflags/bitflags
-  * fraction 0.17.0 - declared: MIT OR Apache-2.0 - https://github.com/dnsl48/fraction.git
   * glob 0.3.3 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/glob
   * log 0.4.29 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/log
   * num-bigint 0.4.8 - declared: MIT OR Apache-2.0 - https://github.com/rust-num/num-bigint
@@ -8034,7 +8033,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * ahash 0.8.12 - declared: MIT OR Apache-2.0 - https://github.com/tkaitchuck/ahash
+  * ahash 0.8.17 - declared: MIT OR Apache-2.0 - https://github.com/tkaitchuck/ahash
 
 Copyright (c) 2018 Tom Kaitchuck
 
@@ -10604,8 +10603,8 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * jsonschema 0.63.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
-  * referencing 0.63.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema 0.67.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * referencing 0.67.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
 
 MIT License
 
@@ -11051,9 +11050,11 @@ Used by:
       (no licence file in the crate; copyright: Szymon Wieloch, OpenByte)
   * eventsource-stream 0.2.3 - declared: MIT OR Apache-2.0 - https://github.com/jpopesculian/eventsource-stream
       (no licence file in the crate; copyright: Julian Popescu)
-  * jsonschema-regex 0.63.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-graph 0.67.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
-  * jsonschema-value 0.63.2 - declared: MIT - https://github.com/Stranger6667/jsonschema
+  * jsonschema-regex 0.67.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
+      (no licence file in the crate; copyright: Dmitry Dygalo)
+  * jsonschema-value 0.67.0 - declared: MIT - https://github.com/Stranger6667/jsonschema
       (no licence file in the crate; copyright: Dmitry Dygalo)
   * linux-keyutils 0.2.5 - declared: Apache-2.0 OR MIT - https://github.com/landhb/linux-keyutils
       (no licence file in the crate; copyright: landhb)
@@ -11591,7 +11592,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * fancy-regex 0.20.2 - declared: MIT - https://github.com/fancy-regex/fancy-regex
+  * fancy-regex 0.21.0 - declared: MIT - https://github.com/fancy-regex/fancy-regex
 
 The MIT License
 
@@ -12050,36 +12051,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-
---------------------------------------------------------------------------------
-MIT License (MIT)
---------------------------------------------------------------------------------
-
-Used by:
-  * num-cmp 0.1.0 - declared: MIT OR Apache-2.0 - https://github.com/lifthrasiir/num-cmp
-
-The MIT License (MIT)
-
-Copyright (c) 2017, Kang Seonghoon.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
 
 --------------------------------------------------------------------------------
 MIT License (MIT)
