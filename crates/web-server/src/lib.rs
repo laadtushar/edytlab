@@ -9,7 +9,8 @@
 //!
 //! Row 8 adds tenancy: each signed-in user gets their own workspace from the
 //! [`WorkspaceRegistry`], which evicts idle ones and enforces the storage
-//! quota ([`quota`]).
+//! quota ([`quota`]), and limits each user's request rate and work in
+//! flight ([`limits`]).
 //!
 //! Not here yet: the event stream (row 4), the file route and uploads
 //! (row 5).
@@ -20,6 +21,7 @@ use std::time::Duration;
 pub mod auth;
 pub mod cmd;
 pub mod host;
+pub mod limits;
 pub mod quota;
 pub mod registry;
 pub mod routes;
@@ -37,6 +39,8 @@ pub const JOB_AFTER: Duration = Duration::from_secs(5);
 pub struct AppState {
     /// Every live workspace; a request finds its user's there.
     pub registry: Arc<WorkspaceRegistry>,
+    /// Each user's request rate and one-at-a-time work (§7).
+    pub limits: Arc<limits::RateLimits>,
     /// The signed-in sessions.
     pub sessions: auth::Sessions,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
@@ -50,11 +54,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// A state over `registry`, with no sign-in route, no origin pinned and
+    /// A state over `registry`, with the default rate limits, no sign-in route, no origin pinned and
     /// the 5 s job rule.
     pub fn new(registry: Arc<WorkspaceRegistry>) -> Self {
         Self {
             registry,
+            limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
             dev_user: None,
             origin: None,

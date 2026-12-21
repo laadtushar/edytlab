@@ -21,6 +21,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::auth::User;
+use crate::limits::{Limited, TOO_MANY};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
 use crate::AppState;
@@ -135,7 +136,9 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
 /// The command route. The command runs on the caller's own workspace, which
 /// it holds busy until it finishes, even when the request was answered 202.
 /// Over the storage quota only commands that read or delete run (507
-/// otherwise), and the folder is summed again after each command.
+/// otherwise), and the folder is summed again after each command. Over the
+/// user's request rate it is 429 with `Retry-After`, and a second turn or
+/// render while one runs is 409.
 pub async fn invoke(
     State(state): State<AppState>,
     Extension(User(user)): Extension<User>,
@@ -146,6 +149,19 @@ pub async fn invoke(
     let args = match arguments(&headers, &body) {
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
+    };
+    let slot = match state.limits.admit(&user, &name) {
+        Ok(slot) => slot,
+        Err(Limited::Rate) => {
+            let wait = state.limits.retry_after(&user).as_secs().max(1);
+            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            return res;
+        }
+        Err(Limited::Busy(kind)) => {
+            return error_body(StatusCode::CONFLICT, kind.busy_text()).into_response()
+        }
     };
     let lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
@@ -160,6 +176,7 @@ pub async fn invoke(
     let (ws, call_host) = (lease.workspace().clone(), Arc::clone(&host));
     let work = async move {
         let result = registry::call(&name, ws, call_host, args).await;
+        drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
         // not wait for. The lease goes with it, so the workspace stays busy

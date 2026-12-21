@@ -277,3 +277,61 @@ async fn the_health_check_needs_no_session() {
         .expect("response");
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 }
+
+/// Past the user's request rate the server answers 429 with `Retry-After`,
+/// and only for that user.
+#[tokio::test]
+async fn past_the_rate_a_request_is_answered_429() {
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.limits = Arc::new(web_server::limits::RateLimits::new(2, 60));
+    let eve = support::cookie_for(&state, "eve");
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for _ in 0..2 {
+        let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let res = app
+        .clone()
+        .oneshot(
+            Request::post("/api/cmd/get_session_head")
+                .header(header::COOKIE, &dana)
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        res.headers().get(header::RETRY_AFTER).map(|v| v.as_bytes()),
+        Some(&b"1"[..])
+    );
+    let (status, _) = support::invoke(&app, &eve, "list_markers", Value::Null).await;
+    assert_ne!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "eve has her own bucket"
+    );
+}
+
+/// A second turn while one runs is refused with 409 (§7).
+#[tokio::test]
+async fn a_second_turn_is_answered_409() {
+    let dir = support::project();
+    let state = support::state_with(dir.path());
+    let running = state
+        .limits
+        .admit(support::OWNER, "send_message")
+        .expect("the first turn");
+    let app = router(state);
+    let cookie = support::sign_in(&app).await;
+    let (status, body) =
+        support::invoke(&app, &cookie, "send_message", json!({"text": "again"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body,
+        json!({"error": web_server::limits::Exclusive::Turn.busy_text()})
+    );
+    drop(running);
+}
