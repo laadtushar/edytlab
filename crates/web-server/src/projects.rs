@@ -138,7 +138,9 @@ pub fn id_of(data: &DataRoot, user: &str, dir: &Path) -> Option<String> {
 /// The folder of an existing project.
 fn existing(data: &DataRoot, user: &str, id: &str) -> Result<PathBuf, ProjectError> {
     let dir = folder(data, user, id)?;
-    if dir.is_dir() {
+    // Not `is_dir`, which follows a link: a planted `p/<id>` link to another
+    // user's project must not open as this user's (security review).
+    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
         Ok(dir)
     } else {
         Err(ProjectError::NotFound)
@@ -265,7 +267,11 @@ pub fn foreign_clips(dir: &Path, nodes: &[session::SessionNode]) -> Vec<PathBuf>
                         | std::path::Component::Prefix(_)
                 )
             });
+            // A link in a store folder could point anywhere, so it counts
+            // as outside (a missing file is not foreign: replays rebuild it).
+            let link = std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
             !(plain
+                && !link
                 && p.parent()
                     .is_some_and(|parent| allowed.iter().any(|a| a == parent)))
         })

@@ -344,3 +344,59 @@ fn node_with(source: Option<&Path>) -> session::SessionNode {
         op: None,
     }
 }
+
+/// Security review: a `p/<id>` that is a link (to another user's project)
+/// is not one of this user's projects, and a clip that is a link in a store
+/// folder counts as outside.
+#[cfg(unix)]
+#[tokio::test]
+async fn links_are_not_projects_and_linked_clips_are_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let eve = support::cookie_for(&state, EVE);
+    let app = router(state);
+    let theirs = create(&app, &eve, "Eve's").await;
+    give_a_head(&folder(root.path(), EVE, &theirs));
+    let planted = web_server::projects::new_id();
+    std::fs::create_dir_all(DataRoot::new(root.path()).projects_dir(support::OWNER)).expect("p");
+    std::os::unix::fs::symlink(
+        folder(root.path(), EVE, &theirs),
+        folder(root.path(), support::OWNER, &planted),
+    )
+    .expect("link");
+    let (status, _) = call(
+        &app,
+        &dana,
+        "open_project",
+        json!({ "path": planted }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        &dana,
+        "delete_project",
+        json!({ "id": planted }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(folder(root.path(), EVE, &theirs).is_dir());
+
+    let id = create(&app, &dana, "Linked clip").await;
+    let dir = folder(root.path(), support::OWNER, &id);
+    let derived = dir.join(".audiograph").join("derived");
+    std::fs::create_dir_all(&derived).expect("derived");
+    let secret = DataRoot::new(root.path()).config_dir(EVE).join("secrets");
+    std::fs::create_dir_all(secret.parent().expect("cfg")).expect("cfg");
+    std::fs::write(&secret, "x").expect("secret");
+    let clip = derived.join("abc.wav");
+    std::os::unix::fs::symlink(&secret, &clip).expect("link");
+    let mut store = session::Store::open(&dir).expect("store");
+    store.append(node_with(Some(&clip))).expect("append");
+    drop(store);
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
