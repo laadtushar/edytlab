@@ -160,6 +160,16 @@ pub enum CommandError {
     /// provider's reply to a probe).
     #[error("{0}")]
     Settings(String),
+
+    /// The program has no folder of bundled files (see
+    /// [`crate::host::HostDirs::resources`]).
+    #[error("this app has no folder of bundled files")]
+    NoResources,
+
+    /// A bundled file (a project template, the third-party notices) could
+    /// not be read or used. The text names the file, never the folder.
+    #[error("{0}")]
+    Resource(String),
 }
 
 impl From<CommandError> for String {
