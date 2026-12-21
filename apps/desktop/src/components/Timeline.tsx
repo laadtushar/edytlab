@@ -2063,7 +2063,13 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         play: () => {
           if (!pendingPlayRef.current && !activeMix()?.isPlaying()) togglePlay();
         },
-        pause: () => activeMix()?.pause(),
+        // A play still waiting on a render or a load is taken back too:
+        // punch-in pauses before it records, and a parked play would
+        // otherwise start the mix once it lands (#1119).
+        pause: () => {
+          setPendingPlay(false);
+          activeMix()?.pause();
+        },
         seekTo,
         seekBy: (delta: number) => {
           const ws = activeMix();
@@ -2077,7 +2083,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         zoomToSelection,
         fitToWindow,
       }),
-      [togglePlay, seekTo, zoomToSelection, fitToWindow, activeMix],
+      [togglePlay, seekTo, zoomToSelection, fitToWindow, activeMix, setPendingPlay],
     );
 
     return (

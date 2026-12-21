@@ -491,6 +491,24 @@ describe("Play after Preview, while the new mix is still loading", () => {
     expect(before.play).not.toHaveBeenCalled();
   });
 
+  it("pause() takes the waiting play back, so the mix does not start once it loads", async () => {
+    // Punch-in calls `pause()` before it records (App.tsx `handlePunch`).
+    const { before, load, timelineRef } = await previewedAndLoading();
+
+    fireEvent.click(playButton());
+    await settle();
+    expect(playButton()).toHaveAttribute("aria-busy", "true");
+
+    act(() => timelineRef.current?.pause());
+    await settle();
+    expect(playButton()).not.toHaveAttribute("aria-busy", "true");
+
+    await load.resolve();
+    await settle();
+    expect(holding(previewOf("node-2"))!.play, "the mix started after pause()").not.toHaveBeenCalled();
+    expect(before.play).not.toHaveBeenCalled();
+  });
+
   it("a load that fails plays nothing and leaves the button usable", async () => {
     const { before, load } = await previewedAndLoading();
 
