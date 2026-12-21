@@ -4,9 +4,15 @@
 usage: mcp-call.py <project dir> <mode> '<json list of [method, params]>'
 Prints each answer as one JSON line. The rig uses it to load the fixture before a take.
 """
-import json, subprocess, sys
+import json, os, subprocess, sys
 
-proc = subprocess.Popen(["edytlab-mcp", "--project", sys.argv[1], "--mode", sys.argv[2]],
+# The project goes in as one `--project=<absolute path>` argument and the mode is one of the server's own, so
+# nothing from the command line can reach edytlab-mcp as a flag of its own.
+project = os.path.abspath(sys.argv[1])
+mode = sys.argv[2]
+if mode not in ("read", "edit", "full"):
+    sys.exit(f"mode must be read, edit or full, not {mode!r}")
+proc = subprocess.Popen(["edytlab-mcp", f"--project={project}", f"--mode={mode}"],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr, text=True)
 next_id = 0
 
