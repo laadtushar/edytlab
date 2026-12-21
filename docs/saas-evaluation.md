@@ -284,7 +284,7 @@ What this settles for B against C:
 
 **2. Frontend `Transport`.**
 - Introduce the interface and the Tauri implementation, then move the eight direct imports behind it.
-- *Done:* `lib/transport/` holds the interface and `tauri.ts`; `src/__tests__/transportImports.test.ts` is the guard. The HTTP transport is not written.
+- *Done:* `lib/transport/` holds the interface, `tauri.ts` and `http.ts` (ADR 0013 §2's wire, chosen at build time by `VITE_EDYTLAB_TRANSPORT=http`; ADR 0013 §9 row 6); `src/__tests__/transportImports.test.ts` is the guard for both. The server `http.ts` talks to is not built yet.
 - *Exit:* no `@tauri-apps` import outside the Tauri transport module, enforced by a guard in the style of `lib/no-node-globals.ts`, with the vitest and e2e gates green.
 
 **3. axum server (single tenant, dev only).**
