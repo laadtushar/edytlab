@@ -1398,7 +1398,7 @@ local listener to show that nothing connects while the switch is off.
 
 Tauri's security model requires explicit capability declarations. `apps/desktop/src-tauri/capabilities/default.json` grants only `core:default` and the dialog plugin (`dialog:default`, `dialog:allow-open`) for the file pickers. There is no filesystem plugin: reading source audio and writing renders happen in Rust commands.
 
-The asset protocol (`tauri.conf.json` → `app.security.assetProtocol`) starts scoped to `$APPDATA/**`; the app adds each project's folder as it opens (`allow_assets_in_dir` in `commands/project.rs`), with its `previews/` and `auditions/` caches by name, which is where both a preview and each side of an A/B compare live, and each individual file it hands the timeline (`allow_asset_file`), rather than everything the user can read.
+The asset protocol (`tauri.conf.json` → `app.security.assetProtocol`) starts scoped to `$APPDATA/**`; the app adds each project's folder as it opens (`allow_assets_in_dir` in `commands/project.rs`), with its `previews/` and `auditions/` caches by name, which is where both a preview and each side of an A/B compare live, and each individual file it hands the timeline (`list_tracks` grants each lane's file through `Host::grant_read_file`), rather than everything the user can read.
 
 macOS hardened runtime entitlement allows outbound HTTPS to LLM provider endpoints.
 

@@ -21,3 +21,5 @@
 pub mod history;
 /// The label lane: markers and regions.
 pub mod markers;
+/// The mixer and the timeline: tracks, clips and their automation.
+pub mod tracks;
