@@ -303,7 +303,7 @@ impl<T> LoadedSlot<T> {
         model: &ModelRef,
         load: impl FnOnce(&Path) -> Result<T, E>,
     ) -> Result<Arc<T>, E> {
-        let key = format!("{}|{}", model.folder.display(), model.fingerprint);
+        let key = slot_key(model);
         let mut slot = self.held.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((held, loaded)) = slot.as_ref() {
             if *held == key {
@@ -314,6 +314,40 @@ impl<T> LoadedSlot<T> {
         *slot = Some((key, Arc::clone(&loaded)));
         Ok(loaded)
     }
+}
+
+impl<T> LoadedSlot<T> {
+    /// The bytes `model` holds in memory if this slot holds it (its files'
+    /// size, which its weights take once loaded), else 0. A server takes it
+    /// off the job's memory floor ([`crate::ml_permit::MlPermit::acquire_resident`]).
+    pub fn resident_bytes(&self, model: &ModelRef) -> u64 {
+        let slot = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref() {
+            Some((held, _)) if *held == slot_key(model) => folder_bytes(&model.folder),
+            _ => 0,
+        }
+    }
+}
+
+/// The key a loaded model is held under: its folder and fingerprint.
+pub fn slot_key(model: &ModelRef) -> String {
+    format!("{}|{}", model.folder.display(), model.fingerprint)
+}
+
+/// The size of the files in `folder` and the folders inside it; 0 where it
+/// cannot be read.
+pub fn folder_bytes(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(t) if t.is_dir() => folder_bytes(&entry.path()),
+            Ok(t) if t.is_file() => entry.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
 }
 
 impl<T> Default for LoadedSlot<T> {

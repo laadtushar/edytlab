@@ -463,9 +463,10 @@ impl SeparateStemsTool {
                 crate::progress::begin();
                 let strip = ProgressStrip::new("separate_stems", what.clone());
                 // On a server, wait for a turn; on the desktop this is free.
-                let mut permit = MlPermit::acquire(
+                let mut permit = MlPermit::acquire_resident(
                     MlJob::Stems,
                     duration_sec,
+                    LOADED.resident_bytes(&model),
                     &|| crate::progress::cancelled(),
                     &|ahead| strip.waiting(ahead),
                 )

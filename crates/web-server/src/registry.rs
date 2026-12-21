@@ -454,6 +454,11 @@ impl WorkspaceRegistry {
     /// folder with the bundled skills synced into it.
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
         let ws = Workspace::new();
+        if !tools::ml_permit::stems_possible() {
+            // The machine is too small for it ever to run: not offered, so
+            // the agent is not told about a tool that only says no.
+            lock(&ws.dispatcher).unregister("separate_stems");
+        }
         let Some(data) = &self.data else {
             // Only a registry with no data root, which the binary never makes
             // (it refuses to start without `--data-root`): tests that open a

@@ -478,9 +478,10 @@ impl DiarizeTool {
             crate::progress::begin();
             let strip = ProgressStrip::new("diarize", what.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let mut permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire_resident(
                 MlJob::Diarize,
                 duration_sec,
+                LOADED.resident_bytes(&model),
                 &|| crate::progress::cancelled(),
                 &|ahead| strip.waiting(ahead),
             ) {

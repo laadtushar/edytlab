@@ -276,10 +276,27 @@ pub struct WhisperSpeech;
 /// old model stay in `ml_pipeline`'s registry; #658.)
 static LOADED: Mutex<Option<(String, Arc<ml_whisper::WhisperModel>)>> = Mutex::new(None);
 
+/// The key the loaded speech model is held under.
+fn key_of(model: &ModelRef) -> String {
+    format!("{}|{}", model.folder.display(), model.fingerprint)
+}
+
+/// The bytes the speech model holds in memory if [`LOADED`] holds `model`,
+/// else 0 (see `LoadedSlot::resident_bytes`).
+fn resident_bytes(model: &ModelRef) -> u64 {
+    let slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some((held, _)) if *held == key_of(model) => {
+            super::local_model::folder_bytes(&model.folder)
+        }
+        _ => 0,
+    }
+}
+
 impl WhisperSpeech {
     fn load(model: &ModelRef) -> Result<Arc<ml_whisper::WhisperModel>, SpeechError> {
         use ml_whisper::WhisperError as W;
-        let key = format!("{}|{}", model.folder.display(), model.fingerprint);
+        let key = key_of(model);
         let mut slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((held, loaded)) = slot.as_ref() {
             if *held == key {
@@ -725,9 +742,10 @@ impl Tool for TranscribeTool {
             crate::progress::begin();
             let strip = Strip::new(source.label.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let mut permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire_resident(
                 MlJob::Transcribe,
                 duration_sec,
+                resident_bytes(&model),
                 &|| crate::progress::cancelled(),
                 &|ahead| strip.waiting(ahead),
             ) {

@@ -170,7 +170,7 @@ fn allowance(secs: u64) -> Arc<Allowance> {
 }
 
 #[test]
-fn the_dispatchers_meter_is_charged_and_a_failed_run_is_refunded() {
+fn the_dispatchers_meter_is_charged_and_a_failed_run_is_mostly_refunded() {
     server();
     let fake = Fake::new(Ok(model()));
     let (mut p, path) = session_with(Arc::clone(&fake), 5.0);
@@ -186,8 +186,8 @@ fn the_dispatchers_meter_is_charged_and_a_failed_run_is_refunded() {
     );
     assert_eq!(
         *day.used.lock().unwrap(),
-        Duration::ZERO,
-        "refunded: it failed"
+        Duration::from_secs(1),
+        "refunded but the second a started job keeps: it failed at once"
     );
 }
 
