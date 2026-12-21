@@ -1,0 +1,263 @@
+[
+{
+"file": "reel-b-b1",
+"cue": 1,
+"text": "It's midnight.",
+"chars": 14,
+"dur": 0.8,
+"cps": 17.5,
+"pass": true
+},
+{
+"file": "reel-b-b1",
+"cue": 2,
+"text": "The episode goes out at six.",
+"chars": 28,
+"dur": 1.6,
+"cps": 17.5,
+"pass": true
+},
+{
+"file": "reel-b-b2",
+"cue": 1,
+"text": "But your co-host says um like it's",
+"chars": 34,
+"dur": 2.44,
+"cps": 13.9,
+"pass": true
+},
+{
+"file": "reel-b-b2",
+"cue": 2,
+"text": "punctuation.",
+"chars": 12,
+"dur": 0.8,
+"cps": 15.0,
+"pass": true
+},
+{
+"file": "reel-b-b4",
+"cue": 1,
+"text": "It shows you every one before it cuts.",
+"chars": 38,
+"dur": 2.46,
+"cps": 15.4,
+"pass": true
+},
+{
+"file": "reel-b-b6",
+"cue": 1,
+"text": "It's one edit, so one undo brings them all",
+"chars": 42,
+"dur": 3.14,
+"cps": 13.4,
+"pass": true
+},
+{
+"file": "reel-b-b6",
+"cue": 2,
+"text": "back.",
+"chars": 5,
+"dur": 0.74,
+"cps": 6.8,
+"pass": true
+},
+{
+"file": "reel-b-b6",
+"cue": 3,
+"text": "Go to bed.",
+"chars": 10,
+"dur": 0.8,
+"cps": 12.5,
+"pass": true
+},
+{
+"file": "reel-a-a1",
+"cue": 1,
+"text": "Your set's in an hour.",
+"chars": 22,
+"dur": 1.13,
+"cps": 19.5,
+"pass": true
+},
+{
+"file": "reel-a-a1",
+"cue": 2,
+"text": "These two won't sit at the same tempo.",
+"chars": 38,
+"dur": 2.0,
+"cps": 19.0,
+"pass": true
+},
+{
+"file": "reel-a-a2",
+"cue": 1,
+"text": "Play them together and the kicks trip over",
+"chars": 42,
+"dur": 2.48,
+"cps": 16.9,
+"pass": true
+},
+{
+"file": "reel-a-a2",
+"cue": 2,
+"text": "each other.",
+"chars": 11,
+"dur": 0.8,
+"cps": 13.8,
+"pass": true
+},
+{
+"file": "reel-a-a3",
+"cue": 1,
+"text": "Speed one up and the singer goes cartoon.",
+"chars": 41,
+"dur": 2.52,
+"cps": 16.3,
+"pass": true
+},
+{
+"file": "reel-a-a5",
+"cue": 1,
+"text": "Same pitch.",
+"chars": 11,
+"dur": 0.8,
+"cps": 13.8,
+"pass": true
+},
+{
+"file": "reel-a-a5",
+"cue": 2,
+"text": "In under the last eight bars.",
+"chars": 29,
+"dur": 1.74,
+"cps": 16.7,
+"pass": true
+},
+{
+"file": "reel-a-a6",
+"cue": 1,
+"text": "It's for prep, not for playing live.",
+"chars": 36,
+"dur": 2.36,
+"cps": 15.3,
+"pass": true
+},
+{
+"file": "reel-a-a6",
+"cue": 2,
+"text": "You're still the DJ.",
+"chars": 20,
+"dur": 1.16,
+"cps": 17.2,
+"pass": true
+},
+{
+"file": "hooks-mcp-watch",
+"cue": 1,
+"text": "Watch Claude Code trim this podcast intro",
+"chars": 41,
+"dur": 2.52,
+"cps": 16.3,
+"pass": true
+},
+{
+"file": "hooks-mcp-watch",
+"cue": 2,
+"text": "without opening the app.",
+"chars": 24,
+"dur": 1.28,
+"cps": 18.8,
+"pass": true
+},
+{
+"file": "hooks-alac-humour",
+"cue": 1,
+"text": "Linux user, Apple Lossless library.",
+"chars": 35,
+"dur": 2.64,
+"cps": 13.3,
+"pass": true
+},
+{
+"file": "hooks-alac-humour",
+"cue": 2,
+"text": "This one's for both of you.",
+"chars": 27,
+"dur": 1.38,
+"cps": 19.5,
+"pass": true
+},
+{
+"file": "hooks-alac-humour",
+"cue": 3,
+"text": "Drag it in.",
+"chars": 11,
+"dur": 0.8,
+"cps": 13.8,
+"pass": true
+},
+{
+"file": "hooks-alac-humour",
+"cue": 4,
+"text": "It plays.",
+"chars": 9,
+"dur": 0.8,
+"cps": 11.3,
+"pass": true
+},
+{
+"file": "hooks-stems-humour",
+"cue": 1,
+"text": "The drummer wants the drums louder.",
+"chars": 35,
+"dur": 1.8,
+"cps": 19.4,
+"pass": true
+},
+{
+"file": "hooks-stems-humour",
+"cue": 2,
+"text": "Fine.",
+"chars": 5,
+"dur": 0.7,
+"cps": 7.1,
+"pass": true
+},
+{
+"file": "hooks-stems-humour",
+"cue": 3,
+"text": "Here are just the drums.",
+"chars": 24,
+"dur": 1.3,
+"cps": 18.5,
+"pass": true
+},
+{
+"file": "hooks-history-humour",
+"cue": 1,
+"text": "You liked the second take.",
+"chars": 26,
+"dur": 1.33,
+"cps": 19.5,
+"pass": true
+},
+{
+"file": "hooks-history-humour",
+"cue": 2,
+"text": "You realise this after making the fifth.",
+"chars": 40,
+"dur": 2.08,
+"cps": 19.2,
+"pass": true
+},
+{
+"file": "hooks-endcard",
+"cue": 1,
+"text": "An audio editor you talk to.",
+"chars": 28,
+"dur": 1.88,
+"cps": 14.9,
+"pass": true
+}
+]
