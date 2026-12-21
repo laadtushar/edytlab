@@ -1,0 +1,7 @@
+1
+00:00:00,120 --> 00:00:01,248
+Your set's in an hour.
+
+2
+00:00:01,680 --> 00:00:03,680
+These two won't sit at the same tempo.

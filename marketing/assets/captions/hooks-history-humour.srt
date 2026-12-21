@@ -1,0 +1,7 @@
+1
+00:00:00,140 --> 00:00:01,473
+You liked the second take.
+
+2
+00:00:02,040 --> 00:00:04,120
+You realise this after making the fifth.
