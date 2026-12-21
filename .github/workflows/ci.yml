@@ -457,6 +457,21 @@ jobs:
         if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop build
 
+      # Script tests no other job ran (#1211): the e2e-native helpers'
+      # node:test files (vitest only includes src/**, vite.config.ts) and the
+      # Python unittest files of the installer's ML-runtime path guards,
+      # which both release workflows run on every installer, and of the
+      # word-timing prepare script. Node and Python standard library only,
+      # under half a minute together.
+      - name: e2e-native helper tests
+        working-directory: apps/desktop
+        run: node --test e2e-native/*.test.mjs
+
+      - name: Script tests (Python)
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_installer_ml_runtime.py'
+          python3 -m unittest discover -s scripts/word-timing-eval -p 'test_*.py'
+
   # The frontend in a real browser (apps/desktop/e2e). jsdom has no
   # layout, no Web Audio and no shadow DOM anything renders into, so a
   # component that scrolls the wrong element or never mounts at all
