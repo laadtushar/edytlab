@@ -102,21 +102,22 @@ fn the_file_holds_nothing_in_clear() {
     assert!(bytes.contains(FORMAT), "{bytes}");
 }
 
-/// Every save seals with a fresh nonce: two saves of the same map differ.
+/// Every save seals the map with a fresh nonce, and leaves the data key's
+/// wrap as it was: the master key seals once per user, not once per save.
 #[test]
-fn no_two_saves_share_a_nonce() {
+fn every_save_takes_a_fresh_nonce_and_keeps_the_wrap() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg");
     let store = sealed(&key_line("k1", 1)).for_user("alice", cfg.clone());
+    store.save_api_key("anthropic", KEY).unwrap();
+    let first: SealedFile = serde_json::from_str(&file_bytes(&cfg)).unwrap();
     let mut seen = std::collections::HashSet::new();
     for _ in 0..20 {
         store.save_api_key("anthropic", KEY).unwrap();
         let file: SealedFile = serde_json::from_str(&file_bytes(&cfg)).unwrap();
         assert!(seen.insert(file.slots.nonce), "a slots nonce repeated");
-        assert!(
-            seen.insert(file.data_key.nonce),
-            "a data-key nonce repeated"
-        );
+        assert_eq!(file.data_key.nonce, first.data_key.nonce);
+        assert_eq!(file.data_key.ciphertext, first.data_key.ciphertext);
     }
 }
 
@@ -414,4 +415,113 @@ fn the_server_starts_only_with_a_store_it_can_stand_behind() {
         Ok(Some(SecretsBackend::DevPlain))
     ));
     assert!(matches!(backend_for(true, None, None), Ok(None)));
+}
+
+/// A link in place of the file is not followed: nothing is read through it,
+/// a save is refused, and the link's target is untouched.
+#[cfg(unix)]
+#[test]
+fn a_linked_secrets_file_is_not_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    std::fs::create_dir_all(&cfg).unwrap();
+    let target = dir.path().join("elsewhere");
+    let store = sealed(&key_line("k1", 1)).for_user("alice", dir.path().join("real"));
+    store.save_api_key("anthropic", KEY).unwrap();
+    std::fs::copy(dir.path().join("real").join(SECRETS_FILE), &target).unwrap();
+    std::os::unix::fs::symlink(&target, cfg.join(SECRETS_FILE)).unwrap();
+    let linked = sealed(&key_line("k1", 1)).for_user("alice", cfg.clone());
+    assert!(linked.try_load_api_key("anthropic").is_err());
+    let before = std::fs::read(&target).unwrap();
+    assert!(linked.save_api_key("anthropic", OTHER_KEY).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+}
+
+/// A FIFO in place of one user's file fails that user's save at once, and
+/// no other user waits on it.
+#[cfg(unix)]
+#[test]
+fn a_fifo_fails_fast_and_holds_up_no_one_else() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    std::fs::create_dir_all(&a).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(a.join(SECRETS_FILE))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let secrets = sealed(&key_line("k1", 1));
+    let started = Instant::now();
+    let failed = secrets
+        .for_user("a", a.clone())
+        .save_api_key("anthropic", KEY);
+    assert!(failed.is_err(), "{failed:?}");
+    assert!(secrets
+        .for_user("a", a)
+        .try_load_api_key("anthropic")
+        .is_err());
+    secrets
+        .for_user("b", dir.path().join("b"))
+        .save_api_key("anthropic", KEY)
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Relabelling the wrap with another master key's id does not open it.
+#[test]
+fn a_relabelled_key_id_does_not_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let both = format!("{}\n{}\n", key_line("k2", 2), key_line("k1", 1));
+    let store = sealed(&both).for_user("alice", cfg.clone());
+    store.save_api_key("anthropic", KEY).unwrap();
+    let mut file: SealedFile = serde_json::from_str(&file_bytes(&cfg)).unwrap();
+    file.key_id = "k1".into();
+    std::fs::write(cfg.join(SECRETS_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+    assert!(store.try_load_api_key("anthropic").is_err());
+}
+
+/// The accepted limit the module docs name: an older copy of the same
+/// user's own file opens.
+#[test]
+fn an_older_copy_of_the_same_users_file_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let store = sealed(&key_line("k1", 1)).for_user("alice", cfg.clone());
+    store.save_api_key("anthropic", KEY).unwrap();
+    let old = file_bytes(&cfg);
+    store.save_api_key("anthropic", OTHER_KEY).unwrap();
+    std::fs::write(cfg.join(SECRETS_FILE), old).unwrap();
+    assert_eq!(
+        store.try_load_api_key("anthropic"),
+        Ok(Some(KEY.to_owned()))
+    );
+}
+
+/// Keys left in clear by dev mode stop a start with a key file, which would
+/// never read them and so never remove them.
+#[test]
+fn a_dev_file_left_in_clear_stops_a_sealed_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("data");
+    let key = write_key_file(dir.path(), "keys", &key_line("k1", 1), 0o600);
+    let dev = Arc::new(Secrets::new(SecretsBackend::DevPlain));
+    let cfg = root.join("u").join("alice").join("cfg");
+    dev.for_user("alice", cfg.clone())
+        .save_api_key("anthropic", KEY)
+        .unwrap();
+    let err = backend_for(true, Some(&key), Some(&root)).unwrap_err();
+    assert!(err.contains("in clear from dev mode"), "{err}");
+    assert!(err.contains("alice"), "{err}");
+    assert!(!err.contains(KEY), "{err}");
+    std::fs::remove_file(cfg.join(DEV_SECRETS_FILE)).unwrap();
+    assert!(matches!(
+        backend_for(true, Some(&key), Some(&root)),
+        Ok(Some(SecretsBackend::Sealed(_)))
+    ));
 }

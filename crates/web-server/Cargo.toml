@@ -42,6 +42,10 @@ uuid = { version = "1", features = ["v4"] }
 # Wipes decrypted keys and key-file text when they are dropped (#1185).
 zeroize = "1"
 
+# `O_NOFOLLOW | O_NONBLOCK` when a user's secrets file is opened (#1185).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # `CollectingHost`, to see the events a job sends.
 app-core = { path = "../app-core", features = ["test-support"] }

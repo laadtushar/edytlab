@@ -33,13 +33,19 @@
 //! read), Ollama (its address would be the server's own `localhost`) and the
 //! ChatGPT plan (§8). [`WEB_PROVIDERS`] are the providers offered.
 //!
+//! Known limit, accepted (security review, 2026-12-21): a user's file put
+//! back to an older copy of their own still opens, as there is no version
+//! counter. Only someone who can write the data volume can do it, and they
+//! could delete the file anyway; it restores that user's own older settings
+//! and crosses no users.
+//!
 //! `--dev-user` without a key file keeps the same map in clear in
 //! `secrets.dev.json` ([`SecretsBackend::DevPlain`]), which ADR 0013 §5
 //! allows for dev mode only; `edytlab-server` refuses it otherwise.
 
 pub mod key_file;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -108,13 +114,14 @@ impl fmt::Debug for SecretsBackend {
     }
 }
 
-/// What the server shares between every user's store: the backend and the
-/// lock that makes each read-change-write one step.
+/// What the server shares between every user's store: the backend and, per
+/// user, the lock that makes each read-change-write one step (per user, so
+/// one user's stuck save never holds up another's).
 #[derive(Debug)]
 pub struct Secrets {
     backend: SecretsBackend,
     rng: SystemRandom,
-    writing: Mutex<()>,
+    writing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Secrets {
@@ -123,8 +130,14 @@ impl Secrets {
         Self {
             backend,
             rng: SystemRandom::new(),
-            writing: Mutex::new(()),
+            writing: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// `user`'s write lock.
+    fn lock_for(&self, user: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(locks.entry(user.to_owned()).or_default())
     }
 
     /// The store of the user whose config folder is `config_dir`.
@@ -293,10 +306,13 @@ fn data_key(bytes: &[u8]) -> Result<LessSafeKey, OpenError> {
         .map_err(|_| OpenError::Format)
 }
 
-/// An opened sealed file: the map and the data key that sealed it.
+/// An opened sealed file: the map, the data key that sealed it, and that
+/// key's wrap as stored.
 struct Opened {
     slots: Slots,
     data_key: Zeroizing<Vec<u8>>,
+    key_id: String,
+    wrapped: Sealed,
 }
 
 impl Secrets {
@@ -322,20 +338,28 @@ impl Secrets {
         Ok(Opened {
             slots: Slots(map),
             data_key: dk,
+            key_id: file.key_id.clone(),
+            wrapped: Sealed {
+                nonce: file.data_key.nonce.clone(),
+                ciphertext: file.data_key.ciphertext.clone(),
+            },
         })
     }
 
-    /// Seals `slots` for `user` with `data_key` (a new one if `None`), the
-    /// data key wrapped with the primary master key.
+    /// Seals `slots` for `user` with the data key `opened` holds (a new one
+    /// if `None`). The data key's stored wrap is kept while it is under the
+    /// primary master key, so the master key seals once per user and
+    /// rotation, not once per save; otherwise it is wrapped again with the
+    /// primary.
     fn seal_file(
         &self,
         keys: &MasterKeys,
         user: &str,
         slots: &Slots,
-        data_key_bytes: Option<&[u8]>,
+        opened: Option<&Opened>,
     ) -> Result<SealedFile, ()> {
-        let dk = match data_key_bytes {
-            Some(bytes) => Zeroizing::new(bytes.to_vec()),
+        let dk = match opened {
+            Some(o) => Zeroizing::new(o.data_key.to_vec()),
             None => {
                 let mut fresh = Zeroizing::new(vec![0u8; DATA_KEY_BYTES]);
                 self.rng.fill(&mut fresh).map_err(drop)?;
@@ -349,7 +373,13 @@ impl Secrets {
             &slots_aad(user),
             &plain,
         )?;
-        let data_key = seal(&self.rng, keys.primary(), &data_key_aad(user), &dk)?;
+        let data_key = match opened {
+            Some(o) if o.key_id == keys.primary_id() => Sealed {
+                nonce: o.wrapped.nonce.clone(),
+                ciphertext: o.wrapped.ciphertext.clone(),
+            },
+            _ => seal(&self.rng, keys.primary(), &data_key_aad(user), &dk)?,
+        };
         Ok(SealedFile {
             format: FORMAT.to_owned(),
             version: VERSION,
@@ -360,14 +390,27 @@ impl Secrets {
     }
 }
 
-/// Reads `path`, `None` if it does not exist.
+/// Reads `path`, `None` if it does not exist. Only a regular file is read:
+/// a link is not followed and a FIFO or device does not block the open
+/// (`O_NOFOLLOW | O_NONBLOCK`), and the opened handle must be a file.
 fn read_capped(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, OpenError> {
     use std::io::Read;
-    let file = match std::fs::File::open(path) {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = match options.open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(OpenError::Io(e.to_string())),
     };
+    let meta = file.metadata().map_err(|e| OpenError::Io(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(OpenError::Io("not a regular file".into()));
+    }
     let mut bytes = Zeroizing::new(Vec::new());
     file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -470,12 +513,7 @@ impl UserSecrets {
             SecretsBackend::Sealed(keys) => {
                 let file = self
                     .secrets
-                    .seal_file(
-                        keys,
-                        &self.user,
-                        slots,
-                        opened.map(|o| o.data_key.as_slice()),
-                    )
+                    .seal_file(keys, &self.user, slots, opened)
                     .map_err(|()| failed("it could not be encrypted"))?;
                 serde_json::to_vec_pretty(&file).map_err(|_| failed("it could not be encoded"))?
             }
@@ -492,11 +530,8 @@ impl UserSecrets {
         &self,
         change: impl FnOnce(&mut BTreeMap<String, String>),
     ) -> Result<(), SecretError> {
-        let _one_at_a_time = self
-            .secrets
-            .writing
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let lock = self.secrets.lock_for(&self.user);
+        let _one_at_a_time = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut slots, opened) = self.load().map_err(|e| {
             self.note(&e);
             SecretError::Failed(UNREADABLE.to_owned())
@@ -631,6 +666,8 @@ impl SecretStore for UserSecrets {
 /// * A key file seals every user's file; it needs a data root, and is
 ///   refused when missing, open to others or inside the data root
 ///   ([`MasterKeys::load`]).
+///   It is also refused while any user folder still holds a dev-mode file
+///   in clear: the sealed store never reads it, so it would sit there.
 /// * Without one, dev mode keeps the files in clear ([`SecretsBackend::DevPlain`])
 ///   and a server with real sign-in refuses to start: it would otherwise
 ///   accept keys it cannot protect.
@@ -645,9 +682,19 @@ pub fn backend_for(
         (Some(_), None) => {
             Err("--secrets-key-file needs --data-root, where users' files live".into())
         }
-        (Some(file), Some(root)) => MasterKeys::load(file, Some(root))
-            .map(|keys| Some(SecretsBackend::Sealed(keys)))
-            .map_err(|e| e.to_string()),
+        (Some(file), Some(root)) => {
+            let keys = MasterKeys::load(file, Some(root)).map_err(|e| e.to_string())?;
+            let left = dev_files_in(root);
+            if !left.is_empty() {
+                return Err(format!(
+                    "{} user folder(s) still hold keys in clear from dev mode ({DEV_SECRETS_FILE}, \
+                     first: {}); delete them before starting with a key file",
+                    left.len(),
+                    left[0].display()
+                ));
+            }
+            Ok(Some(SecretsBackend::Sealed(keys)))
+        }
         (None, _) if !dev_mode => Err(
             "users' API keys need --secrets-key-file <path>: a file outside the data volume, \
              owner-only (chmod 600), with a line `<key-id> <base64 of 32 random bytes>`"
@@ -656,6 +703,20 @@ pub fn backend_for(
         (None, Some(_)) => Ok(Some(SecretsBackend::DevPlain)),
         (None, None) => Ok(None),
     }
+}
+
+/// Every `u/<id>/cfg/secrets.dev.json` under `data_root`, sorted.
+fn dev_files_in(data_root: &Path) -> Vec<PathBuf> {
+    let Ok(users) = std::fs::read_dir(data_root.join("u")) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = users
+        .filter_map(Result::ok)
+        .map(|e| e.path().join("cfg").join(DEV_SECRETS_FILE))
+        .filter(|p| p.symlink_metadata().is_ok())
+        .collect();
+    found.sort();
+    found
 }
 
 /// What [`rewrap_all`] did.
