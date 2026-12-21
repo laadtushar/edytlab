@@ -319,6 +319,50 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
 }
 
 /**
+ * The server's own session (ADR 0013 §2, §9 row 10). The browser signs in
+ * with Supabase (`lib/signIn`) and trades each access token it gets,
+ * the first and every refresh, for the server's HttpOnly session cookie at
+ * `POST /auth/session`; `end` is `POST /api/sign-out`. Here because it is
+ * a `fetch`, and this is the module that makes them.
+ */
+export interface ServerSession {
+  /** Start or renew the session for `accessToken`. Rejects with the server's error string. */
+  start(accessToken: string): Promise<void>;
+  /** End the session; a session already gone is not an error. */
+  end(): Promise<void>;
+}
+
+/** A `ServerSession` over `env`'s fetch; `serverSession` below uses the browser's. */
+export function createServerSession(env: Pick<HttpTransportEnv, "fetch" | "base">): ServerSession {
+  const base = env.base ?? "";
+  async function post(path: string, headers: Record<string, string>): Promise<Response> {
+    try {
+      return await env.fetch(`${base}${path}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+      });
+    } catch (e) {
+      throw messageOf(e);
+    }
+  }
+  return {
+    async start(accessToken) {
+      const response = await post("/auth/session", { Authorization: `Bearer ${accessToken}` });
+      if (!response.ok) throw await errorOf(response);
+    },
+    async end() {
+      const response = await post("/api/sign-out", {});
+      if (!response.ok && response.status !== 401) throw await errorOf(response);
+    },
+  };
+}
+
+export const serverSession: ServerSession = createServerSession({
+  fetch: (...a) => globalThis.fetch(...a),
+});
+
+/**
  * The browser build's transport. The globals are read on first use, not
  * at import, because the desktop bundle and jsdom import this module too
  * and jsdom has no `EventSource`.
