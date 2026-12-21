@@ -23,6 +23,7 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Graphic EQ: `eq` `graphic` (#765) | v0.9.5 |
 | `edytlab-mcp`, the MCP server, in the installers (#762) | v0.10.0 |
 | ALAC import (#867) | v0.10.0 |
+| M4A offered on Linux, ALAC opens from the picker (#1120) | v0.10.1 |
 
 ## CI
 
