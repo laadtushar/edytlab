@@ -1,0 +1,393 @@
+//! Files over HTTP (ADR 0013 §2 "`fileUrl`" and "Dialogs and drops", §4
+//! "Uploads are imported, not referenced", §7 "Uploads").
+//!
+//! - `GET /api/file?p=<path>`: a file the workspace's commands named,
+//!   checked again at every request against the folders the workspace was
+//!   granted ([`readable`]), served with byte ranges for WaveSurfer and
+//!   `<audio>`.
+//! - `PUT /api/uploads/{name}`: the body is staged with a size count, its
+//!   header is read before any decode, and the audio is written into the
+//!   open project's audio store ([`tools::tool::load::import_into_project`]),
+//!   so the path handed back to `batch_load` is the store's own file.
+//! - `GET /api/exports/{name}`: a file in the open project's `exports/`, as
+//!   an attachment.
+
+use std::path::{Component, Path, PathBuf};
+
+use axum::body::Body;
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::io::AsyncWriteExt;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+
+use crate::auth::User;
+use crate::cmd::error_body;
+use crate::AppState;
+
+/// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
+/// 16-bit WAV). A starting value to tune.
+pub const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The sample rates an upload may have (§7, "sensible").
+pub const UPLOAD_RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
+
+/// The channel counts an upload may have.
+pub const UPLOAD_CHANNELS: std::ops::RangeInclusive<u16> = 1..=8;
+
+/// The folders under a project's `.audiograph/` that the page may read: the
+/// audio store's (clips play from them) and the preview caches. Everything
+/// else there (the history, the head, locks, the model caches) is the
+/// server's.
+fn readable_store_folders() -> impl Iterator<Item = &'static str> {
+    session::audio_store::AudioFolder::ALL
+        .iter()
+        .map(|f| f.name())
+        .chain(tools::preview_cache::CACHE_DIRS)
+}
+
+/// Names whose bytes are a hash of their content, so a cached copy is never
+/// stale: the audio store's folders and the preview caches.
+fn content_named(real: &Path) -> bool {
+    real.components().any(|c| {
+        let name = c.as_os_str();
+        readable_store_folders().any(|f| name == f)
+    })
+}
+
+/// The real path of `path` if the page may read it: it canonicalises to a
+/// file under a folder in `granted` (or is a granted file), and if it lies
+/// in a project's `.audiograph/`, it is in one of
+/// [`readable_store_folders`]. Judged by where the path lands, so `..`, an
+/// encoded dot and a link out are refused by the same check.
+pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let real = path.canonicalize().ok()?;
+    let under = granted.iter().find_map(|root| {
+        let root = root.canonicalize().ok()?;
+        real.strip_prefix(&root)
+            .ok()
+            .map(|rest| (root.clone(), rest.to_path_buf()))
+    })?;
+    let (root, rest) = under;
+    // A `.audiograph` anywhere from the granted root down: only the
+    // store's audio and the caches. A root granted inside it (a preview
+    // cache) is already one of those.
+    let mut parts = root
+        .components()
+        .chain(rest.components())
+        .map(Component::as_os_str)
+        .skip_while(|c| *c != session::STORE_DIR);
+    if parts.next().is_some() {
+        let folder = parts.next()?;
+        if !readable_store_folders().any(|f| folder == f) {
+            return None;
+        }
+    }
+    real.is_file().then_some(real)
+}
+
+/// Whether `path` names something under a granted folder, by its spelling
+/// alone: a missing file there is a 404, anywhere else a 403, so the route
+/// says nothing about what exists outside the user's folders.
+fn spelled_under(granted: &[PathBuf], path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        && granted.iter().any(|root| path.starts_with(root))
+}
+
+fn not_yours() -> Response {
+    error_body(StatusCode::FORBIDDEN, "this workspace is not yours").into_response()
+}
+
+fn open_project_dir(state: &AppState) -> Option<PathBuf> {
+    state
+        .workspace
+        .project_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// `?p=` of the file route.
+#[derive(Deserialize)]
+pub struct FileQuery {
+    p: String,
+}
+
+/// `GET /api/file?p=<path>`.
+pub async fn file(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    Query(FileQuery { p }): Query<FileQuery>,
+    req: Request,
+) -> Response {
+    if user != state.owner {
+        return not_yours();
+    }
+    if p.contains('\0') {
+        return error_body(StatusCode::BAD_REQUEST, "the path holds a NUL").into_response();
+    }
+    let granted = state.host.granted();
+    let path = PathBuf::from(&p);
+    let Some(real) = readable(&granted, &path) else {
+        return if spelled_under(&granted, &path) && !path.exists() {
+            error_body(StatusCode::NOT_FOUND, "no such file").into_response()
+        } else {
+            error_body(StatusCode::FORBIDDEN, "this file is not in your projects").into_response()
+        };
+    };
+    let cache = if content_named(&real) {
+        "private, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    serve(&real, req, cache, None).await
+}
+
+/// Serves `real` for `req`, with its `Range` and `If-Range` honoured.
+///
+/// `ServeFile` answers `Range` (206, 416, `Accept-Ranges`) but ignores
+/// `If-Range`, so that is done here (RFC 9110 §13.1.5): the range is served
+/// only when the validator is the file's `Last-Modified` exactly; this route
+/// sends no `ETag`, so an entity tag never matches and the whole file is
+/// sent, which is what a client holding a stale copy needs.
+async fn serve(
+    real: &Path,
+    mut req: Request,
+    cache: &str,
+    disposition: Option<String>,
+) -> Response {
+    if let Some(validator) = req.headers().get(header::IF_RANGE).cloned() {
+        let current = std::fs::metadata(real)
+            .and_then(|m| m.modified())
+            .map(httpdate::fmt_http_date)
+            .ok();
+        if current.as_deref() != validator.to_str().ok() {
+            req.headers_mut().remove(header::RANGE);
+        }
+    }
+    let res = match ServeFile::new(real).oneshot(req).await {
+        Ok(res) => res.map(Body::new),
+        Err(e) => match e {},
+    };
+    let mut res = res.into_response();
+    let headers = res.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_str(cache).expect("ascii"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if let Some(d) = disposition.and_then(|d| HeaderValue::from_str(&d).ok()) {
+        headers.insert(header::CONTENT_DISPOSITION, d);
+    }
+    res
+}
+
+/// `name` if it is one plain file name: no folder, no `.` or `..`, no NUL
+/// or separator of either platform, at most 255 bytes.
+pub fn plain_name(name: &str) -> Option<&str> {
+    let ok = !name.is_empty()
+        && name.len() <= 255
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0', ':']);
+    ok.then_some(name)
+}
+
+/// `GET /api/exports/{name}`: a file in the open project's `exports/`,
+/// downloaded (`transport.reveal` on the web, §2).
+pub async fn export(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    UrlPath(name): UrlPath<String>,
+    req: Request,
+) -> Response {
+    if user != state.owner {
+        return not_yours();
+    }
+    let Some(name) = plain_name(&name) else {
+        return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
+    };
+    let Some(project) = open_project_dir(&state) else {
+        return error_body(StatusCode::CONFLICT, "open a project first").into_response();
+    };
+    let exports = project.join("exports");
+    let (Ok(root), Ok(real)) = (exports.canonicalize(), exports.join(name).canonicalize()) else {
+        return error_body(StatusCode::NOT_FOUND, "no such export").into_response();
+    };
+    if !real.starts_with(&root) || !real.is_file() {
+        return error_body(StatusCode::NOT_FOUND, "no such export").into_response();
+    }
+    // The quoted form takes ASCII only; anything else becomes `_` there and
+    // is kept whole in the RFC 5987 form.
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
+    serve(&real, req, "no-cache", Some(disposition)).await
+}
+
+/// `PUT /api/uploads/{name}`: stage, check, import; answers `201
+/// {"path": <the store's file>}`.
+pub async fn upload(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    UrlPath(name): UrlPath<String>,
+    req: Request,
+) -> Response {
+    if user != state.owner {
+        return not_yours();
+    }
+    let Some(name) = plain_name(&name).map(str::to_owned) else {
+        return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
+    };
+    let Some(project) = open_project_dir(&state) else {
+        return error_body(StatusCode::CONFLICT, "open a project first").into_response();
+    };
+    let limit = state.max_upload_bytes;
+    let too_big = || {
+        error_body(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!("an upload is at most {} MiB", limit / (1024 * 1024)),
+        )
+        .into_response()
+    };
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limit) {
+        return too_big();
+    }
+
+    // One folder per upload, so two uploads of one name never meet, and the
+    // whole folder goes when the import is done or refused.
+    let staging = state
+        .uploads_dir
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    let staged = staging.join(&name);
+    let outcome = async {
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .map_err(|_| internal("could not stage the upload"))?;
+        let mut file = tokio::fs::File::create(&staged)
+            .await
+            .map_err(|_| internal("could not stage the upload"))?;
+        let mut stream = req.into_body().into_data_stream();
+        let mut count: u64 = 0;
+        use futures_util::StreamExt as _;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| {
+                error_body(StatusCode::BAD_REQUEST, "the upload was cut off").into_response()
+            })?;
+            count += chunk.len() as u64;
+            if count > limit {
+                return Err(too_big());
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| internal("could not stage the upload"))?;
+        }
+        file.flush()
+            .await
+            .map_err(|_| internal("could not stage the upload"))?;
+        drop(file);
+        let staged = staged.clone();
+        tokio::task::spawn_blocking(move || import(&project, &staged))
+            .await
+            .map_err(|_| internal("the import stopped"))?
+    }
+    .await;
+    // Best effort: a leftover staging folder holds nothing a clip names.
+    let _ = tokio::fs::remove_dir_all(&staging).await;
+    match outcome {
+        Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
+        Err(refused) => refused,
+    }
+}
+
+fn internal(text: &str) -> Response {
+    error_body(StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+}
+
+/// The header first (rate, without decoding a packet), then the decode, then
+/// the store's copy.
+fn import(project: &Path, staged: &Path) -> Result<PathBuf, Response> {
+    let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
+    let rate = audio_decoder::probe_sample_rate(staged)
+        .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    if !UPLOAD_RATES.contains(&rate) {
+        return Err(refuse(format!(
+            "a sample rate of {rate} Hz is outside {} to {} Hz",
+            UPLOAD_RATES.start(),
+            UPLOAD_RATES.end()
+        )));
+    }
+    let decoded = audio_decoder::decode_file(staged)
+        .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
+        return Err(refuse(format!(
+            "{} channels and {} samples: an upload has 1 to {} channels and some audio",
+            decoded.channels,
+            decoded.samples.len(),
+            UPLOAD_CHANNELS.end()
+        )));
+    }
+    tools::tool::load::import_into_project(project, staged, &decoded)
+        .map_err(|e| internal(&format!("could not import the upload: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_name_is_one_file_name_and_nothing_else() {
+        for ok in ["take.wav", "my take (2).flac", "été.mp3", "..x"] {
+            assert_eq!(plain_name(ok), Some(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "../x",
+            "a\0b",
+            "C:x",
+            &"a".repeat(256),
+        ] {
+            assert_eq!(plain_name(bad), None, "{bad:?}");
+        }
+    }
+}

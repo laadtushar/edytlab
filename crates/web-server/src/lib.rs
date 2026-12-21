@@ -7,11 +7,15 @@
 //! ([`cmd`]). A command that has not answered in [`JOB_AFTER`] is answered
 //! `202 {"job": id}` and finishes as a `job://done` event.
 //!
-//! Not here yet: the event stream (row 4), the file route and uploads
-//! (row 5), and more than one workspace (row 8). Until row 8 the process
+//! Row 5 adds [`files`]: `GET /api/file`, `PUT /api/uploads/{name}` and
+//! `GET /api/exports/{name}`.
+//!
+//! Not here yet: the event stream (row 4) and more than one workspace
+//! (row 8). Until row 8 the process
 //! serves one [`Workspace`], owned by one user, which is §1's v1 limit of one
 //! workspace per process.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +23,7 @@ use app_core::state::Workspace;
 
 pub mod auth;
 pub mod cmd;
+pub mod files;
 pub mod host;
 pub mod routes;
 
@@ -49,6 +54,12 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// Where uploads are staged before they are imported (§4's
+    /// `u/<user-id>/uploads/`; one folder per process until row 8's data
+    /// root).
+    pub uploads_dir: PathBuf,
+    /// [`files::MAX_UPLOAD_BYTES`], smaller in tests.
+    pub max_upload_bytes: u64,
 }
 
 impl AppState {
@@ -63,6 +74,8 @@ impl AppState {
             dev_login: false,
             origin: None,
             job_after: JOB_AFTER,
+            uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
+            max_upload_bytes: files::MAX_UPLOAD_BYTES,
         }
     }
 }

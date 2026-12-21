@@ -1,0 +1,396 @@
+//! ADR 0013 §9 row 5: the file route (ranges, cache headers, and a
+//! traversal corpus that never reads outside the granted folders), uploads
+//! imported into the project's audio store, and export downloads.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+
+use axum::body::Body;
+use axum::http::{header, Request, Response, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use web_server::{router, AppState};
+
+/// A signed-in app over a fresh project whose folders are granted, as
+/// `open_project` grants them; the state is returned for its knobs.
+async fn app() -> (tempfile::TempDir, Router, String, AppState) {
+    let dir = support::project();
+    let state = support::state_with(dir.path());
+    app_core::host::grant_project_read(&*state.host, dir.path());
+    let uploads = dir.path().parent().unwrap().join(format!(
+        "uploads-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let mut state = state;
+    state.uploads_dir = uploads;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    (dir, app, cookie, state)
+}
+
+fn get(uri: &str, cookie: &str) -> axum::http::request::Builder {
+    Request::get(uri).header(header::COOKIE, cookie)
+}
+
+fn file_uri(path: &Path) -> String {
+    format!("/api/file?p={}", encode(&path.to_string_lossy()))
+}
+
+/// Percent-encodes everything but unreserved characters, as `encodeURIComponent` does.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+async fn send(app: &Router, req: axum::http::request::Builder, body: Body) -> Response<Body> {
+    app.clone()
+        .oneshot(req.body(body).expect("request"))
+        .await
+        .expect("response")
+}
+
+async fn bytes(res: Response<Body>) -> Vec<u8> {
+    res.into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes()
+        .to_vec()
+}
+
+fn header_of(res: &Response<Body>, name: header::HeaderName) -> &str {
+    res.headers()
+        .get(name)
+        .map(|v| v.to_str().expect("ascii"))
+        .unwrap_or("")
+}
+
+#[tokio::test]
+async fn a_project_file_is_served_with_byte_ranges() {
+    let (dir, app, cookie, _) = app().await;
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "0123456789").unwrap();
+
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header_of(&res, header::ACCEPT_RANGES), "bytes");
+    assert_eq!(header_of(&res, header::CACHE_CONTROL), "no-cache");
+    assert_eq!(header_of(&res, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+    assert_eq!(bytes(res).await, b"0123456789");
+
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie).header(header::RANGE, "bytes=2-5"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(header_of(&res, header::CONTENT_RANGE), "bytes 2-5/10");
+    assert_eq!(bytes(res).await, b"2345");
+
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie).header(header::RANGE, "bytes=20-30"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    // A stale `If-Range` asks for the whole, current file.
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie)
+            .header(header::RANGE, "bytes=2-5")
+            .header(header::IF_RANGE, "Tue, 01 Jan 2002 00:00:00 GMT"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(bytes(res).await, b"0123456789");
+
+    // The file's own `Last-Modified` keeps the range.
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    let modified = header_of(&res, header::LAST_MODIFIED).to_owned();
+    assert!(!modified.is_empty());
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie)
+            .header(header::RANGE, "bytes=2-5")
+            .header(header::IF_RANGE, modified),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+}
+
+#[tokio::test]
+async fn content_named_audio_is_cached_for_good() {
+    let (dir, app, cookie, _) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    std::fs::create_dir_all(&derived).unwrap();
+    let file = derived.join("abc.wav");
+    std::fs::write(&file, b"RIFF").unwrap();
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        header_of(&res, header::CACHE_CONTROL),
+        "private, max-age=31536000, immutable"
+    );
+}
+
+/// Every spelling of a path outside what was granted is refused, and none
+/// is ever read (§9 row 5's traversal corpus).
+#[tokio::test]
+async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
+    let (dir, app, cookie, _) = app().await;
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "secret").unwrap();
+    std::fs::write(dir.path().join("ok.txt"), "ok").unwrap();
+    let link = dir.path().join("link.txt");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    let store_record = dir.path().join(".audiograph").join("record.json");
+    std::fs::write(&store_record, "{}").unwrap();
+    let climbing = dir
+        .path()
+        .join("..")
+        .join(outside.path().file_name().unwrap())
+        .join("secret.txt");
+
+    let project = dir.path().to_string_lossy().into_owned();
+    let outside_name = outside
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let corpus: Vec<(String, StatusCode)> = vec![
+        (file_uri(&secret), StatusCode::FORBIDDEN),
+        (file_uri(&climbing), StatusCode::FORBIDDEN),
+        // `..` sent with its dots encoded.
+        (
+            format!(
+                "/api/file?p={}%2F%2e%2e%2F{outside_name}%2Fsecret.txt",
+                encode(&project)
+            ),
+            StatusCode::FORBIDDEN,
+        ),
+        (file_uri(&link), StatusCode::FORBIDDEN),
+        (file_uri(&store_record), StatusCode::FORBIDDEN),
+        (file_uri(Path::new("/etc/passwd")), StatusCode::FORBIDDEN),
+        ("/api/file?p=ok.txt".into(), StatusCode::FORBIDDEN),
+        (
+            format!("/api/file?p={}", encode(r"\\server\share\secret.txt")),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            format!("/api/file?p={}%00", encode(&format!("{project}/ok.txt"))),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            file_uri(&dir.path().join("missing.wav")),
+            StatusCode::NOT_FOUND,
+        ),
+        (file_uri(dir.path()), StatusCode::FORBIDDEN),
+    ];
+    for (uri, want) in corpus {
+        let res = send(&app, get(&uri, &cookie), Body::empty()).await;
+        let status = res.status();
+        let body = bytes(res).await;
+        assert_eq!(status, want, "{uri}");
+        assert!(
+            !body.windows(6).any(|w| w == b"secret"),
+            "{uri} read the file"
+        );
+    }
+}
+
+#[tokio::test]
+async fn another_users_session_reads_nothing() {
+    let (dir, app, _, state) = app().await;
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "mine").unwrap();
+    let theirs = format!("edytlab_session={}", state.sessions.start("eve"));
+    for req in [
+        get(&file_uri(&file), &theirs),
+        get("/api/exports/notes.txt", &theirs),
+        Request::put("/api/uploads/take.wav").header(header::COOKIE, theirs.as_str()),
+    ] {
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+fn wav_bytes(rate: u32, channels: u16) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    let samples: Vec<f32> = (0..rate as usize / 10 * channels as usize)
+        .map(|i| (i as f32 * 0.01).sin() * 0.5)
+        .collect();
+    audio_engine::write_wav(&samples, rate, channels, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .unwrap_or_default()
+}
+
+fn put(uri: &str, cookie: &str) -> axum::http::request::Builder {
+    Request::put(uri).header(header::COOKIE, cookie)
+}
+
+#[tokio::test]
+async fn an_upload_lands_in_the_audio_store_and_nothing_stays_staged() {
+    let (dir, app, cookie, state) = app().await;
+    let wav = wav_bytes(48_000, 2);
+    let res = send(
+        &app,
+        put("/api/uploads/take%201.wav", &cookie),
+        Body::from(wav.clone()),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let path = PathBuf::from(body["path"].as_str().expect("a path"));
+    let derived = dir.path().join(".audiograph").join("derived");
+    assert_eq!(path.parent().unwrap(), derived);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        wav,
+        "the WAV's bytes are kept"
+    );
+    assert!(
+        files_in(&state.uploads_dir).is_empty(),
+        "staging is cleared"
+    );
+
+    // The page can play what it uploaded.
+    let res = send(&app, get(&file_uri(&path), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_upload_that_is_not_sensible_audio_is_refused_before_import() {
+    let (dir, app, cookie, state) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    for (body, why) in [
+        (b"not audio at all".to_vec(), "garbage"),
+        (wav_bytes(4_000, 1), "4 kHz"),
+    ] {
+        let res = send(&app, put("/api/uploads/x.wav", &cookie), Body::from(body)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{why}");
+        assert!(files_in(&derived).is_empty(), "{why}: nothing imported");
+    }
+    assert!(
+        files_in(&state.uploads_dir).is_empty(),
+        "staging is cleared"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_over_the_limit_is_refused_declared_or_streamed() {
+    let (dir, _, _, mut state) = app().await;
+    state.max_upload_bytes = 10;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie).header(header::CONTENT_LENGTH, "11"),
+        Body::from(vec![0u8; 11]),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    // No length declared: counted while streaming.
+    let stream =
+        futures_util::stream::iter([vec![0u8; 6], vec![0u8; 6]].map(Ok::<_, std::io::Error>));
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from_stream(stream),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(files_in(&state.uploads_dir).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+}
+
+#[tokio::test]
+async fn an_upload_name_is_one_file_name() {
+    let (_dir, app, cookie, _) = app().await;
+    for name in ["%2E%2E", "a%2Fb", "a%5Cb", "a%00b", "."] {
+        let res = send(
+            &app,
+            put(&format!("/api/uploads/{name}"), &cookie),
+            Body::from(wav_bytes(48_000, 1)),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn an_upload_needs_an_open_project() {
+    let mut state = AppState::new(app_core::state::Workspace::new(), support::OWNER);
+    state.dev_login = true;
+    let app = router(state);
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
+    let (dir, app, cookie, _) = app().await;
+    let exports = dir.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::write(exports.join("mix é.wav"), "mix").unwrap();
+    std::fs::write(dir.path().join("project.txt"), "not an export").unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.txt"), exports.join("link.txt"))
+        .unwrap();
+
+    let res = send(
+        &app,
+        get("/api/exports/mix%20%C3%A9.wav", &cookie),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        header_of(&res, header::CONTENT_DISPOSITION),
+        "attachment; filename=\"mix _.wav\"; filename*=UTF-8''mix%20%C3%A9.wav"
+    );
+    assert_eq!(bytes(res).await, b"mix");
+
+    for (name, want) in [
+        ("..%2Fproject.txt", StatusCode::BAD_REQUEST),
+        ("%2E%2E", StatusCode::BAD_REQUEST),
+        ("missing.wav", StatusCode::NOT_FOUND),
+        ("link.txt", StatusCode::NOT_FOUND),
+    ] {
+        let res = send(
+            &app,
+            get(&format!("/api/exports/{name}"), &cookie),
+            Body::empty(),
+        )
+        .await;
+        assert_eq!(res.status(), want, "{name}");
+    }
+}

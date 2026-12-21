@@ -247,7 +247,35 @@ fn ensure_streamable_wav(
     if streamable && !is_unowned_store_file(project_dir, src) {
         return Ok(src.to_path_buf());
     }
+    copy_into_derived(project_dir, src, decoded, streamable)
+}
 
+/// Put the audio of `src` into the project's `derived/` folder and return
+/// the file there, even when `src` is a WAV the renderer could read where it
+/// is: the import the hosted version does for an upload (ADR 0013 §4,
+/// "Uploads are imported, not referenced"). A clip that named the staged
+/// upload would be a file Save As does not carry and a delete of the
+/// project's original would take with it; the store's own file is carried
+/// and rebound like every edit's output.
+///
+/// The same file as `load` makes of a non-WAV source, or of a WAV in one of
+/// the project's caches, under the same name, so an upload of audio the
+/// project already has lands on the file it already has.
+pub fn import_into_project(
+    project_dir: &Path,
+    src: &Path,
+    decoded: &DecodedAudio,
+) -> Result<PathBuf, String> {
+    let streamable = WavStreamReader::open(src).is_ok();
+    copy_into_derived(project_dir, src, decoded, streamable)
+}
+
+fn copy_into_derived(
+    project_dir: &Path,
+    src: &Path,
+    decoded: &DecodedAudio,
+    streamable: bool,
+) -> Result<PathBuf, String> {
     // Inside the project (#156). A transcode is derived audio, and
     // derived audio that lives beside the user's source file is audio
     // the project does not contain. The audio store makes the folder.
@@ -504,6 +532,22 @@ mod tests {
 
     /// The same audio from two cache entries (or an entry and a transcode
     /// of it) is one file, whichever way it arrived.
+    #[test]
+    fn an_import_copies_even_a_wav_that_could_stay_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("upload.wav");
+        write_wav(&staged, &[0.0, 0.25, -0.25, 0.5], 48_000, 1);
+        let decoded = audio_decoder::decode_file(&staged).unwrap();
+        let out = import_into_project(dir.path(), &staged, &decoded).unwrap();
+        assert_eq!(out.parent().unwrap(), derived_of(dir.path()));
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            std::fs::read(&staged).unwrap()
+        );
+        // What `load` would make of the same audio from a cache: one name.
+        assert_eq!(out, source_for(dir.path(), &out));
+    }
+
     #[test]
     fn copies_of_the_same_audio_share_a_name() {
         let dir = TempDir::new().unwrap();
