@@ -11,5 +11,6 @@ import claude from "./claude.mjs";
 import claudeMore from "./claude-more.mjs";
 import demos from "./demos.mjs";
 import promo from "./promo.mjs";
+import mcp from "./mcp.mjs";
 
-export const stories = [...onboarding, ...projects, ...timeline, ...agent, ...plan, ...undo, ...assistant, ...playback, ...clips, ...claude, ...claudeMore, ...demos, ...promo];
+export const stories = [...onboarding, ...projects, ...timeline, ...agent, ...plan, ...undo, ...assistant, ...playback, ...clips, ...claude, ...claudeMore, ...demos, ...promo, ...mcp];

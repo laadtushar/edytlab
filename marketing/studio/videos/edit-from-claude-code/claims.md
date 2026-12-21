@@ -22,7 +22,7 @@ Total model spend for these checks: USD 0.34.
 | 1 | One command adds edytlab to Claude Code | `claude mcp add edytlab -- edytlab-mcp --project <dir>`: README "Use edytlab from another agent"; run 3 above. A project-scope entry then needs one approval in an interactive `claude`; the default (local) scope does not ask that way (Claude Code docs, not checked here) | [Certain] for the command; [Likely] for "no extra step" in the local scope |
 | 2 | You ask in plain words and Claude Code makes the edit | Run 4 above | [Certain] |
 | 3 | The edit is in your edytlab project | Run 4 (history resource); `edit_mode.rs` `an_edit_appends_a_node_a_reopened_store_reads_and_undo_still_reaches_the_old_head` | [Certain] |
-| 4 | You see it in the app after opening the project | `docs/agents/mcp-server.md` ("After a server edit the window shows it when the project is reopened"); README | [Likely]: not filmed or run in the window here |
+| 4 | You see it in the app after opening the project | `docs/agents/mcp-server.md` ("After a server edit the window shows it when the project is reopened"); README; filmed 2026-12-21 (`takes.md`): the v0.10.0 window opened the project after the real terminal take and drew and played the fade | [Certain] |
 | 5 | You can undo it in edytlab | The same `edit_mode.rs` test checks the store's undo reaches the head from before the server's node; the window's Undo button on it is not run here | [Likely] |
 | 6 | Claude Code cannot hear audio; the tools do the audio work | The server serves edytlab's tools; the model gets text results (run 4 replies were text; `list_session` returns text lines). `crates/mcp-server` links no `ai` crate (`dependency_tree.rs` `no_agent_no_client_no_keychain_no_tls_stack`) | [Certain] that the server sends no audio to the model; "cannot hear" refers to this setup |
 | 7 | The edit is done on your computer; the server makes no network request | `dependency_tree.rs` `no_http_client_is_linked`; `docs/agents/mcp-server.md` "Keeping it small"; README ("It makes no network request and needs no API key") | [Certain] for the server; Claude Code itself talks to its model provider |
@@ -49,6 +49,6 @@ Total model spend for these checks: USD 0.34.
 
 ## Failed or unshipped
 
-- Not released yet (gate above).
+- Not released yet (gate above). Since then v0.10.0 was published (2026-12-21 13:21 UTC) carrying `edytlab-mcp`, and the takes use that release's binary.
 - Claude Desktop is not verified by anything run here.
 - The window's undo of a server edit is checked at the store level only.
