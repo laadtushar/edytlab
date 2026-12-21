@@ -231,7 +231,7 @@ Sources for the claims:
 - "Short loops I generated": `apps/desktop/e2e-native/fixtures.mjs` writes
   the three tracks (32 seconds each) from code. The DJ page and README say
   "tracks", so this is a disclosure the site does not currently make.
-- 115 tools: `docs/tools-reference.md` (v0.9.5). Providers and Ollama:
+- 115 tools: `docs/tools-reference.md` (v0.10.0). Providers and Ollama:
   `README.md`. Local-first table: `website/app/use-cases/local-ai-audio-editor/page.tsx`.
   Post 4 deliberately says nothing about context sizes or request sizes; if
   someone asks, the numbers are in `marketing/README.md` ("Known rough edges")
