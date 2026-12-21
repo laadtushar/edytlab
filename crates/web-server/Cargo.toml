@@ -30,6 +30,9 @@ axum = { version = "0.8", default-features = false, features = ["http1", "http2"
 # fetched over rustls. Each is already in Cargo.lock through `ai`.
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+# How full the data volume is, for the server-wide high-water mark
+# (src/admission.rs); the same filesystem-stats-only use as `tools`.
+fs4 = { version = "1.1", default-features = false }
 futures-util = "0.3"
 httpdate = "1"
 # The models folder and the ONNX Runtime the operator provides (never the

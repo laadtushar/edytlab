@@ -19,6 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
+use web_server::admission::{
+    Admission, AdmissionSettings, DEFAULT_DISK_HIGH_WATER, DEFAULT_MAX_ACCOUNTS,
+};
 use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
 use web_server::supabase::Supabase;
@@ -103,6 +106,19 @@ struct Args {
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+    /// Accounts the server holds at most; past it new users join a
+    /// waitlist. Needs `--data-root`.
+    #[arg(long, default_value_t = DEFAULT_MAX_ACCOUNTS)]
+    max_accounts: usize,
+    /// Percent of the data volume past which no account is made and
+    /// commands that write are refused server-wide; 100 turns it off.
+    #[arg(long, default_value_t = DEFAULT_DISK_HIGH_WATER,
+          value_parser = clap::value_parser!(u8).range(1..=100))]
+    disk_high_water: u8,
+    /// A reverse proxy in front appends the client's address to
+    /// `X-Forwarded-For`; the per-address sign-in limit reads it there.
+    #[arg(long)]
+    behind_proxy: bool,
 }
 
 /// Configure where the models come from and how heavy jobs run, or say why
@@ -184,12 +200,27 @@ async fn main() -> ExitCode {
             }
         };
     let supabase = match args.supabase_url.as_deref().map(Supabase::new).transpose() {
-        Ok(supabase) => supabase.map(Arc::new),
+        Ok(supabase) => supabase,
         Err(e) => return refuse(&e.to_string()),
     };
     if let Err(why) = configure_ml(&args) {
         return refuse(&why);
     }
+    let supabase = supabase.map(Arc::new);
+    let data = args.data_root.clone().map(DataRoot::new);
+    let admission = match &data {
+        Some(data) => {
+            let settings = AdmissionSettings {
+                max_accounts: args.max_accounts,
+                disk_high_water: args.disk_high_water,
+            };
+            match Admission::load(data.clone(), settings) {
+                Ok(admission) => Arc::new(admission),
+                Err(e) => return refuse(&format!("cannot read the accounts: {e}")),
+            }
+        }
+        None => Arc::new(Admission::open()),
+    };
     let limits = Limits {
         idle_ttl: Duration::from_secs(args.idle_minutes.saturating_mul(60)),
         max_workspaces_per_process: args.max_workspaces,
@@ -225,7 +256,7 @@ async fn main() -> ExitCode {
         }
         None => None,
     };
-    let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
+    let mut registry = WorkspaceRegistry::new(limits, data).with_admission(admission.clone());
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
     }
@@ -245,6 +276,7 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
+    state.behind_proxy = args.behind_proxy;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     if let Some(dir) = staging {
         state.uploads_dir = dir;
@@ -258,7 +290,8 @@ async fn main() -> ExitCode {
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),
     };
     eprintln!("edytlab-server: listening on http://{}", args.bind);
-    match axum::serve(listener, router(state)).await {
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    match axum::serve(listener, app).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("edytlab-server: {e}");

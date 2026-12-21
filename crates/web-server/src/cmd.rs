@@ -22,6 +22,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 
+use crate::admission::DISK_FULL;
 use crate::auth::User;
 use crate::limits::{Limited, TOO_MANY};
 use crate::policy::{policy, Policy};
@@ -39,7 +40,7 @@ pub fn error_body(status: StatusCode, text: &str) -> (StatusCode, Json<Value>) {
 
 /// The status a workspace refusal answers with (§1): 409 while the user's
 /// other project works, 503 when the process is full, 404 when there is no
-/// workspace to attach to.
+/// workspace to attach to, 403 for a user on the waitlist.
 pub fn refusal_status(refusal: &Refusal) -> StatusCode {
     match refusal {
         Refusal::Busy => StatusCode::CONFLICT,
@@ -47,6 +48,7 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
         Refusal::NotOpen => StatusCode::NOT_FOUND,
         Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
         Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
+        Refusal::Waitlisted => StatusCode::FORBIDDEN,
     }
 }
 
@@ -188,6 +190,9 @@ pub async fn invoke(
     };
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
+    }
+    if !allowed_over_quota(&name) && !state.registry.admission().disk_ok() {
+        return error_body(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
     }
     let host: Arc<dyn Host> = lease.host().clone();
     let (ws, call_host) = (lease.workspace().clone(), Arc::clone(&host));

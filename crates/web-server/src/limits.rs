@@ -11,9 +11,8 @@
 //!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
 //!   once, so one user cannot stage many 512 MiB bodies together.
 //!
-//! Values are settings. The per-IP limit before sign-in is not needed yet:
-//! the only public routes are the health check and the loopback-only dev
-//! sign-in.
+//! Values are settings. The same buckets, keyed by client address, limit
+//! `POST /auth/session` before sign-in ([`crate::admission`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,6 +30,10 @@ pub const MAX_UPLOADS_PER_USER: usize = 2;
 pub const DEFAULT_BURST: u32 = 120;
 /// Requests a minute a user's bucket refills by, by default.
 pub const DEFAULT_PER_MINUTE: u32 = 240;
+
+/// Buckets kept before full ones are dropped: the sign-in limit keys them
+/// by client address, which anyone can vary.
+const PRUNE_ABOVE: usize = 10_000;
 
 /// The text a request over the rate answers with.
 pub const TOO_MANY: &str = "too many requests; slow down and try again";
@@ -154,6 +157,12 @@ impl RateLimits {
         let burst = f64::from(self.burst.max(1));
         let rate = f64::from(self.per_minute) / 60.0;
         let mut buckets = lock(&self.buckets);
+        if buckets.len() > PRUNE_ABOVE {
+            // A bucket that has refilled is the same as no bucket.
+            buckets.retain(|_, b| {
+                b.tokens + now.saturating_duration_since(b.at).as_secs_f64() * rate < burst
+            });
+        }
         let bucket = buckets.entry(user.to_owned()).or_insert(Bucket {
             tokens: burst,
             at: now,
@@ -274,6 +283,20 @@ mod tests {
             limits.admit("dana", "upload").is_ok(),
             "a finished upload frees its place"
         );
+    }
+
+    #[test]
+    fn full_buckets_are_dropped_when_there_are_too_many() {
+        let clock = Arc::new(Fake::default());
+        let limits = RateLimits::with_clock(2, 60, clock.clone());
+        for i in 0..=PRUNE_ABOVE {
+            drop(limits.admit(&format!("ip:{i}"), "sign_in"));
+        }
+        drop(limits.admit("ip:x", "sign_in"));
+        drop(limits.admit("ip:x", "sign_in"));
+        clock.advance(Duration::from_secs(2));
+        drop(limits.admit("ip:y", "sign_in"));
+        assert!(lock(&limits.buckets).len() <= 2, "refilled buckets went");
     }
 
     #[test]
