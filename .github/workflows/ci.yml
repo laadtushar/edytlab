@@ -81,6 +81,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       native: ${{ steps.diff.outputs.native }}
+      frontend: ${{ steps.diff.outputs.frontend }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -93,6 +94,7 @@ jobs:
         id: diff
         run: |
           native=true
+          frontend=true
           if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             echo "Changed files:"; echo "$changed"
@@ -102,9 +104,17 @@ jobs:
             if ! echo "$changed" | grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$'; then
               native=false
             fi
+            # frontend (test) and e2e (chromium) read website/ too
+            # (brandTokens.test.ts, appVersion.test.ts) and one docs file
+            # (apiReferenceCoverage.test.ts), so only the rest skips them.
+            if ! echo "$changed" | grep -qvE '^(marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' \
+              && ! echo "$changed" | grep -qx 'docs/api-reference\.md'; then
+              frontend=false
+            fi
           fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "native=$native"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "native=$native frontend=$frontend"
 
   build:
     name: build (${{ matrix.platform.name }})
@@ -370,23 +380,35 @@ jobs:
   # frontend has to require it too.
   frontend:
     name: frontend (test)
+    needs: changes
+    # Runs even when `changes` failed (then `frontend` is empty and the
+    # steps run in full), so the required check is always reported.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # False only on a pull request that touched nothing this job reads
+      # (#1210). Every step carries `if: env.RUN_FRONTEND == 'true'`.
+      RUN_FRONTEND: ${{ needs.changes.outputs.frontend != 'false' }}
     steps:
       - name: Checkout
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/checkout@v7
 
       - name: Install pnpm
+        if: env.RUN_FRONTEND == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Version is read from packageManager in package.json (single source of truth).
 
       - name: Install Node
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
       - name: pnpm install
+        if: env.RUN_FRONTEND == 'true'
         # --ignore-scripts (SonarCloud S6505): the only dependencies with install
         # scripts here are esbuild (a startup optimisation; the platform binary
         # comes from its optional dependency), fsevents (ships its prebuilt
@@ -408,6 +430,7 @@ jobs:
       # first failure than a failing bundle: it names the behaviour that
       # broke rather than the step that noticed.
       - name: pnpm test (frontend)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test
 
       # The same suite with React's scheduler running 40 ms late (#349).
@@ -416,6 +439,7 @@ jobs:
       # be slow — which is how #343 went red on a test it never touched.
       # One leg: timing is what it varies, not the OS.
       - name: pnpm test (frontend, slow scheduler)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test:slow-scheduler
 
       # `build` runs `tsc -b`, which type-checks the app, its tests and
@@ -424,6 +448,7 @@ jobs:
       # Node (#336). `tsc -b` rather than `tsc`, because the root
       # tsconfig.json is a solution file and plain `tsc` checks nothing.
       - name: pnpm build (frontend)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop build
 
   # The frontend in a real browser (apps/desktop/e2e). jsdom has no
@@ -437,22 +462,34 @@ jobs:
   # cost for no new coverage.
   e2e:
     name: e2e (chromium)
+    needs: changes
+    # Runs even when `changes` failed (then `frontend` is empty and the
+    # steps run in full), so the required check is always reported.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # False only on a pull request that touched nothing this job reads
+      # (#1210). Every step carries `if: env.RUN_FRONTEND == 'true'`.
+      RUN_FRONTEND: ${{ needs.changes.outputs.frontend != 'false' }}
     steps:
       - name: Checkout
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/checkout@v7
 
       - name: Install pnpm
+        if: env.RUN_FRONTEND == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Install Node
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
       - name: pnpm install
+        if: env.RUN_FRONTEND == 'true'
         # --ignore-scripts (SonarCloud S6505): the only dependencies with install
         # scripts here are esbuild (a startup optimisation; the platform binary
         # comes from its optional dependency), fsevents (ships its prebuilt
@@ -467,16 +504,19 @@ jobs:
       # already ships Google Chrome, and with it the shared libraries
       # Chromium links against.
       - name: Install Chromium for Playwright
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop exec playwright install chromium
 
       - name: Typecheck e2e
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop typecheck:e2e
 
       - name: Playwright
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test:e2e
 
       - name: Upload report on failure
-        if: failure()
+        if: failure() && env.RUN_FRONTEND == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
