@@ -135,7 +135,7 @@ jobs:
           - name: windows-x86_64
             runner: windows-latest
           - name: linux-x86_64
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -148,7 +148,7 @@ jobs:
       # without one. The cap holds two full download attempts and the local
       # install; apt_retry_budget.rs checks it against the script's numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-22.04'
+        if: matrix.platform.runner == 'ubuntu-24.04'
         timeout-minutes: 18
         run: bash scripts/ci/install-linux-build-deps.sh
 
@@ -370,7 +370,7 @@ jobs:
   # frontend has to require it too.
   frontend:
     name: frontend (test)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -437,7 +437,7 @@ jobs:
   # cost for no new coverage.
   e2e:
     name: e2e (chromium)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout

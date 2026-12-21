@@ -63,7 +63,7 @@ env:
 jobs:
   cargo-audit:
     name: cargo audit
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -89,12 +89,13 @@ jobs:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT_VERSION }}
 
-      # The ubuntu-22.04 image happens to ship cargo-audit at this same version
-      # today, so on a cache miss `cargo install` prints "already installed" and
-      # returns in a second, and the cache then holds the image's binary. That
-      # is not what pins the version: if the image moves to another version or
-      # drops it, `cargo install --version` builds the pinned one (about five
-      # minutes) and replaces whatever is there.
+      # The ubuntu-24.04 image ships no cargo-audit (its "Rust Tools" list in
+      # actions/runner-images' Ubuntu2404-Readme.md, image 20261129), so a
+      # cache miss builds the pinned version (about five minutes) and the cache
+      # then holds it. The old ubuntu-22.04 image happened to ship this same
+      # version, and on an image that does, `cargo install` prints "already
+      # installed" and returns in a second; either way `--version` is what pins
+      # it, replacing any other version the image carries.
       - name: Install cargo-audit
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
