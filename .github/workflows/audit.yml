@@ -92,10 +92,8 @@ jobs:
       # The ubuntu-24.04 image ships no cargo-audit (its "Rust Tools" list in
       # actions/runner-images' Ubuntu2404-Readme.md, image 20261129), so a
       # cache miss builds the pinned version (about five minutes) and the cache
-      # then holds it. The old ubuntu-22.04 image happened to ship this same
-      # version, and on an image that does, `cargo install` prints "already
-      # installed" and returns in a second; either way `--version` is what pins
-      # it, replacing any other version the image carries.
+      # then holds it. `--version` is what pins it: on an image that ships
+      # another version, `cargo install` builds the pinned one and replaces it.
       - name: Install cargo-audit
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
