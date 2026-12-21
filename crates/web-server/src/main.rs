@@ -44,6 +44,10 @@ struct Args {
     /// Live workspaces this process holds at most.
     #[arg(long, default_value_t = 1)]
     max_workspaces: usize,
+    /// The app's bundled skills (`apps/desktop/src-tauri/resources/skills`),
+    /// synced into each user's folder when their workspace is made.
+    #[arg(long)]
+    bundled_skills: Option<PathBuf>,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -71,10 +75,11 @@ async fn main() -> ExitCode {
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
     };
-    let registry = Arc::new(WorkspaceRegistry::new(
-        limits,
-        args.data_root.map(DataRoot::new),
-    ));
+    let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
+    if let Some(dir) = args.bundled_skills {
+        registry = registry.with_bundled_skills(dir);
+    }
+    let registry = Arc::new(registry);
     if let Some(dir) = args.project {
         let opened = registry.open(&user, &dir, |ws| {
             app_core::open_project::open_project_with(ws, dir.clone(), |_, _| {}).map(drop)

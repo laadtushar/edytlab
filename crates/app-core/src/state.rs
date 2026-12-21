@@ -89,6 +89,11 @@ pub struct Workspace {
     /// `install_settings` runs, as the other `install_*` paths are, so a
     /// bare `Workspace::new()` keeps its settings in memory only.
     pub settings_path: Arc<Mutex<PathBuf>>,
+    /// The folder standing in for `~/.edytlab` for this workspace: set by
+    /// [`Workspace::install_config_dir`] on the server, where each user has
+    /// their own (ADR 0013 §4); `None` on the desktop. Read it with
+    /// [`Workspace::config_dir`].
+    pub config_folder: Arc<Mutex<Option<PathBuf>>>,
     /// Current timeline selection, pushed from the frontend via
     /// `set_selection_context`. Read per-turn in `send_message` to build
     /// the `SessionContext` injected into the system prompt.
@@ -187,6 +192,7 @@ impl Workspace {
             plan_gate: ai::PlanGate::new(),
             plan_first: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             settings_path: Arc::new(Mutex::new(PathBuf::new())),
+            config_folder: Arc::new(Mutex::new(None)),
             selection: Arc::new(Mutex::new(None)),
             compare: Arc::new(Mutex::new(crate::compare::CompareHolds::default())),
             window_mix: Arc::new(Mutex::new(crate::window_mix::WindowMix::default())),
@@ -328,6 +334,38 @@ impl Workspace {
             return Ok(());
         }
         crate::settings::write_plan_first(&path, enabled)
+    }
+
+    /// The folder that holds what belongs to no single project (recent
+    /// projects, and on the server everything [`Self::install_config_dir`]
+    /// puts there): the installed one, else `~/.edytlab`.
+    pub fn config_dir(&self) -> PathBuf {
+        self.config_folder
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .unwrap_or_else(|| crate::error::edytlab_home().join(".edytlab"))
+    }
+
+    /// Make `dir` this workspace's config folder and install everything the
+    /// desktop keeps in `~/.edytlab` from it, with the desktop's names:
+    /// `memory.md`, `skills/`, `agents/`, `settings.json`, `mcp.json`, and
+    /// the recents list. The server calls it once per user workspace so no
+    /// two users share a file (ADR 0013 §4); the desktop resolves the same
+    /// names through Tauri's path resolver instead.
+    ///
+    /// The keychain and the ChatGPT session are not here: on the server they
+    /// are the secret store's (row 10).
+    pub fn install_config_dir(&self, dir: PathBuf) {
+        *self
+            .config_folder
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(dir.clone());
+        self.install_memory_store(dir.join("memory.md"));
+        self.install_skill_library(dir.join("skills"));
+        self.install_agent_profile_library(dir.join("agents"));
+        self.install_settings(dir.join(crate::settings::SETTINGS_FILE));
+        self.install_mcp(dir.join("mcp.json"));
     }
 
     /// Install the MCP config file path + initial load. Called once
