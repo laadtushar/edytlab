@@ -230,13 +230,13 @@ const DAYS = [
     id: "prep", title: "Before Tue 27 Oct (this weekend and Monday)",
     note: "From calendar.md, README.md (\"Before the first post\") and issue #728, step 0 and 1.",
     items: [
-      ["prep-install", "Install v0.9.5 on one machine per OS you will claim (not v0.9.0: its first message after Continue with ChatGPT failed). Check the macOS xattr step in the release notes works as written.", {}],
-      ["prep-chatgpt", "Sign in with a real ChatGPT plan on v0.9.5 and send a message before any post that names the ChatGPT plan. (Recorded as working on a Plus account in #727.)", {}],
+      ["prep-install", "Install v0.10.0 on one machine per OS you will claim (not v0.9.0: its first message after Continue with ChatGPT failed). Check the macOS xattr step in the release notes works as written.", {}],
+      ["prep-chatgpt", "Sign in with a real ChatGPT plan on v0.10.0 and send a message before any post that names the ChatGPT plan. (Recorded as working on a Plus account in #727.)", {}],
       ["prep-accounts", "Decide which accounts exist and are yours to post on: LinkedIn Showcase page, X, Instagram, TikTok, YouTube, Bluesky, Threads, Facebook, Pinterest, Reddit, Hacker News, Product Hunt.", {}],
       ["prep-media", "Download the videos and images you need into one folder, and play each video once.", { jump: "videos" }],
       ["prep-youtube", "Upload launch-video.mp4 to YouTube with the theme 1 YouTube title and description. Product Hunt takes video as a YouTube link only.", { jump: "cap-1-youtube", links: [vid("launch-video")] }],
       ["prep-ph-account", "Create the Product Hunt maker account and read the live submission form (limits and topic names change).", { jump: "dest-ph" }],
-      ["prep-ph-gallery", "Make the Product Hunt gallery: five images of 1280x720 (themes 1, 2, 3, 5, 4) or screenshots from the running v0.9.5 app at 1280x776.", { jump: "ph-gallery" }],
+      ["prep-ph-gallery", "Make the Product Hunt gallery: five images of 1280x720 (themes 1, 2, 3, 5, 4) or screenshots from the running v0.10.0 app at 1280x776.", { jump: "ph-gallery" }],
       ["prep-claude-line", "Decide the Claude Code disclosure (LinkedIn post 3, Show HN, r/rust and r/opensource include it; the kit says keep it).", {}],
       ["prep-gfi", "#846 to #848 were done in v0.9.4, and no open issue had the good first issue label on 2026-11-02. If new issues get the label, name them in r/opensource and LinkedIn post 5; until then leave that sentence out.", {}],
       ["prep-rules", "Read the sidebars of r/rust, r/LocalLLaMA, r/DJs, r/opensource, r/edmproduction and r/WeAreTheMusicMakers. Drop or move any post a sub forbids.", { jump: "rd-rules" }],
@@ -368,7 +368,7 @@ ${h3("Gallery plan", "ph-gallery")}
 <h4>Option A: the theme images at 1280x720, in this order</h4>
 <div class="gal">${galleryOptionA}</div>
 <p class="sub">Keep the "Real app, real Claude" labels. Put the launch video's YouTube link in the video slot. Expect a little letterboxing: none of the images is exactly 1270x760.</p>
-<h4>Option B: capture from the running v0.9.5 app (1280x776), as product-hunt.md plans</h4>
+<h4>Option B: capture from the running v0.10.0 app (1280x776), as product-hunt.md plans</h4>
 ${table(gal)}
 <h4>Topics</h4>${ul(topics)}
 <h4>Launch-day notes</h4>${ul(notes)}</div>`;
@@ -707,7 +707,7 @@ function build() {
 ${css}</style>
 <div class="wrap">
 <header>
-<p class="eyebrow">edytlab / launch kit / v0.9.5</p>
+<p class="eyebrow">edytlab / launch kit / v0.10.0</p>
 <h1>Launch edytlab with <span>real footage</span>.</h1>
 <p class="lede">Every post, image and video for the relaunch, and the checklist to run it, in one place. Each text has a copy button and a count against its platform's limit. Nothing here posts anywhere by itself, and nobody is asked to upvote, star or share.</p>
 <div class="facts" aria-label="Facts every post respects"><span>Free and open source (MIT)</span><span>macOS, Windows, Linux</span><span>115 tools</span><span>6 API providers plus your ChatGPT plan</span><span>Unsigned installers</span><span>Audio never uploaded</span><span>Stems after a model download</span></div>

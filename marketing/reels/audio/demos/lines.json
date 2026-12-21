@@ -1,0 +1,182 @@
+[
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT01",
+    "text": "Blending two tracks.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT02",
+    "text": "First, open both tracks.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT03",
+    "text": "Before: two tracks at different tempos.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT04",
+    "text": "One: ask what you're working with.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT05",
+    "text": "Two: beatmatch the tracks.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT06",
+    "text": "Three: line up the overlap.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT07",
+    "text": "Four: a crossfade, with a low-pass on the outgoing track.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT08",
+    "text": "Have a listen.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT09",
+    "text": "Five: master it for streaming.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT10",
+    "text": "Six: export.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT11",
+    "text": "Now, the mastered mix.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-beatmatched-transition",
+    "cue": "BT12",
+    "text": "Done. One finished file.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI01",
+    "text": "A mixable intro.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI02",
+    "text": "First, open the track.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI03",
+    "text": "Before: the original intro.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI04",
+    "text": "One: check the tempo and bar length.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI05",
+    "text": "Two: extend the intro, then add a filter that opens into the drop.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI06",
+    "text": "Three: fade it in, and export.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI07",
+    "text": "Listen to the intro fade in.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI08",
+    "text": "Wait for the drop.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-extended-club-intro",
+    "cue": "EI09",
+    "text": "Done. A sixteen-bar intro.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM01",
+    "text": "A three-track mini-mix.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM02",
+    "text": "First, open the three tracks.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM03",
+    "text": "One: match every track to one tempo.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM04",
+    "text": "Two: sequence them with four-bar overlaps.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM05",
+    "text": "Three: match the loudness, and limit the master.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM06",
+    "text": "Here's the first blend.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM07",
+    "text": "And the second.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM08",
+    "text": "Four: export the mix.",
+    "atempo": 1.0
+  },
+  {
+    "demo": "dj-mini-mix",
+    "cue": "MM09",
+    "text": "Done. One continuous mix.",
+    "atempo": 1.0
+  }
+]

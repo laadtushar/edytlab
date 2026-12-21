@@ -2,9 +2,11 @@
 
 The one Remotion project every edytlab marketing video is edited in. How a video is made, start to finish, is
 [`marketing/video-sop.md`](../video-sop.md); where each video's files go is [`videos/README.md`](videos/README.md).
-Seeded from the v0.7.0 promo's `remotion/src` (retired from the tree; in git history) (camera, layout, safe-zone check, brand tokens, components) without
-its release-specific cuts. Standalone: outside the pnpm workspace, like `website/`. Remotion is pinned (4.0.534);
-re-read its licence before any upgrade.
+Seeded from the v0.7.0 promo's Remotion edit (camera, layout, safe-zone check, brand tokens, components) without its
+release-specific cuts; that edit was retired from the tree on 2026-12-20 and is in git history (only the promo's first,
+scripted version stays, in `marketing/archive/promo-v0.7.0/`). Standalone: outside the pnpm workspace, like `website/`. Remotion is pinned (4.0.534);
+re-read its licence before any upgrade. Music from ElevenLabs Music (Starter plan) is cleared for organic posts only, not
+paid ads (owner decision; `marketing/assets/MANIFEST.md`, decision 3).
 
 ```bash
 pnpm install --ignore-workspace

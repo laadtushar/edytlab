@@ -221,7 +221,7 @@ Updates `launch-video/research.md` A-C where it differs. "Ads" means the platfor
 - Whether `minterpolate` gives usable 60 fps from our 15 fps UI footage (assumed not; not to be used to fake frame rate).
 - Organic upload limits for Reddit and TikTok, organic safe zones for Instagram, TikTok and Shorts, Instagram's 3:4 grid from Instagram itself, Product Hunt's help text on video (its help pages were only seen as snippets).
 - Loudness targets for Instagram, TikTok, LinkedIn, X and Reddit; the AES TD1008 text itself.
-- Whether Eleven Music on Starter may be used under a social video ("Music Streaming Distribution: Prohibited" vs "All online and offline commercial use permitted"): owner decision.
+- Whether Eleven Music on Starter may be used under a social video ("Music Streaming Distribution: Prohibited" vs "All online and offline commercial use permitted"): owner decision, made 2026-12-21: organic posts only, not paid ads (`assets/MANIFEST.md`, decision 3).
 - Whether YouTube or Meta require an AI-content label for a synthetic narration voice on a product video.
 - That the x11grab capture holds 30 or 60 fps at scale 2 on this 4-core machine (to be measured on the first new take from the ffmpeg log).
 - Legal reading of the Remotion Free License for this project beyond the published text (the owner confirms eligibility).

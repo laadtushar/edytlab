@@ -1,6 +1,6 @@
 # edytlab launch kit
 
-Copy-paste material for launching edytlab v0.9.5. Everything here is written
+Copy-paste material for launching edytlab v0.10.0. Everything here is written
 to be posted as-is, by the owner, from their own accounts. Nothing in this
 folder posts anywhere by itself, and nothing here opens a PR on another repo.
 
@@ -15,7 +15,7 @@ folder posts anywhere by itself, and nothing here opens a PR on another repo.
 | Press kit page | <https://edytlab.com/press> |
 
 Use `releases/latest` for "download" links in posts. It resolves to the newest
-non-prerelease, which is v0.9.5 today. (The website's own buttons point at the
+non-prerelease, which is v0.10.0 today. (The website's own buttons point at the
 full releases list on purpose, so they can also reach dev builds.)
 
 ## What is in the kit
@@ -26,8 +26,9 @@ full releases list on purpose, so they can also reach dev builds.)
 | [`launch/reddit.md`](launch/reddit.md) | Seven separate posts: r/WeAreTheMusicMakers, r/DJs, r/audioengineering, r/podcasting, r/LocalLLaMA, r/rust, r/tauri |
 | [`social-kit/`](social-kit/README.md) | The 2026-10-10 social set: 5 LinkedIn posts, 5 Instagram reel captions, 6 Reddit posts, X, Bluesky, Mastodon, TikTok, Shorts, YouTube, Show HN and newsletter copy, and a two-week calendar |
 | [`social-kit/linkedin/`](social-kit/linkedin/README.md) | The LinkedIn visuals in the website's design: five 1200x1200 images (one per post in `social-kit/linkedin-posts.md`), a seven-page carousel PDF for post 3, the HTML templates, staged screenshots of the real app and the script that renders them |
-| [`reels/`](reels/README.md) | Vertical reels (1080×1920) cut from the three DJ demos, plain (no narration), with cue files and the scripts that build them. Re-cut on 2026-10-26 from the new recordings; the earlier reels and the narration made for the old takes are in `archive/` |
-| [`launch-video/`](launch-video/README.md) | The launch video, cut three ways (LinkedIn 1:1, Reddit 16:9, Instagram 9:16) from the 2026-12-20 recordings, plain (no narration), with `.srt` captions, contact sheets, silent picture-only masters, the script and claim ledger, the research and the code that renders them. It names no version, tool count, model or provider (see "Evergreen media rules" below). The earlier cuts and the narration clips for the old takes are in `archive/` |
+| [`reels/`](reels/README.md) | Vertical reels (1080×1920) cut from the three DJ demos, plain and with a voice-over (`reel-*-narrated.mp4`, 2026-12-20, ElevenLabs Starter plan), with cue files and the scripts that build them. Re-cut on 2026-10-26 from the new recordings; the earlier reels and the narration made for the old takes are in `archive/` |
+| [`demos/narration/`](demos/narration/README.md) | Narrated copies of the three DJ demos for social use (`reels/demo-dj-*-narrated.mp4`, 2026-12-20, ElevenLabs Starter plan), made on the footage the website plays; the website's own demos stay plain. The voice-over for the old recordings is in `archive/demos-narration/2026-10-26-old-recordings/` |
+| [`launch-video/`](launch-video/README.md) | The launch video, cut three ways (LinkedIn 1:1, Reddit 16:9, Instagram 9:16) from the 2026-12-20 recordings, plain and with a voice-over (`launch-*-narrated.mp4`, ElevenLabs Starter plan), with `.srt` captions, contact sheets, silent picture-only masters, the script and claim ledger, the research and the code that renders them. It names no version, tool count, model or provider (see "Evergreen media rules" below). The earlier cuts and the narration clips for the old takes are in `archive/` |
 | [`studio/`](studio/README.md) | The one Remotion project every marketing video is now edited in ([`video-sop.md`](video-sop.md) is the procedure). It was seeded from the v0.7.0 promo's Remotion edit; that promo (its footage, narration, five finished videos and the edit itself) was retired from the tree on 2026-12-20 with the owner's approval and is in git history. The first, scripted version of the promo stays in `archive/promo-v0.7.0/`. Read its licence note: Remotion's Free License covers an individual's project, not a company of more than three people |
 | [`archive/`](archive/README.md) | Every earlier version of the launch video, the reels, the website demos and the LinkedIn renders, with their captions, contact sheets, cue and timing files, sorted by what it is, then by version, then by kind. Kept for reference. What was retired from the tree instead of archived, and why, is in its README. Read its licence note: the narrated files use ElevenLabs free-plan audio and are not for posting |
 | [`studio-ai-presenter-experiment/`](studio-ai-presenter-experiment/README.md) | A budget-capped Higgsfield test: a fictional AI presenter (Soul 2.0), two 1080p talking-head takes explaining the app (MAGI-2), their 480p drafts and a 5 s DJ B-roll draft (Seedance 2.5), with prompts, credits, transcripts and contact sheets. Not posted; waits on the owner listening |
@@ -156,7 +157,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 | AIFF and Opus (mono and stereo, decoded at 48 kHz) import (v0.9.3); M4A files with AAC audio import on macOS and Windows through the system's own decoder (v0.9.4), not on Linux, where the app says to convert | the v0.9.3 release notes, the v0.9.4 changelog entry, `crates/audio-decoder` |
 | Punch-in (v0.9.4): replaces one region of a track with a new take while the rest of the mix plays; it needs the recording delay for the speakers and microphone measured or typed once in Settings → Audio, and refuses until then | the v0.9.4 changelog entry, `crates/recorder/src/punch.rs` |
 | `separate_stems` (v0.9.4): splits a track or file into vocals, drums, bass and other, on this computer, after the user downloads the stem model (HT-Demucs v4, about 171 MB, two files, from Hugging Face) in Settings → Account; about 4 GB of free memory, about half the audio's length; stems are estimates. Same privacy facts as the speech model (GET requests on the click, no audio, no telemetry, using it makes no request) | `separate_stems` in `docs/tools-reference.md`, `apps/desktop/src/lib/stemModel.ts`, the v0.9.4 changelog entry |
-| macOS universal, Windows, Linux builds; MIT; v0.9.5 | GitHub release v0.9.5 (its page must list the six installers), `LICENSE` |
+| macOS universal, Windows, Linux builds; MIT; v0.10.0 | GitHub release v0.10.0 (its page must list the six installers), `LICENSE` |
 
 ## Known rough edges to be ready for
 
@@ -229,10 +230,10 @@ getting caught.
 
 ## Before the first post
 
-- [ ] Install the v0.9.5 build on at least one machine per OS you will claim
+- [ ] Install the v0.10.0 build on at least one machine per OS you will claim
       (not v0.9.0: its first message after Continue with ChatGPT failed with
       "Unsupported content type", which v0.9.2 and later fix).
-- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.9.5 and send a message.
+- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.10.0 and send a message.
       Until that has worked once, leave every line about the ChatGPT plan out
       of the posts: the fix was checked against a mock of OpenAI's API, not a
       real account.
@@ -250,7 +251,7 @@ getting caught.
       show fake data; the `after-*` set was retaken on 2026-10-26 for v0.9.2 (the status bar says V0.9.2), so it shows the ChatGPT logo on the provider button and the message box at the pane's full width); the `before-*` set is the look v0.5.0 and earlier
       shipped, and the `after-*` set is the violet look the app has had since v0.6.0.
 - [ ] Capture the Product Hunt screenshots listed in
-      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.9.5 build.
+      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.10.0 build.
       The only UI screenshots in the repo are the `docs/brand/` pair above and the staged ones in `social-kit/linkedin/shots/` (fake data, retaken by `social-kit/linkedin/render.mjs --shots`).
 - [ ] Decide how you will answer "was this written by AI?". The commit history
       shows `Co-Authored-By: Claude` trailers on many commits, and the repo has a
