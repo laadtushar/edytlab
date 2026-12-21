@@ -197,7 +197,8 @@ class TheManifest(unittest.TestCase):
 class Checked(unittest.TestCase):
     """checked() refuses a manifest value that could escape or inject."""
 
-    def manifest(self, **entry):
+    @staticmethod
+    def manifest(**entry):
         """A one-file manifest with `entry`'s fields overriding a good entry."""
         good = {"path": "marketing/a.mp4", "size": 1, "sha256": "0" * 64}
         return {"repo": "o/r", "release": "media-archive", "files": [good | entry]}
