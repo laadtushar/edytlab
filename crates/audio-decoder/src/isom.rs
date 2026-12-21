@@ -143,6 +143,13 @@ pub(crate) fn is_alac<R: Read + Seek>(r: &mut R) -> bool {
     first_audio_codec(r) == Some(*b"alac")
 }
 
+/// Whether the M4A/MP4 data in `r` has AAC (an `mp4a` sample entry) as its
+/// first audio track, which only the operating system's decoder opens.
+#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+pub(crate) fn is_aac<R: Read + Seek>(r: &mut R) -> bool {
+    first_audio_codec(r) == Some(*b"mp4a")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +181,8 @@ mod tests {
     fn reads_the_sample_entry_of_the_audio_track() {
         assert!(is_alac(&mut Cursor::new(file(b"alac"))));
         assert!(!is_alac(&mut Cursor::new(file(b"mp4a"))));
+        assert!(is_aac(&mut Cursor::new(file(b"mp4a"))));
+        assert!(!is_aac(&mut Cursor::new(file(b"alac"))));
     }
 
     /// The fixture whose edit list starts 0.25 s in, and the plain one.

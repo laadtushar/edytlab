@@ -206,7 +206,7 @@ def parse_span(t):
 
 
 def split_row(line):
-    """The cells of a table row; `\\|` inside a cell stays a literal pipe."""
+    r"""The cells of a table row; `\|` inside a cell stays a literal pipe."""
     cells = re.split(r"(?<!\\)\|", line.strip().strip("|"))
     return [c.strip().replace("\\|", "|") for c in cells]
 

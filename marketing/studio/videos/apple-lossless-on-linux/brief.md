@@ -47,7 +47,7 @@ Frames and lengths from research file section 7.
 | A synthetic ALAC `.m4a` fixture | Make with ffmpeg, as the decoder's test fixtures were (`crates/audio-decoder/tests/fixtures/README.md`); synthetic music from `e2e-native/fixtures.mjs` encoded to ALAC. I made one this way for the checks (`ffmpeg ... -c:a alac`, `ffprobe` reads `codec_name=alac`). | **new story** (a fixture step) |
 | A file manager window and the drag into edytlab | No story drags a file today (`grep` of `e2e-native/stories` for a drop finds none; Tauri takes native drops, `lib/file-open.ts`). Simulating an XDND drag under Xvfb (xdotool plus a drag source) is untried here. | **new story** after a spike, or **owner** records it on a real Linux desktop |
 | The waveform drawing and the track playing | e2e-native, the same as any load | **new story** |
-| Not shown: the file picker | On Linux the picker's filter does not list `.m4a` (`lib/importFormats.ts`: `m4a` only where the OS decodes AAC; `docs/agents/formats.md`) | n/a |
+| Not shown: the file picker | On Linux the picker's filter does not list `.m4a` (`lib/importFormats.ts`: `m4a` only where the OS decodes AAC; `docs/agents/formats.md`); #1140 (#1120) lists it from the release after v0.10.0 | n/a on v0.10.0 |
 | Not shown (or fixed first): the landing screen's format list | On Linux it reads "wav · mp3 · flac · ogg · opus · aiff" (`EmptyState.tsx:218`, `importFormatNames()`), so dropping an `.m4a` onto it puts a list without m4a in the same frame. Crop it out, or the owner decides to change the list first (owner decision 3 below). | owner decision |
 
 Rules: the release build, scale 2, 30 fps, version masked, a synthetic fixture only (never a real artist's track). No model is needed: the drop loads the file without the assistant (`batch_load`, App.tsx `loadFiles`), so no "real Claude" label is needed on these shots, and none should claim the assistant did it.
@@ -71,7 +71,7 @@ Rules: the release build, scale 2, 30 fps, version masked, a synthetic fixture o
 
 1. **Approve the brief and pick an angle.** Recommended: angle 1, "You ripped your CDs to Apple Lossless. Then you moved to Linux."
 2. **Who films the drag.** (a) A spike to drive an XDND drag under Xvfb in the e2e-native suite; (b) the owner records 15 s on a real Linux desktop. Recommended: (a) first, half a day at most, then (b) if it fails.
-3. **The Linux format list and picker** (#867 leaves the picker to the owner). (a) Change the landing-screen list and the picker to include ALAC on Linux before filming; (b) keep them and crop the list out of frame. Recommended: (a), as its own PR, together with the `load` description fix in `claims.md`, so the app and the video agree.
+3. **The Linux format list and picker** (#867 leaves the picker to the owner). (a) Change the landing-screen list and the picker to include ALAC on Linux before filming; (b) keep them and crop the list out of frame. Recommended: (a), as its own PR, together with the `load` description fix in `claims.md`, so the app and the video agree. Done as (a) in #1140 (#1120), which ships in the release after v0.10.0.
 4. **Hook wording**: "Apple Lossless opens on Linux." instead of the research file's "open everywhere". Recommended: yes.
 5. **Voice.** Recommended: none.
 6. **A first-person line.** Only if true; the owner's call.

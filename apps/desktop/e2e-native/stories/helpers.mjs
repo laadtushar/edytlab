@@ -79,12 +79,25 @@ export async function waitForNewHead(ctx, before) {
   }, { timeout: 20000, label: `head to move from ${before}` });
 }
 
-/** Render the mix, which playback needs. */
+/** Render the mix, which playback needs, and wait until it has loaded. */
 export async function renderPreview(ctx) {
   await ctx.d.click("[data-testid='render-preview-button']");
   await ctx.d.until(async () => /ready/i.test(await ctx.d.text("[data-testid='status-bar-state']")) && (await ctx.d.count("[data-testid='status-bar-mix-stale']")) === 0, {
     timeout: 30000,
     label: "preview rendered",
+  });
+  await mixLoaded(ctx);
+}
+
+/** Wait until the transport holds the mix it was last given, which is
+ * later than Preview answering. Play being enabled says nothing about
+ * this: the previous mix keeps it enabled while the new one loads, and a
+ * seek or a Play in that window acts on the old mix (#1119). The play
+ * button's `data-mix-loaded` is the signal (Timeline.tsx). */
+export async function mixLoaded(ctx, { timeout = 30000 } = {}) {
+  await ctx.d.until(async () => (await ctx.d.attr("[data-testid='play-pause-button']", "data-mix-loaded")) === "true", {
+    timeout,
+    label: "the new mix to load",
   });
 }
 

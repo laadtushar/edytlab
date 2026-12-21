@@ -17,7 +17,7 @@
 // captions in and plays the waits faster than the listening.
 import { existsSync, mkdirSync, readFileSync, copyFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { assert, dismissKeychainNotice, K, sleep, waitForWaveform } from "./helpers.mjs";
+import { assert, dismissKeychainNotice, K, mixLoaded, sleep, waitForWaveform } from "./helpers.mjs";
 import { askThrough, effectsOf, lowPassed, numbers, okBadges, onboardClaude, reply, tracks, wavSeconds } from "./claude.mjs";
 import { pointAt, press, rest } from "./human.mjs";
 import { stageWindow } from "./promo.mjs";
@@ -95,17 +95,12 @@ function library(ctx, folder, ...keys) {
   };
 }
 
-/** The head the transport's mix was last loaded for (a mix is the render
- * of one head; Preview loads a new one only when the head has moved). */
-let mixHead = null;
-
 /** `stage`: film only the page, at a fixed size and the display's scale,
  * at 30 fps (marketing/video-sop.md stage 3; run with GDK_SCALE=2 and
  * SCREEN=3300x2200x24 as promo.mjs does). The older demos keep the
  * whole-screen grab their published cuts were made from. */
 async function start(ctx, { dir, files }, title, { stage = false } = {}) {
   const { d } = ctx;
-  mixHead = null;
   await onboardClaude(ctx, { model: MODEL, effort: EFFORT });
   await d.until(async () => (await d.count("[data-testid='settings']")) === 0, { timeout: 60000, label: "the welcome to close" });
   // Before recording: the demo videos should not open on a warning about
@@ -166,51 +161,25 @@ async function togglePlay(ctx) {
   else await ctx.d.keys(" ");
 }
 
-/** What the two mix players (Timeline's `audio[data-mix-side]`) hold. */
-const mixMedia = (d) =>
-  d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].map((m) => ({ src: m.src, ready: m.readyState, error: m.error?.code ?? 0 })));
-
 /** Render the preview mix, which is what plays, and wait until the player
  * holds it. Every edit drops it, and Play renders a new one when there is
  * none (#431). The demo renders with Preview anyway, because it seeks to a
  * point before playing and a seek needs the mix to have loaded first.
  *
- * Play enabling is not that wait: after an edit it is enabled by the mix
- * of the head before, while the new one is still loading (#1119), and a
- * Listen then plays the old mix. So when the head has moved, this waits
- * for a player to take a new source and read its metadata, then for the
- * app to decode it and hand the transport over.
- *
- * WebKitGTK sometimes hands a blob: URL's bytes to wavparse from the wrong
- * offset ("Stream is no RIFF stream", MEDIA_ERR_SRC_NOT_SUPPORTED); the
- * app's player loads the mix again itself (#1138), so this only waits. */
+ * Play enabling is not that wait (#1119): `mixLoaded` waits on the play
+ * button's `data-mix-loaded`. A mix WebKitGTK cannot read (#1138) the
+ * player loads again itself, so this only waits. */
 async function freshMix(ctx) {
   const { d } = ctx;
-  const head = (await d.text("[data-testid='status-bar-head']")).trim();
-  const before = new Set((await mixMedia(d)).map((m) => m.src).filter(Boolean));
   await press(ctx, "[data-testid='render-preview-button']");
   await d.until(async () => /ready/i.test(await d.text("[data-testid='status-bar-state']")) && (await d.count("[data-testid='status-bar-mix-stale']")) === 0, {
     timeout: 60000,
     label: "the preview mix",
   });
-  if (head !== mixHead) {
-    // The player reloads a mix it cannot read by itself (#1138); a mix it
-    // still cannot read shows "Could not load the mix" and this times out.
-    await d.until(
-      async () => (await mixMedia(d)).some((m) => m.src && !before.has(m.src) && m.ready >= 1 && !m.error),
-      { timeout: 60000, label: `the mix of ${head} to load` },
-    );
-    // From metadata to the hand-over the app decodes the whole file.
-    await sleep(3000);
-    mixHead = head;
-  }
-  // With a Play button (#425), it enables once the mix has loaded.
-  if (await hasPlayButton(ctx)) {
-    await d.until(async () => d.exec(() => !document.querySelector("[data-testid='play-pause-button']").disabled), {
-      timeout: 30000,
-      label: "Play to enable",
-    });
-  }
+  // Wait for the new mix to load, not for Play to enable: an older mix
+  // keeps Play enabled while the new one loads, and a seek in that window
+  // lands on the old mix (#1119).
+  if (await hasPlayButton(ctx)) await mixLoaded(ctx);
 }
 
 /** Listen to `seconds` from `from`, in real time on the film. */

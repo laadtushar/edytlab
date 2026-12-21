@@ -219,8 +219,8 @@ export default function GettingStartedPage() {
       <h2>4. Load your first audio file</h2>
       <ul>
         <li>
-          <strong>Drag and drop</strong> a WAV, MP3, FLAC, Ogg Vorbis, Opus, AIFF or (on macOS and Windows) M4A file
-          onto the timeline. Several files at once make a multi-track session.
+          <strong>Drag and drop</strong> a WAV, MP3, FLAC, Ogg Vorbis, Opus, AIFF or M4A file
+          onto the timeline (M4A with Apple Lossless audio opens everywhere; M4A with AAC audio on macOS and Windows only). Several files at once make a multi-track session.
         </li>
         <li>
           <strong>Open button</strong>: click &ldquo;Open Audio&rdquo; in the
