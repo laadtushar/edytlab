@@ -1,77 +1,58 @@
 //! The label lane: add, move, rename, remove and list markers and regions.
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Runtime, State};
 
+use crate::host::TauriHost;
 use crate::state::Workspace;
 
 use super::*;
 
-// ---------------------------------------------------------------------------
-// E2: add_marker / remove_marker / list_markers
-// ---------------------------------------------------------------------------
+// The bodies are in `app_core::commands::markers` (ADR 0013, §9 row 1); each
+// command here hands the workspace and a host to its body. The store lock can
+// be held by a running tool for its whole length, so the wait is on the
+// blocking pool, off the main thread (#421) and off the runtime's workers
+// (#498). Each body emits `marker-changed` once its node is written.
 
-/// Add a point marker at `time` seconds with `name`. Appends a new
-/// session node; the returned hex string is the new head.
-///
-/// Also emits a `marker-changed` event so the waveform UI can refresh
-/// its overlay without polling.
-// The store lock can be held by a running tool for its whole length, so
-// the wait is on the blocking pool, off the main thread (#421) and off the
-// runtime's workers (#498).
+/// Add a point marker at `time` seconds with `name`; the new head. See
+/// [`app_core::commands::markers::add_marker`].
 #[tauri::command]
-pub async fn add_marker(
-    app: AppHandle,
+pub async fn add_marker<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, Workspace>,
     time: f64,
     name: String,
 ) -> CmdResult<String> {
-    let head = blocking(&state, move |state| {
-        Ok(crate::open_project::add_marker(state, time, name)?)
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::markers::add_marker(
+            state, &host, time, name,
+        )?)
     })
-    .await?;
-    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
-    Ok(head)
+    .await
 }
 
-/// Remove the annotation identified by `id` (a UUID string). Appends a
-/// new session node if an annotation with that id was found; returns the
-/// head hex unchanged otherwise.
-///
-/// Also emits a `marker-changed` event.
-// The store lock can be held by a running tool for its whole length, so
-// the wait is on the blocking pool, off the main thread (#421) and off the
-// runtime's workers (#498).
+/// Remove the annotation `id`; the head. See
+/// [`app_core::commands::markers::remove_marker`].
 #[tauri::command]
-pub async fn remove_marker(
-    app: AppHandle,
+pub async fn remove_marker<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, Workspace>,
     id: String,
 ) -> CmdResult<String> {
-    let head = blocking(&state, move |state| {
-        Ok(crate::open_project::remove_marker(state, id)?)
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::markers::remove_marker(
+            state, &host, id,
+        )?)
     })
-    .await?;
-    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
-    Ok(head)
+    .await
 }
 
-/// Rename and/or move a label. Returns the new session head.
-///
-/// One command rather than a `rename` and a `move`, because the label
-/// lane can do both in one gesture (drag while renaming) and because
-/// each would otherwise be a separate undo step for what the user did
-/// once. Omitted fields are left alone; a change that changes nothing
-/// appends no node.
-///
-/// `time` moves the label to that time: a marker sits there, a region
-/// starts there and keeps its length. `start` and `end` set a region's
-/// bounds outright. The two are not mixed in one call.
-// The store lock can be held by a running tool for its whole length, so
-// the wait is on the blocking pool, off the main thread (#421) and off the
-// runtime's workers (#498).
+/// Rename and/or move a label; the new head. See
+/// [`app_core::commands::markers::update_marker`].
 #[tauri::command]
-pub async fn update_marker(
-    app: AppHandle,
+pub async fn update_marker<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, Workspace>,
     id: String,
     name: Option<String>,
@@ -79,33 +60,27 @@ pub async fn update_marker(
     start: Option<f64>,
     end: Option<f64>,
 ) -> CmdResult<String> {
-    let head = blocking(&state, move |state| {
-        Ok(crate::open_project::update_marker(
-            state, id, name, time, start, end,
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::markers::update_marker(
+            state, &host, id, name, time, start, end,
         )?)
     })
-    .await?;
-    app_core::host::emit(&crate::host::TauriHost::new(app), "marker-changed", ());
-    Ok(head)
+    .await
 }
 
-/// Return all annotations (markers and region labels) visible at the
-/// current session head as a JSON array. Each entry is the serialised
-/// [`session::Annotation`] shape.
-// The store lock can be held by a running tool for its whole length, so
-// the wait is on the blocking pool, off the main thread (#421) and off the
-// runtime's workers (#498).
+/// Every annotation visible at the head. See
+/// [`app_core::commands::markers::list_markers`].
 #[tauri::command]
-pub async fn list_markers(state: State<'_, Workspace>) -> CmdResult<Vec<serde_json::Value>> {
-    blocking(&state, list_markers_inner).await
-}
-
-fn list_markers_inner(state: &Workspace) -> CmdResult<Vec<serde_json::Value>> {
-    let annotations = crate::open_project::head_annotations(state)?;
-    Ok(annotations
-        .into_iter()
-        .map(|a| serde_json::to_value(a).expect("Annotation always serialises"))
-        .collect())
+pub async fn list_markers<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
+) -> CmdResult<Vec<serde_json::Value>> {
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::markers::list_markers(state, &host)?)
+    })
+    .await
 }
 
 // The label lane's commands (#203 §1).
@@ -194,7 +169,11 @@ mod label_lane_tests {
 
         /// What the lane draws: `list_markers`.
         fn lane(&self) -> Vec<serde_json::Value> {
-            list_markers_inner(&self.state).unwrap()
+            app_core::commands::markers::list_markers(
+                &self.state,
+                &app_core::host::test_support::CollectingHost::default(),
+            )
+            .unwrap()
         }
 
         fn id_of(&self, name: &str) -> String {

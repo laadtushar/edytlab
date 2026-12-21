@@ -45,6 +45,14 @@ Character limits (HN title 80, Product Hunt tagline 60 and description 260,
 X posts 280) were counted by script when the files were written. Re-count if
 you edit.
 
+## Where the media is
+
+The videos, audio, images and PDFs in these folders are not in git (#939): they made every clone about 1 GB. Each one is an asset of the [`media-archive`](https://github.com/laadtushar/edytlab/releases/tag/media-archive) release, which is never the Latest release, and [`media.json`](media.json) lists its path, size and SHA-256. A folder's README still names its files at those paths.
+
+- **Get them:** `python3 scripts/marketing-media.py fetch` (all of it, about 1 GB) or `fetch marketing/reels/` (one folder). Each file is checked against its digest.
+- **Add or re-cut one:** put it at its path, run `python3 scripts/marketing-media.py update`, then upload it through the `Media archive` workflow: the steps are at the top of `.github/workflows/media-archive.yml`. The PR carries only the `media.json` change. `python3 scripts/marketing-media.py check` says whether every media file on disk is listed.
+- **Nothing is deleted from the release.** A re-cut is a new asset beside the old one, and archiving a file is moving its line in `media.json` to its `archive/` path. The archive rules below still hold; the release is where the archived files are kept.
+
 ## Evergreen media rules
 
 Every recording, reel, launch video, poster, caption, overlay, title card and narration script must stay true after the next release. A re-cut or re-recording is expensive (live model calls, hours of rendering), so make a piece once and keep it true. **Do not put any of these in media or in the words that go with it:**

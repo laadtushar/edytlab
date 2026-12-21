@@ -41,6 +41,16 @@ const SITE = fileURLToPath(new URL("../", import.meta.url));
 const REPO = join(SITE, "..");
 const VIDEOS_DIR = join(SITE, "public/videos");
 
+/**
+ * The marketing media is not in git (#939): `marketing/media.json` lists each
+ * file's size and SHA-256, and the file itself is an asset of the
+ * `media-archive` release. So a source is checked against its entry there.
+ */
+const MEDIA = JSON.parse(readFileSync(join(REPO, "marketing/media.json"), "utf8")) as {
+  files: { path: string; size: number; sha256: string }[];
+};
+const mediaEntry = (path: string) => MEDIA.files.find((f) => f.path === path);
+
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 const isNonEmptyFile = (path: string) => existsSync(path) && statSync(path).isFile() && statSync(path).size > 0;
 const onDisk = (publicPath: string) => join(SITE, "public", publicPath);
@@ -141,18 +151,19 @@ describe("public/videos", () => {
 });
 
 describe("the copies match their sources under marketing/", () => {
-  it.each(videos.map((v) => [v.slug, v] as const))("%s names a plain file that exists", (_slug, v) => {
+  it.each(videos.map((v) => [v.slug, v] as const))("%s names a plain file that is archived", (_slug, v) => {
     expect(v.source).toMatch(
       /^marketing\/(?:reels\/reel-[a-z-]+|launch-video\/out\/launch-[a-z]+|studio\/out\/([a-z-]+)\/\1-16x9)\.mp4$/,
     );
     expect(v.source).not.toMatch(/narrated|picture-only|\/audio\/|\/sfx\/|archive|narration|1x1/i);
-    expect(isNonEmptyFile(join(REPO, v.source)), `${v.source} is gone: was it re-cut and moved?`).toBe(true);
+    expect(mediaEntry(v.source), `${v.source} is not in marketing/media.json: was it re-cut and moved?`).toBeDefined();
   });
 
   it.each(videos.map((v) => [v.slug, v] as const))("%s is byte-identical to its source", (slug, v) => {
-    // A re-cut in marketing/ has to be copied here too (CLAUDE.md).
+    // A re-cut in marketing/ has to be copied here too (CLAUDE.md), and listed
+    // with `scripts/marketing-media.py update`.
     expect(sha256(onDisk(videoSrc(slug))), `public${videoSrc(slug)} differs from ${v.source}: copy the re-cut`).toBe(
-      sha256(join(REPO, v.source)),
+      mediaEntry(v.source)?.sha256,
     );
   });
 
