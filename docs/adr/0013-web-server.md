@@ -196,7 +196,7 @@ not before.
 **Auth on every route.** Every route is mounted with a `require_user` layer. Public routes (`/healthz`,
 `/auth/*`) are the only exceptions, listed in one table; the router is built from a route table, and
 a test requests each route without a session and expects 401 for every one not in that list. The
-session is an HttpOnly, Secure, SameSite=Lax cookie issued after sign-in (provider: **Owner**).
+session is an HttpOnly, Secure, SameSite=Lax cookie issued after sign-in (provider: Supabase Auth, open question 5).
 Changes need `Content-Type: application/json` or a custom header, an `Origin` equal to the site,
 and CORS is closed, so a cross-site page cannot make a request that changes anything; `GET`
 routes change nothing. Phase 3's own dev mode is `--dev-user <name>`, which refuses to bind
@@ -436,7 +436,7 @@ Each is one PR. "Guard" is the test that tells us it works.
 | 7 | The e2e suite against the real server (below) | `pnpm --filter @edytlab/desktop test:e2e` plus the server run, in CI |
 | 8 | Tenancy: `WorkspaceRegistry`, lease, eviction, quota, rate limits, `max_workspaces_per_process` above 1 | Eviction on a fake clock; a busy workspace is never evicted; the two-user test of §7 |
 | 9 | Capabilities: the off table of §8, `MlPermit` and its memory check, the shared models folder | One test per row of §8: 501, and absent from the tool list; `MlPermit` refuses below 4 GB |
-| 10 | **Owner:** sign-in provider, then the secrets backend (§5) | After the decisions |
+| 10 | Sign-in through Supabase Auth (open question 5, decided), then the secrets backend (§5, **Owner**) | After the decisions |
 | 11 | Docs and site (CLAUDE.md "Staleness sweep"): the privacy page and local-first table for a hosted mode, the user guide, `docs/api-reference.md` | The site tests, `website_tool_docs.rs` |
 
 **The e2e suite against the real server (PR 7).** `e2e/backend.ts` answers each command "from the
@@ -487,7 +487,10 @@ as public.
    take their values from it.
 4. **Name.** Whether a hosted mode ships as edytlab given the local-first positioning (saas-eval §6),
    which changes the privacy page, the local-first table and the press kit.
-5. **Sign-in provider** (Clerk, Auth.js or a Supabase JWT, per the issue).
+5. **Sign-in provider** (Clerk, Auth.js or a Supabase JWT, per the issue): decided 2026-12-21:
+   Supabase Auth. The server verifies the token Supabase issues and sets its own session cookie
+   (§2); Supabase's free plan pauses a project after seven idle days, so a live deployment is on
+   its Pro plan.
 6. **First-version scope.** Whether recording in the browser (§8) is needed on day one; whether the
    ChatGPT plan is wanted (a hosted OAuth registration); whether a desktop project can be uploaded as
    a zip (it would need `relocate` to rebind paths, which §4 point 1 limits to three folders).

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -14,7 +14,7 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn read_memory(state: State<'_, AppState>, scope: String) -> CmdResult<String> {
+pub async fn read_memory(state: State<'_, Workspace>, scope: String) -> CmdResult<String> {
     let store = state.memory_handle().ok_or(CommandError::NoMemory)?;
     let scope = memory::Scope::parse(&scope).ok_or(CommandError::InvalidMemoryScope(scope))?;
     Ok(store.read(scope).map_err(CommandError::from)?)
@@ -22,7 +22,7 @@ pub async fn read_memory(state: State<'_, AppState>, scope: String) -> CmdResult
 
 #[tauri::command]
 pub async fn write_memory(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     scope: String,
     contents: String,
 ) -> CmdResult<()> {
@@ -63,7 +63,7 @@ pub struct AgentProfileContent {
 
 #[tauri::command]
 pub async fn list_agent_profiles(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<Vec<AgentProfileSummary>> {
     if let Err(e) = state.reload_agent_profiles_from_disk() {
         tracing::warn!(error = ?e, "agent-profile reload failed; returning cached library");
@@ -89,13 +89,13 @@ pub async fn list_agent_profiles(
 
 #[tauri::command]
 pub async fn read_agent_profile(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     name: String,
 ) -> CmdResult<AgentProfileContent> {
     blocking(&state, move |state| read_agent_profile_inner(state, name)).await
 }
 
-fn read_agent_profile_inner(state: &AppState, name: String) -> CmdResult<AgentProfileContent> {
+fn read_agent_profile_inner(state: &Workspace, name: String) -> CmdResult<AgentProfileContent> {
     // Same gap as `read_skill`, same fix (#266): the write and delete
     // siblings validate, this one did not.
     let dir = agent_profiles_dir(state)?;
@@ -116,7 +116,7 @@ fn read_agent_profile_inner(state: &AppState, name: String) -> CmdResult<AgentPr
 
 #[tauri::command]
 pub async fn upsert_agent_profile(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     name: String,
     content: AgentProfileContent,
 ) -> CmdResult<()> {
@@ -143,7 +143,7 @@ pub async fn upsert_agent_profile(
 /// [`upsert_agent_profile`]'s file work: write the profile, then reload
 /// the library from disk.
 fn write_agent_profile(
-    state: &AppState,
+    state: &Workspace,
     name: &str,
     content: &AgentProfileContent,
 ) -> CmdResult<()> {
@@ -165,7 +165,7 @@ fn write_agent_profile(
 }
 
 #[tauri::command]
-pub async fn delete_agent_profile(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+pub async fn delete_agent_profile(state: State<'_, Workspace>, name: String) -> CmdResult<()> {
     // The file work on the blocking pool, in two parts around the agent
     // rebuild, which awaits and so stays on the task: the order of the
     // steps is the one this command has always taken.
@@ -203,13 +203,13 @@ pub async fn delete_agent_profile(state: State<'_, AppState>, name: String) -> C
 }
 
 #[tauri::command]
-pub async fn get_active_agent_profile(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+pub async fn get_active_agent_profile(state: State<'_, Workspace>) -> CmdResult<Option<String>> {
     Ok(state.active_agent_profile())
 }
 
 #[tauri::command]
 pub async fn set_active_agent_profile(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     name: Option<String>,
 ) -> CmdResult<()> {
     if let Some(ref n) = name {
@@ -233,7 +233,7 @@ pub async fn set_active_agent_profile(
     Ok(())
 }
 
-fn agent_profiles_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+fn agent_profiles_dir(state: &Workspace) -> Result<PathBuf, CommandError> {
     let dir = state
         .agent_profiles_dir
         .lock()

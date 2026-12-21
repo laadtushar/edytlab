@@ -5,7 +5,7 @@
 //! pure helpers (state mutation, error mapping, store round-trips). The
 //! goal here is the IPC plumbing — the `#[tauri::command]` attribute,
 //! the handler registration in `generate_handler!`, and the
-//! `State<AppState>` injection. We pick `open_project` as the
+//! `State<Workspace>` injection. We pick `open_project` as the
 //! happy-path smoke because (a) it doesn't need the OS keychain or the
 //! network, (b) it touches both arms of the State (writes the store,
 //! writes the project_dir), and (c) its return value is the
@@ -27,7 +27,7 @@
 #![cfg(not(target_os = "windows"))]
 
 use edytlab_desktop_lib::commands;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::json;
 use tauri::test::assert_ipc_response;
 use tauri::Manager;
@@ -42,7 +42,7 @@ fn open_project_via_ipc_returns_project_info() {
     let project_path = tmp.path().to_str().expect("utf-8 path").to_string();
 
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
         commands::send_message,
         commands::save_provider_settings,
@@ -72,7 +72,7 @@ fn opening_a_project_removes_audio_no_node_names() {
     std::fs::write(&leftover, b"RIFF").expect("leftover");
 
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
     );
 
@@ -90,7 +90,7 @@ fn opening_a_project_removes_audio_no_node_names() {
 #[test]
 fn get_session_head_returns_error_when_no_project_open() {
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
         commands::send_message,
         commands::save_provider_settings,
@@ -119,7 +119,7 @@ fn get_session_head_returns_error_when_no_project_open() {
 #[test]
 fn save_provider_settings_takes_the_bridges_arguments() {
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::save_provider_settings,
     );
     let call = |args| {
@@ -143,7 +143,7 @@ fn save_provider_settings_takes_the_bridges_arguments() {
 /// The active provider as the frontend asks for it, with `stash` as what
 /// startup found wrong with the keychain (`None` for a clean start).
 fn active_provider_over_ipc(stash: Option<&str>) -> Result<String, String> {
-    let state = AppState::new();
+    let state = Workspace::new();
     state
         .agent_settings
         .set_keychain_read_error(stash.map(str::to_string));
@@ -177,7 +177,7 @@ fn the_active_provider_is_answered_when_the_keychain_was_read() {
 }
 
 /// A command over IPC, answered from `state`: what the frontend sees.
-fn ipc(state: AppState, cmd: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+fn ipc(state: Workspace, cmd: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
     let (_app, webview) = mock_window!(
         state;
         commands::get_active_model,
@@ -195,8 +195,8 @@ fn ipc(state: AppState, cmd: &str, body: serde_json::Value) -> Result<serde_json
 /// What startup leaves when the keychain refused access: the flag, and
 /// the stash the reads kept if they got as far as one. A refusal at the
 /// models alone leaves no stash.
-fn refused_state(stash: Option<&str>) -> AppState {
-    let state = AppState::new();
+fn refused_state(stash: Option<&str>) -> Workspace {
+    let state = Workspace::new();
     state.agent_settings.set_keychain_refused(true);
     state
         .agent_settings
@@ -248,7 +248,7 @@ fn a_model_that_is_known_is_answered_after_a_refused_startup() {
 fn no_model_chosen_is_answered_empty_after_a_clean_startup() {
     assert_eq!(
         ipc(
-            AppState::new(),
+            Workspace::new(),
             "get_active_model",
             json!({ "provider": "anthropic" })
         ),
@@ -321,7 +321,7 @@ fn call_while_startup_reads_are_pending(
     cmd: &str,
     body: serde_json::Value,
 ) -> (std::time::Duration, Result<serde_json::Value, String>) {
-    let state = AppState::new();
+    let state = Workspace::new();
     state
         .agent_settings
         .set_keychain_read_error(Some("locked".into()));
@@ -393,7 +393,7 @@ fn the_active_provider_and_model_wait_for_the_startup_reads_too() {
 /// Settings' list shows it as an error with that reason.
 #[test]
 fn restarting_a_keychain_server_after_a_refused_startup_is_refused_with_a_reason() {
-    let state = AppState::new();
+    let state = Workspace::new();
     state.mcp_config.lock().unwrap().servers.insert(
         "github".into(),
         mcp::McpServerConfig::Stdio {
@@ -457,7 +457,7 @@ fn list_tracks_hands_the_lane_audio_on_the_session_axis() {
     write_wav(&take, 8_000);
 
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
         commands::batch_load,
         commands::move_clip,
@@ -529,7 +529,7 @@ impl SweptProject {
         let nodes = silence_history(dir.path(), &[0.0, 0.5, 1.0], 0.2);
 
         let (app, webview) = mock_window!(
-            AppState::new();
+            Workspace::new();
             commands::open_project,
             commands::get_session_head,
             commands::set_head_to,
@@ -722,7 +722,7 @@ fn the_background_sweep_frees_history_and_undo_still_reaches_it() {
     };
     let before = bytes();
 
-    let report = edytlab_desktop_lib::reclaimer::reclaim_once(&p.app.state::<AppState>(), 0)
+    let report = edytlab_desktop_lib::reclaimer::reclaim_once(&p.app.state::<Workspace>(), 0)
         .expect("over the cap, something went");
 
     assert!(report.removed_files > 0, "{report:?}");
@@ -758,7 +758,7 @@ fn under_the_cap_the_background_sweep_does_nothing() {
     let before = files();
 
     let report = edytlab_desktop_lib::reclaimer::reclaim_once(
-        &p.app.state::<AppState>(),
+        &p.app.state::<Workspace>(),
         tools::reclaim::DEFAULT_DERIVED_CAP_BYTES,
     );
 
@@ -809,7 +809,7 @@ fn plan_first_launch(
     tauri::App<tauri::test::MockRuntime>,
     tauri::WebviewWindow<tauri::test::MockRuntime>,
 ) {
-    let state = AppState::new();
+    let state = Workspace::new();
     state.install_settings(settings.to_path_buf());
     mock_window!(
         state;
@@ -884,7 +884,7 @@ fn a_plan_first_save_that_fails_says_so_and_still_applies() {
 #[test]
 fn ml_runtime_status_over_ipc_answers_with_a_state() {
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::ml_runtime_status,
     );
 
@@ -938,14 +938,14 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 /// Open a card on `state`'s plan gate, as a turn does before it shows one.
-fn open_card(state: &AppState) -> ai::plan_gate::Waiting {
+fn open_card(state: &Workspace) -> ai::plan_gate::Waiting {
     state.plan_gate.ask()
 }
 
 /// `cmd` over IPC against a state with a card open: what the turn that is
 /// waiting on it is told.
 fn answered_by(cmd: &str, body: serde_json::Value) -> Option<ai::plan_gate::Answer> {
-    let state = AppState::new();
+    let state = Workspace::new();
     let waiting = open_card(&state);
     assert_eq!(ipc(state, cmd, body), Ok(serde_json::Value::Null));
     block_on(waiting.wait(GATE_WAIT))
@@ -989,7 +989,7 @@ fn reject_over_ipc_declines_the_open_card() {
 /// answered and changes nothing.
 #[test]
 fn a_second_click_does_not_change_the_answer() {
-    let state = AppState::new();
+    let state = Workspace::new();
     let waiting = open_card(&state);
 
     assert_eq!(
@@ -1012,7 +1012,7 @@ fn a_second_click_does_not_change_the_answer() {
 /// without.
 #[test]
 fn a_click_with_no_card_open_is_a_no_op_and_answers_no_later_card() {
-    let state = AppState::new();
+    let state = Workspace::new();
     let steps = json!([{ "tool": "reverse", "description": "track: 1" }]);
 
     assert_eq!(
@@ -1051,7 +1051,7 @@ fn answering_does_not_take_the_agents_lock() {
         ),
         ("reject_plan", json!({}), ai::plan_gate::Answer::Reject),
     ] {
-        let state = AppState::new();
+        let state = Workspace::new();
         let waiting = open_card(&state);
         let held = state.agent.blocking_lock();
 

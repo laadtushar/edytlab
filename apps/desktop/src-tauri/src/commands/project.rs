@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Runtime, State};
 
 use crate::open_project::open_project_with;
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -32,7 +32,7 @@ pub(crate) fn allow_asset_file<R: Runtime>(app: &AppHandle<R>, file: &std::path:
 #[tauri::command]
 pub async fn open_project<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     path: String,
 ) -> CmdResult<ProjectInfo> {
     let project_path = PathBuf::from(&path);
@@ -57,13 +57,13 @@ pub async fn open_project<R: Runtime>(
 // ---------------------------------------------------------------------------
 
 /// The project currently open, or an error naming what to do instead.
-fn current_project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+fn current_project_dir(state: &Workspace) -> Result<PathBuf, CommandError> {
     crate::open_project::project_dir(state)
 }
 
 /// Metadata for the open project: its name, when it was created, notes.
 #[tauri::command]
-pub fn get_project_meta(state: State<'_, AppState>) -> CmdResult<crate::project::ProjectMeta> {
+pub fn get_project_meta(state: State<'_, Workspace>) -> CmdResult<crate::project::ProjectMeta> {
     let dir = current_project_dir(&state)?;
     Ok(crate::project::read_meta(&dir))
 }
@@ -72,7 +72,7 @@ pub fn get_project_meta(state: State<'_, AppState>) -> CmdResult<crate::project:
 /// path is not a name, which is the gap #156 describes.
 #[tauri::command]
 pub fn set_project_meta(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     name: String,
     notes: Option<String>,
     artist: Option<String>,
@@ -116,7 +116,7 @@ pub fn set_project_meta(
 
 /// Where the user was: head, zoom, selection, playhead.
 #[tauri::command]
-pub fn get_view_state(state: State<'_, AppState>) -> CmdResult<crate::project::ViewState> {
+pub fn get_view_state(state: State<'_, Workspace>) -> CmdResult<crate::project::ViewState> {
     let dir = current_project_dir(&state)?;
     Ok(crate::project::read_view(&dir))
 }
@@ -125,7 +125,7 @@ pub fn get_view_state(state: State<'_, AppState>) -> CmdResult<crate::project::V
 /// restarts. Disposable by design — losing it costs a scroll.
 #[tauri::command]
 pub fn save_view_state(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     view: crate::project::ViewState,
 ) -> CmdResult<()> {
     let dir = current_project_dir(&state)?;
@@ -145,7 +145,7 @@ pub fn save_view_state(
 /// and a few hundred of them: an `async` command that did so itself would
 /// hold one of the runtime's few workers for the reads.
 #[tauri::command]
-pub async fn get_head_trail(state: State<'_, AppState>) -> CmdResult<session::trail::HeadTrail> {
+pub async fn get_head_trail(state: State<'_, Workspace>) -> CmdResult<session::trail::HeadTrail> {
     blocking(&state, |state| Ok(crate::open_project::trail(state)?)).await
 }
 
@@ -159,7 +159,7 @@ pub async fn get_head_trail(state: State<'_, AppState>) -> CmdResult<session::tr
 /// and answered as success; see `session::trail::write_trail`.
 #[tauri::command]
 pub async fn save_head_trail(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     trail: session::trail::HeadTrail,
 ) -> CmdResult<()> {
     blocking(&state, move |state| {
@@ -200,7 +200,7 @@ pub async fn save_head_trail(
 #[tauri::command]
 pub async fn save_project_as<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     dest: String,
 ) -> CmdResult<crate::project::CopyReport> {
     let dest_path = PathBuf::from(&dest);
@@ -255,13 +255,13 @@ pub fn forget_recent_project(path: String) -> CmdResult<Vec<crate::project::Rece
     crate::project::forget_recent(&edytlab_home(), &path).map_err(|e| CommandError::Io(e).into())
 }
 
-fn open_project_inner(state: &AppState, path: PathBuf) -> Result<ProjectInfo, CommandError> {
+fn open_project_inner(state: &Workspace, path: PathBuf) -> Result<ProjectInfo, CommandError> {
     open_project_with(state, path, sweep_orphaned_audio_listed)
 }
 
 #[cfg(test)]
 pub(crate) fn open_project_for_test(
-    state: &AppState,
+    state: &Workspace,
     path: &std::path::Path,
 ) -> Result<ProjectInfo, CommandError> {
     open_project_inner(state, path.to_path_buf())
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn open_project_creates_store_and_sets_dir() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
 
         let info = open_project_for_test(&state, tmp.path()).unwrap();
         assert_eq!(info.path, tmp.path().to_str().unwrap());
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn reopening_a_project_while_a_tool_runs_off_the_lock_does_not_sweep_its_output() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
         let handle = state.store_handle().expect("store");
         handle
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn reopening_the_open_project_leaves_the_agent_and_the_window_one_store() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
         // What the agent holds for the length of a turn.
         let agents = state.store_handle().expect("store");
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn reopening_the_open_project_still_reads_it_from_disk() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
 
         // Another process moves the head: a store of its own on the folder.
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn reopening_the_open_project_sweeps_while_holding_its_store_lock() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
         let handle = state.store_handle().expect("store");
 
@@ -472,7 +472,7 @@ mod tests {
     }
 
     /// #501, the case #514 left open. A turn is running on project A and the
-    /// user opens B, then A again. `AppState` holds B by then, so A is not
+    /// user opens B, then A again. `Workspace` holds B by then, so A is not
     /// "the project already open", and the second open of A used to build a
     /// second `Store` for the folder while the turn still held the first:
     /// two writers on A.
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn a_project_opened_again_after_another_shares_the_store_a_turn_still_holds() {
         let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, a.path()).unwrap();
         // What the agent holds for the length of a turn.
         let turns = state.store_handle().expect("store");
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_project_opened_again_after_another_sweeps_under_the_lock_the_turn_stages_with() {
         let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, a.path()).unwrap();
         let turns = state.store_handle().expect("store");
         open_project_for_test(&state, b.path()).unwrap();
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn a_project_opened_again_after_another_keeps_the_output_of_a_tool_still_running() {
         let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, a.path()).unwrap();
         let turns = state.store_handle().expect("store");
         turns.lock().unwrap().append(an_edit(1)).unwrap();
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_store_nobody_holds_any_more_is_not_kept_for_the_next_open() {
         let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, a.path()).unwrap();
         let turns = state.store_handle().expect("store");
         let weak = Arc::downgrade(&turns);
@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn two_different_folders_never_share_a_store() {
         let (a, b) = (tempdir().unwrap(), tempdir().unwrap());
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, a.path()).unwrap();
         let of_a = state.store_handle().expect("store");
         open_project_for_test(&state, b.path()).unwrap();
@@ -665,7 +665,7 @@ mod tests {
         let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &a).unwrap();
         let of_a = state.store_handle().expect("store");
 
@@ -721,7 +721,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &project).unwrap();
         let turn = state.store_handle().expect("store");
         turn.lock().unwrap().append(an_edit(1)).unwrap();
@@ -755,7 +755,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &project).unwrap();
         replace_project_folder(&project);
 
@@ -773,7 +773,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &project).unwrap();
         let running = state
             .store_handle()
@@ -798,7 +798,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         state
             .agent_settings
             .set_active_provider("ollama".to_string());
@@ -810,7 +810,7 @@ mod tests {
             .unwrap()
             .append(an_edit(1))
             .unwrap();
-        let build_agent = |state: &AppState| {
+        let build_agent = |state: &Workspace| {
             let mut slot = state.agent.try_lock().unwrap();
             crate::agent_settings::rebuild_agent_from(
                 state,
@@ -854,7 +854,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &project).unwrap();
         let cache = tools::PreviewCache::in_dir(&project, tools::preview_cache::CACHE_DIR);
         let hold = cache.hold(session::NodeId([7; 32]));
@@ -883,7 +883,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let project = tmp.path().join("p");
         std::fs::create_dir_all(&project).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, &project).unwrap();
         let cache = tools::PreviewCache::in_dir(&project, tools::preview_cache::CACHE_DIR);
         let hold = cache.hold(session::NodeId([8; 32]));
@@ -922,7 +922,7 @@ mod tests {
         std::fs::create_dir_all(&real).unwrap();
         std::fs::create_dir_all(&other).unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
 
         open_project_for_test(&state, &link).unwrap();
         let turns = state.store_handle().expect("store");
@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn open_project_rejects_relative_path() {
-        let state = AppState::new();
+        let state = Workspace::new();
         let err = open_project_for_test(&state, std::path::Path::new("relative/path"))
             .expect_err("should reject relative path");
         assert!(matches!(err, CommandError::InvalidPath(_)), "got {err:?}");
@@ -986,7 +986,7 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         let config = tempdir().unwrap();
         let (handle, _store) = crate::chatgpt::test_support::signed_in_handle(config.path());
-        let mut state = AppState::new();
+        let mut state = Workspace::new();
         state.chatgpt = handle;
         state
             .agent_settings

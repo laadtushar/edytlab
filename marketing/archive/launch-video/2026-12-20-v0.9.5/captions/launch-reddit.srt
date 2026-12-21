@@ -1,0 +1,44 @@
+1
+00:00:00,550 --> 00:00:04,300
+edytlab: an open-source audio editor you drive in plain English
+
+2
+00:00:04,350 --> 00:00:08,780
+1 · Describe it in plain English
+
+3
+00:00:09,050 --> 00:00:11,980
+2 · The agent calls a tool
+
+4
+00:00:12,250 --> 00:00:15,880
+3 · It reports what changed
+
+5
+00:00:16,150 --> 00:00:23,580
+4 · Describe the blend
+
+6
+00:00:23,850 --> 00:00:32,480
+5 · Hear it
+
+7
+00:00:32,750 --> 00:00:35,980
+6 · Master and export
+
+8
+00:00:36,250 --> 00:00:37,880
+Also: hold the low end until the drop
+
+9
+00:00:38,150 --> 00:00:41,580
+And a three-track mini-mix
+
+10
+00:00:41,900 --> 00:00:48,300
+Deterministic tools run on your machine. Only the chat goes to the provider you choose.
+
+11
+00:00:49,100 --> 00:00:53,600
+edytlab. Free, open source (MIT). github.com/laadtushar/edytlab. edytlab.com.
+

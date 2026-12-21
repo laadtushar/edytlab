@@ -8,7 +8,7 @@
 //!
 //! * [`AgentSettings`] is the in-memory copy (the active provider, its key,
 //!   every provider's chosen model, what startup found) and the startup state
-//!   the reads wait on. `AppState` holds one.
+//!   the reads wait on. `Workspace` holds one.
 //! * [`save`] is the one write: validate everything, write in the order it
 //!   needs, rebuild the agent **once**, answer **once** with
 //!   `{ persistent, reason }` ([`KeychainPersistenceDto`], #539).
@@ -35,7 +35,7 @@ use serde::Serialize;
 
 use crate::error::{CmdResult, CommandError};
 use crate::secrets::{SecretStore, Unconfigured};
-use crate::state::AppState;
+use crate::state::Workspace;
 
 // ---------------------------------------------------------------------------
 // Where a save landed
@@ -468,7 +468,7 @@ fn session_provider_refusal() -> String {
 /// A saved sign-in that has not been read yet is read first, unless the
 /// keychain refused access at launch (the same rule as every other read,
 /// #497): then it stays unread and the answer says so.
-async fn require_signed_in_session(state: &AppState) -> CmdResult<()> {
+async fn require_signed_in_session(state: &Workspace) -> CmdResult<()> {
     state.chatgpt.restore().await;
     if state.chatgpt.is_signed_in() {
         return Ok(());
@@ -495,7 +495,7 @@ async fn require_signed_in_session(state: &AppState) -> CmdResult<()> {
 ///
 /// Waits for startup's keychain reads first: they fill the memory this writes
 /// over, and would write over this in turn if they finished after it.
-pub async fn save(state: &AppState, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
+pub async fn save(state: &Workspace, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
     let settings = &state.agent_settings;
     settings.startup_reads_settled().await;
     let change = validate(&change)?;
@@ -535,7 +535,7 @@ struct Write {
     key_read_failure: Option<String>,
 }
 
-fn write_all(state: &AppState, change: &Validated, write: &mut Write) -> CmdResult<()> {
+fn write_all(state: &Workspace, change: &Validated, write: &mut Write) -> CmdResult<()> {
     let settings = &state.agent_settings;
     let keychain = settings.keychain();
     let provider = change.provider.as_str();
@@ -634,7 +634,7 @@ fn key_for_switch(
 /// Remove the stored key of `provider`. When it is the active provider the
 /// agent is torn down: the app behaves as if it had just launched with no key
 /// for it (M13).
-pub async fn clear_key(state: &AppState, provider: &str) -> CmdResult<()> {
+pub async fn clear_key(state: &Workspace, provider: &str) -> CmdResult<()> {
     state.agent_settings.startup_reads_settled().await;
     state
         .agent_settings
@@ -669,7 +669,7 @@ fn stored_setting<T>(read: Result<Option<T>, ai::keychain::KeychainError>) -> Cm
 /// The prompts end with the refusal, which the first save that goes through
 /// lifts ([`keychain_readable_again`]).
 fn stored_setting_unless_refused<T>(
-    state: &AppState,
+    state: &Workspace,
     read: impl FnOnce() -> Result<Option<T>, ai::keychain::KeychainError>,
 ) -> CmdResult<Option<T>> {
     match state.agent_settings.refusal_note() {
@@ -684,7 +684,7 @@ fn stored_setting_unless_refused<T>(
 /// `None`: Settings saves what it showed, and a blank it took for "no
 /// override" is sent back as a clear (#497). Also rejects, without reading,
 /// after a startup the keychain refused.
-pub async fn base_url(state: &AppState, provider: &str) -> CmdResult<Option<String>> {
+pub async fn base_url(state: &Workspace, provider: &str) -> CmdResult<Option<String>> {
     state.agent_settings.startup_reads_settled().await;
     stored_setting_unless_refused(state, || {
         state.agent_settings.keychain().try_load_base_url(provider)
@@ -694,7 +694,7 @@ pub async fn base_url(state: &AppState, provider: &str) -> CmdResult<Option<Stri
 /// A provider's reasoning effort as its wire string (`"low"`, `"medium"`,
 /// `"high"`, `"xhigh"` or `"max"`), or `None` for the model's own default.
 /// Rejects for the reasons [`base_url`] gives.
-pub async fn effort(state: &AppState, provider: &str) -> CmdResult<Option<String>> {
+pub async fn effort(state: &Workspace, provider: &str) -> CmdResult<Option<String>> {
     state.agent_settings.startup_reads_settled().await;
     stored_setting_unless_refused(state, || {
         state.agent_settings.keychain().try_load_effort(provider)
@@ -708,7 +708,7 @@ pub async fn effort(state: &AppState, provider: &str) -> CmdResult<Option<String
 /// ([`AgentSettings::keychain_read_error`]): the default is then what was
 /// never read, not an answer. Settings would show it as the stored choice and
 /// its Save would write it over the real one (#497).
-pub async fn active_provider(state: &AppState) -> CmdResult<String> {
+pub async fn active_provider(state: &Workspace) -> CmdResult<String> {
     state.agent_settings.startup_reads_settled().await;
     active_provider_answer(
         state.agent_settings.keychain_read_error(),
@@ -733,7 +733,7 @@ fn active_provider_answer(startup_error: Option<String>, active: String) -> CmdR
 /// `provider` (see [`active_model_answer`]): "nothing chosen" is then what the
 /// map lacks, not what the keychain says, and Settings would save what its
 /// field shows over the stored model (#497).
-pub async fn chosen_model(state: &AppState, provider: &str) -> CmdResult<String> {
+pub async fn chosen_model(state: &Workspace, provider: &str) -> CmdResult<String> {
     state.agent_settings.startup_reads_settled().await;
     active_model_answer(
         models_unread_reason(state),
@@ -759,7 +759,7 @@ fn active_model_answer(unread: Option<String>, known: Option<String>) -> CmdResu
 /// did. Startup stops at the first refusal, so the models after it were never
 /// read; a read that failed some other way may have been one of the models'.
 /// Either way an empty map entry proves nothing.
-fn models_unread_reason(state: &AppState) -> Option<String> {
+fn models_unread_reason(state: &Workspace) -> Option<String> {
     state.agent_settings.refusal_note().or_else(|| {
         state
             .agent_settings
@@ -774,7 +774,7 @@ fn models_unread_reason(state: &AppState) -> Option<String> {
 /// Rejects when the keychain could not be read (locked, access denied, no
 /// service). That is not the same as `false`: `false` sends the user to enter
 /// a key, which on a locked keyring they already have (#394).
-pub async fn has_api_key(state: &AppState) -> CmdResult<bool> {
+pub async fn has_api_key(state: &Workspace) -> CmdResult<bool> {
     // Pending while startup's keychain reads are (#497): the window is up
     // before they are done, and it says it is waiting for the keyring until
     // this answers.
@@ -788,7 +788,7 @@ pub async fn has_api_key(state: &AppState) -> CmdResult<bool> {
 /// Whether `provider` is ready to use, for Settings' provider picker.
 /// Rejects when the keychain could not be read, which is not the same as
 /// `false`.
-pub async fn has_api_key_for(state: &AppState, provider: &str) -> CmdResult<bool> {
+pub async fn has_api_key_for(state: &Workspace, provider: &str) -> CmdResult<bool> {
     state.agent_settings.startup_reads_settled().await;
     provider_is_configured(state, provider).map_err(|e| e.to_string())
 }
@@ -821,7 +821,7 @@ fn has_key_answer(
 ///
 /// An unreadable keychain is an error rather than `false`.
 fn provider_is_configured(
-    state: &AppState,
+    state: &Workspace,
     provider_id: &str,
 ) -> Result<bool, ai::keychain::KeychainError> {
     // A provider paid for by a session is configured when its session is
@@ -862,7 +862,7 @@ fn provider_is_configured(
 /// not the list of the server chat talks to, so a key typed for a gateway
 /// would go to the wrong host.
 pub fn catalogue_inputs(
-    state: &AppState,
+    state: &Workspace,
     provider: &str,
     typed: Option<String>,
 ) -> CmdResult<(Option<String>, Option<String>)> {
@@ -878,7 +878,7 @@ pub fn catalogue_inputs(
 
 /// [`catalogue_inputs`] with the two keychain reads passed in.
 fn catalogue_inputs_from(
-    state: &AppState,
+    state: &Workspace,
     provider: &str,
     typed: Option<String>,
     load_key: impl Fn(&str) -> Option<String>,
@@ -913,7 +913,7 @@ fn catalogue_key(
 
 /// Whether the agent that is missing is the ChatGPT plan's: it is the active
 /// provider, or the active profile pins it. There is no key to set for it.
-pub fn effective_provider_is_session(state: &AppState) -> bool {
+pub fn effective_provider_is_session(state: &Workspace) -> bool {
     let pinned = state
         .active_profile_overrides()
         .2
@@ -938,7 +938,7 @@ pub fn effective_provider_is_session(state: &AppState) -> bool {
 /// is as long as the user takes to answer its prompt, so `run` calls it off
 /// the setup thread and what depends on it waits for it
 /// ([`AgentSettings::startup_reads_settled`], #497).
-pub fn load_at_startup(state: &AppState) {
+pub fn load_at_startup(state: &Workspace) {
     let keychain = state.agent_settings.keychain();
     load_startup_settings(
         state,
@@ -956,7 +956,7 @@ pub fn load_at_startup(state: &AppState) {
 /// Secret Service raises its own unlock prompt, so carrying on would ask the
 /// user to dismiss the same prompt once per slot before the window is up.
 pub fn load_startup_settings(
-    state: &AppState,
+    state: &Workspace,
     load_active: impl Fn() -> Result<Option<String>, ai::keychain::KeychainError>,
     load_key: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
     load_model: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
@@ -999,14 +999,14 @@ pub fn load_startup_settings(
 ///
 /// The refusal startup recorded goes with the failure: MCP servers that were
 /// skipped for it can be restarted from Settings now.
-pub fn keychain_readable_again(state: &AppState) {
+pub fn keychain_readable_again(state: &Workspace) {
     let keychain = state.agent_settings.keychain();
     keychain_readable_again_with(state, |id| keychain.try_load_model(id));
 }
 
 /// [`keychain_readable_again`] with the model read passed in.
 pub fn keychain_readable_again_with(
-    state: &AppState,
+    state: &Workspace,
     load_model: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
 ) {
     let settings = &state.agent_settings;
@@ -1049,7 +1049,7 @@ fn note_startup_failure(
 /// refused access ends the loop: the rest would be refused too, each with an
 /// unlock prompt of its own. Returns whether it did.
 pub fn restore_models(
-    state: &AppState,
+    state: &Workspace,
     load: impl Fn(&str) -> Result<Option<String>, ai::keychain::KeychainError>,
 ) -> bool {
     for id in ai::SUPPORTED_PROVIDER_IDS {
@@ -1075,14 +1075,14 @@ pub fn restore_models(
 /// else changed what it is built from (a profile, a project). Waits for the
 /// agent's turn to end, as [`rebuild_agent`] does, so a command in the
 /// session's line must use [`reapply_soon`].
-pub async fn reapply(state: &AppState) -> Result<(), CommandError> {
+pub async fn reapply(state: &Workspace) -> Result<(), CommandError> {
     rebuild_agent(state).await;
     Ok(())
 }
 
 /// [`reapply`] without waiting for a turn to end (#498): see
 /// [`rebuild_agent_soon`].
-pub fn reapply_soon(state: &AppState) {
+pub fn reapply_soon(state: &Workspace) {
     rebuild_agent_soon(state);
 }
 
@@ -1090,7 +1090,7 @@ pub fn reapply_soon(state: &AppState) {
 /// touching a running one: its conversation is the person's. A person who had
 /// the ChatGPT plan as the active provider and no agent (signed out, then in)
 /// gets one.
-pub fn reapply_if_missing(state: &AppState) {
+pub fn reapply_if_missing(state: &Workspace) {
     if let Ok(mut slot) = state.agent.try_lock() {
         if slot.is_none() {
             rebuild_agent_into(state, &mut slot);
@@ -1103,7 +1103,7 @@ pub fn reapply_if_missing(state: &AppState) {
 /// launch, as after a save; a person who had the plan as the active provider
 /// and no agent (signed out, then in) gets one, a running agent keeps its
 /// history, and the account's models are read. Anything else changes nothing.
-pub fn after_chatgpt_sign_in(state: &AppState, status: &crate::chatgpt::ChatGptStatusDto) {
+pub fn after_chatgpt_sign_in(state: &Workspace, status: &crate::chatgpt::ChatGptStatusDto) {
     if status.state != "signed_in" {
         return;
     }
@@ -1116,7 +1116,7 @@ pub fn after_chatgpt_sign_in(state: &AppState, status: &crate::chatgpt::ChatGptS
 
 /// [`after_chatgpt_sign_in`] once it is known to be signed in: `token_in_keychain`
 /// says whether the token went to the keychain.
-fn chatgpt_signed_in(state: &AppState, token_in_keychain: bool) {
+fn chatgpt_signed_in(state: &Workspace, token_in_keychain: bool) {
     if token_in_keychain {
         keychain_readable_again(state);
     }
@@ -1125,7 +1125,7 @@ fn chatgpt_signed_in(state: &AppState, token_in_keychain: bool) {
 }
 
 /// The agent that ran on the plan has no session to run on any more.
-pub fn chatgpt_session_ended(state: &AppState) {
+pub fn chatgpt_session_ended(state: &Workspace) {
     if state.chatgpt.has_agent() {
         rebuild_agent_soon(state);
     }
@@ -1134,7 +1134,7 @@ pub fn chatgpt_session_ended(state: &AppState) {
 /// Build the agent after startup's reads settled, so it is ready for the very
 /// first chat turn with no manual save. After them, not alongside: the store
 /// is in place by now, and the key may not be.
-pub async fn build_after_startup(state: &AppState) -> Result<(), CommandError> {
+pub async fn build_after_startup(state: &Workspace) -> Result<(), CommandError> {
     state.agent_settings.startup_reads_settled().await;
     rebuild_agent(state).await;
     Ok(())
@@ -1150,7 +1150,7 @@ pub async fn build_after_startup(state: &AppState) -> Result<(), CommandError> {
 /// that provider's keychain slot via `load_key`.
 ///
 /// A pure function so the provider/key pairing can be unit-tested without a
-/// keychain or a live `AppState`.
+/// keychain or a live `Workspace`.
 fn resolve_effective_llm(
     global_provider_id: String,
     global_key: Option<String>,
@@ -1183,7 +1183,7 @@ fn resolve_effective_llm(
 /// What the agent is built from is read *after* the mutex is held, not
 /// before: a caller that waited behind a turn builds from the state of the
 /// moment it runs, not of the moment it was asked.
-async fn rebuild_agent(state: &AppState) {
+async fn rebuild_agent(state: &Workspace) {
     {
         let mut slot = state.agent.lock().await;
         rebuild_agent_into(state, &mut slot);
@@ -1195,13 +1195,13 @@ async fn rebuild_agent(state: &AppState) {
 /// agent was just built on the plan, so the reasoning levels each model takes
 /// are known ([`crate::chatgpt::ChatGptHandle::refresh_models_with`]). Nothing
 /// is waited for, and a state that does not read it (tests) makes no request.
-fn refresh_chatgpt_models_soon(state: &AppState) {
+fn refresh_chatgpt_models_soon(state: &Workspace) {
     refresh_chatgpt_models_soon_with(state, crate::chatgpt::read_models);
 }
 
 /// [`refresh_chatgpt_models_soon`] with the read of the list passed in, so a
 /// test can see it happen without a request.
-fn refresh_chatgpt_models_soon_with<F, Fut>(state: &AppState, read_catalogue: F)
+fn refresh_chatgpt_models_soon_with<F, Fut>(state: &Workspace, read_catalogue: F)
 where
     F: FnOnce(ai::LlmConfig) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<ai::Catalogue, String>> + Send,
@@ -1230,7 +1230,7 @@ where
 ///   queued behind one turn each build from the latest state, so an older
 ///   open cannot be applied after a newer one. The turn itself carries on
 ///   with the agent and the store it started with (#501).
-fn rebuild_agent_soon(state: &AppState) {
+fn rebuild_agent_soon(state: &Workspace) {
     let built_now = match state.agent.try_lock() {
         Ok(mut slot) => {
             rebuild_agent_into(state, &mut slot);
@@ -1252,7 +1252,7 @@ fn rebuild_agent_soon(state: &AppState) {
 ///
 /// After a startup the keychain refused, nothing is built and the keychain is
 /// not read ([`rebuild_agent_from`]).
-fn rebuild_agent_into(state: &AppState, slot: &mut Option<ai::Agent>) {
+fn rebuild_agent_into(state: &Workspace, slot: &mut Option<ai::Agent>) {
     let keychain = state.agent_settings.keychain();
     rebuild_agent_from(
         state,
@@ -1268,7 +1268,7 @@ fn rebuild_agent_into(state: &AppState, slot: &mut Option<ai::Agent>) {
 /// profile that pins one), and the base URL and the level of the provider the
 /// agent is built for.
 pub fn rebuild_agent_from(
-    state: &AppState,
+    state: &Workspace,
     slot: &mut Option<ai::Agent>,
     load_key: impl Fn(&str) -> Option<String>,
     load_base_url: impl Fn(&str) -> Option<String>,
@@ -1530,7 +1530,7 @@ mod tests {
     /// injected, so this exercises the real wiring rather than a copy.
     #[test]
     fn a_restart_restores_the_last_selected_model() {
-        let state = AppState::default();
+        let state = Workspace::default();
 
         // Before: a fresh process knows nothing.
         assert_eq!(state.agent_settings.model_for("anthropic"), None);
@@ -1552,7 +1552,7 @@ mod tests {
     /// provider after a restart must not lose a model chosen earlier.
     #[test]
     fn a_restart_restores_every_provider_not_only_the_active_one() {
-        let state = AppState::default();
+        let state = Workspace::default();
         restore_models(&state, |id| Ok(Some(format!("{id}-chosen"))));
 
         for id in ai::SUPPORTED_PROVIDER_IDS {
@@ -1569,7 +1569,7 @@ mod tests {
     /// something arbitrary.
     #[test]
     fn a_provider_with_no_stored_choice_stays_unset() {
-        let state = AppState::default();
+        let state = Workspace::default();
         restore_models(&state, |_| Ok(None));
 
         for id in ai::SUPPORTED_PROVIDER_IDS {
@@ -1584,7 +1584,7 @@ mod tests {
     /// reject.
     #[test]
     fn startup_with_nothing_stored_is_a_fresh_install() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(&state, || Ok(None), |_| Ok(None), |_| Ok(None));
 
         assert_eq!(state.agent_settings.active_provider_id(), ai::ANTHROPIC_ID);
@@ -1601,7 +1601,7 @@ mod tests {
     /// first-run Welcome. The failure has to reach `has_api_key`.
     #[test]
     fn startup_read_failure_is_reported_not_treated_as_a_fresh_install() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Err(KeychainError::new("locked")),
@@ -1623,7 +1623,7 @@ mod tests {
 
     #[test]
     fn startup_key_read_failure_is_reported() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Ok(Some("openrouter".to_string())),
@@ -1644,7 +1644,7 @@ mod tests {
     /// replace it.
     #[test]
     fn the_first_startup_failure_is_the_one_kept() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Err(KeychainError::new("first")),
@@ -1660,7 +1660,7 @@ mod tests {
 
     #[test]
     fn startup_restores_provider_and_key() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Ok(Some("openrouter".to_string())),
@@ -1689,7 +1689,7 @@ mod tests {
     /// would go on rejecting.
     #[test]
     fn a_later_clean_startup_read_clears_the_stash() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state
             .agent_settings
             .set_keychain_read_error(Some("locked".to_string()));
@@ -1712,7 +1712,7 @@ mod tests {
     /// startup the read is not made, and the answer says why.
     #[test]
     fn a_stored_setting_is_not_read_after_a_refused_startup() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state.agent_settings.set_keychain_refused(true);
         state
             .agent_settings
@@ -1735,7 +1735,7 @@ mod tests {
     #[test]
     fn a_stored_setting_is_read_unless_startup_was_refused() {
         let asked = Cell::new(0);
-        let state = AppState::default();
+        let state = Workspace::default();
         assert_eq!(
             stored_setting_unless_refused(&state, || stored_url(&asked)),
             Ok(Some("http://localhost:1234/v1".to_string()))
@@ -1754,7 +1754,7 @@ mod tests {
         assert_eq!(asked.get(), 3, "asked again once a save went through");
 
         // And a read that fails when it is made is still the keychain's reason.
-        let failing = AppState::default();
+        let failing = Workspace::default();
         assert_eq!(
             stored_setting_unless_refused::<String>(&failing, || Err(KeychainError::new(
                 "ambiguous"
@@ -1769,7 +1769,7 @@ mod tests {
     /// unnecessary: the base URL would still be a guess.
     #[test]
     fn the_model_list_reads_neither_key_nor_base_url_after_a_refused_startup() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state.agent_settings.set_keychain_refused(true);
         let asked = RefCell::new(Vec::new());
         let load = |what: &'static str| recorder(&asked, what, Some(what.to_string()));
@@ -1786,7 +1786,7 @@ mod tests {
     /// and spares the keychain read of the key, and the base URL is read.
     #[test]
     fn the_model_list_reads_its_inputs_when_startup_was_not_refused() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let asked = RefCell::new(Vec::new());
         let load = |what: &'static str| recorder(&asked, what, Some(format!("stored-{what}")));
 
@@ -1865,10 +1865,10 @@ mod tests {
     /// the reads, and a failed read may have been a model's own.
     #[test]
     fn the_models_are_unread_after_a_refusal_or_after_any_failed_read() {
-        let clean = AppState::default();
+        let clean = Workspace::default();
         assert_eq!(models_unread_reason(&clean), None);
 
-        let failed = AppState::default();
+        let failed = Workspace::default();
         failed
             .agent_settings
             .set_keychain_read_error(Some("ambiguous".into()));
@@ -1878,7 +1878,7 @@ mod tests {
             "{reason}"
         );
 
-        let refused = AppState::default();
+        let refused = Workspace::default();
         refused.agent_settings.set_keychain_refused(true);
         let reason = models_unread_reason(&refused).expect("a refusal");
         assert!(
@@ -1908,7 +1908,7 @@ mod tests {
     /// of asking for the active provider, its key and six models in a row.
     #[test]
     fn a_refused_active_provider_read_ends_startup_there() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let reads = RefCell::new(Vec::new());
         let refused = recorder(
             &reads,
@@ -1937,7 +1937,7 @@ mod tests {
 
     #[test]
     fn a_refused_key_read_skips_the_model_reads() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let model_reads = RefCell::new(Vec::new());
         load_startup_settings(
             &state,
@@ -1957,7 +1957,7 @@ mod tests {
     /// and the rest are left alone.
     #[test]
     fn a_refused_model_read_ends_the_loop_and_keeps_what_was_read() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let asked = std::cell::RefCell::new(Vec::new());
         restore_models(&state, |id| {
             asked.borrow_mut().push(id.to_string());
@@ -1982,7 +1982,7 @@ mod tests {
     /// being unreadable (the key and provider came back fine).
     #[test]
     fn a_model_slot_that_cannot_be_decoded_does_not_end_startup() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Ok(None),
@@ -2012,7 +2012,7 @@ mod tests {
     /// models are still restored after a key slot that would not decode.
     #[test]
     fn an_unreadable_key_slot_that_is_not_a_refusal_still_restores_models() {
-        let state = AppState::default();
+        let state = Workspace::default();
         load_startup_settings(
             &state,
             || Ok(None),
@@ -2038,7 +2038,7 @@ mod tests {
     /// on showing the stored pick.
     #[test]
     fn a_save_after_a_refused_startup_restores_the_models_startup_skipped() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let skipped = RefCell::new(Vec::new());
         load_startup_settings(
             &state,
@@ -2074,7 +2074,7 @@ mod tests {
     /// recovery fills gaps and overwrites nothing.
     #[test]
     fn recovery_does_not_overwrite_a_model_picked_since() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state
             .agent_settings
             .set_keychain_read_error(Some("locked".to_string()));
@@ -2098,7 +2098,7 @@ mod tests {
     /// failed startup. Those must not read eight model slots each.
     #[test]
     fn a_save_with_no_failure_kept_reads_no_models() {
-        let state = AppState::default();
+        let state = Workspace::default();
         let reads = RefCell::new(Vec::new());
         keychain_readable_again_with(&state, recorder(&reads, "model", Ok(None)));
         assert!(reads.borrow().is_empty(), "{:?}", reads.borrow());
@@ -2237,8 +2237,8 @@ mod tests {
     /// A state an agent can be built in: the default project's store is
     /// open, as `run` leaves it. Without one nothing is ever built whatever
     /// the keychain says, and the tests below would prove nothing about it.
-    fn state_with_a_store(dir: &std::path::Path) -> AppState {
-        let state = AppState::default();
+    fn state_with_a_store(dir: &std::path::Path) -> Workspace {
+        let state = Workspace::default();
         // Through the registry, as the real opens are: `set_open_project`
         // takes nothing else (#566).
         let store = Store::open_shared(dir).expect("store");
@@ -2247,7 +2247,7 @@ mod tests {
     }
 
     /// An agent profile that pins `openai`'s model, active in `state`.
-    fn pin_openai_profile(state: &AppState, dir: &std::path::Path) {
+    fn pin_openai_profile(state: &Workspace, dir: &std::path::Path) {
         std::fs::write(
             dir.join("pinned.md"),
             "---\ndescription: pins another provider\nmodel:\n  provider: openai\n  id: gpt-4o-mini\n---\nbody\n",
@@ -2261,7 +2261,7 @@ mod tests {
 
     /// What one rebuild asked the keychain for ("key:openai",
     /// "base_url:ollama", "effort:ollama"), and whether it built an agent.
-    fn rebuild_and_record(state: &AppState) -> (Vec<String>, bool) {
+    fn rebuild_and_record(state: &Workspace) -> (Vec<String>, bool) {
         let asked = RefCell::new(Vec::new());
         let mut slot = None;
         rebuild_agent_from(
@@ -2394,7 +2394,7 @@ mod tests {
 
     use crate::chatgpt::test_support::{open_session, signed_in_handle};
 
-    fn pin_profile(state: &AppState, dir: &std::path::Path, provider: &str) {
+    fn pin_profile(state: &Workspace, dir: &std::path::Path, provider: &str) {
         std::fs::write(
             dir.join("pinned.md"),
             format!(
@@ -2408,16 +2408,16 @@ mod tests {
             .expect("select it");
     }
 
-    /// An `AppState` with its ChatGPT session, and the folder the session's
+    /// An `Workspace` with its ChatGPT session, and the folder the session's
     /// files are in, which lives as long as the rig does.
     struct ChatGptRig {
-        state: AppState,
+        state: Workspace,
         _config: tempfile::TempDir,
     }
 
     impl std::ops::Deref for ChatGptRig {
-        type Target = AppState;
-        fn deref(&self) -> &AppState {
+        type Target = Workspace;
+        fn deref(&self) -> &Workspace {
             &self.state
         }
     }
@@ -2447,7 +2447,7 @@ mod tests {
             (handle, Arc::default())
         };
         ChatGptRig {
-            state: AppState {
+            state: Workspace {
                 chatgpt: handle,
                 ..state
             },
@@ -2458,7 +2458,7 @@ mod tests {
     /// A state with no ChatGPT session at all.
     fn bare_rig() -> ChatGptRig {
         ChatGptRig {
-            state: AppState::default(),
+            state: Workspace::default(),
             _config: tempdir().unwrap(),
         }
     }
@@ -2466,7 +2466,7 @@ mod tests {
     /// A state whose settings are over `keychain`, as `rig` made it.
     fn rig_over(rig: ChatGptRig, keychain: &Arc<FakeKeychain>) -> ChatGptRig {
         ChatGptRig {
-            state: AppState {
+            state: Workspace {
                 agent_settings: AgentSettings::with_keychain(keychain.clone()),
                 ..rig.state
             },
@@ -2611,7 +2611,7 @@ mod tests {
     #[test]
     fn the_chatgpt_plan_is_configured_only_when_signed_in_and_reads_no_key() {
         assert!(matches!(
-            provider_is_configured(&AppState::default(), "chatgpt"),
+            provider_is_configured(&Workspace::default(), "chatgpt"),
             Ok(false)
         ));
         let signed_out = state_with_chatgpt(tempdir().unwrap().path(), false);
@@ -2810,9 +2810,9 @@ mod tests {
         );
         crate::runtime::block_on(handle.restore());
         assert_eq!(handle.status().state, "unread", "precondition");
-        let state = AppState {
+        let state = Workspace {
             chatgpt: handle,
-            ..AppState::default()
+            ..Workspace::default()
         };
 
         let err = provider_is_configured(&state, "chatgpt").expect_err("not false");
@@ -2885,7 +2885,7 @@ mod tests {
         let settings = home.path().join(".edytlab").join("settings.json");
 
         // The last launch: the person turns it on.
-        let before = AppState::new();
+        let before = Workspace::new();
         before.install_settings(settings.clone());
         before.save_plan_first(true).expect("saved");
         drop(before);
@@ -2907,7 +2907,7 @@ mod tests {
     fn the_agent_built_at_launch_acts_directly_when_plan_first_was_turned_off() {
         let home = tempdir().unwrap();
         let settings = home.path().join(".edytlab").join("settings.json");
-        let before = AppState::new();
+        let before = Workspace::new();
         before.install_settings(settings.clone());
         before.save_plan_first(true).expect("saved");
         before.save_plan_first(false).expect("saved");
@@ -2922,7 +2922,7 @@ mod tests {
     /// Settings for those).
     #[test]
     fn no_agent_after_a_refused_startup_says_the_keychain_refused() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state.agent_settings.set_keychain_refused(true);
         state
             .agent_settings
@@ -2942,7 +2942,7 @@ mod tests {
     /// Without a refusal it is the error it always was.
     #[test]
     fn no_agent_without_a_refusal_is_the_plain_error() {
-        let state = AppState::default();
+        let state = Workspace::default();
         state
             .agent_settings
             .set_keychain_read_error(Some("no secret service".into()));
@@ -3100,10 +3100,10 @@ mod tests {
     }
 
     /// A state whose settings are over `keychain`, with nothing else set up.
-    fn state_over(keychain: &Arc<FakeKeychain>) -> AppState {
-        AppState {
+    fn state_over(keychain: &Arc<FakeKeychain>) -> Workspace {
+        Workspace {
             agent_settings: AgentSettings::with_keychain(keychain.clone()),
-            ..AppState::default()
+            ..Workspace::default()
         }
     }
 
@@ -3114,7 +3114,7 @@ mod tests {
         }
     }
 
-    fn run(state: &AppState, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
+    fn run(state: &Workspace, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
         crate::runtime::block_on(save(state, change))
     }
 
@@ -3234,13 +3234,13 @@ mod tests {
         assert_eq!(state.agent_settings.rebuilds(), 0, "nothing changed");
     }
 
-    /// A state built without a store (`AppState::new`, ADR 0013 §3) keeps
+    /// A state built without a store (`Workspace::new`, ADR 0013 §3) keeps
     /// nothing and says so: the save is refused in the store's words before
     /// anything changes, and `has_api_key` rejects instead of answering
     /// `false`, so the window does not ask for a key it could not keep.
     #[test]
     fn a_state_without_a_store_refuses_the_save_and_does_not_say_no_key() {
-        let state = AppState::new();
+        let state = Workspace::new();
         let err = run(
             &state,
             SettingsChange {
@@ -3642,7 +3642,7 @@ mod tests {
     fn a_save_during_a_turn_is_applied_after_it() {
         let dir = tempdir().unwrap();
         let keychain = Arc::new(FakeKeychain::default());
-        let state = AppState {
+        let state = Workspace {
             agent_settings: AgentSettings::with_keychain(keychain.clone()),
             ..state_with_a_store(dir.path())
         };
@@ -3683,7 +3683,7 @@ mod tests {
     fn a_refused_startup_builds_no_agent_until_a_save_lifts_it() {
         let dir = tempdir().unwrap();
         let keychain = Arc::new(FakeKeychain::default());
-        let state = AppState {
+        let state = Workspace {
             agent_settings: AgentSettings::with_keychain(keychain.clone()),
             ..state_with_a_store(dir.path())
         };
@@ -3794,7 +3794,7 @@ mod tests {
     #[test]
     fn the_chatgpt_sign_in_and_its_end_are_rebuilds_of_their_own() {
         let dir = tempdir().unwrap();
-        let state = AppState {
+        let state = Workspace {
             agent_settings: AgentSettings::with_keychain(Arc::new(FakeKeychain::default())),
             ..state_with_a_store(dir.path())
         };
@@ -3815,7 +3815,7 @@ mod tests {
     /// read wait.
     #[tokio::test]
     async fn a_state_nothing_is_reading_into_is_settled() {
-        let state = AppState::new();
+        let state = Workspace::new();
         assert!(!state.agent_settings.startup_reads_pending());
         tokio::time::timeout(
             std::time::Duration::from_secs(5),
@@ -3828,7 +3828,7 @@ mod tests {
     /// A read that panics must not leave `has_api_key` pending forever.
     #[tokio::test]
     async fn a_thread_that_dies_reading_still_ends_the_wait() {
-        let state = AppState::new();
+        let state = Workspace::new();
         state.agent_settings.begin_startup_reads();
         assert!(state.agent_settings.startup_reads_pending());
 
@@ -3861,7 +3861,7 @@ mod tests {
             .save_base_url("anthropic", "https://gateway.example/v1")
             .unwrap();
         keychain.save_effort("anthropic", ai::Effort::High).unwrap();
-        let state = AppState {
+        let state = Workspace {
             agent_settings: AgentSettings::with_keychain(keychain.clone()),
             ..state_with_a_store(dir.path())
         };
@@ -3938,7 +3938,7 @@ mod tests {
                 private_dir: None,
             },
         );
-        let state = AppState {
+        let state = Workspace {
             chatgpt: handle,
             agent_settings: AgentSettings::with_keychain(Arc::new(FakeKeychain::default())),
             ..state_with_a_store(dir.path())

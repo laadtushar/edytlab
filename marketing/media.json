@@ -1043,6 +1043,76 @@
    "sha256": "704c94b7fab8cd0a198b8d6daefb24934377ab7f388c0d2020e7682502aeedc8"
   },
   {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-instagram-contact.png",
+   "size": 486063,
+   "sha256": "ce1341dc45556f6d2cd88ca58db9a3daa48c8bb4860f4ba5813361b82c6bf891"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-linkedin-contact.png",
+   "size": 1474554,
+   "sha256": "899e104377614a68cc701be6c7337ecd46954a40585817665c7795d980eca648"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-reddit-contact.png",
+   "size": 1005636,
+   "sha256": "66d870af3a8eb9498ec15f6b8db16d8441957dbc9d9af9eb7fcfcc3a79be7c2d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-instagram-narrated.mp4",
+   "size": 5412756,
+   "sha256": "72ab996f5a320801ab2128aa78c4039d5459d35a3a009265bc5d2fc61edab48e"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-linkedin-narrated.mp4",
+   "size": 9115041,
+   "sha256": "2a0f46f7f09e3a59a2733b037e9fc54a2fdd2cc9492e55b854317ce00b453067"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-reddit-narrated.mp4",
+   "size": 11073262,
+   "sha256": "fb7fe4c21de72497400303bd0e9bcdc57ca3937952f7a3f994445bc71221cd18"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-instagram-picture-only.mp4",
+   "size": 4795903,
+   "sha256": "feab33de745cd3dd79b850875bdcaab294533e9c60387446c868334645e017eb"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 7919256,
+   "sha256": "1904bd1d696bf4cfd2a6f76f66481881cbd50269a37c2d2473d8f6b23c3526a5"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-reddit-picture-only.mp4",
+   "size": 9949406,
+   "sha256": "5822d82489c03550f57b61c27476eaa2940211409a6a3f629baf45dad7e17b33"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-instagram.mp4",
+   "size": 5067276,
+   "sha256": "d1ba91ea0a5ee926965c5539e8a2a43f45e58439dc89a93748c2024dcbb7018a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-linkedin.mp4",
+   "size": 8336243,
+   "sha256": "1dc057eb08d77f746acbe6d14f3ccad8095075b0b0de068f19cac5f9a9d99902"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-reddit.mp4",
+   "size": 10333179,
+   "sha256": "ac183c61ce8538b115f1946a26c2187c407971d3c3768753f7fa0dac54a626cc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-video-site-copy.mp4",
+   "size": 10333179,
+   "sha256": "ac183c61ce8538b115f1946a26c2187c407971d3c3768753f7fa0dac54a626cc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/posters/launch-video.jpg",
+   "size": 89086,
+   "sha256": "8d09d81c696b80286c75a27e6951c99edc4c727a4a5a4064c7c795ede8b9170d"
+  },
+  {
    "path": "marketing/archive/linkedin/2026-10-11-v0.5.0/out/post-1-launch.png",
    "size": 577139,
    "sha256": "0580f05c5047e07a520b1e9f53ea1fda6650fba997d50adc6644b550cce64f80"
@@ -3134,48 +3204,48 @@
   },
   {
    "path": "marketing/launch-video/out/launch-instagram-contact.png",
-   "size": 486063,
-   "sha256": "ce1341dc45556f6d2cd88ca58db9a3daa48c8bb4860f4ba5813361b82c6bf891"
+   "size": 484577,
+   "sha256": "be96bd8da673ca2ee39f05895f9c66741b4e0da3585c119bfedc9884fc28d9cb"
   },
   {
    "path": "marketing/launch-video/out/launch-instagram-narrated.mp4",
-   "size": 5412756,
-   "sha256": "72ab996f5a320801ab2128aa78c4039d5459d35a3a009265bc5d2fc61edab48e"
+   "size": 5365834,
+   "sha256": "23219e45b69fc5075d049f3ca1fd96972e830fc191b5246be5eb0d22fed5f474"
   },
   {
    "path": "marketing/launch-video/out/launch-instagram.mp4",
-   "size": 5067276,
-   "sha256": "d1ba91ea0a5ee926965c5539e8a2a43f45e58439dc89a93748c2024dcbb7018a"
+   "size": 5022056,
+   "sha256": "1b4cbf5486e0913c9985f1aab059748f9c0b2cff2c7d9936bd764994a2fcdc29"
   },
   {
    "path": "marketing/launch-video/out/launch-linkedin-contact.png",
-   "size": 1474554,
-   "sha256": "899e104377614a68cc701be6c7337ecd46954a40585817665c7795d980eca648"
+   "size": 1518871,
+   "sha256": "bdd337dd2a7017101b9af7a4628c11ceec0a76ff25404f1300c5a803ec2873f7"
   },
   {
    "path": "marketing/launch-video/out/launch-linkedin-narrated.mp4",
-   "size": 9115041,
-   "sha256": "2a0f46f7f09e3a59a2733b037e9fc54a2fdd2cc9492e55b854317ce00b453067"
+   "size": 8741950,
+   "sha256": "b1453650c4488b8a6abfafc136d3d974adcb32360f59444740db530b27ebbe29"
   },
   {
    "path": "marketing/launch-video/out/launch-linkedin.mp4",
-   "size": 8336243,
-   "sha256": "1dc057eb08d77f746acbe6d14f3ccad8095075b0b0de068f19cac5f9a9d99902"
+   "size": 7968260,
+   "sha256": "1f6046c76ebd7dabd24ca001cb6a74797ba4d3e93ed131b0a652f56f59f54289"
   },
   {
    "path": "marketing/launch-video/out/launch-reddit-contact.png",
-   "size": 1005636,
-   "sha256": "66d870af3a8eb9498ec15f6b8db16d8441957dbc9d9af9eb7fcfcc3a79be7c2d"
+   "size": 982087,
+   "sha256": "dd20bd14acdaa8e693d32f2a3368f54b35de454f04036c9a5b2542edd5134779"
   },
   {
    "path": "marketing/launch-video/out/launch-reddit-narrated.mp4",
-   "size": 11073262,
-   "sha256": "fb7fe4c21de72497400303bd0e9bcdc57ca3937952f7a3f994445bc71221cd18"
+   "size": 10585257,
+   "sha256": "f161eb5979ea2c3419d8d8b86c3db5baf499a15888a5e9ea1b401fa68227c868"
   },
   {
    "path": "marketing/launch-video/out/launch-reddit.mp4",
-   "size": 10333179,
-   "sha256": "ac183c61ce8538b115f1946a26c2187c407971d3c3768753f7fa0dac54a626cc"
+   "size": 9841368,
+   "sha256": "27289ab24e31b4898ae4d8bdcb8feb6263cd55ec380d18b646aeed725b693104"
   },
   {
    "path": "marketing/launch-video/out/narration/L01.mp3",
@@ -3254,18 +3324,18 @@
   },
   {
    "path": "marketing/launch-video/out/picture-only/launch-instagram-picture-only.mp4",
-   "size": 4795903,
-   "sha256": "feab33de745cd3dd79b850875bdcaab294533e9c60387446c868334645e017eb"
+   "size": 4751792,
+   "sha256": "911a91282bb47f0faaa6084b65964e6b82a48c7c54648654ee841bb868e6b139"
   },
   {
    "path": "marketing/launch-video/out/picture-only/launch-linkedin-picture-only.mp4",
-   "size": 7919256,
-   "sha256": "1904bd1d696bf4cfd2a6f76f66481881cbd50269a37c2d2473d8f6b23c3526a5"
+   "size": 7551930,
+   "sha256": "93e7c3118327bada5c89ea161119993be7105258e0dfd5acf1f371318d857e0e"
   },
   {
    "path": "marketing/launch-video/out/picture-only/launch-reddit-picture-only.mp4",
-   "size": 9949406,
-   "sha256": "5822d82489c03550f57b61c27476eaa2940211409a6a3f629baf45dad7e17b33"
+   "size": 9456874,
+   "sha256": "d091f50714546f537e32c19f194e42514fbdd2c0d2f9078bb00887af523246d2"
   },
   {
    "path": "marketing/reels/audio/beatmatched-transition/B01.mp3",
@@ -3693,274 +3763,279 @@
    "sha256": "aa919f429d2dd8b0a0b632f1582d71df8f31093e530ce50a59b917b164bd0b4d"
   },
   {
+   "path": "marketing/social-kit/images/footage/history-graph.mp4",
+   "size": 284241,
+   "sha256": "13e272001fbf0ecc0d53479953110a0bc8ff03efa25518c8f344ff8308c7a593"
+  },
+  {
    "path": "marketing/social-kit/images/frames/t1-chat.png",
-   "size": 329417,
-   "sha256": "eb0c18b4b549052cc2ae6f6fb67df404985fe093e9ace5e2208d3bef96826705"
+   "size": 86349,
+   "sha256": "f3ed0eb9e933400941bd551a4bf2b02d06e57402eda4ecc99efa313b6ef32159"
   },
   {
    "path": "marketing/social-kit/images/frames/t1-pin.png",
-   "size": 253600,
-   "sha256": "5fc7921f213941f0dd3afe95a9aeddc9cbb4412002957833845ec96d961fa9e6"
+   "size": 69240,
+   "sha256": "6b3cef4e9b921d7caf72421d5dfddebb3114f212bd627c8b3d661ce532bca9bc"
   },
   {
    "path": "marketing/social-kit/images/frames/t2-chat.png",
-   "size": 162351,
-   "sha256": "b2cb9940ad77afd798f15b6165464a2c8f620e135cbcdebe0b973846b291b5de"
+   "size": 109462,
+   "sha256": "3681231686d3d40870d1cd9873e425e0e6eea3646e5755135a06f3dda9582d8e"
   },
   {
    "path": "marketing/social-kit/images/frames/t2-pin.png",
-   "size": 127542,
-   "sha256": "5494f1fb42bcf59e8a4003f59dd5dd8deeb8db890efee63c329544d23c2255b5"
+   "size": 90999,
+   "sha256": "225e1d5f0e970bd0bf07fd68a6ef104447911b2ffd436afaff7299adef530c4d"
   },
   {
    "path": "marketing/social-kit/images/frames/t3-chat.png",
-   "size": 94235,
-   "sha256": "f4d17c94a45c41d1f2fc9856035db12844bcaab45361707886a7e950085c7d7b"
+   "size": 103679,
+   "sha256": "a699985664f4ce48a2051d5bf65bd67330c02faf5b5e9a966f4217204df4297d"
   },
   {
    "path": "marketing/social-kit/images/frames/t3-pin.png",
-   "size": 114543,
-   "sha256": "449a8fc4acbdf07c92403f6e72ab59e7f92b86c60d67193f74285b2052ad6b09"
+   "size": 89538,
+   "sha256": "00a6661b355a05ca546543c0e378e5b46f6e5598c5dead378ab7ff140eae2d4b"
   },
   {
    "path": "marketing/social-kit/images/frames/t4-chat.png",
-   "size": 130229,
-   "sha256": "f8382fb4f6c8d1d15956375bcea0eb06e4799213d4f662eb87d99d5099c24571"
+   "size": 103780,
+   "sha256": "a6c162f5f4b1d21052eed651396ea2fb06340583dda562b97cebfc60ce6aa882"
   },
   {
    "path": "marketing/social-kit/images/frames/t4-pin.png",
-   "size": 105059,
-   "sha256": "b76883a88a96b5d86d931d92d0b45b827d25d0782093090b6fae6212f719116f"
+   "size": 79854,
+   "sha256": "fd2a2d483e1d77a9e05b13c506dbc62cbfe7bbabfda60cc4145f1bc093646279"
   },
   {
    "path": "marketing/social-kit/images/frames/t5-chat.png",
-   "size": 157658,
-   "sha256": "429cdc7ff773c9a2d4dbd2007f1e5353c0e1dddea32bd8717a04950e82b9a9e7"
+   "size": 107458,
+   "sha256": "d4b138916ad84b60858ee626da019fc7f12b2b2542a2996cfc33e1b90c531a49"
   },
   {
    "path": "marketing/social-kit/images/frames/t5-pin.png",
-   "size": 146339,
-   "sha256": "19cd141aa491c6ab2d3cb0a20cb077a2f3f863db98d3302e9aa8eb9818d4e265"
+   "size": 88771,
+   "sha256": "ae86d5151d6a6ccc9ba45099f287f359aa13d2451bdaebd182de010093c37c31"
   },
   {
    "path": "marketing/social-kit/images/frames/t6-chat.png",
-   "size": 213440,
-   "sha256": "b617ed2a4c4633ca7ca4ec2101982579547e121b1a5dd51630fa3d48efa40c43"
+   "size": 66023,
+   "sha256": "059e120f35a2f75ed4b78582347c6249067361a908014477854f388d46e45d19"
   },
   {
    "path": "marketing/social-kit/images/frames/t6-pin.png",
-   "size": 177260,
-   "sha256": "eae58bb87c63f13bed4fbd0199a78639616a6f269b7aa9dbc77b93478b73aeba"
+   "size": 48459,
+   "sha256": "4f762fb89b4eda41246e5f2cc561a1ac47e8f6c8ea3cc2b7c0d94cc31a7447d8"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__linkedin-1200x627.png",
-   "size": 223847,
-   "sha256": "3f484914295beefa230ca4bb096a87cbe85e8e555875016adbafdaa97ea38d0b"
+   "size": 276233,
+   "sha256": "23d0a5791812eb3f6534c284dd00b08d87a1b239430fba55dfb5b718b1629717"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__pinterest-1000x1500.png",
-   "size": 390841,
-   "sha256": "70fb15e5c58288c0733dde72125caf4982d75292064b60f4c2369265f943df65"
+   "size": 451323,
+   "sha256": "405f562a01132731e6a0e3e8e9fdf320ec96b17cb286f56e7ad31f26b29d62e2"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__portrait-1080x1350.png",
-   "size": 370584,
-   "sha256": "eb08d5aee2c8dee3603e90558d4b05196f1d083cfd9c2d661ecfee30c972e67c"
+   "size": 413953,
+   "sha256": "017b8280d732c031f7bb875ab1d3e301144809a7887fc848023b18c8f08d6e11"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__square-1080x1080.png",
-   "size": 350025,
-   "sha256": "e58156e6f3a06b46b80db3657b59368b2af0b18663a9aaa208e326f13850c318"
+   "size": 360041,
+   "sha256": "e377b3c873da4b539248d9f75a084d8c42a54bfab93966f928f845a31f455d04"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__story-1080x1920.png",
-   "size": 406755,
-   "sha256": "a9785fe7b16a7338c2765d23fe189e9e02f727aa260780c6c71eb7ca97e0fada"
+   "size": 491151,
+   "sha256": "7de18aba2fe9bc36805445147cc68266005f7859caa5858ad627200213fb8cbf"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__x-1600x900.png",
-   "size": 334142,
-   "sha256": "fbfab33239a8b69346adbb68482856a0df950ce446ea824e7c0c33ad9ed46928"
+   "size": 373150,
+   "sha256": "182b10cc09e9f3e10b80ed1b4fcce0b48907978c488c3e98d561fbaa953b28e1"
   },
   {
    "path": "marketing/social-kit/images/out/1-describe-the-edit__youtube-1280x720.png",
-   "size": 238801,
-   "sha256": "60bb11092b924207636d752112ce57d69b2362e469bcee26f69838c69b581d19"
+   "size": 298929,
+   "sha256": "00901faa272de438b22a9b46956a7ffa85fcf964425fc75bb31dbb7ccc35a7f7"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__linkedin-1200x627.png",
-   "size": 260013,
-   "sha256": "5f3c2aad6e5374d0d9bf4ce8d5d0583a3b3aadf72906f4f4c6f7276c0f594de4"
+   "size": 311757,
+   "sha256": "4bd42cf2ec8dad7454149aacd2971cc8e933090824c66c536aae2ff6b033450c"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__pinterest-1000x1500.png",
-   "size": 432201,
-   "sha256": "7cfffb41fcf495ea9911ee66b513ef66b3be6ec25454bc0f73ecc0b85ca5f483"
+   "size": 544903,
+   "sha256": "306b364a0d5630bc92e1e20fafa6c81fb27a5a320c5709b9415afab2bf099954"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__portrait-1080x1350.png",
-   "size": 395855,
-   "sha256": "5c1effc489c79cbe814af518d0bfeaf6553c982224c4fc87f3d53d93211699f2"
+   "size": 469264,
+   "sha256": "6ed5f1d89de06add8ccefc4e5ecde2212071a257110ddead2d74ca44eed357bb"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__square-1080x1080.png",
-   "size": 335503,
-   "sha256": "ff58b1dc26b24f9130c1f28a81c21e6f64bc2c4c49e3fe53303f05174c726427"
+   "size": 414452,
+   "sha256": "75f33561e5d38e8cc6e099d82e2766b63ec94c5a300d4962af1868f0bf8d5006"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__story-1080x1920.png",
-   "size": 434513,
-   "sha256": "851e1ca8056169e040a4e8fa2a12bfff9c473a74a5701547bd8f8d9b34a49ee4"
+   "size": 549340,
+   "sha256": "72db88c1024ac3aab876bd9d84ec71196a9ec3627c2d0040f9916960822e5073"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__x-1600x900.png",
-   "size": 360401,
-   "sha256": "23fdc1a7261ac05263635fe458040e2c2366cc7bd3ad72ea0eab86b7a0ba6dab"
+   "size": 425143,
+   "sha256": "7dfac7640bf9761f437fa6fe563e772eaf2f1fd5d4afa56d2ae882369b2a8134"
   },
   {
    "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__youtube-1280x720.png",
-   "size": 276187,
-   "sha256": "3c1ca29733c4314d96ac0e1b4df696f5419ca25cc2f7cf2bc8755ba79ebd9756"
+   "size": 334352,
+   "sha256": "9c632edc6752b51bbd72f65a4ac7b03be6f331fe7b0e20271e8c86efcfdd4ba6"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__linkedin-1200x627.png",
-   "size": 208386,
-   "sha256": "b68bc5cb7d35851c7ba074b6ba7702bb40b4cad450ee41bed5fa326389affe47"
+   "size": 296920,
+   "sha256": "df5ba04ec6a1a1a7f9ac7642aa1f4f48eab0ec3c8a52e78e0f6eea066e2324a7"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__pinterest-1000x1500.png",
-   "size": 392179,
-   "sha256": "b6abffb07a40059d89686c5d13523a7d50de38bd234109087cdd73cf8ed34d53"
+   "size": 524195,
+   "sha256": "3ad2a4b4d9f533dbc72d5aa2f8d51bea8bda5a6faa3bc4b52c16f567b71bcfbb"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__portrait-1080x1350.png",
-   "size": 299704,
-   "sha256": "fac49c77f380cd9f0557d65b08ad9c05a0bdbf9f7446ed685cc034a9c8dff4c6"
+   "size": 442260,
+   "sha256": "09b895c5b2afbd9dfa1773a16d4a8029315ebde2fa843e45730a438169cf514f"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__square-1080x1080.png",
-   "size": 283957,
-   "sha256": "8e5e2a1bce5c4ded795299729ebfcb8aaafaf3eb50fce9bd3d505762f33d18db"
+   "size": 400418,
+   "sha256": "8262f0ab792a565b9e4dd47b7c7c1de7dda96f0f4b17744a5d0b0b00e2638ef2"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__story-1080x1920.png",
-   "size": 337587,
-   "sha256": "c89a678679b78d34b63caa469f22e01188ba2180766325d94fcd186825935790"
+   "size": 534175,
+   "sha256": "dde6707eb80452c0a04f727d9e187e911329e091646dfedd587ba9726e271a5f"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__x-1600x900.png",
-   "size": 277775,
-   "sha256": "c0e3f92428dad0a2d3b793cd514c8ad388bebe8b3a0813f4181700b17df697df"
+   "size": 407656,
+   "sha256": "dbeacd75e93addc35c793d506abb253831b91204bb4e7b6d50e18711b4bc7452"
   },
   {
    "path": "marketing/social-kit/images/out/3-extend-a-club-intro__youtube-1280x720.png",
-   "size": 221678,
-   "sha256": "ca9e16c5830277ca00d420c1c9b28bc6c7b7690a4ca7319c07280f797e965bf6"
+   "size": 321167,
+   "sha256": "e42742d7cf314fd3c6915a061dcd8a9ec092dc3129e14d2094fb37a66ebc3859"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__linkedin-1200x627.png",
-   "size": 255251,
-   "sha256": "58217feb8bc2c6ebf6a7fbc8f9194cd23f239124a62abf19295c002d2ad0a0b5"
+   "size": 324183,
+   "sha256": "52853db44cfa8d3ab3109f0296e20dc60f06ab25c79f84c9f3d10b1024249d8b"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__pinterest-1000x1500.png",
-   "size": 406689,
-   "sha256": "2010da5b244fc1443d7ef310fbf160701feac80f03636b02c701f324838372a9"
+   "size": 507994,
+   "sha256": "19a02a76b5ed9e059662b8fcd291ca146cf1b96c882c589c0cc121458175890a"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__portrait-1080x1350.png",
-   "size": 381302,
-   "sha256": "8a7a16787b2404c455245e9a0c46d2b17edd4197979ffa264c00317bfa972b77"
+   "size": 486246,
+   "sha256": "43869ef021681f2ad03b399e9de7ec55ecca9218d4fa91aef83ddf9630a1c3b4"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__square-1080x1080.png",
-   "size": 338275,
-   "sha256": "80acc01b09367bfbaff3b29281608ad11abb7df093317f90c5d6da2c5fb6ed57"
+   "size": 417660,
+   "sha256": "236b42a14bfaf445d2442f21bf86d7d5b4dfc48fa733145bc58209739e01852d"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__story-1080x1920.png",
-   "size": 415529,
-   "sha256": "55ee7b632f5e4a8132e2f6d1a4d740502a7f8b654fe8b8a5a994cb9546c0dd6c"
+   "size": 565286,
+   "sha256": "6ca372f3344ff1dbe89a9d6d7454a06dbe6fcc88aa9e12c5eb32b397ef408989"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__x-1600x900.png",
-   "size": 349349,
-   "sha256": "2ee60ebdd95689162ee170f6ede735bef6ee51734a8de1b94823023cfd0db23f"
+   "size": 441626,
+   "sha256": "68b966f43f0eee52d41e4710c46a573fea524edbdd7571718fc56ea397a13ab5"
   },
   {
    "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__youtube-1280x720.png",
-   "size": 272238,
-   "sha256": "828c066d32fd8cd122716127f7af193601d426eb26568e02e3b88785df040806"
+   "size": 350679,
+   "sha256": "1dfb19d95f26739919dd96fd65b6fe055741d5669560b7bcf473f121528d6ebd"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__linkedin-1200x627.png",
-   "size": 262892,
-   "sha256": "1b3a7372251b7ad38571f549ffbcabaede5345309c82482e2fb05f807eef6008"
+   "size": 327737,
+   "sha256": "d83ee51ab9a7140d3628c69b67d43e93070e67c961aa45bd6c1ea32ac167e0f7"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__pinterest-1000x1500.png",
-   "size": 413113,
-   "sha256": "5aa0d806097100e985ed94bfcc52b34a4ce0bb7d7cbfc7e36dc465d9d96c0310"
+   "size": 519989,
+   "sha256": "2e8d20edeab4bccfa5f03e3a1d8bed752682d88963baf351fb3fb995043daab1"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__portrait-1080x1350.png",
-   "size": 392829,
-   "sha256": "2a93da3dde26d641943b52ec567cf90e7d71a376b8191606b51a3a0f353eff9b"
+   "size": 477311,
+   "sha256": "6062f3d8070b7ee8d3a76fa7cdb82075660be4970512383c9bd2da871dffcd95"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__square-1080x1080.png",
-   "size": 359569,
-   "sha256": "259632f22d6495cdcd1a6276950ab7decb7737775c52e78af385a0b8f7f80151"
+   "size": 434369,
+   "sha256": "3a0744ca316b34c2b7b09977fbc152359fdefadfed1549d3808b6898f1777a99"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__story-1080x1920.png",
-   "size": 424296,
-   "sha256": "3bf3fa989f3465fc79e4fad9e4fbd25aac578ed5311872a8427ad90072677bc8"
+   "size": 574258,
+   "sha256": "abb2e4d514c9027f9f4674348355621f8805e0193de313af65475418f742d409"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__x-1600x900.png",
-   "size": 360895,
-   "sha256": "4516f39e7f4d27629874a185c609fd162a81240aa00bb88d545f62e4cd0330e2"
+   "size": 439957,
+   "sha256": "5d1041d316b91f8c5a8b4ae0f303edc42d293c8157361f2e1f359d233bc609d1"
   },
   {
    "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__youtube-1280x720.png",
-   "size": 280079,
-   "sha256": "21bafb457438cf6dec5976116c03d8d1fb74c42c24efd92962e544af2143a5bb"
+   "size": 352392,
+   "sha256": "3aa94311069c32ef55307bbfe8226e4b90f9fd14734673974462c860879721b1"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__linkedin-1200x627.png",
-   "size": 225042,
-   "sha256": "fafca8c1e02234318e06b0e2bcf38b4c729ed16ae84b33235f2e15a29167e3f1"
+   "size": 264634,
+   "sha256": "543216912874c3e560a0fb0f9fb5af341996ff607445bd34d1e4ea0f8c7b5282"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__pinterest-1000x1500.png",
-   "size": 355561,
-   "sha256": "df6de6a67eba4cd9464903e81e1eb799c38300adcd3a496a414814824d90e9bf"
+   "size": 408025,
+   "sha256": "2320ebc71072eee85c5078589f63e3bb0695ce277411848bea816e3857a63d5e"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__portrait-1080x1350.png",
-   "size": 326088,
-   "sha256": "8db87c31d71259b9303d0ae83b932270deb6fe86784a6f268bb69f9410a3c947"
+   "size": 375079,
+   "sha256": "9936a3f725094f50469d1ef3fbfd9d99a92136159847ec48543fae58ca4ff0b4"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__square-1080x1080.png",
-   "size": 305161,
-   "sha256": "165cf9054005cf8ec265eaff0fb869f04b31fc84f664968485c1d7b2e7e16201"
+   "size": 325692,
+   "sha256": "ac5a4e673089ccdd1cbf0ae8b227d4775d47d675aef7ed073fa6882a3a500d5d"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__story-1080x1920.png",
-   "size": 367620,
-   "sha256": "f4c661c27a2519e411822850c9833f18560eb94d5ede7c42e43a665198c43e04"
+   "size": 466516,
+   "sha256": "b5133b2b50f02b1303d8628cc75cf51c004d019fd28435b8d0acb5407381a0fd"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__x-1600x900.png",
-   "size": 304499,
-   "sha256": "9e94619b0469f484672e930bdbbec1e487bb2925adec6c5869ec0ad84aa438e3"
+   "size": 347611,
+   "sha256": "024c3b219ef1bae2de1356e02d7c3f2d8b9105a1b2eebb479d1372646d1e16cc"
   },
   {
    "path": "marketing/social-kit/images/out/6-free-and-open-source__youtube-1280x720.png",
-   "size": 244043,
-   "sha256": "87632502a4f4e2dbd9cdd821e26d9616586394680a5a27ee3f447e0d3cdc8f96"
+   "size": 285314,
+   "sha256": "ae8b07f1aa8d9ce6e34ab0b350e48588980bd4cd3817b87f8bfe3d5a3fa0dd7c"
   },
   {
    "path": "marketing/social-kit/linkedin/out/post-1-launch.png",
