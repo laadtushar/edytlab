@@ -1,0 +1,4 @@
+[{"out":"loc-fix/de-l01-a","text":"Ein einziger Satz. Ein DJ-Übergang.","voice":"CwhRBWXzGAHq8TQ4Fs17","model":"eleven_multilingual_v2","lang":"de","takes":2},
+ {"out":"loc-fix/de-l01-b","text":"Ein Satz, ein DJ-Übergang.","voice":"CwhRBWXzGAHq8TQ4Fs17","model":"eleven_multilingual_v2","lang":"de","takes":2},
+ {"out":"loc-fix/fr-l03-a","text":"Edit Lab cale le tempo, aligne les temps et montre chaque étape.","voice":"CwhRBWXzGAHq8TQ4Fs17","model":"eleven_multilingual_v2","lang":"fr","takes":2},
+ {"out":"loc-fix/fr-l03-b","text":"Édite Lab cale le tempo, aligne les temps et montre chaque étape.","voice":"CwhRBWXzGAHq8TQ4Fs17","model":"eleven_multilingual_v2","lang":"fr","takes":2}]

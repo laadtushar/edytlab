@@ -11,6 +11,7 @@ on:
       - marketing/launch-video/**
       - marketing/reels/**
       - marketing/social-kit/**
+      - marketing/studio/scripts/*.py
       # The TypeScript compiler the syntax check below borrows from the studio's lockfile.
       - marketing/studio/package.json
       - marketing/studio/pnpm-lock.yaml
@@ -24,6 +25,7 @@ on:
       - marketing/launch-video/**
       - marketing/reels/**
       - marketing/social-kit/**
+      - marketing/studio/scripts/*.py
       # The TypeScript compiler the syntax check below borrows from the studio's lockfile.
       - marketing/studio/package.json
       - marketing/studio/pnpm-lock.yaml
@@ -73,6 +75,9 @@ jobs:
       - name: Reel path and shell contracts
         if: runner.os == 'Linux'
         run: python -m unittest discover -s marketing/reels/tools -p "test_*.py"
+      - name: Studio script lint
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s marketing/studio/scripts -p "test_*.py"
       - name: Install Node for marketing path contracts
         if: runner.os == 'Linux'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
