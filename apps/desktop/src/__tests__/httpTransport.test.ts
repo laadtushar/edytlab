@@ -58,10 +58,10 @@ function json(status: number, body: unknown): Response {
 function setup(answer: (call: Call) => Response | Promise<Response> = () => json(200, null)) {
   FakeEventSource.instances = [];
   const calls: Call[] = [];
-  const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+  const fetch = vi.fn((url: string | URL | Request, init?: RequestInit) => {
     const call = { url: String(url), init: init ?? {} };
     calls.push(call);
-    return answer(call);
+    return Promise.resolve(answer(call));
   });
   const transport = createHttpTransport({
     fetch: fetch as unknown as typeof globalThis.fetch,

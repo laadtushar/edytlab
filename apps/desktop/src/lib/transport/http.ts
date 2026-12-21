@@ -245,7 +245,7 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
       return result as T;
     },
 
-    async listen<T>(event: string, handler: (e: TransportEvent<T>) => void): Promise<Unlisten> {
+    listen<T>(event: string, handler: (e: TransportEvent<T>) => void): Promise<Unlisten> {
       const own = handler as (e: TransportEvent<unknown>) => void;
       let set = handlers.get(event);
       if (!set) {
@@ -255,12 +255,12 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
       set.add(own);
       ensureSource();
       addSourceListener(event);
-      return () => {
+      return Promise.resolve(() => {
         const current = handlers.get(event);
         if (!current?.delete(own) || current.size > 0) return;
         handlers.delete(event);
         if (event !== JOB_DONE) removeSourceListener(event);
-      };
+      });
     },
 
     fileUrl: (path) => `${base}/api/file?${query({ p: path })}`,
@@ -277,15 +277,15 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
       return options.multiple ? paths : paths[0];
     },
 
-    async saveDialog(options) {
-      return `exports/${baseName(options.defaultPath ?? "export.wav")}`;
+    saveDialog(options) {
+      return Promise.resolve(`exports/${baseName(options.defaultPath ?? "export.wav")}`);
     },
 
     async confirm(message) {
       return Boolean(await Promise.resolve(env.document.defaultView?.confirm(message)));
     },
 
-    async onFileDrop(handler) {
+    onFileDrop(handler) {
       const doc = env.document;
       const over = (e: DragEvent) => {
         if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
@@ -302,17 +302,18 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
       };
       doc.addEventListener("dragover", over);
       doc.addEventListener("drop", drop);
-      return () => {
+      return Promise.resolve(() => {
         doc.removeEventListener("dragover", over);
         doc.removeEventListener("drop", drop);
-      };
+      });
     },
 
-    async reveal(path) {
+    reveal(path) {
       const link = env.document.createElement("a");
       link.href = `${base}/api/exports/${encodeURIComponent(baseName(path))}?${query({})}`;
       link.download = baseName(path);
       link.click();
+      return Promise.resolve();
     },
   };
 }

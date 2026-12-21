@@ -44,5 +44,5 @@ export const tauriTransport: Transport = {
   },
 
   // The file is already where the person chose to save it.
-  reveal: async () => undefined,
+  reveal: () => Promise.resolve(),
 };
