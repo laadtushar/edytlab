@@ -23,6 +23,10 @@
 //! implementations can assume their inputs already conform to the
 //! advertised schema.
 
+/// The path resolver a server runs before dispatch: reads confined to the
+/// project and import roots, writes to `exports/` and export roots (ADR 0010
+/// §3). `edytlab-mcp` uses it; the web server will (ADR 0013 §7).
+pub mod confine;
 pub mod destination;
 pub mod dispatcher;
 pub mod preview_cache;
@@ -36,6 +40,8 @@ pub mod repair;
 pub mod schema;
 pub mod session_lines;
 pub mod shared;
+/// The tool tiers a server serves, pinned by name (ADR 0010 §1).
+pub mod tiers;
 pub mod tool;
 pub mod util;
 
