@@ -90,7 +90,7 @@ edytlab/
     ├── agent_profiles/           # Per-session model + tool-whitelist profiles
     ├── app-core/                 # Application state and the logic behind the commands, no Tauri (ADR 0012); the desktop re-exports it
     ├── audio-analysis/           # BPM, key, beat-grid, transient detection
-    ├── audio-decoder/            # file decode: symphonia (WAV, MP3, FLAC, Ogg Vorbis, AIFF) plus a pure-Rust Opus codec; M4A/AAC by the OS on macOS and Windows
+    ├── audio-decoder/            # file decode: symphonia (WAV, MP3, FLAC, Ogg Vorbis, AIFF) plus a pure-Rust Opus codec, and ALAC in M4A, everywhere; M4A/AAC by the OS on macOS and Windows
     ├── audio-dsp/                # Sample-level DSP shared by tools and renderer (no deps)
     ├── audio-engine/             # DSP graph + offline render
     ├── audio-time/               # Pitch-shift / time-stretch primitives (Phase 2)

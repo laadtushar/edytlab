@@ -1,6 +1,7 @@
 //! `SUPPORTED_EXTENSIONS` and `OS_DECODER_EXTENSIONS` are the lists of what the
-//! app imports (#764): the first on every platform, the second (M4A) only where
-//! the operating system has a decoder. Every entry of `supported_extensions()`
+//! app imports (#764): the first decoded in the app, the second (M4A) offered on
+//! every platform too (#1120), because ALAC in it is decoded in the app and AAC
+//! in it by the operating system where there is one. Every entry of `supported_extensions()`
 //! must decode a real file on the platform the test runs on, and the places that
 //! repeat the lists must say the same thing.
 
@@ -24,7 +25,9 @@ fn file_for(ext: &str) -> PathBuf {
         "ogg" => fixture("tone_440_mono_44100.ogg"),
         "opus" => fixture("tone_440_mono_48000.opus"),
         "aif" | "aiff" => fixture("tone_440_mono_44100_s16.aiff"),
-        "m4a" => fixture("tone_440_mono_44100.m4a"),
+        // AAC where the system decodes it; ALAC, decoded in the app, elsewhere.
+        "m4a" if OS_DECODER_AVAILABLE => fixture("tone_440_mono_44100.m4a"),
+        "m4a" => fixture("alac_16_mono_44100.m4a"),
         other => panic!("`{other}` is in SUPPORTED_EXTENSIONS but this test has no file for it"),
     }
 }
@@ -61,10 +64,11 @@ fn the_extensions_are_lower_case_and_have_no_dot() {
     }
 }
 
-/// M4A is on the list where the system decodes it, and only there: the shared
-/// list never holds it, and a platform without a system decoder never offers it.
+/// M4A is on the list on every platform (#1120): ALAC in it decodes in the app
+/// everywhere, and AAC in it by the system's decoder on macOS and Windows (and
+/// is refused by name elsewhere). The shared list still never holds it.
 #[test]
-fn m4a_is_listed_on_exactly_the_platforms_that_decode_it() {
+fn m4a_is_listed_on_every_platform() {
     assert_eq!(
         OS_DECODER_AVAILABLE,
         cfg!(any(target_os = "macos", target_os = "windows"))
@@ -72,12 +76,11 @@ fn m4a_is_listed_on_exactly_the_platforms_that_decode_it() {
     for ext in OS_DECODER_EXTENSIONS {
         assert!(
             !SUPPORTED_EXTENSIONS.contains(ext),
-            "{ext} is only opened by the system's decoder, so it is not in the shared list"
+            "{ext} holds AAC that only the system's decoder opens, so it is not in the shared list"
         );
-        assert_eq!(
+        assert!(
             supported_extensions().contains(ext),
-            OS_DECODER_AVAILABLE,
-            "{ext} on this platform"
+            "{ext} is not offered on this platform"
         );
     }
     assert!(OS_DECODER_EXTENSIONS.contains(&"m4a"));
@@ -145,14 +148,14 @@ fn the_file_picker_offers_exactly_the_supported_extensions() {
     );
 }
 
-/// The window decides from the user agent whether the system decodes M4A.
-/// Only macOS and Windows may say yes, as the decoder does.
+/// The window offers M4A on every platform, as the decoder does (#1120): it
+/// no longer asks the user agent which system it runs on.
 #[test]
-fn the_window_offers_m4a_only_on_the_platforms_the_decoder_has_a_system_decoder_for() {
+fn the_window_offers_m4a_on_every_platform() {
     let src = read_window_source("lib/importFormats.ts");
     assert!(
-        src.contains("/Mac|Win/.test(platform)"),
-        "importFormats.ts must key M4A on macOS and Windows"
+        !src.contains("navigator"),
+        "importFormats.ts must not key the importable formats on the platform"
     );
 }
 

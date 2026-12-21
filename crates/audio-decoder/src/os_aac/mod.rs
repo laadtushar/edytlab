@@ -10,8 +10,9 @@
 //! - macOS: AudioToolbox, Extended Audio File Services (`macos`).
 //! - Windows: Media Foundation's Source Reader and AAC decoder
 //!   (`media_foundation`).
-//! - Linux and everything else: no system decoder, so the file is refused
-//!   with [`crate::DecodeError::UnsupportedFormat`] as before.
+//! - Linux and everything else: no system decoder, so an AAC file is refused
+//!   with [`crate::DecodeError::OsDecoderUnavailable`], whose text names AAC
+//!   and the platform and says ALAC M4A does open (#1120).
 //!
 //! ALAC (Apple Lossless) in the same container is not AAC and needs no licence:
 //! symphonia decodes it in the app on every platform (#867), and `isom` picks
@@ -94,9 +95,9 @@ pub(crate) fn decode_m4a_bytes(bytes: &[u8]) -> Result<DecodedAudio> {
 }
 
 /// `Some(result)` when `head`, the first bytes the caller read from `path`,
-/// is M4A/MP4 and this platform decodes it; `None` for any other file, and
-/// for any file on a platform with no system decoder, which the caller then
-/// handles as before. The caller reads only the first bytes of `path` and
+/// is M4A/MP4 that is not ALAC, and this platform decodes it; `None` for any
+/// other file, which the caller then handles as before. (Without a system
+/// decoder, the function of the same name below refuses AAC instead.) The caller reads only the first bytes of `path` and
 /// passes them, so the check does not consume a path that can be read only
 /// once (a pipe); an M4A is then decoded by reopening `path`, which a pipe
 /// cannot be.
@@ -106,12 +107,36 @@ pub(crate) fn decode_file_if_m4a(path: &Path, head: &[u8]) -> Option<Result<Deco
         .then(|| decode_m4a(path))
 }
 
+/// The platform's name, for [`aac_unavailable`].
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const PLATFORM: &str = if cfg!(target_os = "linux") {
+    "Linux"
+} else {
+    "this operating system"
+};
+
+/// What an AAC file gets where there is no system decoder: it names AAC and
+/// the platform, says ALAC in the same container opens, and what to do.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn aac_unavailable() -> crate::DecodeError {
+    crate::DecodeError::OsDecoderUnavailable(format!(
+        "this M4A file holds AAC audio, which edytlab opens with the operating system's own \
+         decoder, and {PLATFORM} has none. Apple Lossless (ALAC) M4A files open on {PLATFORM}. \
+         Convert the file to WAV, FLAC, MP3, Ogg Vorbis, Opus, AIFF or Apple Lossless and load that"
+    ))
+}
+
+/// Without a system decoder: `Some` (the AAC refusal) when `head` is M4A/MP4
+/// and its audio is AAC; `None` for anything else, ALAC included, which the
+/// caller decodes with symphonia.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn decode_file_if_m4a(
-    _path: &Path,
-    _head: &[u8],
+    path: &Path,
+    head: &[u8],
 ) -> Option<crate::Result<crate::DecodedAudio>> {
-    None
+    let aac = is_m4a(&head[..head.len().min(crate::SNIFF_BYTES)])
+        && std::fs::File::open(path).is_ok_and(|mut f| crate::isom::is_aac(&mut f));
+    aac.then(|| Err(aac_unavailable()))
 }
 
 /// Like [`decode_file_if_m4a`], for bytes already in memory.
@@ -123,6 +148,8 @@ pub(crate) fn decode_bytes_if_m4a(bytes: &[u8]) -> Option<Result<DecodedAudio>> 
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(crate) fn decode_bytes_if_m4a(_bytes: &[u8]) -> Option<crate::Result<crate::DecodedAudio>> {
-    None
+pub(crate) fn decode_bytes_if_m4a(bytes: &[u8]) -> Option<crate::Result<crate::DecodedAudio>> {
+    let aac = is_m4a(&bytes[..bytes.len().min(crate::SNIFF_BYTES)])
+        && crate::isom::is_aac(&mut std::io::Cursor::new(bytes));
+    aac.then(|| Err(aac_unavailable()))
 }

@@ -20,7 +20,7 @@ import { siteConfig } from "./site";
  * `<lastmod>` only "if it's consistently and verifiably" accurate, and
  * one date on every page is not verifiable for any of them.
  */
-export const SITE_UPDATED = "2026-12-20";
+export const SITE_UPDATED = "2026-12-21";
 
 /**
  * The day each page's content last changed in substance, by path, for
@@ -45,9 +45,9 @@ export const SITE_UPDATED = "2026-12-20";
 export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/": "2026-12-20",
   "/docs": "2026-11-15",
-  "/docs/getting-started": "2026-11-15",
+  "/docs/getting-started": "2026-12-21",
   "/docs/user-guide": "2026-11-02",
-  "/docs/user-guide/sessions-and-tracks": "2026-11-02",
+  "/docs/user-guide/sessions-and-tracks": "2026-12-21",
   "/docs/user-guide/effects-and-templates": "2026-12-18",
   "/docs/user-guide/chat": "2026-10-26",
   "/docs/user-guide/playback-and-compare": "2026-12-18",
@@ -57,7 +57,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/user-guide/providers": "2026-11-02",
   "/docs/user-guide/chatgpt-plan": "2026-10-26",
   "/docs/tools": "2026-11-15",
-  "/docs/tools/files-and-tracks": "2026-11-02",
+  "/docs/tools/files-and-tracks": "2026-12-21",
   "/docs/tools/region-editing": "2026-11-01",
   "/docs/tools/volume-and-dynamics": "2026-11-02",
   "/docs/tools/effects": "2026-11-02",
