@@ -27,8 +27,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT05",
-        "start": 43.133,
-        "end": 45.833
+        "start": 53.133,
+        "end": 55.833
       }
     },
     {
@@ -41,8 +41,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT07",
-        "start": 75.6,
-        "end": 78.3
+        "start": 91.467,
+        "end": 94.167
       }
     },
     {
@@ -55,8 +55,8 @@
         "demo": "dj-beatmatched-transition",
         "code": "BT",
         "caption": "BT08",
-        "start": 97.8,
-        "end": 102.3
+        "start": 123.8,
+        "end": 128.3
       },
       "sound": [
         7.9,

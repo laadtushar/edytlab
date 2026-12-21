@@ -84,7 +84,7 @@ export interface VideoFacts {
 /**
  * A `VideoObject` for one of the site's videos, on that video's own
  * page (`/videos/<slug>`) and on no other: Google indexes a video only
- * where it is the main content of its page. The three full demos play
+ * where it is the main content of its page. The four full demos play
  * on the home page and the DJ page too, with no structured data there.
  * The thumbnail is the poster the player shows, the content URL is the
  * file it plays, and both are absolute; `where` says which folder they

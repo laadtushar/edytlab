@@ -1,0 +1,93 @@
+{
+  "video": "dj-one-prompt-transition.mp4",
+  "duration": 71.94,
+  "narration_status": "The narration lines were written for the earlier (amber-UI) takes of the demos. Check each against this footage before re-narrating; see transcripts.md.",
+  "cues": [
+    {
+      "id": "OP01",
+      "kind": "title",
+      "start": 0.0,
+      "end": 2.2,
+      "onscreen": "One sentence. One DJ transition.",
+      "max_seconds": 1.9,
+      "max_words": 4,
+      "narration": "One sentence.",
+      "narration_spoken": "One sentence.",
+      "narration_display": "One sentence.",
+      "words": 2,
+      "source": {
+        "demo": "dj-one-prompt-transition",
+        "code": "OP",
+        "caption": "OP01",
+        "start": 0.0,
+        "end": 2.2
+      }
+    },
+    {
+      "id": "OP02",
+      "kind": "step",
+      "start": 2.2,
+      "end": 9.867,
+      "onscreen": "Open the tracks",
+      "max_seconds": 7.367,
+      "max_words": 17,
+      "narration": "First, open both tracks.",
+      "narration_spoken": "First, open both tracks.",
+      "narration_display": "First, open both tracks.",
+      "words": 4,
+      "source": {
+        "demo": "dj-one-prompt-transition",
+        "code": "OP",
+        "caption": "OP02",
+        "start": 2.2,
+        "end": 9.867
+      }
+    },
+    {
+      "id": "OP03",
+      "kind": "step",
+      "start": 9.867,
+      "end": 40.8,
+      "onscreen": "One request",
+      "max_seconds": 30.633,
+      "max_words": 73,
+      "narration": "Then ask for the whole transition at once.",
+      "narration_spoken": "Then ask for the whole transition at once.",
+      "narration_display": "Then ask for the whole transition at once.",
+      "words": 8,
+      "source": {
+        "demo": "dj-one-prompt-transition",
+        "code": "OP",
+        "caption": "OP03",
+        "start": 9.867,
+        "end": 40.8
+      }
+    },
+    {
+      "id": "OP04",
+      "kind": "listen",
+      "start": 40.8,
+      "end": 71.94,
+      "onscreen": "Listen: the transition, from 0:12",
+      "max_seconds": 8.57,
+      "max_words": 20,
+      "narration": "Have a listen.",
+      "narration_spoken": "Have a listen.",
+      "narration_display": "Have a listen.",
+      "words": 3,
+      "voice_end": 49.67,
+      "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
+      "source": {
+        "demo": "dj-one-prompt-transition",
+        "code": "OP",
+        "caption": "OP04",
+        "start": 40.8,
+        "end": 71.94
+      },
+      "audio_window": [
+        49.67,
+        66.5
+      ]
+    }
+  ]
+}

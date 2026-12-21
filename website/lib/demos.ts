@@ -43,10 +43,9 @@ export interface Demo {
    */
   seconds: number;
   /**
-   * The day the file was first committed to the repository, as
-   * `YYYY-MM-DD` (`git log --diff-filter=A --format=%cs -- <the .mp4>`).
-   * The three recordings were re-filmed under the same names on
-   * 2026-10-13; the day each name first went up is the upload date.
+   * The day the current recording was committed, as `YYYY-MM-DD`. It
+   * moves when a demo is re-recorded under the same name (owner decision,
+   * 2026-12-21), so a search result dates the footage it shows.
    */
   uploadDate: string;
 }
@@ -57,33 +56,44 @@ export const demos: readonly Demo[] = [
     title: "Beatmatch and blend two tracks",
     caption:
       "A DJ asks for the two tracks' tempos, then Claude time-stretches Neon Rush to Midnight Drive's tempo, keeping its pitch, starts it under Midnight Drive's last 8 bars, and blends the two with a crossfade and a low-pass filter on the outgoing track. The mix is mastered for streaming and exported as a WAV. Playbacks are in real time.",
-    duration: "3:14",
+    duration: "3:45",
     description:
       "A screen recording of the edytlab desktop app: a DJ has Claude match one track's tempo to another's, blend the two with a crossfade and a low-pass, master the mix and export a WAV.",
-    seconds: 194,
-    uploadDate: "2026-10-09",
+    seconds: 225,
+    uploadDate: "2026-12-21",
   },
   {
     slug: "dj-extended-club-intro",
     title: "Extend an intro for mixing",
     caption:
       "A DJ asks for Solar Flare's tempo and bar length without changing anything. Claude then extends the drums-only intro with a copy of its first 8 bars, adds a high-pass filter that holds the low end back until the drop, fades in the first 4 bars and exports a WAV. Playbacks are in real time.",
-    duration: "2:03",
+    duration: "2:38",
     description:
       "A screen recording of the edytlab desktop app: a DJ asks Claude for a track's tempo and bar length, then has its first 8 bars copied to make a 16-bar intro, and exports a WAV.",
-    seconds: 123,
-    uploadDate: "2026-10-09",
+    seconds: 158,
+    uploadDate: "2026-12-21",
   },
   {
     slug: "dj-mini-mix",
     title: "A three-track mini-mix",
     caption:
       "A DJ builds a warm-up mix from three tracks. Claude time-stretches them to one tempo, keeping their pitch, overlaps each pair by about 4 bars with a crossfade, is asked to bring each track to about −14 LUFS and to put a limiter on the master, then exports the mix as a WAV. Playbacks are in real time.",
-    duration: "2:35",
+    duration: "2:34",
     description:
       "A screen recording of the edytlab desktop app: a DJ has Claude bring three tracks to one tempo, join them with overlapping crossfades, match their loudness and export the mix as a WAV.",
-    seconds: 155,
-    uploadDate: "2026-10-09",
+    seconds: 154,
+    uploadDate: "2026-12-21",
+  },
+  {
+    slug: "dj-one-prompt-transition",
+    title: "One sentence, one transition",
+    caption:
+      "A DJ asks for a whole transition in one sentence. Claude time-stretches Neon Rush to Midnight Drive's tempo, keeping its pitch, starts it at 16 seconds, fades Midnight Drive out and Neon Rush in over the next 16 seconds, and puts a low-pass filter on Midnight Drive until it ends. The transition then plays in real time.",
+    duration: "1:12",
+    description:
+      "A screen recording of the edytlab desktop app: in one sentence, a DJ has Claude stretch one track to another's tempo and blend the two with fades and a low-pass, then plays the transition.",
+    seconds: 72,
+    uploadDate: "2026-12-21",
   },
 ];
 

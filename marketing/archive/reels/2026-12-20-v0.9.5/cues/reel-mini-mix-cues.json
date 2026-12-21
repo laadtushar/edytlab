@@ -1,0 +1,135 @@
+{
+  "video": "reel-mini-mix.mp4",
+  "duration": 42.1,
+  "fps": 30,
+  "size": "1080x1920",
+  "note": "Plain reel: app audio only, no narration. Cut lengths are the edit list's (spec.py). The narration lines for the earlier takes are in transcripts.md.",
+  "cues": [
+    {
+      "id": "M01",
+      "kind": "hook",
+      "start": 0.0,
+      "end": 2.5,
+      "onscreen": "Build a mini-mix. Just ask.",
+      "title": [
+        "Build a",
+        "mini-mix.",
+        "Just ask."
+      ],
+      "sub": "Three tracks, matched to one tempo"
+    },
+    {
+      "id": "M02",
+      "kind": "step",
+      "start": 2.5,
+      "end": 7.3,
+      "onscreen": "1 · Match every track to one tempo",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM03",
+        "start": 14.2,
+        "end": 19.0
+      }
+    },
+    {
+      "id": "M03",
+      "kind": "step",
+      "start": 7.3,
+      "end": 12.1,
+      "onscreen": "2 · Sequence with 4-bar overlaps",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM04",
+        "start": 30.333,
+        "end": 35.133
+      }
+    },
+    {
+      "id": "M04",
+      "kind": "step",
+      "start": 12.1,
+      "end": 16.9,
+      "onscreen": "3 · Match loudness, limit the master",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM05",
+        "start": 61.2,
+        "end": 66.0
+      }
+    },
+    {
+      "id": "M05",
+      "kind": "listen",
+      "start": 16.9,
+      "end": 23.667,
+      "onscreen": "Listen: Midnight Drive into Solar Flare (0:23)",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM06",
+        "start": 102.533,
+        "end": 109.3
+      },
+      "sound": [
+        17.157,
+        23.667
+      ]
+    },
+    {
+      "id": "M06",
+      "kind": "listen",
+      "start": 23.667,
+      "end": 30.367,
+      "onscreen": "Listen: Solar Flare into Neon Rush (0:46)",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM07",
+        "start": 119.8,
+        "end": 126.5
+      },
+      "sound": [
+        23.877,
+        30.367
+      ]
+    },
+    {
+      "id": "M07",
+      "kind": "step",
+      "start": 30.367,
+      "end": 35.167,
+      "onscreen": "4 · Export the mix",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM08",
+        "start": 135.267,
+        "end": 140.067
+      }
+    },
+    {
+      "id": "M08",
+      "kind": "step",
+      "start": 35.167,
+      "end": 39.1,
+      "onscreen": "Done: mini-mix-124bpm.wav, 1:19",
+      "source": {
+        "demo": "dj-mini-mix",
+        "code": "MM",
+        "caption": "MM09",
+        "start": 151.0,
+        "end": 154.933
+      }
+    },
+    {
+      "id": "M09",
+      "kind": "end",
+      "start": 39.1,
+      "end": 42.1,
+      "onscreen": "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "video": "reel-mini-mix.mp4",
-  "duration": 42.1,
+  "duration": 42.067,
   "fps": 30,
   "size": "1080x1920",
   "note": "Plain reel: app audio only, no narration. Cut lengths are the edit list's (spec.py). The narration lines for the earlier takes are in transcripts.md.",
@@ -28,8 +28,8 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM03",
-        "start": 14.2,
-        "end": 19.0
+        "start": 13.2,
+        "end": 18.0
       }
     },
     {
@@ -42,8 +42,8 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM04",
-        "start": 30.333,
-        "end": 35.133
+        "start": 30.6,
+        "end": 35.4
       }
     },
     {
@@ -56,79 +56,79 @@
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM05",
-        "start": 61.2,
-        "end": 66.0
+        "start": 59.133,
+        "end": 63.933
       }
     },
     {
       "id": "M05",
       "kind": "listen",
       "start": 16.9,
-      "end": 23.667,
+      "end": 23.633,
       "onscreen": "Listen: Midnight Drive into Solar Flare (0:23)",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM06",
-        "start": 102.533,
-        "end": 109.3
+        "start": 98.867,
+        "end": 105.6
       },
       "sound": [
-        17.157,
-        23.667
+        17.123,
+        23.633
       ]
     },
     {
       "id": "M06",
       "kind": "listen",
-      "start": 23.667,
-      "end": 30.367,
-      "onscreen": "Listen: Solar Flare into Neon Rush (0:46)",
+      "start": 23.633,
+      "end": 30.333,
+      "onscreen": "Listen: Solar Flare into Neon Rush (0:47)",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM07",
-        "start": 119.8,
-        "end": 126.5
+        "start": 117.2,
+        "end": 123.9
       },
       "sound": [
-        23.877,
-        30.367
+        23.843,
+        30.333
       ]
     },
     {
       "id": "M07",
       "kind": "step",
-      "start": 30.367,
-      "end": 35.167,
+      "start": 30.333,
+      "end": 35.133,
       "onscreen": "4 · Export the mix",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM08",
-        "start": 135.267,
-        "end": 140.067
+        "start": 132.933,
+        "end": 137.733
       }
     },
     {
       "id": "M08",
       "kind": "step",
-      "start": 35.167,
-      "end": 39.1,
-      "onscreen": "Done: mini-mix-124bpm.wav, 1:19",
+      "start": 35.133,
+      "end": 39.067,
+      "onscreen": "Done: mini-mix-124bpm.wav, 1:20",
       "source": {
         "demo": "dj-mini-mix",
         "code": "MM",
         "caption": "MM09",
-        "start": 151.0,
-        "end": 154.933
+        "start": 149.4,
+        "end": 153.333
       }
     },
     {
       "id": "M09",
       "kind": "end",
-      "start": 39.1,
-      "end": 42.1,
+      "start": 39.067,
+      "end": 42.067,
       "onscreen": "edytlab · Free, open source · edytlab.com · macOS · Windows · Linux"
     }
   ]

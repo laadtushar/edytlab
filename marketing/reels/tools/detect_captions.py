@@ -15,7 +15,7 @@ from pathlib import Path
 from demo_paths import checked_demo_input
 # <repo>/website/public/demos (this file is <repo>/marketing/reels/tools/detect_captions.py); EDYTLAB_DEMO_DIR overrides it.
 DEMOS = os.environ.get("EDYTLAB_DEMO_DIR") or str(Path(__file__).resolve().parents[3] / "website" / "public" / "demos")
-SLUGS = ["dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix"]
+SLUGS = ["dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix", "dj-one-prompt-transition"]
 FPS = 15
 W, H = 160, 16                    # the strip, shrunk
 STRIP = "crop=1000:70:140:684"    # the card's place in the 1280x776 frame: 1000 x 70 px, 684 px down, 140 in

@@ -17,7 +17,7 @@ def checked_reel_path(path):
 
 
 def checked_demo_input(path):
-    """Allow reel inputs and only the three repository demo recordings."""
+    """Allow reel inputs and only the four repository demo recordings."""
     path = os.fspath(path)
     windows_drive = os.name == "nt" and re.match(r"^[A-Za-z]:[\\/]", path)
     if path.startswith("-") or (not windows_drive and ":" in path.split("/", 1)[0]):
@@ -25,7 +25,7 @@ def checked_demo_input(path):
     resolved = Path(path).resolve()
     shared = REPO_ROOT / "website" / "public" / "demos"
     allowed = {shared / f"{slug}.mp4" for slug in (
-        "dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix",
+        "dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix", "dj-one-prompt-transition",
     )}
     if (resolved != REELS_DIR and REELS_DIR not in resolved.parents
             and (resolved not in allowed or not resolved.is_file())):
