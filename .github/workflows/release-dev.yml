@@ -415,7 +415,7 @@ jobs:
       # Azure mirror and downloads under a timeout but installs without one;
       # apt_retry_budget.rs checks this cap against its numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-24.04'
+        if: runner.os == 'Linux'
         timeout-minutes: 18
         run: bash scripts/ci/install-linux-build-deps.sh --recommends libfuse2t64 patchelf
 

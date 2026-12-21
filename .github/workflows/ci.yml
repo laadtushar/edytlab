@@ -148,7 +148,7 @@ jobs:
       # without one. The cap holds two full download attempts and the local
       # install; apt_retry_budget.rs checks it against the script's numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-24.04'
+        if: runner.os == 'Linux'
         timeout-minutes: 18
         run: bash scripts/ci/install-linux-build-deps.sh
 
