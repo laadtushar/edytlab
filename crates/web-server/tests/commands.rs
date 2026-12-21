@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use app_core::commands::{history, markers};
 use app_core::host::Host;
-use app_core::registry::NOT_MOVED;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::policy::NOT_CLEARED;
 use web_server::router;
 
 /// The read commands served so far answer over HTTP exactly what their
@@ -91,7 +91,7 @@ async fn failures_answer_their_status_and_text() {
 
     let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, json!({"error": NOT_MOVED}));
+    assert_eq!(body, json!({"error": NOT_CLEARED}));
 
     let (status, body) =
         support::invoke(&app, &cookie, "add_marker", json!({"time": "soon"})).await;

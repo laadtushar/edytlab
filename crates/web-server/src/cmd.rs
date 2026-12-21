@@ -6,6 +6,8 @@
 //! and the text is the desktop's own error string, which `HttpTransport`
 //! rejects with. A command that has not answered within the job threshold is
 //! answered 202 `{"job": id}` and its outcome is sent as `job://done`.
+//! A command the web does not serve ([`crate::policy`]) is answered 501 with
+//! the reason before it runs.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -21,6 +23,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::auth::User;
+use crate::policy::{policy, Policy};
 use crate::AppState;
 
 /// The event a command answered with a job finishes with.
@@ -134,6 +137,13 @@ pub async fn invoke(
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
+    // Refused before the registry runs it unless the web serves it (§8).
+    // An unknown name falls through to the registry's 404.
+    if registry::find(&name).is_some() {
+        if let Policy::Off(reason) = policy(&name) {
+            return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
+        }
+    }
     let host: Arc<dyn Host> = state.host.clone();
     let (ws, call_host) = (state.workspace.clone(), Arc::clone(&host));
     let work = async move { registry::call(&name, ws, call_host, args).await };
