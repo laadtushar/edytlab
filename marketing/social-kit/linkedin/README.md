@@ -38,7 +38,7 @@ Posts 1, 2, 3 (the square), 5 and the carousel were re-rendered on 2026-10-26 to
 
 Post 5 was re-rendered on 2026-10-27 (v0.9.3): its machine-learning card said "Stems and transcripts: Not shipped yet", #383 to #385, but transcription works since v0.8.0 (#383 and #384 are closed), so the card now names stem separation alone (#385). The file it replaces is in [`../../archive/linkedin/2026-10-27-v0.9.3/`](../../archive/README.md).
 
-**Post 5 is out of date from v0.9.4 and needs new text and a re-render** (found 2026-11-02, not yet done). Its machine-learning card says stem separation is "ported; the model is not wired in yet" (#385), but v0.9.4 ships it (`separate_stems`, after the user downloads the stem model; #385 is closed). Its #497 card points at an issue that is now closed, and its effects card says "seven more" where there are eight (`wah_wah`, v0.9.4, joined `NOT_YET_STREAMING`). Which invitations replace them is the owner's choice; open issues that fit the cards include #868 (stem separation keeps about 2.4 GB resident after a run) and #867 (M4A on Windows: HE-AAC untested, N editions not run). The file was not re-rendered from the session that found this, because that checkout had no `node_modules`, Playwright or Chromium; edit `templates/post-5-help-wanted.html`, run `render.mjs --only post-5-help-wanted`, and move the old file to `../../archive/linkedin/<date>-v0.9.4/` as the earlier re-renders did.
+Post 5 was rewritten and re-rendered on 2026-12-21. Its old cards were all out of date from v0.9.4: stem separation ships (#385 closed), #497 is closed, and the effects card said "seven more" where there are eight. The cards now match the post's text in `../linkedin-posts.md`: effects on a chain ("eight more"), punch-in renders that cannot be cancelled (#866), the untested M4A corners on Windows (#867), and a first change on request, since no issue is labelled `good first issue`. The file it replaces is in [`../../archive/linkedin/2026-12-21-v0.9.4/`](../../archive/README.md).
 
 Post 1 and the carousel were re-rendered once more on 2026-10-26 for v0.9.2, which is being
 released that day (the version is again the only change: the pill and the carousel's last page
@@ -59,7 +59,7 @@ Settings and no message box, so they were not replaced. The files post 4 replace
 | `out/post-2-before-after.png` | 1200x1200, 396 KB | Post 2, DJ workflow | The seven chores of one blend, beside the same scripted example conversation in the app's chat panel |
 | `out/post-3-model-never-touches-a-sample.png` | 1200x1200, 203 KB | Post 3, build story | The model reads text and answers with tool calls; the deterministic tools and the audio are on your machine |
 | `out/post-4-privacy.png` | 1200x1200, 226 KB | Post 4, privacy | "Does my audio get uploaded? No." What stays, what leaves, and Settings with Ollama selected (the six API providers and the ChatGPT plan button) |
-| `out/post-5-help-wanted.png` | 1200x1200, 249 KB | Post 5, open source | Four places a contributor would make a difference, with issue numbers |
+| `out/post-5-help-wanted.png` | 1200x1200, 265 KB | Post 5, open source | Four places a contributor would make a difference: effects on a chain, punch-in renders (#866), M4A on Windows (#867), and a first change |
 | `out/post-3-carousel.pdf` | 7 pages of 1080x1350, each an image (2x, JPEG), 2691 KB | Post 3, **instead of the reel** | The build story as a document: cover, the pipeline ("Deterministic tools"), a tool call, the history graph, Plan first, why the time-stretch is in Rust, the source (0 bytes, any AI provider, dozens of tools, and "For macOS, Windows and Linux") |
 
 A square can also be the cover of the post's reel, if LinkedIn's uploader offers a
@@ -181,7 +181,7 @@ Chromium builds (the plan card wraps one word differently), so the files from
 ## What the slides claim, and where each claim comes from
 
 Under the rules in [`../../README.md`](../../README.md). No slide says anything
-about transcription or text editing; post 5 names stem separation only as not wired in yet (#385), which is out of date from v0.9.4 (above), and none carries a user
+about transcription or text editing; and none carries a user
 count, a quote or a benchmark.
 
 | Claim on a slide | Source |
@@ -193,8 +193,8 @@ count, a quote or a benchmark.
 | Plan first: no edit runs without approval | `docs/architecture.md`, "Plan first" |
 | Every edit is a node; fork, A/B, go back; undo follows the path you took | `crates/tools/src/tool/fork_node.rs`, `compare_nodes.rs`, `apps/desktop/src/lib/headTrail.ts` |
 | Rubber Band was dropped for a pure-Rust phase vocoder; the cost is smearing on dense material at large changes | `crates/audio-time/src/vocoder.rs`, `README.md` |
-| Eleven effects cannot yet run on a master or bus chain (post 5: "Reverb, echo, EQ, compressor and seven more"). Twelve from v0.9.4, which adds `wah_wah`, so post 5's "seven more" is out of date (above) | `NOT_YET_STREAMING` in `crates/audio-engine/src/effect_chain.rs` |
-| #464 (macOS microphone), #497 (Linux keyring), #385 (stem separation) on post 5 | GitHub, checked 2026-10-27: all three were open then. Checked again 2026-11-02: #464 is open, #385 and #497 are closed. Checked again 2026-12-21: all three are closed (#464 on 2026-12-18, fixed by #503; the check on a real Mac is with the owner's hardware checks on #366). The #385 card says the Demucs pipeline is ported and the model is not wired in, which was true of v0.9.3 and is **false from v0.9.4**, which ships `separate_stems` after a model download. Post 5 needs new text and a re-render (above) |
+| Twelve effects cannot yet run on a master or bus chain (post 5: "Reverb, echo, EQ, compressor and eight more"; checked 2026-12-21) | `NOT_YET_STREAMING` in `crates/audio-engine/src/effect_chain.rs` |
+| #866 (punch-in renders) and #867 (M4A on Windows) on post 5 | GitHub, checked 2026-12-21 at 15:10 UTC: both are open. No open issue is labelled `good first issue`, so the fourth card names `docs/contributing.md` and no issue |
 | For macOS, Windows and Linux; MIT | `tauri.conf.json` bundle targets, `LICENSE`. No canvas names a version or says whether the installers are signed, so a release changes none of them |
 
 ## Files
