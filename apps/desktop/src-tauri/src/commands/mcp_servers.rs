@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -48,7 +48,7 @@ pub struct McpServerListEntry {
 }
 
 #[tauri::command]
-pub async fn list_mcp_servers(state: State<'_, AppState>) -> CmdResult<Vec<McpServerListEntry>> {
+pub async fn list_mcp_servers(state: State<'_, Workspace>) -> CmdResult<Vec<McpServerListEntry>> {
     let cfg = state
         .mcp_config
         .lock()
@@ -74,7 +74,7 @@ pub async fn list_mcp_servers(state: State<'_, AppState>) -> CmdResult<Vec<McpSe
 }
 
 #[tauri::command]
-pub async fn read_mcp_server(state: State<'_, AppState>, id: String) -> CmdResult<McpServerEntry> {
+pub async fn read_mcp_server(state: State<'_, Workspace>, id: String) -> CmdResult<McpServerEntry> {
     let cfg = state
         .mcp_config
         .lock()
@@ -92,7 +92,7 @@ pub async fn read_mcp_server(state: State<'_, AppState>, id: String) -> CmdResul
 // hold, so it is on the blocking pool (#498).
 #[tauri::command]
 pub async fn upsert_mcp_server(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     id: String,
     entry: McpServerEntry,
 ) -> CmdResult<()> {
@@ -102,7 +102,7 @@ pub async fn upsert_mcp_server(
     .await
 }
 
-fn upsert_mcp_server_inner(state: &AppState, id: String, entry: McpServerEntry) -> CmdResult<()> {
+fn upsert_mcp_server_inner(state: &Workspace, id: String, entry: McpServerEntry) -> CmdResult<()> {
     if id != entry.id {
         return Err(CommandError::InvalidMcpServer(format!(
             "id `{id}` does not match entry.id `{}`",
@@ -139,11 +139,11 @@ fn upsert_mcp_server_inner(state: &AppState, id: String, entry: McpServerEntry) 
 }
 
 #[tauri::command]
-pub async fn delete_mcp_server(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub async fn delete_mcp_server(state: State<'_, Workspace>, id: String) -> CmdResult<()> {
     blocking(&state, move |state| delete_mcp_server_inner(state, id)).await
 }
 
-fn delete_mcp_server_inner(state: &AppState, id: String) -> CmdResult<()> {
+fn delete_mcp_server_inner(state: &Workspace, id: String) -> CmdResult<()> {
     validate_mcp_id(&id)?;
     state.mcp.stop(&id);
     {
@@ -170,11 +170,11 @@ fn delete_mcp_server_inner(state: &AppState, id: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub async fn restart_mcp_server(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub async fn restart_mcp_server(state: State<'_, Workspace>, id: String) -> CmdResult<()> {
     blocking(&state, move |state| restart_mcp_server_inner(state, id)).await
 }
 
-fn restart_mcp_server_inner(state: &AppState, id: String) -> CmdResult<()> {
+fn restart_mcp_server_inner(state: &Workspace, id: String) -> CmdResult<()> {
     validate_mcp_id(&id)?;
     let server = {
         let cfg = state
@@ -214,7 +214,7 @@ fn restart_mcp_server_inner(state: &AppState, id: String) -> CmdResult<()> {
 
 /// Why `server` must not be started now, if it must not.
 ///
-/// After a startup the keychain refused ([`AppState::keychain_refused`]),
+/// After a startup the keychain refused ([`Workspace::keychain_refused`]),
 /// a server whose config refers to it (`<keychain:slot>`, see
 /// `McpServerConfig::references_keychain`) would read it again, and on a
 /// locked keyring that is another unlock prompt per reference, right
@@ -222,7 +222,7 @@ fn restart_mcp_server_inner(state: &AppState, id: String) -> CmdResult<()> {
 /// keychain are unaffected.
 ///
 /// The text is what Settings shows beside the server's `error` badge.
-fn mcp_skip_reason(state: &AppState, server: &mcp::McpServerConfig) -> Option<String> {
+fn mcp_skip_reason(state: &Workspace, server: &mcp::McpServerConfig) -> Option<String> {
     if !state.agent_settings.keychain_refused() || !server.references_keychain() {
         return None;
     }
@@ -248,14 +248,14 @@ fn mcp_skip_reason(state: &AppState, server: &mcp::McpServerConfig) -> Option<St
 /// Servers that need the keychain are skipped, with the reason on the
 /// registry, when startup found it refusing access (see
 /// [`mcp_skip_reason`]).
-pub fn start_enabled_mcp_servers(state: &AppState) {
+pub fn start_enabled_mcp_servers(state: &Workspace) {
     start_enabled_mcp_servers_with(state, |slot| state.agent_settings.mcp_secret(slot));
 }
 
 /// [`start_enabled_mcp_servers`], with the keychain read passed in so the
 /// test can tell whether it was asked.
 pub(crate) fn start_enabled_mcp_servers_with(
-    state: &AppState,
+    state: &Workspace,
     resolve: impl Fn(&str) -> Option<String>,
 ) {
     let servers = {
@@ -418,8 +418,8 @@ mod tests {
 
     /// A state with these servers registered, as `install_mcp` leaves it
     /// after reading `mcp.json`.
-    fn state_with_servers(servers: &[(&str, mcp::McpServerConfig)]) -> AppState {
-        let state = AppState::default();
+    fn state_with_servers(servers: &[(&str, mcp::McpServerConfig)]) -> Workspace {
+        let state = Workspace::default();
         {
             let mut cfg = state.mcp_config.lock().unwrap();
             for (id, server) in servers {
@@ -433,7 +433,7 @@ mod tests {
     /// attempted fails to spawn, and a server that is skipped says why.
     const NO_SUCH_COMMAND: &str = "/nonexistent/edytlab-test-no-such-command";
 
-    fn registry_view(state: &AppState, id: &str) -> mcp::McpServerSummary {
+    fn registry_view(state: &Workspace, id: &str) -> mcp::McpServerSummary {
         let cfg = state.mcp_config.lock().unwrap().servers[id].clone();
         state.mcp.summary(id, &cfg)
     }
@@ -515,7 +515,7 @@ mod tests {
     /// raises no prompt, so the servers go on as before.
     #[test]
     fn only_a_refusal_not_any_failed_read_is_recorded() {
-        let failed = AppState::default();
+        let failed = Workspace::default();
         crate::agent_settings::load_startup_settings(
             &failed,
             || Err(KeychainError::new("no secret service")),
@@ -531,7 +531,7 @@ mod tests {
             "but it was not a refusal"
         );
 
-        let key_refused = AppState::default();
+        let key_refused = Workspace::default();
         crate::agent_settings::load_startup_settings(
             &key_refused,
             || Ok(None),
@@ -542,7 +542,7 @@ mod tests {
 
         // Refused only at the models, with the provider and key read: the
         // keychain is refusing all the same, though there is no stash.
-        let models_refused = AppState::default();
+        let models_refused = Workspace::default();
         crate::agent_settings::load_startup_settings(
             &models_refused,
             || Ok(None),
@@ -557,7 +557,7 @@ mod tests {
     /// keychain works, and a launch starts without it.
     #[test]
     fn a_save_that_worked_lifts_the_refusal_and_a_new_launch_starts_clean() {
-        let state = AppState::default();
+        let state = Workspace::default();
         crate::agent_settings::load_startup_settings(
             &state,
             || Err(KeychainError::access_denied("locked")),
@@ -575,7 +575,7 @@ mod tests {
         crate::agent_settings::keychain_readable_again_with(&state, |_| Ok(None));
         assert!(!state.agent_settings.keychain_refused());
 
-        assert!(!AppState::default().agent_settings.keychain_refused());
+        assert!(!Workspace::default().agent_settings.keychain_refused());
     }
 
     /// When a server is skipped: only while the refusal stands, only for a
@@ -584,7 +584,7 @@ mod tests {
     fn the_skip_reason_names_the_refusal_and_only_applies_to_keychain_servers() {
         let github = stdio_server("npx", &[("GITHUB_TOKEN", "<keychain:github_token>")]);
         let plain = stdio_server("npx", &[]);
-        let state = AppState::default();
+        let state = Workspace::default();
 
         assert_eq!(mcp_skip_reason(&state, &github), None, "not refused");
         state.agent_settings.set_keychain_refused(true);

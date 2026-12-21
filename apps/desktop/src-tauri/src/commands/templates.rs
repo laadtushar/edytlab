@@ -4,7 +4,7 @@ use std::path::Path;
 
 use tauri::Manager;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -58,7 +58,7 @@ fn read_templates(templates_dir: &Path) -> CmdResult<Vec<TemplateInfo>> {
 // hold, so it is on the blocking pool (#498).
 #[tauri::command]
 pub async fn apply_template(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, Workspace>,
     app_handle: tauri::AppHandle,
     name: String,
 ) -> CmdResult<String> {
@@ -69,7 +69,7 @@ pub async fn apply_template(
 }
 
 fn apply_template_inner(
-    state: &AppState,
+    state: &Workspace,
     app_handle: &tauri::AppHandle,
     name: String,
 ) -> CmdResult<String> {

@@ -2,7 +2,7 @@
 
 use tauri::{AppHandle, Runtime, State};
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -23,9 +23,9 @@ use super::*;
 /// before the entry is looked up, and kept only once the render has worked:
 /// a render that fails changes nothing the window shows, so the mix before
 /// it stays held. The agent's tools render into the same cache without
-/// holding anything and never touch this slot (`AppState::window_mix`).
+/// holding anything and never touch this slot (`Workspace::window_mix`).
 #[tauri::command]
-pub async fn render_preview(state: State<'_, AppState>, node: String) -> CmdResult<String> {
+pub async fn render_preview(state: State<'_, Workspace>, node: String) -> CmdResult<String> {
     blocking(&state, move |state| {
         crate::open_project::render_preview(state, &node)
     })
@@ -51,7 +51,7 @@ pub use app_core::support::{RenderWarning, RenderWarningReason, RenderWarningSco
 /// Reads the node and nothing else: no render, no audio, no render permit.
 #[tauri::command]
 pub async fn get_render_warnings(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     node: String,
 ) -> CmdResult<Vec<RenderWarning>> {
     blocking(&state, move |state| {
@@ -98,7 +98,7 @@ pub async fn get_render_warnings(
 pub async fn prepare_compare(
     a: String,
     b: String,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<serde_json::Value> {
     blocking(&state, move |state| {
         crate::open_project::prepare_compare(state, &a, &b)
@@ -119,7 +119,7 @@ pub async fn prepare_compare(
 /// started since, changes nothing, so a bar that closes as another opens
 /// cannot let go of the other's renders.
 #[tauri::command]
-pub async fn end_compare(state: State<'_, AppState>, compare_id: u64) -> CmdResult<()> {
+pub async fn end_compare(state: State<'_, Workspace>, compare_id: u64) -> CmdResult<()> {
     // Letting a pair go evicts files: on the blocking pool.
     blocking(&state, move |state| {
         crate::open_project::end_compare(state, compare_id)
@@ -139,7 +139,7 @@ pub async fn end_compare(state: State<'_, AppState>, compare_id: u64) -> CmdResu
 pub async fn accept_b<R: Runtime>(
     b: String,
     _app: AppHandle<R>,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<String> {
     blocking(&state, move |state| {
         Ok(crate::open_project::accept_head(state, &b)?)
@@ -162,7 +162,7 @@ pub async fn accept_b<R: Runtime>(
 /// without, the same list `get_render_warnings` gives for the node.
 #[tauri::command]
 pub async fn render_range(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     node_id: String,
     start_sec: f64,
     end_sec: f64,

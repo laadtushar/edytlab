@@ -30,7 +30,7 @@
 //! (`Store::replaced_holder`, a leaf, alone) -> the old store's (`try_lock`,
 //! never waited for, held until the window has let go) -> the `store` slot ->
 //! `project_dir`; and then, with all of those let go, the window-mix lock
-//! (`AppState::release_window_mix`, taken alone, as in [`set_open_project`]).
+//! (`Workspace::release_window_mix`, taken alone, as in [`set_open_project`]).
 //!
 //! Nothing reverses these orders: the agent's lock comes before the slot
 //! everywhere, nothing takes a store's lock while holding the slot
@@ -78,7 +78,7 @@
 //! permit** (`tools::render::RenderPermit`, one render at a time, ADR 0011)
 //! for the renderer call only (it never holds the store across a mix), so a
 //! render holds neither across the other and no dispatcher. The window's mix
-//! (`AppState::window_mix`) and the compare's holds (`AppState::compare`) are
+//! (`Workspace::window_mix`) and the compare's holds (`Workspace::compare`) are
 //! leaves: each is taken **alone**, after the renders have let the store and
 //! their permit go (`render_preview` replaces the mix's hold, `prepare_compare`
 //! begins the compare before its renders and opens it after them), and a hold
@@ -101,7 +101,7 @@ use std::sync::{Arc, Mutex};
 use session::{LiveStore, NodeId, SessionNode, Store};
 
 use crate::error::{edytlab_home, lock_std, CmdResult, CommandError};
-use crate::state::AppState;
+use crate::state::Workspace;
 use crate::support::{
     render_warnings, sweep_orphaned_audio, sweep_orphaned_audio_listed, BatchLoadFailure,
     BatchLoadResult, ProjectInfo,
@@ -118,7 +118,7 @@ use crate::support::{
 /// a reader that sees the new store sees the new directory too. The order is
 /// the `store` slot, then the `project_dir` slot; no code takes them the other
 /// way round. The window's mix is released last, with no lock held.
-pub fn set_open_project(state: &AppState, store: LiveStore, dir: PathBuf) {
+pub fn set_open_project(state: &Workspace, store: LiveStore, dir: PathBuf) {
     // A crash report never names the folder (#958).
     state.crash_reports.redact_path(&dir, "<project>");
     {
@@ -137,7 +137,7 @@ pub fn set_open_project(state: &AppState, store: LiveStore, dir: PathBuf) {
 /// the open project. Shared, so a project opened again later finds this store
 /// while anything still holds it.
 pub fn open_default_project(
-    state: &AppState,
+    state: &Workspace,
     dir: &Path,
     allow_assets: impl FnOnce(&Path),
 ) -> Result<(), session::Error> {
@@ -158,13 +158,13 @@ pub fn open_default_project(
 /// turn, so a second `Store` for the same folder would leave the agent and
 /// the window as two writers, each with its own idea of the head. That is
 /// so when the project being opened is the one open, and as much when the
-/// user opened another project and came back during the turn: `AppState`
+/// user opened another project and came back during the turn: `Workspace`
 /// holds the other then, but the turn's store is still alive and the
 /// registry (`session::live`, reached through `Store::open_shared_status`)
 /// hands it out, whichever spelling of the folder the open was given
 /// (#566). The folder is read again, as an open does, into the same
 /// `Arc<Mutex<Store>>` (`Store::reread_into`, in place, under the lock), and
-/// `AppState` is pointed at it; the agent and every command keep one handle
+/// `Workspace` is pointed at it; the agent and every command keep one handle
 /// and one lock. A folder that a private writer has open (a `batch_apply` in
 /// progress, say) is refused: `Error::AlreadyOpen`.
 ///
@@ -199,7 +199,7 @@ pub fn open_default_project(
 ///
 /// Lock order: see the module's doc comment.
 pub fn open_project_with(
-    state: &AppState,
+    state: &Workspace,
     path: PathBuf,
     sweep: impl FnOnce(&Store, &[SessionNode]),
 ) -> Result<ProjectInfo, CommandError> {
@@ -300,11 +300,11 @@ pub fn open_project_with(
 ///   put the old store back in the slot when the retry fails.)
 /// - The store must be the window's own, and nobody else may hold it. The
 ///   count of its handles is taken with the window's slot locked
-///   ([`AppState::release_open_project_if_exclusive`]): the slot's, this
+///   ([`Workspace::release_open_project_if_exclusive`]): the slot's, this
 ///   function's and the agent's, if the agent was built on it.
 ///
 /// **Lock order**: see the module's doc comment.
-pub fn release_replaced_project(state: &AppState, path: &Path) -> bool {
+pub fn release_replaced_project(state: &Workspace, path: &Path) -> bool {
     let Ok(mut agent) = Arc::clone(&state.agent).try_lock_owned() else {
         return false;
     };
@@ -386,18 +386,18 @@ fn repair_in_background(plan: tools::repair::RepairPlan, staged: Store) {
 // ---------------------------------------------------------------------------
 
 /// The open project's store, or [`CommandError::NoSession`].
-fn open_store(state: &AppState) -> Result<Arc<std::sync::Mutex<Store>>, CommandError> {
+fn open_store(state: &Workspace) -> Result<Arc<std::sync::Mutex<Store>>, CommandError> {
     state.store_handle().ok_or(CommandError::NoSession)
 }
 
 /// The open project's folder, or [`CommandError::NoSession`].
-pub fn project_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+pub fn project_dir(state: &Workspace) -> Result<PathBuf, CommandError> {
     let dir = lock_std(&state.project_dir, "project_dir")?;
     dir.clone().ok_or(CommandError::NoSession)
 }
 
 /// The head, as hex. `NoSession` with no project open or no head.
-pub fn head_hex(state: &AppState) -> Result<String, CommandError> {
+pub fn head_hex(state: &Workspace) -> Result<String, CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -405,7 +405,7 @@ pub fn head_hex(state: &AppState) -> Result<String, CommandError> {
 }
 
 /// The node named by the hex `id`.
-pub fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandError> {
+pub fn node(state: &Workspace, id: &str) -> Result<SessionNode, CommandError> {
     let handle = open_store(state)?;
     let node_id =
         session::NodeId::from_hex(id).map_err(|_| CommandError::InvalidNodeId(id.to_owned()))?;
@@ -415,7 +415,7 @@ pub fn node(state: &AppState, id: &str) -> Result<SessionNode, CommandError> {
 
 /// The node at the head and the store's folder, read under one lock (a
 /// caller that writes into the folder does so after the lock is let go).
-pub fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBuf), CommandError> {
+pub fn head_node_and_dir(state: &Workspace) -> Result<(SessionNode, PathBuf), CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -425,7 +425,7 @@ pub fn head_node_and_dir(state: &AppState) -> Result<(SessionNode, PathBuf), Com
 
 /// The node at the head, or `None` when no project is open or it has no head:
 /// for a reader whose answer to both is an empty one.
-pub fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>, CommandError> {
+pub fn head_node_if_open(state: &Workspace) -> Result<Option<SessionNode>, CommandError> {
     let Some(handle) = state.store_handle() else {
         return Ok(None);
     };
@@ -437,7 +437,7 @@ pub fn head_node_if_open(state: &AppState) -> Result<Option<SessionNode>, Comman
 }
 
 /// Every node, and the head as hex (`None` when there is none).
-pub fn head_nodes(state: &AppState) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
+pub fn head_nodes(state: &Workspace) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let nodes = store.list_nodes()?;
@@ -446,7 +446,7 @@ pub fn head_nodes(state: &AppState) -> Result<(Vec<SessionNode>, Option<String>)
 }
 
 /// The annotations (markers and region labels) visible at the head.
-pub fn head_annotations(state: &AppState) -> Result<Vec<session::Annotation>, CommandError> {
+pub fn head_annotations(state: &Workspace) -> Result<Vec<session::Annotation>, CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -455,7 +455,7 @@ pub fn head_annotations(state: &AppState) -> Result<Vec<session::Annotation>, Co
 
 /// The path the user has taken through the project's nodes. Reads files, and
 /// takes no store lock: only the folder's slot, for an instant.
-pub fn trail(state: &AppState) -> Result<session::trail::HeadTrail, CommandError> {
+pub fn trail(state: &Workspace) -> Result<session::trail::HeadTrail, CommandError> {
     let dir = project_dir(state)?;
     Ok(session::trail::read_trail(&dir))
 }
@@ -472,7 +472,7 @@ pub fn trail(state: &AppState) -> Result<session::trail::HeadTrail, CommandError
 /// dropped together, matching `open_multiple`: a tool needs both
 /// for the duration of one call, and the head has to be read while the
 /// store lock is still held or another caller could append in between.
-pub fn run_track_tool(state: &AppState, tool: &str, args: serde_json::Value) -> CmdResult<String> {
+pub fn run_track_tool(state: &Workspace, tool: &str, args: serde_json::Value) -> CmdResult<String> {
     run_track_tool_at(state, tool, args, None).map_err(|e| match e {
         ApplyError::Failed(message) => message,
         // Only a caller that asked for a head can be told this.
@@ -499,7 +499,7 @@ pub enum ApplyError {
 /// commit, can land between the two reads, and the edit would go onto a
 /// session it was not made for. Here there is no between.
 pub fn run_track_tool_at(
-    state: &AppState,
+    state: &Workspace,
     tool: &str,
     args: serde_json::Value,
     expected: Option<NodeId>,
@@ -511,7 +511,7 @@ pub fn run_track_tool_at(
 /// store is still open at the identity check. A later switch cannot redirect
 /// dispatch, which stays on the captured store.
 pub fn run_track_tool_at_project(
-    state: &AppState,
+    state: &Workspace,
     tool: &str,
     args: serde_json::Value,
     expected_store: &std::sync::Weak<Mutex<Store>>,
@@ -522,7 +522,7 @@ pub fn run_track_tool_at_project(
 }
 
 fn run_tool_at(
-    state: &AppState,
+    state: &Workspace,
     tool: &str,
     args: serde_json::Value,
     expected: Option<NodeId>,
@@ -580,7 +580,7 @@ fn run_tool_at(
     head_hex.ok_or_else(|| failed(CommandError::NoSession.to_string()))
 }
 
-pub fn add_marker(state: &AppState, time: f64, name: String) -> Result<String, CommandError> {
+pub fn add_marker(state: &Workspace, time: f64, name: String) -> Result<String, CommandError> {
     // A marker outside the timeline cannot be rendered, selected or
     // removed — it is simply stuck in the session. The ruler used to
     // send negative times for a click on its sidebar spacer; that is
@@ -603,7 +603,7 @@ pub fn add_marker(state: &AppState, time: f64, name: String) -> Result<String, C
     Ok(new_head.to_hex())
 }
 
-pub fn remove_marker(state: &AppState, id: String) -> Result<String, CommandError> {
+pub fn remove_marker(state: &Workspace, id: String) -> Result<String, CommandError> {
     let annotation_id = session::AnnotationId(
         uuid::Uuid::parse_str(&id).map_err(|e| CommandError::InvalidNodeId(e.to_string()))?,
     );
@@ -617,7 +617,7 @@ pub fn remove_marker(state: &AppState, id: String) -> Result<String, CommandErro
 }
 
 pub fn update_marker(
-    state: &AppState,
+    state: &Workspace,
     id: String,
     name: Option<String>,
     time: Option<f64>,
@@ -672,7 +672,7 @@ pub fn update_marker(
     Ok(new_head.to_hex())
 }
 
-pub fn rename_node(state: &AppState, node_id: &str, label: String) -> Result<(), CommandError> {
+pub fn rename_node(state: &Workspace, node_id: &str, label: String) -> Result<(), CommandError> {
     let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
     let label_opt = if label.trim().is_empty() {
         None
@@ -688,7 +688,7 @@ pub fn rename_node(state: &AppState, node_id: &str, label: String) -> Result<(),
 /// Move the head to `node_id` (hex): undo, redo and the history view's "Set as
 /// head". The node's audio is put back first if a sweep removed it (#98), and
 /// the move is refused if that cannot be done. Locks the store alone.
-pub fn set_head_to(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+pub fn set_head_to(state: &Workspace, node_id: &str) -> Result<String, CommandError> {
     let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
     let handle = open_store(state)?;
     let mut store = lock_std(&handle, "store")?;
@@ -699,7 +699,7 @@ pub fn set_head_to(state: &AppState, node_id: &str) -> Result<String, CommandErr
 /// [`set_head_to`] for Accept B: the compare's B node becomes the head. The
 /// project is checked before the id, so the answers for a bad id with no
 /// project open stay what they were.
-pub fn accept_head(state: &AppState, node_id: &str) -> Result<String, CommandError> {
+pub fn accept_head(state: &Workspace, node_id: &str) -> Result<String, CommandError> {
     let handle = open_store(state)?;
     let id = session::NodeId::from_hex(node_id)
         .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
@@ -719,7 +719,7 @@ fn move_head(store: &mut Store, id: session::NodeId) -> Result<(), CommandError>
 
 /// Append the template's state as a node on the head (the new head's hex).
 pub fn append_template(
-    state: &AppState,
+    state: &Workspace,
     name: &str,
     session_state: session::SessionState,
 ) -> Result<String, CommandError> {
@@ -746,7 +746,7 @@ pub fn append_template(
 /// The store is let go before the copy is opened, which takes it again for
 /// the sweep (see [`open_project_with`]).
 pub fn save_as(
-    state: &AppState,
+    state: &Workspace,
     dest: PathBuf,
 ) -> Result<crate::project::CopyReport, CommandError> {
     let src = project_dir(state)?;
@@ -774,7 +774,7 @@ pub fn save_as(
 ///
 /// The store and the dispatcher are taken for one file's call and
 /// let go before the next file.
-pub fn load_files(state: &AppState, paths: &[String]) -> CmdResult<BatchLoadResult> {
+pub fn load_files(state: &Workspace, paths: &[String]) -> CmdResult<BatchLoadResult> {
     if paths.is_empty() {
         return Err("no files provided".into());
     }
@@ -871,8 +871,8 @@ fn utf8_path(path: &Path, what: &str) -> Result<String, CommandError> {
 /// before the entry is looked up, and kept only once the render has worked:
 /// a render that fails changes nothing the window shows, so the mix before
 /// it stays held. The agent's tools render into the same cache without
-/// holding anything and never touch this slot (`AppState::window_mix`).
-pub fn render_preview(state: &AppState, node: &str) -> CmdResult<String> {
+/// holding anything and never touch this slot (`Workspace::window_mix`).
+pub fn render_preview(state: &Workspace, node: &str) -> CmdResult<String> {
     let store_handle = open_store(state)?;
     let node_id =
         NodeId::from_hex(node).map_err(|_| CommandError::InvalidNodeId(node.to_owned()))?;
@@ -914,9 +914,9 @@ pub fn render_preview(state: &AppState, node: &str) -> CmdResult<String> {
 /// only if it is not there already (#575); both are held out of the cache's
 /// eviction, from before they are looked up until [`end_compare`] (or the
 /// next compare) lets them go. The compare keeps its own holds
-/// (`AppState::compare`, a leaf taken alone), so the renders ask for none.
+/// (`Workspace::compare`, a leaf taken alone), so the renders ask for none.
 /// Starting a compare ends the one before: the window has one bar.
-pub fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<serde_json::Value> {
+pub fn prepare_compare(state: &Workspace, a: &str, b: &str) -> CmdResult<serde_json::Value> {
     let store_handle = open_store(state)?;
 
     let a_id = NodeId::from_hex(a).map_err(|_| CommandError::InvalidNodeId(a.to_owned()))?;
@@ -979,7 +979,7 @@ pub fn prepare_compare(state: &AppState, a: &str, b: &str) -> CmdResult<serde_js
 ///
 /// Letting a pair go evicts files, so a command calls this on the blocking
 /// pool. It takes the compare's lock alone.
-pub fn end_compare(state: &AppState, compare_id: u64) -> CmdResult<()> {
+pub fn end_compare(state: &Workspace, compare_id: u64) -> CmdResult<()> {
     lock_std(&state.compare, "compare")?.end(compare_id);
     Ok(())
 }
@@ -1006,7 +1006,7 @@ fn selection_frames(start_sec: f64, end_sec: f64, sample_rate: u32) -> audio_eng
 /// The answer carries `warnings`: the stored effects the file was written
 /// without, the same list `get_render_warnings` gives for the node.
 pub fn render_range(
-    state: &AppState,
+    state: &Workspace,
     node_id: String,
     start_sec: f64,
     end_sec: f64,
@@ -1069,12 +1069,12 @@ pub fn render_range(
 
 #[cfg(test)]
 mod tests {
-    //! The open path without Tauri `State`: an `AppState` and a folder.
+    //! The open path without Tauri `State`: an `Workspace` and a folder.
 
     use super::*;
     use tempfile::tempdir;
 
-    fn open(state: &AppState, dir: &Path) -> Result<ProjectInfo, CommandError> {
+    fn open(state: &Workspace, dir: &Path) -> Result<ProjectInfo, CommandError> {
         open_project_with(state, dir.to_path_buf(), |_, _| {})
     }
 
@@ -1094,7 +1094,7 @@ mod tests {
     fn an_open_puts_the_store_and_folder_in_the_window_and_reopening_keeps_one_store() {
         let tmp = tempdir().unwrap();
         let a = open_dir(tmp.path(), "a");
-        let state = AppState::new();
+        let state = Workspace::new();
         assert!(state.store_handle().is_none());
 
         let first = open(&state, &a).unwrap();
@@ -1113,7 +1113,7 @@ mod tests {
     fn the_default_project_opens_shared_into_the_window_and_allows_its_assets() {
         let tmp = tempdir().unwrap();
         let home = open_dir(tmp.path(), "default");
-        let state = AppState::new();
+        let state = Workspace::new();
         let mut allowed = None;
 
         open_default_project(&state, &home, |dir| allowed = Some(dir.to_path_buf())).unwrap();
@@ -1136,7 +1136,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let not_a_folder = tmp.path().join("a-file");
         std::fs::write(&not_a_folder, b"x").unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         let mut allowed = false;
 
         assert!(open_default_project(&state, &not_a_folder, |_| allowed = true).is_err());
@@ -1155,7 +1155,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let a = open_dir(tmp.path(), "a");
         let b = open_dir(tmp.path(), "b");
-        let state = AppState::new();
+        let state = Workspace::new();
         open(&state, &a).unwrap();
         let turn = state.store_handle().unwrap();
 
@@ -1176,7 +1176,7 @@ mod tests {
     fn a_replaced_folder_is_refused_while_held_and_opens_when_it_is_not() {
         let tmp = tempdir().unwrap();
         let project = open_dir(tmp.path(), "p");
-        let state = AppState::new();
+        let state = Workspace::new();
         open(&state, &project).unwrap();
         replace_folder(&project);
 
@@ -1205,7 +1205,7 @@ mod tests {
     fn a_held_agent_lock_stops_the_release_and_changes_nothing() {
         let tmp = tempdir().unwrap();
         let project = open_dir(tmp.path(), "p");
-        let state = AppState::new();
+        let state = Workspace::new();
         open(&state, &project).unwrap();
         replace_folder(&project);
         let before = state.store_handle().unwrap();
@@ -1219,7 +1219,7 @@ mod tests {
 
     /// Append a node to the open project's store (it becomes the head) and
     /// answer its id as hex.
-    fn append_node(state: &AppState) -> String {
+    fn append_node(state: &Workspace) -> String {
         let handle = state.store_handle().expect("a project is open");
         let id = handle
             .lock()
@@ -1253,7 +1253,7 @@ mod tests {
     fn the_reads_answer_from_the_open_project() {
         let tmp = tempdir().unwrap();
         let dir = open_dir(tmp.path(), "p");
-        let state = AppState::new();
+        let state = Workspace::new();
 
         // Nothing open: the reads that need a project say so, and the
         // transcript's reader answers with nothing.
@@ -1304,7 +1304,7 @@ mod tests {
     fn a_read_waits_only_on_the_store_lock() {
         let tmp = tempdir().unwrap();
         let dir = open_dir(tmp.path(), "p");
-        let state = Arc::new(AppState::new());
+        let state = Arc::new(Workspace::new());
         open(&state, &dir).unwrap();
         append_node(&state);
         let handle = state.store_handle().unwrap();
@@ -1325,19 +1325,19 @@ mod tests {
     // Edits and head moves (stage 3)
     // -----------------------------------------------------------------------
 
-    fn opened(name: &str) -> (tempfile::TempDir, PathBuf, Arc<AppState>) {
+    fn opened(name: &str) -> (tempfile::TempDir, PathBuf, Arc<Workspace>) {
         let tmp = tempdir().unwrap();
         let dir = open_dir(tmp.path(), name);
-        let state = Arc::new(AppState::new());
+        let state = Arc::new(Workspace::new());
         open(&state, &dir).unwrap();
         (tmp, dir, state)
     }
 
-    fn head_of(state: &AppState) -> Option<session::NodeId> {
+    fn head_of(state: &Workspace) -> Option<session::NodeId> {
         state.store_handle().unwrap().lock().unwrap().head()
     }
 
-    fn node_count(state: &AppState) -> usize {
+    fn node_count(state: &Workspace) -> usize {
         state
             .store_handle()
             .unwrap()
@@ -1353,7 +1353,7 @@ mod tests {
     #[test]
     fn an_edit_appends_a_node_and_moves_the_head() {
         let (_tmp, _dir, state) = opened("p");
-        assert!(run_track_tool(&AppState::new(), "set_sync_lock", serde_json::json!({})).is_err());
+        assert!(run_track_tool(&Workspace::new(), "set_sync_lock", serde_json::json!({})).is_err());
         let first = append_node(&state);
         let (before, nodes) = (head_of(&state).unwrap(), node_count(&state));
 
@@ -1411,7 +1411,7 @@ mod tests {
     #[test]
     fn the_store_edits_append_a_node_each() {
         let (_tmp, _dir, state) = opened("p");
-        let none = AppState::new();
+        let none = Workspace::new();
         assert!(matches!(
             add_marker(&none, 1.0, "x".into()),
             Err(CommandError::NoSession)
@@ -1485,7 +1485,7 @@ mod tests {
         assert!(set_head_to(&state, &"0".repeat(64)).is_err());
         assert_eq!(head_hex(&state).unwrap(), three);
         assert!(matches!(
-            set_head_to(&AppState::new(), &one),
+            set_head_to(&Workspace::new(), &one),
             Err(CommandError::NoSession)
         ));
 
@@ -1496,7 +1496,7 @@ mod tests {
             Err(CommandError::InvalidNodeId(_))
         ));
         assert!(matches!(
-            accept_head(&AppState::new(), "not hex"),
+            accept_head(&Workspace::new(), "not hex"),
             Err(CommandError::NoSession)
         ));
     }
@@ -1517,7 +1517,7 @@ mod tests {
             Err(CommandError::InvalidPath(_))
         ));
         assert!(matches!(
-            save_as(&AppState::new(), tmp.path().join("x")),
+            save_as(&Workspace::new(), tmp.path().join("x")),
             Err(CommandError::NoSession)
         ));
 
@@ -1541,7 +1541,7 @@ mod tests {
         let (_tmp, _dir, state) = opened("p");
         append_node(&state);
         let handle = state.store_handle().unwrap();
-        let edit = |state: &Arc<AppState>| {
+        let edit = |state: &Arc<Workspace>| {
             let state = Arc::clone(state);
             std::thread::spawn(move || {
                 run_track_tool(
@@ -1615,7 +1615,7 @@ mod tests {
 
     #[test]
     fn a_relative_path_is_refused() {
-        let state = AppState::new();
+        let state = Workspace::new();
         assert!(matches!(
             open(&state, Path::new("relative/dir")),
             Err(CommandError::InvalidPath(_))
@@ -1723,7 +1723,7 @@ mod tests {
     /// A project that loaded `original` in place and took 6 dB off it, opened
     /// the way the app opens one. Returns the folder, the state, the node
     /// before the gain and the head.
-    fn project_playing(original: &Path) -> (tempfile::TempDir, Arc<AppState>, String, String) {
+    fn project_playing(original: &Path) -> (tempfile::TempDir, Arc<Workspace>, String, String) {
         let dir = tempdir().unwrap();
         {
             let mut store = Store::open(dir.path()).unwrap();
@@ -1745,7 +1745,7 @@ mod tests {
                 }
             }
         }
-        let state = Arc::new(AppState::new());
+        let state = Arc::new(Workspace::new());
         open(&state, dir.path()).unwrap();
         let head = head_hex(&state).unwrap();
         let before = node(&state, &head).unwrap().parent.unwrap().to_hex();
@@ -1817,7 +1817,7 @@ mod tests {
 
     #[test]
     fn the_renders_refuse_with_no_project_and_a_bad_or_missing_node() {
-        let state = AppState::new();
+        let state = Workspace::new();
         let bad = "not-hex";
         let none = "00".repeat(32);
         let no_session = CommandError::NoSession.to_string();
@@ -1902,7 +1902,7 @@ mod tests {
         let music = tempdir().unwrap();
         let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
         let handle = state.store_handle().unwrap();
-        let preview = |state: &Arc<AppState>, node: &str| {
+        let preview = |state: &Arc<Workspace>, node: &str| {
             let (state, node) = (Arc::clone(state), node.to_owned());
             std::thread::spawn(move || render_preview(&state, &node))
         };

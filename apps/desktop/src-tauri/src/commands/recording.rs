@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -446,7 +446,7 @@ fn begin_punch_with<'g>(
 /// with none held.
 #[tauri::command]
 pub async fn punch_record(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     recording: State<'_, RecorderState>,
     track: usize,
     start_sec: f64,
@@ -765,6 +765,9 @@ mod recording_latency_tests {
                 "progress::begin",
                 "progress::cancelled",
                 "progress::request_cancel",
+                "progress.begin",
+                "progress.cancelled",
+                "progress.request_cancel",
             ] {
                 assert!(!body.contains(banned), "{name} calls {banned}");
             }
@@ -941,6 +944,9 @@ mod punch_command_tests {
                 "progress::begin",
                 "progress::cancelled",
                 "progress::request_cancel",
+                "progress.begin",
+                "progress.cancelled",
+                "progress.request_cancel",
             ] {
                 assert!(!body.contains(banned), "{name} calls {banned}");
             }
@@ -951,6 +957,9 @@ mod punch_command_tests {
             "progress::begin",
             "progress::cancelled",
             "progress::request_cancel",
+            "progress.begin",
+            "progress.cancelled",
+            "progress.request_cancel",
         ] {
             assert!(!code.contains(banned), "punch.rs calls {banned}");
         }

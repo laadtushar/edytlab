@@ -144,7 +144,7 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         </li>
         <li>
           <strong>Rust application layer</strong> — about 110 Tauri commands in{" "}
-          <code>commands/</code>. Manages <code>AppState</code>: Store,
+          <code>commands/</code>. Manages <code>Workspace</code>: Store,
           Dispatcher, Agent, Clipboard.
         </li>
         <li>

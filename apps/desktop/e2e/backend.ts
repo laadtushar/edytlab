@@ -477,7 +477,7 @@ export function punchCommands(
 function providerCommands(): Backend {
   return {
     // `active_provider_answer(state.keychain_read_error(), ..)`: with a
-    // clean startup, `AppState::new` starts on `ai::ANTHROPIC_ID`. After a
+    // clean startup, `Workspace::new` starts on `ai::ANTHROPIC_ID`. After a
     // startup the keychain refused it rejects with the reason instead.
     get_active_provider: ok("anthropic"),
     // `active_model_answer(models_unread_reason(..), model_for(..))`: with
@@ -605,7 +605,7 @@ function providerCommands(): Backend {
 function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
   return {
     ...providerCommands(),
-    // `AppState::plan_first` starts from `~/.edytlab/settings.json`, and a
+    // `Workspace::plan_first` starts from `~/.edytlab/settings.json`, and a
     // fresh install has none: off (#569).
     get_plan_first: ok(false),
     // `report_webview_error` (`commands/diagnostics.rs`) answers `Ok(())` whatever it is
@@ -618,7 +618,7 @@ function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
     get_sync_lock: ok(false),
     // Without a key, the app opens Settings as onboarding — which is
     // what calls `providerCommands`. In the app it first waits for
-    // startup's keychain reads (`AppState::startup_reads_settled`), which
+    // startup's keychain reads (`Workspace::startup_reads_settled`), which
     // run off the setup thread; a test of that wait answers `deferred`.
     has_api_key: ok(hasKey),
     // `ai::keychain::persistence()`: `Durable` on macOS and Windows, and
@@ -762,7 +762,7 @@ export function savingSettingsSessionOnly(): Backend {
  *   A first launch installs the bundled skills, but the editor is a
  *   fixed `h-[28rem]` whatever its list holds, so the dialog is no
  *   different for it.
- * - `get_active_agent_profile`: `AppState::active_agent_profile`, `None`
+ * - `get_active_agent_profile`: `Workspace::active_agent_profile`, `None`
  *   until one is chosen.
  */
 export function settingsTabs(): Backend {
@@ -971,7 +971,7 @@ export function emptyTrack(name: string, id: string): TrackSummary {
  * What the app calls once the user has selected something.
  *
  * `set_selection_context` stores the range for the agent's next turn and
- * returns `Ok(())`, session or not: it touches only `AppState`. The app
+ * returns `Ok(())`, session or not: it touches only `Workspace`. The app
  * pushes it 250 ms after every selection change.
  */
 export function selecting(): Backend {

@@ -2,7 +2,7 @@
 
 use tauri::{AppHandle, State};
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -21,7 +21,7 @@ use super::*;
 #[tauri::command]
 pub async fn add_marker(
     app: AppHandle,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     time: f64,
     name: String,
 ) -> CmdResult<String> {
@@ -44,7 +44,7 @@ pub async fn add_marker(
 #[tauri::command]
 pub async fn remove_marker(
     app: AppHandle,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     id: String,
 ) -> CmdResult<String> {
     let head = blocking(&state, move |state| {
@@ -72,7 +72,7 @@ pub async fn remove_marker(
 #[tauri::command]
 pub async fn update_marker(
     app: AppHandle,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     id: String,
     name: Option<String>,
     time: Option<f64>,
@@ -96,11 +96,11 @@ pub async fn update_marker(
 // the wait is on the blocking pool, off the main thread (#421) and off the
 // runtime's workers (#498).
 #[tauri::command]
-pub async fn list_markers(state: State<'_, AppState>) -> CmdResult<Vec<serde_json::Value>> {
+pub async fn list_markers(state: State<'_, Workspace>) -> CmdResult<Vec<serde_json::Value>> {
     blocking(&state, list_markers_inner).await
 }
 
-fn list_markers_inner(state: &AppState) -> CmdResult<Vec<serde_json::Value>> {
+fn list_markers_inner(state: &Workspace) -> CmdResult<Vec<serde_json::Value>> {
     let annotations = crate::open_project::head_annotations(state)?;
     Ok(annotations
         .into_iter()
@@ -168,7 +168,7 @@ mod label_lane_tests {
     /// (Audacity format), opened the way the app opens one at launch.
     struct Lane {
         dir: tempfile::TempDir,
-        state: AppState,
+        state: Workspace,
     }
 
     impl Lane {
@@ -187,7 +187,7 @@ mod label_lane_tests {
                     );
                 }
             }
-            let state = AppState::new();
+            let state = Workspace::new();
             open_project_for_test(&state, dir.path()).unwrap();
             Self { dir, state }
         }

@@ -60,7 +60,7 @@ test.describe("a first launch, with no project history and no key", () => {
 
     const onboarding = page.getByRole("dialog", { name: "Settings" });
     await expect(onboarding.getByRole("heading", { name: "Welcome to edytlab" })).toBeVisible();
-    // Anthropic, because `AppState::new` starts there.
+    // Anthropic, because `Workspace::new` starts there.
     await expect(onboarding.getByRole("textbox", { name: "Anthropic API key" })).toHaveValue("");
     // Nothing to save yet.
     await expect(onboarding.getByRole("button", { name: "Save & Continue" })).toBeDisabled();

@@ -168,7 +168,7 @@ pub const EDIT: [&str; 93] = [
 ///
 /// - writes to a file the caller names: `export_multiple`, `export_recipe`,
 ///   `export_transcript`, `render_final`. The resolver sends each only to
-///   `<project>/exports/` or an `--export-dir` (`paths::WRITE_PATH_ARGS`,
+///   `<project>/exports/` or an `--export-dir` (`confine::WRITE_PATH_ARGS`,
 ///   `WRITE_DIR_ARGS`);
 /// - rewrites or moves history: `compact_session`, `revert_to`.
 ///
