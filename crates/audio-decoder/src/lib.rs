@@ -85,15 +85,19 @@ pub struct DecodedAudio {
 /// Errors returned by [`decode_file`] / [`decode_bytes`].
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
+    /// Reading the file failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// The bytes are not audio the decoder can read, or are damaged.
     #[error("corrupt or unrecognised audio data")]
     Corrupt,
 
+    /// The container opened, but its codec has no decoder here.
     #[error("unsupported codec")]
     UnsupportedCodec,
 
+    /// The container has no audio track (a video-only file, for example).
     #[error("no audio track found in container")]
     NoAudioTrack,
 
