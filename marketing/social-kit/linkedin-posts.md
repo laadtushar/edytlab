@@ -184,7 +184,7 @@ What stays on your machine, what leaves, and how to run it with Ollama: https://
 
 Angle: three specific invitations. About 170 words.
 
-The text and the image were rewritten on 2026-12-21 from the open issues: the old invitations (the good first issues #846 to #848, stem separation #385) shipped in v0.9.4, and #867 (M4A checks on Windows) took stem separation's place. The image's four cards match the three invitations below plus effects on a chain.
+The text and the image were rewritten on 2026-12-21 from the open issues: the old invitations (the good first issues #846 to #848, stem separation #385) shipped in v0.9.4, and #867 (M4A checks on Windows) took stem separation's place. The Mac microphone check (#464, fixed by #503) was swapped for #866 (punch-in renders), because the remaining check on a real Mac is the owner's own (#366). The image's four cards match the three invitations below plus effects on a chain.
 
 ```
 You find a project you like, you'd happily help, and you can't tell where to start. So here is where, in mine.
@@ -194,7 +194,7 @@ edytlab is a free audio editor you drive by chatting with an AI, MIT licensed, f
 Three places to start:
 
 - A small first change. Nothing is labelled "good first issue" right now, so open an issue saying what you'd like to try and I'll point you to where in the code to begin.
-- A Mac. Microphone recording on a signed macOS build still needs a proper check by someone who has one.
+- Recording. A punch-in late in a long session renders everything from the start and holds the engine the whole time, with no way to cancel (issue 866). Seeking the renderer to the range start would fix it.
 - Windows. M4A import there has corners nobody has tested yet: HE-AAC files, a priming-trim edge case and the N editions of Windows (issue 867).
 
 New audio tools and new AI providers are welcome too. docs/contributing.md walks through both.
