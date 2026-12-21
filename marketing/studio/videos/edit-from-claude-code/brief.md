@@ -1,6 +1,6 @@
 # Brief: edit an audio project from Claude Code
 
-SOP stage 1. Written 2026-12-20. Waiting for the owner's approval. Nothing is scripted or recorded until then.
+SOP stage 1. Written 2026-12-20. Approved by the owner on 2026-12-21, with the recommended angle and answers below.
 
 | Field | Value |
 |---|---|
