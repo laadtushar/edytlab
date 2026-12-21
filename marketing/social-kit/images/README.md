@@ -72,7 +72,7 @@ the app's version.
 | 2 | `demos/dj-beatmatched-transition.mp4` | 106 s | Claude's reply after the blend: the fade-in, and the low-pass that cuts in at once rather than sweeping |
 | 3 | `demos/dj-extended-club-intro.mp4` | 72 s | Claude's summary of the 16-bar intro (the copy, the high-pass until 30.97 s) and the first thing it asks you to check by ear |
 | 4 | `demos/dj-mini-mix.mp4` | 110 s | Claude's reply on the limiter and the final loudness, with the three lanes beside it, while the mix plays |
-| 5 | `footage/history-graph.mp4` (1600x970) | 6 s | the History graph zoomed in, once the zoom has settled (5.53 s to 6.67 s): the loaded session, two abandoned branches and the line that stays |
+| 5 | `footage/history-graph.mp4` (1600x970) | 6 s | the History graph zoomed in, once the zoom has settled (5.53 s to 6.67 s): two abandoned branches and the line that stays; the crop starts below the load node, whose label is the harness's temporary folder |
 | 6 | `demos/dj-mini-mix.mp4` | 78 s | the chat's run of tool calls, three Gain among them, beside the three lanes; the chat and the lanes are both in the frame, so "Real app, real Claude" is true of it |
 
 ## What the images claim

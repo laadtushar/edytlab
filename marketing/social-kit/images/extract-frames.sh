@@ -52,11 +52,12 @@ grab t4-chat $D/dj-mini-mix.mp4 110 575 188 705 412
 grab t4-pin  $D/dj-mini-mix.mp4 110 800 188 480 412
 
 # 5 Every edit is a version: footage/history-graph.mp4 at 6 s (1600x970; filmed 2026-12-21 from a main build
-# by the 9-promo-s8b-broll-graph story, no model involved). The History graph zoomed in: the loaded session,
-# two abandoned branches and the line that stays. The zoom has settled (5.53 s to 6.67 s); the crops stop at
+# by the 9-promo-s8b-broll-graph story, no model involved). The History graph zoomed in: two abandoned
+# branches and the line that stays, fanning out from the load node. The zoom has settled (5.53 s to 6.67 s).
+# The crops start at y 100, below the load node (its label is the harness's temporary folder), and stop at
 # y 495, above the hand pointer.
-grab t5-chat $F/history-graph.mp4 6 290 56 680 440
-grab t5-pin  $F/history-graph.mp4 6 370 56 500 440
+grab t5-chat $F/history-graph.mp4 6 290 100 680 395
+grab t5-pin  $F/history-graph.mp4 6 370 100 500 395
 
 # 6 Free and open source: dj-mini-mix at 78 s. The chat's run of tool calls (Track volume, Measure,
 # Effect settings, three Gain) beside the three lanes. The crops stop at y 511, above the pointer at y 513.
