@@ -401,7 +401,7 @@ describe("the components", () => {
     }
     expect(rows[0]).toContain(`href="${audacity.pricing.url}"`);
     expect(rows[0]).toContain('href="/docs/getting-started"');
-    expect(html).toContain("22 October 2026");
+    expect(html).toContain("21 December 2026");
   });
 
   it("does not make a table wider than a phone", () => {
@@ -626,7 +626,7 @@ describe("/alternatives/audacity", () => {
     expect(text).toContain("Choose edytlab if");
     expect(text).toContain("is not affiliated with, endorsed by or sponsored by Audacity or its owner");
     expect(text).toContain("Tushar Laad");
-    expect(text).toMatch(/checked on 22 October 2026/);
+    expect(text).toMatch(/checked on 21 December 2026/);
   });
 
   it("reads its Audacity facts from lib/competitors.ts, so they are dated and sourced there", () => {
@@ -910,7 +910,7 @@ describe("/alternatives/adobe-audition", () => {
     for (const figure of ["US$22.99", "US$69.99", "US$34.99"]) expect(text, figure).toContain(figure);
     expect(text).toMatch(/free trial is offered/);
     expect(text).toMatch(/does not say how long it lasts/);
-    expect(text).toMatch(/22 October 2026/);
+    expect(text).toMatch(/20 December 2026/);
     // Rule 6 of the report: state the price and let the reader judge.
     expect(text).not.toMatch(/\b(?:overpriced|expensive|pricey|cheaper|cheap|bloated|outdated|rip-?off|unsafe)\b/i);
     expect(audition.pricing.text).toContain("US$22.99");
@@ -937,8 +937,8 @@ describe("/alternatives/adobe-audition", () => {
   });
 
   it("states what the platforms page lists, and that it lists no Linux, as of the day it was read", () => {
-    expect(text).toMatch(/lists Windows 11 and macOS Sonoma or later and no Linux/);
-    expect(text).toMatch(/Audition 26\.5/);
+    expect(text).toMatch(/requirements page for Audition 27\.0\.1 lists no Linux/);
+    expect(text).toMatch(/macOS 15 \(Sequoia\) or later on Apple silicon only/);
   });
 
   it("describes the transcription that ships, with the download the user starts and no claim that it is automatic", () => {
@@ -956,24 +956,24 @@ describe("/alternatives/adobe-audition", () => {
     expect(text).toContain("Choose edytlab if");
     expect(text).toContain("is not affiliated with, endorsed by or sponsored by Adobe Audition or its owner");
     expect(text).toContain("Tushar Laad");
-    expect(text).toMatch(/checked on 22 October 2026/);
+    // The oldest stored copy of an Adobe page read on 2026-12-21: the requirements page's.
+    expect(text).toMatch(/checked on 12 December 2026/);
   });
 
   it("reads its Audition facts from lib/competitors.ts, so they are dated and sourced there", () => {
     expect(src).toContain('competitorBySlug("adobe-audition")');
-    for (const topic of ["overview", "help-topics", "remix", "activation"]) {
-      expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-10-22");
-    }
-    // The help index that lists the silence and loudness topics was read on its own day.
+    // Each Adobe page was read from a stored copy, and carries that copy's day.
+    for (const topic of ["overview", "remix"]) expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-12-20");
+    for (const topic of ["help-topics", "activation"]) expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-12-12");
     expect(claimFor(audition, "help-silence-loudness").sourceUrl).toBe("https://helpx.adobe.com/audition/desktop.html");
-    expect(claimFor(audition, "help-silence-loudness").checkedOn).toBe("2026-10-24");
+    expect(claimFor(audition, "help-silence-loudness").checkedOn).toBe("2026-12-20");
   });
 
   it("lists, in its Sources, every Adobe page it links to", () => {
     const section = body.match(/<section aria-labelledby="sources">[\s\S]*?<\/section>/)?.[0] ?? "";
     expect(section, "no Sources section").not.toBe("");
     const linked = new Set([...body.matchAll(/href="(https:\/\/[^"]+)"/g)].map((m) => m[1]).filter((u) => /adobe\.com/.test(u)));
-    expect(linked.size).toBe(3);
+    expect(linked.size).toBe(4);
     for (const url of linked) expect(section, `${url} is linked in the text but not listed under Sources`).toContain(`href="${url}"`);
   });
 

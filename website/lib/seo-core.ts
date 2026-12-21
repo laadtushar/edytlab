@@ -87,7 +87,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/about": "2026-11-02",
   "/alternatives/audacity": "2026-12-21",
   "/alternatives/adobe-audition": "2026-12-21",
-  "/compare": "2026-11-02",
+  "/compare": "2026-12-21",
   "/videos": "2026-12-21",
   "/videos/launch-video": "2026-12-21",
   "/videos/dj-beatmatched-transition": "2026-12-21",
