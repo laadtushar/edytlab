@@ -49,7 +49,7 @@ const mark = (ctx, label) => ctx.caption(label);
 
 /** Put the window at the top left, sized so the page is exactly PAGE at the
  * display's scale, and say where on the screen the page is. */
-async function stageWindow(ctx) {
+export async function stageWindow(ctx) {
   const { d } = ctx;
   const scale = await d.exec(() => window.devicePixelRatio || 1);
   const win = x("search", "--onlyvisible", "--name", "edytlab").split("\n").filter(Boolean)[0];

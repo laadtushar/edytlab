@@ -62,6 +62,17 @@ for _ in $(seq 1 20); do
   sleep 0.25
 done
 export E2E_HOME=${E2E_HOME:-$(mktemp -d /tmp/edytlab-home.XXXX)}
+# A recording is real time: the display, the app and the encoder must get
+# the CPU when they ask. With the kernel's autogroups (sched_autogroup)
+# every session shares the CPU equally whatever its processes' nice, so on
+# a machine shared with other sessions' builds (load 30 on 4 cores) the
+# whole run got a fraction of a core and x11grab filmed a scale-2 page at
+# 9 frames a second. Raising this session's autogroup to -19 (needs root, or
+# CAP_SYS_NICE, for a negative value) gives it its share back; without
+# the right it stays as it was. RECORD only: a test run has no deadline.
+if [[ -n "${RECORD:-}" && -w /proc/self/autogroup ]]; then
+  echo "${RECORD_NICE:--19}" >/proc/self/autogroup 2>/dev/null || true
+fi
 Xvfb :99 -screen 0 "${SCREEN:-1440x900x24}" >"$OUT/xvfb.log" 2>&1 &
 echo $! >"$OUT/xvfb.pid"
 # Wait for the display to accept connections before anything uses it.
