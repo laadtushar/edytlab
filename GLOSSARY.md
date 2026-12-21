@@ -114,5 +114,5 @@ envelope: frames of the clip's own source file, not of the session's rate (#234,
 
 **Transport.** The one seam between the frontend and whatever runs its backend: commands, events,
 file URLs, native dialogs and file drops (`apps/desktop/src/lib/transport`). Only its Tauri
-implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), so a hosted build can
-supply another (`docs/saas-evaluation.md`).
+implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), and only its HTTP one,
+for the browser build of ADR 0013, calls `fetch` or opens an `EventSource`.

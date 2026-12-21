@@ -42,4 +42,7 @@ export const tauriTransport: Transport = {
       handler(paths);
     });
   },
+
+  // The file is already where the person chose to save it.
+  reveal: async () => undefined,
 };
