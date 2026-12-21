@@ -29,3 +29,5 @@ pub mod mcp_servers;
 pub mod skill_library;
 /// The mixer and the timeline: tracks, clips and their automation.
 pub mod tracks;
+/// The transcript pane: its words and cutting by them.
+pub mod transcript;
