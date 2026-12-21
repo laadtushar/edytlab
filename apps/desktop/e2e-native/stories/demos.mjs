@@ -182,10 +182,8 @@ const mixMedia = (d) =>
  * app to decode it and hand the transport over.
  *
  * WebKitGTK sometimes hands a blob: URL's bytes to wavparse from the wrong
- * offset ("Stream is no RIFF stream", MEDIA_ERR_SRC_NOT_SUPPORTED), and
- * WaveSurfer then waits for `loadedmetadata` for ever, so Play never
- * enables. A new source that failed that way is loaded again, a few times
- * at most (8, 2 s apart), and each retry is noted in the report. */
+ * offset ("Stream is no RIFF stream", MEDIA_ERR_SRC_NOT_SUPPORTED); the
+ * app's player loads the mix again itself (#1138), so this only waits. */
 async function freshMix(ctx) {
   const { d } = ctx;
   const head = (await d.text("[data-testid='status-bar-head']")).trim();
@@ -196,21 +194,10 @@ async function freshMix(ctx) {
     label: "the preview mix",
   });
   if (head !== mixHead) {
-    let retries = 0;
-    let retried = 0;
+    // The player reloads a mix it cannot read by itself (#1138); a mix it
+    // still cannot read shows "Could not load the mix" and this times out.
     await d.until(
-      async () => {
-        const fresh = (await mixMedia(d)).filter((m) => m.src && !before.has(m.src));
-        if (fresh.some((m) => m.ready >= 1 && !m.error)) return true;
-        const failed = fresh.find((m) => m.error === 4);
-        if (failed && retries < 8 && Date.now() - retried > 2000) {
-          retries++;
-          retried = Date.now();
-          ctx.note(`the mix player could not read the new mix (MEDIA_ERR_SRC_NOT_SUPPORTED); loaded it again (${retries})`);
-          await d.exec((src) => document.querySelector(`audio[data-mix-side][src="${src}"]`)?.load(), failed.src);
-        }
-        return false;
-      },
+      async () => (await mixMedia(d)).some((m) => m.src && !before.has(m.src) && m.ready >= 1 && !m.error),
       { timeout: 60000, label: `the mix of ${head} to load` },
     );
     // From metadata to the hand-over the app decodes the whole file.
