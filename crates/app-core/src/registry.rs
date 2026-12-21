@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks, transcript};
+use crate::commands::{agent, history, markers, mcp_servers, project, skill_library, tracks, transcript};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -216,7 +216,7 @@ macro_rules! not_moved {
 }
 
 static COMMANDS: &[Command] = &[
-    not_moved!(open_project),
+    blocking!(open_project = project(path: String)),
     not_moved!(batch_load),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     not_moved!(save_provider_settings),
@@ -273,15 +273,15 @@ static COMMANDS: &[Command] = &[
     blocking!(rename_track = tracks(track: usize, name: String)),
     blocking!(remove_track = tracks(track: usize)),
     blocking!(duplicate_track = tracks(track: usize)),
-    not_moved!(get_project_meta),
-    not_moved!(set_project_meta),
-    not_moved!(get_view_state),
-    not_moved!(save_view_state),
-    not_moved!(get_head_trail),
-    not_moved!(save_head_trail),
-    not_moved!(save_project_as),
-    not_moved!(list_recent_projects),
-    not_moved!(forget_recent_project),
+    blocking!(get_project_meta = project()),
+    blocking!(set_project_meta = project(name: String, notes: Option<String>, artist: Option<String>, album: Option<String>, year: Option<String>)),
+    blocking!(get_view_state = project()),
+    blocking!(save_view_state = project(view: crate::project::ViewState)),
+    blocking!(get_head_trail = project()),
+    blocking!(save_head_trail = project(trail: session::trail::HeadTrail)),
+    blocking!(save_project_as = project(dest: String)),
+    blocking!(list_recent_projects = project()),
+    blocking!(forget_recent_project = project(path: String)),
     blocking!(set_track_soloed = tracks(track: usize, soloed: bool)),
     blocking!(set_sync_lock = tracks(enabled: bool)),
     blocking!(get_sync_lock = tracks()),
@@ -427,11 +427,11 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_body_has_not_moved_is_not_served() {
         assert!(matches!(
-            find("open_project").map(|c| c.body),
+            find("batch_load").map(|c| c.body),
             Some(Body::NotMoved)
         ));
         let err = call(
-            "open_project",
+            "batch_load",
             Workspace::new(),
             Arc::new(CollectingHost::default()),
             json!({}),
