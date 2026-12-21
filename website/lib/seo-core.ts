@@ -72,7 +72,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/tools/markers": "2026-11-15",
   "/docs/developer-guide": "2026-12-20",
   "/docs/api-reference": "2026-12-22",
-  "/docs/api-reference/project": "2026-10-26",
+  "/docs/api-reference/project": "2026-12-22",
   "/docs/api-reference/session": "2026-12-22",
   "/docs/api-reference/tracks": "2026-12-22",
   "/docs/api-reference/recording": "2026-12-22",

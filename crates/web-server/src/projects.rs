@@ -183,6 +183,7 @@ pub fn create(data: &DataRoot, user: &str, name: &str) -> Result<RecentProject, 
         path: id,
         name,
         last_opened_at: None,
+        missing: false,
     })
 }
 
@@ -208,6 +209,8 @@ pub fn list(data: &DataRoot, user: &str) -> Vec<RecentProject> {
                     path: id,
                     name: meta.name,
                     last_opened_at: meta.last_opened_at,
+                    // Listed from the folders that are there.
+                    missing: false,
                 },
             ))
         })

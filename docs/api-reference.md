@@ -223,15 +223,19 @@ replaces any waiting), so no edit waits for the disk.
 
 ### `listRecentProjects() → RecentProject[]`
 
-Most recent first, one entry per project, capped at 10. Entries whose
-folder has gone are pruned on read and the pruning is written back, so a
-dead row is never offered twice.
+Most recent first, one entry per project, capped at 10. An entry whose
+folder cannot be reached (deleted, moved, or on a drive or share that is
+away) is kept and flagged `missing`, so a drive plugged back in finds its
+projects again; the landing screen shows it dimmed and offers only Remove
+(`forgetRecentProject`). The folder checks run off the main thread.
 
 ```typescript
 interface RecentProject {
   path: string;
   name: string;
   last_opened_at?: string | null;
+  /** The folder could not be reached when the list was read. */
+  missing?: boolean;
 }
 ```
 
