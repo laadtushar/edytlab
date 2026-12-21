@@ -87,6 +87,27 @@ const TODAY = new Date();
 const DAY = 86_400_000;
 const daysSince = (iso: string) => (TODAY.getTime() - Date.parse(`${iso}T00:00:00Z`)) / DAY;
 
+/**
+ * Two weeks before the age tests fail (#1208), name the facts that are
+ * due. A `::warning::` line is a GitHub Actions annotation, so the run
+ * summary of every website job shows it; it never fails the build.
+ */
+const WARN_AFTER_DAYS = REFRESH_AFTER_DAYS - 14;
+
+function dueSoon(dated: { label: string; checkedOn: string }[], today = TODAY): string[] {
+  const age = (iso: string) => (today.getTime() - Date.parse(`${iso}T00:00:00Z`)) / DAY;
+  return dated.filter((d) => age(d.checkedOn) > WARN_AFTER_DAYS).map((d) => `${d.label} (read ${d.checkedOn})`);
+}
+
+function warnDue(what: string, dated: { label: string; checkedOn: string }[]): void {
+  const due = dueSoon(dated);
+  if (due.length === 0) return;
+  // Workflow commands are read from stdout, so `log` and not `warn`.
+  console.log(
+    `::warning title=Competitor facts due for a re-check::${due.length} ${what} older than ${WARN_AFTER_DAYS} days; the check fails at 100. Re-read their pages (#1208): ${due.join(", ")}`,
+  );
+}
+
 /** Every `{ url | sourceUrl, checkedOn }` pair in a competitor, with a label for the message. */
 function sources(c: Competitor): { label: string; url: string; checkedOn: string }[] {
   return [
@@ -164,6 +185,7 @@ describe("the competitor data", () => {
     // the test allows ten more before it fails, so a build is not red on
     // the 91st day but is by the 101st.
     expect(REFRESH_AFTER_DAYS).toBe(90);
+    warnDue("competitor facts are", competitors.flatMap(sources));
     for (const c of competitors) {
       for (const s of sources(c)) {
         expect(s.checkedOn, s.label).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -172,6 +194,14 @@ describe("the competitor data", () => {
         expect(age, `${s.label} was checked on ${s.checkedOn}: re-read its source and move the date`).toBeLessThanOrEqual(100);
       }
     }
+  });
+
+  it("warns two weeks before a fact is due, and not before", () => {
+    // A guard that never fires is no guard: try it on a day each side of the line.
+    const today = new Date("2027-03-01T12:00:00Z");
+    expect(WARN_AFTER_DAYS).toBe(76);
+    expect(dueSoon([{ label: "old", checkedOn: "2026-12-12" }], today)).toEqual(["old (read 2026-12-12)"]);
+    expect(dueSoon([{ label: "fresh", checkedOn: "2027-01-10" }], today)).toEqual([]);
   });
 
   it("reports the newest check, and writes a date the same in every time zone", () => {
@@ -802,6 +832,12 @@ describe("the matrix data", () => {
   });
 
   it("dates every cell, and none is more than 100 days old or in the future", () => {
+    warnDue(
+      "compare matrix cells are",
+      rows
+        .filter((x) => x.external)
+        .flatMap((r) => COLUMNS.map((c) => ({ label: `${r.id}.${c.key}`, checkedOn: r.cells[c.key].checkedOn as string }))),
+    );
     for (const r of rows.filter((x) => x.external)) {
       for (const c of COLUMNS) {
         const day = r.cells[c.key].checkedOn as string;
