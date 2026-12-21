@@ -218,6 +218,33 @@ pub struct SessionNode {
     pub op: Option<NodeOp>,
 }
 
+/// What the History graph shows of a node: [`SessionNode`] without its
+/// `state`, `reasoning` or `op` (#1206).
+///
+/// Read by [`crate::Store::list_node_headers`], which skips the state
+/// unparsed: a node keeps a full copy of the session, transcript included,
+/// so parsing every state on each graph refresh cost most of a second on a
+/// long project. A state that no longer parses as a [`crate::SessionState`]
+/// still lists here, as long as the file is valid JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NodeHeader {
+    pub id: NodeId,
+    pub parent: Option<NodeId>,
+    pub created_at: DateTime<Utc>,
+    pub label: Option<String>,
+}
+
+impl From<&SessionNode> for NodeHeader {
+    fn from(node: &SessionNode) -> Self {
+        Self {
+            id: node.id,
+            parent: node.parent,
+            created_at: node.created_at,
+            label: node.label.clone(),
+        }
+    }
+}
+
 mod hex_array_32 {
     use serde::{Deserialize, Deserializer, Serializer};
 

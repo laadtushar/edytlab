@@ -98,7 +98,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use session::{LiveStore, NodeId, SessionNode, Store};
+use session::{LiveStore, NodeHeader, NodeId, SessionNode, Store};
 
 use crate::error::{edytlab_home, lock_std, CmdResult, CommandError};
 use crate::state::Workspace;
@@ -436,11 +436,12 @@ pub fn head_node_if_open(state: &Workspace) -> Result<Option<SessionNode>, Comma
     Ok(Some(store.get(head)?))
 }
 
-/// Every node, and the head as hex (`None` when there is none).
-pub fn head_nodes(state: &Workspace) -> Result<(Vec<SessionNode>, Option<String>), CommandError> {
+/// Every node's header (id, parent, label, time; no state), and the head as
+/// hex (`None` when there is none).
+pub fn head_nodes(state: &Workspace) -> Result<(Vec<NodeHeader>, Option<String>), CommandError> {
     let handle = open_store(state)?;
     let store = lock_std(&handle, "store")?;
-    let nodes = store.list_nodes()?;
+    let nodes = store.list_node_headers()?;
     let head = store.head().map(|id| id.to_hex());
     Ok((nodes, head))
 }
