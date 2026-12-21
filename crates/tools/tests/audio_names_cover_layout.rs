@@ -491,7 +491,7 @@ const MAY_DELETE: &[(&str, usize, &str)] = &[
         "a skill the user deletes",
     ),
     (
-        "desktop/commands/agent_profiles.rs",
+        "app-core/commands/agent_profiles.rs",
         1,
         "an agent profile the user deletes",
     ),
@@ -610,7 +610,7 @@ const MAY_PUT: &[(&str, usize, &str)] = &[
         "a skill the user saves",
     ),
     (
-        "desktop/commands/agent_profiles.rs",
+        "app-core/commands/agent_profiles.rs",
         1,
         "an agent profile the user saves",
     ),
