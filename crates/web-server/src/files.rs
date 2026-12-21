@@ -138,12 +138,24 @@ pub async fn file(
     }
     let granted = state.host.granted();
     let path = PathBuf::from(&p);
-    let Some(real) = readable(&granted, &path) else {
-        return if spelled_under(&granted, &path) && !path.exists() {
-            error_body(StatusCode::NOT_FOUND, "no such file").into_response()
-        } else {
-            error_body(StatusCode::FORBIDDEN, "this file is not in your projects").into_response()
-        };
+    // Canonicalising touches the disk: off the async workers.
+    let found = tokio::task::spawn_blocking(move || match readable(&granted, &path) {
+        Some(real) => Ok(real),
+        None if spelled_under(&granted, &path) && !path.exists() => Err(StatusCode::NOT_FOUND),
+        None => Err(StatusCode::FORBIDDEN),
+    })
+    .await
+    .unwrap_or(Err(StatusCode::INTERNAL_SERVER_ERROR));
+    let real = match found {
+        Ok(real) => real,
+        Err(StatusCode::NOT_FOUND) => {
+            return error_body(StatusCode::NOT_FOUND, "no such file").into_response()
+        }
+        Err(StatusCode::FORBIDDEN) => {
+            return error_body(StatusCode::FORBIDDEN, "this file is not in your projects")
+                .into_response()
+        }
+        Err(status) => return error_body(status, "the file lookup failed").into_response(),
     };
     let cache = if content_named(&real) {
         "private, max-age=31536000, immutable"
@@ -167,7 +179,8 @@ async fn serve(
     disposition: Option<String>,
 ) -> Response {
     if let Some(validator) = req.headers().get(header::IF_RANGE).cloned() {
-        let current = std::fs::metadata(real)
+        let current = tokio::fs::metadata(real)
+            .await
             .and_then(|m| m.modified())
             .map(httpdate::fmt_http_date)
             .ok();
@@ -224,12 +237,19 @@ pub async fn export(
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
     let exports = project.join("exports");
-    let (Ok(root), Ok(real)) = (exports.canonicalize(), exports.join(name).canonicalize()) else {
+    let wanted = exports.join(name);
+    // Canonicalising touches the disk: off the async workers.
+    let found = tokio::task::spawn_blocking(move || {
+        let root = exports.canonicalize().ok()?;
+        let real = wanted.canonicalize().ok()?;
+        (real.starts_with(&root) && real.is_file()).then_some(real)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(real) = found else {
         return error_body(StatusCode::NOT_FOUND, "no such export").into_response();
     };
-    if !real.starts_with(&root) || !real.is_file() {
-        return error_body(StatusCode::NOT_FOUND, "no such export").into_response();
-    }
     // The quoted form takes ASCII only; anything else becomes `_` there and
     // is kept whole in the RFC 5987 form.
     let ascii: String = name
