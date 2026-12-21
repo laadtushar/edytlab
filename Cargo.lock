@@ -7030,9 +7030,14 @@ version = "0.10.0"
 dependencies = [
  "app-core",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "http-body-util",
+ "num-bigint 0.5.1",
+ "reqwest 0.12.28",
+ "ring",
+ "serde",
  "serde_json",
  "session",
  "tempfile",
@@ -7040,7 +7045,9 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "url",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]

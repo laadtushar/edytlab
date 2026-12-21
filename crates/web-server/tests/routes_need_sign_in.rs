@@ -57,7 +57,16 @@ fn only_the_health_check_and_sign_in_are_public() {
         .filter(|r| r.public)
         .map(|r| (r.method, r.path))
         .collect();
-    assert_eq!(public, [("GET", "/healthz"), ("POST", "/auth/dev-login")]);
+    // `/auth/session` (Supabase sign-in) added with the owner's OK
+    // (decision card, 2026-12-21).
+    assert_eq!(
+        public,
+        [
+            ("GET", "/healthz"),
+            ("POST", "/auth/dev-login"),
+            ("POST", "/auth/session")
+        ]
+    );
 }
 
 /// Without `--dev-user` the dev sign-in route does not sign anyone in.

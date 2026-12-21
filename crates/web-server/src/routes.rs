@@ -38,6 +38,16 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "POST",
+        path: "/auth/session",
+        public: true,
+    },
+    Route {
+        method: "POST",
+        path: "/api/sign-out",
+        public: false,
+    },
+    Route {
+        method: "POST",
         path: "/api/cmd/{name}",
         public: false,
     },
@@ -57,6 +67,8 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
     match route.path {
         "/healthz" => on(filter, healthz),
         "/auth/dev-login" => on(filter, auth::dev_login),
+        "/auth/session" => on(filter, auth::supabase_session),
+        "/api/sign-out" => on(filter, auth::sign_out),
         "/api/cmd/{name}" => on(filter, cmd::invoke),
         other => unreachable!("ROUTES names a path with no handler: {other}"),
     }
