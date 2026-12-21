@@ -3,7 +3,7 @@
  *
  * Google indexes a video only when it is the main content of its page,
  * and a page with several is told "Video is not the main content of the
- * page" for most of them. So each video, the three full demos included,
+ * page" for most of them. So each video, the four full demos included,
  * has a page of its own where it is the one thing on the screen
  * (`WatchPlayer`, with its `VideoObject`, which no other page carries),
  * and the hub, `/videos`, holds no `<video>` in its markup: poster cards

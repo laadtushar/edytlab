@@ -55,54 +55,65 @@ BREATHING_ROOM = 0.3            # seconds kept free at the end of a cue
 DEMOS = {
     "BT": dict(
         slug="dj-beatmatched-transition", short="beatmatched-transition",
-        title="Beatmatch and blend two tracks", duration=193.733,
+        title="Beatmatch and blend two tracks", duration=225.430,
         captions=[
             ("BT01", 0.00, "A DJ blends Midnight Drive into Neon Rush"),
             ("BT02", 2.467, "Open the tracks"),
-            ("BT03", 10.133, "Before: both tracks from the top, at different tempos"),
-            ("BT04", 22.467, "1 · What am I working with?"),
-            ("BT05", 37.467, "2 · Beatmatch"),
-            ("BT06", 52.200, "3 · Line up the overlap"),
-            ("BT07", 65.133, "4 · Blend: crossfade, low-pass on the outgoing track"),
-            ("BT08", 87.400, "Listen: the transition, from 0:12"),
-            ("BT09", 110.800, "5 · Master for streaming"),
-            ("BT10", 148.467, "6 · Export"),
-            ("BT11", 171.933, "The mastered mix, from 0:20"),
-            ("BT12", 189.533, "Done: midnight-into-neon.wav, 0:50"),
+            ("BT03", 10.467, "Before: both tracks from the top, at different tempos"),
+            ("BT04", 27.333, "1 · What am I working with?"),
+            ("BT05", 47.467, "2 · Beatmatch"),
+            ("BT06", 64.133, "3 · Line up the overlap"),
+            ("BT07", 81.000, "4 · Blend: crossfade, low-pass on the outgoing track"),
+            ("BT08", 109.667, "Listen: the transition, from 0:12"),
+            ("BT09", 137.000, "5 · Master for streaming"),
+            ("BT10", 177.600, "6 · Export"),
+            ("BT11", 199.400, "The mastered mix, from 0:20"),
+            ("BT12", 220.867, "Done: midnight-into-neon.wav, 0:50"),
         ],
-        audio={"BT03": (15.32, 20.88), "BT08": (92.65, 109.26), "BT11": (177.30, 187.97)},
+        audio={"BT03": (19.84, 25.61), "BT08": (118.64, 135.47), "BT11": (208.38, 219.17)},
     ),
     "EI": dict(
         slug="dj-extended-club-intro", short="extended-club-intro",
-        title="Extend an intro for mixing", duration=122.733,
+        title="Extend an intro for mixing", duration=157.919,
         captions=[
             ("EI01", 0.00, "A DJ makes a mixable intro for Solar Flare"),
-            ("EI02", 2.467, "Open the tracks"),
-            ("EI03", 9.733, "Before: the original intro"),
-            ("EI04", 22.933, "1 · Tempo and bar length"),
-            ("EI05", 37.333, "2 · Extend the intro, then add a filter that opens into the drop"),
-            ("EI06", 61.933, "3 · Fade in and export"),
-            ("EI07", 87.733, "Listen: the new intro fades in"),
-            ("EI08", 102.200, "Listen: the low end arrives at the drop (0:31)"),
-            ("EI09", 118.600, "Done: solar-flare-extended-intro.wav, a 16-bar intro"),
+            ("EI02", 2.267, "Open the tracks"),
+            ("EI03", 9.133, "Before: the original intro"),
+            ("EI04", 25.800, "1 · Tempo and bar length"),
+            ("EI05", 43.600, "2 · Extend the intro, then add a filter that opens into the drop"),
+            ("EI06", 72.267, "3 · Fade in and export"),
+            ("EI07", 118.067, "Listen: the new intro fades in"),
+            ("EI08", 136.067, "Listen: the low end arrives at the drop (0:31)"),
+            ("EI09", 153.400, "Done: solar-flare-extended-intro.wav, a 16-bar intro"),
         ],
-        audio={"EI03": (14.95, 21.51), "EI07": (93.20, 100.78), "EI08": (106.48, 117.11)},
+        audio={"EI03": (17.41, 24.19), "EI07": (126.77, 134.47), "EI08": (141.00, 151.74)},
     ),
     "MM": dict(
         slug="dj-mini-mix", short="mini-mix",
-        title="A three-track mini-mix", duration=155.000,
+        title="A three-track mini-mix", duration=153.929,
         captions=[
             ("MM01", 0.00, "A DJ builds a three-track mini-mix at one tempo"),
-            ("MM02", 2.467, "Open the tracks"),
-            ("MM03", 11.267, "1 · Match every track to one tempo"),
-            ("MM04", 26.267, "2 · Sequence with 4-bar overlaps"),
-            ("MM05", 56.200, "3 · Match loudness, limit the master"),
-            ("MM06", 96.467, "Listen: Midnight Drive into Solar Flare (0:23)"),
-            ("MM07", 115.800, "Listen: Solar Flare into Neon Rush (0:46)"),
-            ("MM08", 133.133, "4 · Export the mix"),
-            ("MM09", 150.933, "Done: mini-mix-124bpm.wav, 1:19"),
+            ("MM02", 2.200, "Open the tracks"),
+            ("MM03", 10.267, "1 · Match every track to one tempo"),
+            ("MM04", 26.533, "2 · Sequence with 4-bar overlaps"),
+            ("MM05", 54.133, "3 · Match loudness, limit the master"),
+            ("MM06", 89.133, "Listen: Midnight Drive into Solar Flare (0:23)"),
+            ("MM07", 112.533, "Listen: Solar Flare into Neon Rush (0:47)"),
+            ("MM08", 130.800, "4 · Export the mix"),
+            ("MM09", 149.333, "Done: mini-mix-124bpm.wav, 1:20"),
         ],
-        audio={"MM06": (102.79, 114.37), "MM07": (120.01, 131.62)},
+        audio={"MM06": (99.09, 110.91), "MM07": (117.41, 129.18)},
+    ),
+    "OP": dict(
+        slug="dj-one-prompt-transition", short="one-prompt-transition",
+        title="One sentence, one transition", duration=71.940,
+        captions=[
+            ("OP01", 0.00, "One sentence. One DJ transition."),
+            ("OP02", 2.200, "Open the tracks"),
+            ("OP03", 9.867, "One request"),
+            ("OP04", 40.800, "Listen: the transition, from 0:12"),
+        ],
+        audio={"OP04": (49.67, 66.50)},
     ),
 }
 
@@ -211,15 +222,15 @@ def max_words(max_seconds):
 
 
 # ---------------------------------------------------------------------------
-# Narration lines for the three full demo videos: one per caption moment.
+# Narration lines for the four full demo videos: one per caption moment.
 # THESE WERE WRITTEN FOR THE EARLIER (amber-UI) TAKES. The re-filmed videos have
-# different timings and a few different facts (the mini-mix export is 1:19 now,
-# its second Listen caption says 0:46), so check every line against the new
+# different timings and a few different facts (the mini-mix export is 1:20 now,
+# its second Listen caption says 0:47), so check every line against the new
 # footage, and `python3 cues.py` for the ones that no longer fit their window,
 # before re-narrating.
 # Listen moments carry only a short lead-in line, spoken before the music
 # starts; "" means the cue is silent. Numbers are written the way they are
-# spoken, BPM as letters, LUFS as "loofs", the app's file names never read out.
+# spoken, BPM and LUFS as letters, the app's file names never read out.
 # ---------------------------------------------------------------------------
 LINES = {
     "BT01": "Blending two tracks.",
@@ -233,7 +244,7 @@ LINES = {
     "BT09": "{5|Five}: master it for streaming.",
     "BT10": "{6|Six}: export the file.",
     "BT11": "Now, the mastered mix.",
-    "BT12": "Done: exported, {-14|minus fourteen} {LUFS|loofs}.",
+    "BT12": "Done: exported, {-14|minus fourteen} {LUFS|L U F S}.",
     "EI01": "A mixable intro.",
     "EI02": "First, open the track.",
     "EI03": "First, the original intro.",
@@ -252,6 +263,10 @@ LINES = {
     "MM07": "And the second one.",
     "MM08": "{4|Four}: export the mix.",
     "MM09": "Done: exported.",
+    "OP01": "One sentence.",
+    "OP02": "First, open both tracks.",
+    "OP03": "Then ask for the whole transition at once.",
+    "OP04": "Have a listen.",
 }
 
 
@@ -283,11 +298,11 @@ REELS = {
         items=[
             dict(kind="hook", line="[excited] Describe the blend. Hear the mix.",
                  title=["Describe", "the blend.", "Hear the mix."], sub="A real screen recording of edytlab"),
-            dict(kind="step", cap="BT05", src=41.14), dict(kind="step", cap="BT07", src=74.6),
+            dict(kind="step", cap="BT05", src=51.14), dict(kind="step", cap="BT07", src=90.47),
             dict(kind="listen", cap="BT08", music=8.5),
-            dict(kind="step", cap="EI05", src=41.73), dict(kind="step", cap="EI05", src=53.6),
+            dict(kind="step", cap="EI05", src=48.0), dict(kind="step", cap="EI05", src=59.87),
             dict(kind="listen", cap="EI08", music=9.0),
-            dict(kind="step", cap="MM03", src=14.17), dict(kind="step", cap="MM04", src=30.34),
+            dict(kind="step", cap="MM03", src=13.17), dict(kind="step", cap="MM04", src=30.61),
             dict(kind="listen", cap="MM06", music=9.0),
             dict(kind="end"),
         ]),
@@ -296,12 +311,12 @@ REELS = {
         items=[
             dict(kind="hook", line="Beatmatch two tracks. Just ask.",
                  title=["Beatmatch", "two tracks.", "Just ask."], sub="Midnight Drive into Neon Rush"),
-            dict(kind="step", cap="BT04", src=29.8), dict(kind="step", cap="BT05", src=41.14),
-            dict(kind="step", cap="BT06", src=57.17), dict(kind="step", cap="BT07", src=74.6),
+            dict(kind="step", cap="BT04", src=34.67), dict(kind="step", cap="BT05", src=51.14),
+            dict(kind="step", cap="BT06", src=69.10), dict(kind="step", cap="BT07", src=90.47),
             dict(kind="listen", cap="BT08", music=10.0),
-            dict(kind="step", cap="BT09", src=118.0),
+            dict(kind="step", cap="BT09", src=144.2),
             dict(kind="listen", cap="BT11", music=6.5),
-            dict(kind="step", cap="BT12", src=189.57, seconds=4.0),
+            dict(kind="step", cap="BT12", src=220.90, seconds=4.0),
             dict(kind="end"),
         ]),
     "extended-club-intro": dict(
@@ -309,10 +324,10 @@ REELS = {
         items=[
             dict(kind="hook", line="Extend an intro. Just ask.",
                  title=["Extend", "an intro.", "Just ask."], sub="Solar Flare"),
-            dict(kind="step", cap="EI04", src=28.26), dict(kind="step", cap="EI05", src=41.73),
-            dict(kind="step", cap="EI05", src=53.6), dict(kind="step", cap="EI06", src=65.93),
+            dict(kind="step", cap="EI04", src=31.13), dict(kind="step", cap="EI05", src=48.0),
+            dict(kind="step", cap="EI05", src=59.87), dict(kind="step", cap="EI06", src=76.26),
             dict(kind="listen", cap="EI08", music=10.4),
-            dict(kind="step", cap="EI09", src=118.67, seconds=4.05),
+            dict(kind="step", cap="EI09", src=153.47, seconds=4.05),
             dict(kind="end"),
         ]),
     "mini-mix": dict(
@@ -320,20 +335,20 @@ REELS = {
         items=[
             dict(kind="hook", line="Build a mini-mix. Just ask.",
                  title=["Build a", "mini-mix.", "Just ask."], sub="Three tracks, matched to one tempo"),
-            dict(kind="step", cap="MM03", src=14.17), dict(kind="step", cap="MM04", src=30.34),
-            dict(kind="step", cap="MM05", src=61.2),
+            dict(kind="step", cap="MM03", src=13.17), dict(kind="step", cap="MM04", src=30.61),
+            dict(kind="step", cap="MM05", src=59.13),
             dict(kind="listen", cap="MM06", music=6.5), dict(kind="listen", cap="MM07", music=6.5),
-            dict(kind="step", cap="MM08", src=135.26),
-            dict(kind="step", cap="MM09", src=150.97, seconds=3.95),
+            dict(kind="step", cap="MM08", src=132.93),
+            dict(kind="step", cap="MM09", src=149.37, seconds=3.95),
             dict(kind="end"),
         ]),
     "teaser": dict(
         file="reel-teaser", label="Teaser", prefix="T", pills=False,
         items=[
             dict(kind="hook", line="Ask for the blend.", title=["Ask for", "the blend."], sub="", seconds=2.5),
-            dict(kind="step", cap="BT05", src=43.14, line="Beatmatch the two tracks.", seconds=2.7),
-            dict(kind="step", cap="BT07", src=75.6, line="Blend with a crossfade.", seconds=2.7),
-            dict(kind="listen", cap="BT08", src=97.8, seconds=4.5, silent=True),
+            dict(kind="step", cap="BT05", src=53.14, line="Beatmatch the two tracks.", seconds=2.7),
+            dict(kind="step", cap="BT07", src=91.47, line="Blend with a crossfade.", seconds=2.7),
+            dict(kind="listen", cap="BT08", src=123.79, seconds=4.5, silent=True),
             dict(kind="end", line="{edytlab|edit lab}. Free, open source.", seconds=2.5),
         ]),
 }

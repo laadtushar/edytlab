@@ -79,15 +79,6 @@ license = "MIT"
 checksum = "f39d2fe56c7e87b6c20f48cb5b48e6e54e1e0e3f07f58b45e62b0ca44d0469cd"
 start = "## The MIT License"
 
-[num-cmp.clarify]
-license = "MIT"
-[[num-cmp.clarify.files]]
-path = "LICENSE.txt"
-license = "MIT"
-checksum = "910d10f80f7d60b32de624188ee33d13ac7648414669f9512f3d56ff690eb37e"
-start = "The MIT License (MIT)"
-end = "THE SOFTWARE.\n~~~~"
-
 [tauri-plugin-dialog.clarify]
 license = "MIT"
 [[tauri-plugin-dialog.clarify.files]]

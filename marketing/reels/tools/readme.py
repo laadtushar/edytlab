@@ -49,7 +49,7 @@ def main():
              "for the earlier, amber-UI recordings, so they were deleted when the demos were re-filmed. They will be regenerated once narration credits are "
              "available. Until then post the plain reels below. The lines (`transcripts.md`, `transcripts/`) and the generated clips (`audio/`) "
              "are kept as the source for that, but **they were written for the old takes: check every line against the new footage before re-narrating** "
-             "(the timings changed, and so did a few facts, for example the mini-mix export is now 1:19 and its second Listen caption says 0:46).\n")
+             "(the timings changed, and so did a few facts, for example the mini-mix export is now 1:20 and its second Listen caption says 0:47).\n")
     L.append("## Reels (app audio only)\n")
     L.append("| File | Length | Size | Loudness | What it is |\n|---|---|---|---|---|")
     rows = [("reel-highlights.mp4", "The combined highlights reel: hook card, three demos (request typed, plan/result on the timeline, a Listen moment each), end card"),

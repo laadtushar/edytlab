@@ -1,0 +1,205 @@
+{
+  "video": "dj-extended-club-intro.mp4",
+  "duration": 122.733,
+  "narration_status": "The narration lines were written for the earlier (amber-UI) takes of the demos. Check each against this footage before re-narrating; see transcripts.md.",
+  "cues": [
+    {
+      "id": "EI01",
+      "kind": "title",
+      "start": 0.0,
+      "end": 2.467,
+      "onscreen": "A DJ makes a mixable intro for Solar Flare",
+      "max_seconds": 2.167,
+      "max_words": 5,
+      "narration": "A mixable intro.",
+      "narration_spoken": "A mixable intro.",
+      "narration_display": "A mixable intro.",
+      "words": 3,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI01",
+        "start": 0.0,
+        "end": 2.467
+      }
+    },
+    {
+      "id": "EI02",
+      "kind": "step",
+      "start": 2.467,
+      "end": 9.733,
+      "onscreen": "Open the tracks",
+      "max_seconds": 6.966,
+      "max_words": 16,
+      "narration": "First, open the track.",
+      "narration_spoken": "First, open the track.",
+      "narration_display": "First, open the track.",
+      "words": 4,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI02",
+        "start": 2.467,
+        "end": 9.733
+      }
+    },
+    {
+      "id": "EI03",
+      "kind": "listen",
+      "start": 9.733,
+      "end": 22.933,
+      "onscreen": "Before: the original intro",
+      "max_seconds": 4.917,
+      "max_words": 11,
+      "narration": "First, the original intro.",
+      "narration_spoken": "First, the original intro.",
+      "narration_display": "First, the original intro.",
+      "words": 4,
+      "voice_end": 14.95,
+      "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI03",
+        "start": 9.733,
+        "end": 22.933
+      },
+      "audio_window": [
+        14.95,
+        21.51
+      ]
+    },
+    {
+      "id": "EI04",
+      "kind": "step",
+      "start": 22.933,
+      "end": 37.333,
+      "onscreen": "1 · Tempo and bar length",
+      "max_seconds": 14.1,
+      "max_words": 33,
+      "narration": "{1|One}: check the tempo and bar length.",
+      "narration_spoken": "One: check the tempo and bar length.",
+      "narration_display": "1: check the tempo and bar length.",
+      "words": 7,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI04",
+        "start": 22.933,
+        "end": 37.333
+      }
+    },
+    {
+      "id": "EI05",
+      "kind": "step",
+      "start": 37.333,
+      "end": 61.933,
+      "onscreen": "2 · Extend the intro, then add a filter that opens into the drop",
+      "max_seconds": 24.3,
+      "max_words": 58,
+      "narration": "{2|Two}: extend the intro, and add a filter that opens into the drop.",
+      "narration_spoken": "Two: extend the intro, and add a filter that opens into the drop.",
+      "narration_display": "2: extend the intro, and add a filter that opens into the drop.",
+      "words": 13,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI05",
+        "start": 37.333,
+        "end": 61.933
+      }
+    },
+    {
+      "id": "EI06",
+      "kind": "step",
+      "start": 61.933,
+      "end": 87.733,
+      "onscreen": "3 · Fade in and export",
+      "max_seconds": 25.5,
+      "max_words": 61,
+      "narration": "{3|Three}: fade it in, and export.",
+      "narration_spoken": "Three: fade it in, and export.",
+      "narration_display": "3: fade it in, and export.",
+      "words": 6,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI06",
+        "start": 61.933,
+        "end": 87.733
+      }
+    },
+    {
+      "id": "EI07",
+      "kind": "listen",
+      "start": 87.733,
+      "end": 102.2,
+      "onscreen": "Listen: the new intro fades in",
+      "max_seconds": 5.167,
+      "max_words": 12,
+      "narration": "Listen to the intro fade in.",
+      "narration_spoken": "Listen to the intro fade in.",
+      "narration_display": "Listen to the intro fade in.",
+      "words": 6,
+      "voice_end": 93.2,
+      "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI07",
+        "start": 87.733,
+        "end": 102.2
+      },
+      "audio_window": [
+        93.2,
+        100.78
+      ]
+    },
+    {
+      "id": "EI08",
+      "kind": "listen",
+      "start": 102.2,
+      "end": 118.6,
+      "onscreen": "Listen: the low end arrives at the drop (0:31)",
+      "max_seconds": 3.98,
+      "max_words": 9,
+      "narration": "Wait for the drop.",
+      "narration_spoken": "Wait for the drop.",
+      "narration_display": "Wait for the drop.",
+      "words": 4,
+      "voice_end": 106.48,
+      "note": "app audio plays after the voice window: the line is only a lead-in, narration stays silent over the music",
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI08",
+        "start": 102.2,
+        "end": 118.6
+      },
+      "audio_window": [
+        106.48,
+        117.11
+      ]
+    },
+    {
+      "id": "EI09",
+      "kind": "step",
+      "start": 118.6,
+      "end": 122.733,
+      "onscreen": "Done: solar-flare-extended-intro.wav, a 16-bar intro",
+      "max_seconds": 3.833,
+      "max_words": 9,
+      "narration": "Done: a {16|sixteen}-bar intro, exported.",
+      "narration_spoken": "Done: a sixteen-bar intro, exported.",
+      "narration_display": "Done: a 16-bar intro, exported.",
+      "words": 5,
+      "source": {
+        "demo": "dj-extended-club-intro",
+        "code": "EI",
+        "caption": "EI09",
+        "start": 118.6,
+        "end": 122.733
+      }
+    }
+  ]
+}

@@ -3960,4 +3960,25 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the list was read");
     }
+
+    /// Settings made with no store refuse every write: the app installs the
+    /// OS keychain, so a default only reaches code that forgot to.
+    #[test]
+    fn default_settings_refuse_to_store_secrets() {
+        let settings = AgentSettings::default();
+        assert!(settings.keychain().save_api_key("anthropic", "k").is_err());
+        assert!(settings
+            .secret_store()
+            .delete_chatgpt_refresh_token()
+            .is_err());
+    }
+
+    /// `secret_store` hands out the store the settings write through, so a
+    /// token kept beside them lands in the same keychain.
+    #[test]
+    fn secret_store_is_the_settings_own_store() {
+        let keychain: Arc<dyn SecretStore> = Arc::new(FakeKeychain::default());
+        let settings = AgentSettings::with_keychain(Arc::clone(&keychain));
+        assert!(Arc::ptr_eq(&settings.secret_store(), &keychain));
+    }
 }

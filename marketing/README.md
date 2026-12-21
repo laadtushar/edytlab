@@ -1,6 +1,6 @@
 # edytlab launch kit
 
-Copy-paste material for launching edytlab v0.9.5. Everything here is written
+Copy-paste material for launching edytlab v0.10.0. Everything here is written
 to be posted as-is, by the owner, from their own accounts. Nothing in this
 folder posts anywhere by itself, and nothing here opens a PR on another repo.
 
@@ -15,7 +15,7 @@ folder posts anywhere by itself, and nothing here opens a PR on another repo.
 | Press kit page | <https://edytlab.com/press> |
 
 Use `releases/latest` for "download" links in posts. It resolves to the newest
-non-prerelease, which is v0.9.5 today. (The website's own buttons point at the
+non-prerelease, which is v0.10.0 today. (The website's own buttons point at the
 full releases list on purpose, so they can also reach dev builds.)
 
 ## What is in the kit
@@ -29,9 +29,9 @@ full releases list on purpose, so they can also reach dev builds.)
 | [`social/linkedin.md`](social/linkedin.md) | One LinkedIn post, same angle |
 | [`social-kit/`](social-kit/README.md) | The 2026-10-10 social set: 5 LinkedIn posts, 5 Instagram reel captions, 6 Reddit posts, X, Bluesky, Mastodon, TikTok, Shorts, YouTube, Show HN and newsletter copy, and a two-week calendar |
 | [`social-kit/linkedin/`](social-kit/linkedin/README.md) | The LinkedIn visuals in the website's design: five 1200x1200 images (one per post in `social-kit/linkedin-posts.md`), a seven-page carousel PDF for post 3, the HTML templates, staged screenshots of the real app and the script that renders them |
-| [`reels/`](reels/README.md) | Vertical reels (1080×1920) cut from the three DJ demos, plain (no narration), with cue files and the scripts that build them. Re-cut on 2026-10-26 from the new recordings; the earlier reels and the narration made for the old takes are in `archive/` |
-| [`demos/narration/`](demos/narration/README.md) | Nothing narrated is current: the voice-over for the old recordings of the DJ demos (narrated mp4s, voice tracks, script, timing and loudness checks) was moved to `archive/demos-narration/2026-10-26-old-recordings/` when the demos were re-recorded. The README there says how to start again |
-| [`launch-video/`](launch-video/README.md) | The launch video, cut three ways (LinkedIn 1:1, Reddit 16:9, Instagram 9:16) from the 2026-12-20 recordings, plain (no narration), with `.srt` captions, contact sheets, silent picture-only masters, the script and claim ledger, the research and the code that renders them. It names no version, tool count, model or provider (see "Evergreen media rules" below). The earlier cuts and the narration clips for the old takes are in `archive/` |
+| [`reels/`](reels/README.md) | Vertical reels (1080×1920) cut from the three DJ demos, plain and with a voice-over (`reel-*-narrated.mp4`, 2026-12-20, ElevenLabs Starter plan), with cue files and the scripts that build them. Re-cut on 2026-10-26 from the new recordings; the earlier reels and the narration made for the old takes are in `archive/` |
+| [`demos/narration/`](demos/narration/README.md) | Narrated copies of three of the DJ demos for social use (`reels/demo-dj-*-narrated.mp4`, voiced 2026-12-20 with the ElevenLabs Starter plan, rebuilt 2026-12-21 on the new recordings), made on the footage the website plays; the website's own demos stay plain. The voice-over for the old recordings is in `archive/demos-narration/2026-10-26-old-recordings/` |
+| [`launch-video/`](launch-video/README.md) | The launch video, cut three ways (LinkedIn 1:1, Reddit 16:9, Instagram 9:16) from the 2026-12-20 recordings, plain and with a voice-over (`launch-*-narrated.mp4`, ElevenLabs Starter plan), with `.srt` captions, contact sheets, silent picture-only masters, the script and claim ledger, the research and the code that renders them. It names no version, tool count, model or provider (see "Evergreen media rules" below). The earlier cuts and the narration clips for the old takes are in `archive/` |
 | [`promo-v0.7.0/`](promo-v0.7.0/README.md) | The v0.7.0 promo: nine live screen recordings of the released v0.7.0 app at 3200x2000 and 15 fps (`footage/`, with the sound of the two clips that play), the script that cuts them from the native suite's recordings (`record/`; the stories that film them are `apps/desktop/e2e-native/stories/promo.mjs`), the claim ledger (`claims.md`), and the Remotion edit (`remotion/`, outside the pnpm workspace) that cuts them into five finished videos in `out/`: three 9:16 reels (What's new in v0.7.0, Describe the edit, 200 tracks? Ask.), the 16:9 launch video and its 1:1 cut, each with an `.srt` and a contact sheet, mastered to -14 LUFS. The assistant, where there is one, is real Claude (Sonnet 5.5) through the app's own provider and the audio is synthetic, and every app shot says so. The first, scripted version is in `archive/promo-v0.7.0/`. Read its licence note: Remotion's Free License covers an individual's project, not a company of more than three people |
 | [`promo-v0.7.0/narration/`](promo-v0.7.0/narration/README.md) | A voice-over for the five finished v0.7.0 promo videos (16:9, its 1:1 twin and the three 9:16 reels): the narrated mp4s with Daniel (all five) and River (the 16:9), the voice tracks, three voice samples, the script traced line by line to `promo-v0.7.0/claims.md`, the lines as ElevenLabs returned them, the timing, loudness and true-peak checks, and the scripts that rebuild any mix. Voice: synthetic, made with ElevenLabs (`eleven_multilingual_v2`), 2026-10-24; the owner confirmed with ElevenLabs that this open-source (MIT) project may use the output |
 | [`archive/`](archive/README.md) | Every earlier version of the launch video, the reels, the website demos and the LinkedIn renders, with their captions, contact sheets, cue and timing files, sorted by what it is, then by version, then by kind. Kept for reference, nothing is deleted. Read its licence note: the narrated files use ElevenLabs free-plan audio and are not for posting |
@@ -155,7 +155,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 | AIFF and Opus (mono and stereo, decoded at 48 kHz) import (v0.9.3); M4A files with AAC audio import on macOS and Windows through the system's own decoder (v0.9.4), not on Linux, where the app says to convert | the v0.9.3 release notes, the v0.9.4 changelog entry, `crates/audio-decoder` |
 | Punch-in (v0.9.4): replaces one region of a track with a new take while the rest of the mix plays; it needs the recording delay for the speakers and microphone measured or typed once in Settings → Audio, and refuses until then | the v0.9.4 changelog entry, `crates/recorder/src/punch.rs` |
 | `separate_stems` (v0.9.4): splits a track or file into vocals, drums, bass and other, on this computer, after the user downloads the stem model (HT-Demucs v4, about 171 MB, two files, from Hugging Face) in Settings → Account; about 4 GB of free memory, about half the audio's length; stems are estimates. Same privacy facts as the speech model (GET requests on the click, no audio, no telemetry, using it makes no request) | `separate_stems` in `docs/tools-reference.md`, `apps/desktop/src/lib/stemModel.ts`, the v0.9.4 changelog entry |
-| macOS universal, Windows, Linux builds; MIT; v0.9.5 | GitHub release v0.9.5 (its page must list the six installers), `LICENSE` |
+| macOS universal, Windows, Linux builds; MIT; v0.10.0 | GitHub release v0.10.0 (its page must list the six installers), `LICENSE` |
 
 ## Known rough edges to be ready for
 
@@ -228,10 +228,10 @@ getting caught.
 
 ## Before the first post
 
-- [ ] Install the v0.9.5 build on at least one machine per OS you will claim
+- [ ] Install the v0.10.0 build on at least one machine per OS you will claim
       (not v0.9.0: its first message after Continue with ChatGPT failed with
       "Unsupported content type", which v0.9.2 and later fix).
-- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.9.5 and send a message.
+- [ ] Sign in with a real ChatGPT Plus or Pro plan on v0.10.0 and send a message.
       Until that has worked once, leave every line about the ChatGPT plan out
       of the posts: the fix was checked against a mock of OpenAI's API, not a
       real account.
@@ -249,7 +249,7 @@ getting caught.
       show fake data; the `after-*` set was retaken on 2026-10-26 for v0.9.2 (the status bar says V0.9.2), so it shows the ChatGPT logo on the provider button and the message box at the pane's full width); the `before-*` set is the look v0.5.0 and earlier
       shipped, and the `after-*` set is the violet look the app has had since v0.6.0.
 - [ ] Capture the Product Hunt screenshots listed in
-      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.9.5 build.
+      [`launch/product-hunt.md`](launch/product-hunt.md) from the v0.10.0 build.
       The only UI screenshots in the repo are the `docs/brand/` pair above and the staged ones in `social-kit/linkedin/shots/` (fake data, retaken by `social-kit/linkedin/render.mjs --shots`).
 - [ ] Decide how you will answer "was this written by AI?". The commit history
       shows `Co-Authored-By: Claude` trailers on many commits, and the repo has a

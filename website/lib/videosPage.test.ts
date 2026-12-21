@@ -236,7 +236,7 @@ describe("/videos", () => {
       return { cards: section.match(/<article\b/g)?.length ?? 0, phone: cols("") || 1, wide: cols("lg:") || cols("md:") };
     };
     const walkthroughs = grid("videos-walkthroughs");
-    expect(walkthroughs).toEqual({ cards: 3, phone: 1, wide: 3 });
+    expect(walkthroughs).toEqual({ cards: 4, phone: 1, wide: 2 });
     const clips = grid("videos-clips");
     expect(clips).toEqual({ cards: 4, phone: 2, wide: 4 });
     for (const g of [walkthroughs, clips]) {
