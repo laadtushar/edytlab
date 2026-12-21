@@ -23,9 +23,13 @@ use crate::state::Workspace;
 /// TS side.
 #[derive(Debug, Clone, Serialize)]
 pub struct SkillSummary {
+    /// The skill's id: its file name without `.md`.
     pub name: String,
+    /// The frontmatter's `description`.
     pub description: String,
+    /// When it fires, summarised for the menu.
     pub trigger: String,
+    /// `false` when the frontmatter says `enabled: false`.
     pub enabled: bool,
 }
 
@@ -73,16 +77,22 @@ fn trigger_summary(t: &skills::Trigger) -> String {
 /// write and let the user rename via the dedicated UI affordance.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct SkillContent {
+    /// The skill's id: its file name without `.md`.
     pub name: String,
+    /// The frontmatter's `description`.
     pub description: String,
     /// `"always"` | `"keywords"` | `"regex"`.
     pub trigger: String,
+    /// The words a `keywords` trigger fires on.
     #[serde(default)]
     pub keywords: Vec<String>,
+    /// The expression a `regex` trigger fires on.
     #[serde(default)]
     pub pattern: String,
+    /// Whether the skill may fire; absent means `true`.
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// The markdown after the frontmatter.
     pub body: String,
 }
 
@@ -201,7 +211,10 @@ pub struct CapabilityDescriptor {
     /// `<server>::<tool>`; the wire name is an implementation detail of
     /// the 64-character Anthropic limit and means nothing to a person.
     pub name: String,
+    /// The model-facing description, verbatim.
     pub description: String,
+    /// The menu group: a tool's category, a skill's trigger summary, or an
+    /// MCP tool's server.
     pub category: String,
 }
 
@@ -214,9 +227,13 @@ pub struct CapabilityDescriptor {
 /// stable when we wire real implementations in later.
 #[derive(Debug, Clone, Serialize)]
 pub struct Capabilities {
+    /// The registered built-in tools, sorted by name.
     pub tools: Vec<CapabilityDescriptor>,
+    /// The skills in the library.
     pub skills: Vec<CapabilityDescriptor>,
+    /// Always empty for now.
     pub agents: Vec<CapabilityDescriptor>,
+    /// The tools the running MCP servers list.
     pub mcp_servers: Vec<CapabilityDescriptor>,
 }
 
@@ -510,6 +527,7 @@ struct ParsedSkillFile {
     body: String,
 }
 
+/// `s` trimmed, without one pair of matching outer `"` or `'` quotes.
 pub fn strip_quotes(s: &str) -> &str {
     let s = s.trim();
     if (s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
