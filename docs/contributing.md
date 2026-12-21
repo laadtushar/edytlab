@@ -470,7 +470,7 @@ Releases are automated — contributors do not need to manage them.
 
 1. Merge to `main` with a passing CI run
 2. `auto-release.yml` tags `v<version>-dev.<run_number>` automatically
-3. `release-dev.yml` builds unsigned bundles for macOS (universal), Windows and Linux into a draft GitHub Release, and publishes it as a prerelease once every platform is green
+3. `release-dev.yml` builds unsigned bundles for macOS (universal), Windows and Linux into a draft GitHub Release, and publishes it as a prerelease once every platform is green. A newer merge cancels an older dev build still running, so only the latest one finishes
 
 Signed production releases require maintainer access and signing credentials, which are not provisioned yet ([#386](https://github.com/laadtushar/edytlab/issues/386)) — every release so far, v0.2.0 included, is unsigned. See [`docs/development-guide.md#7-building-for-release`](./development-guide.md#7-building-for-release).
 

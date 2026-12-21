@@ -642,6 +642,10 @@ Dev builds are created automatically by `auto-release.yml` on every push to `mai
    the prerelease is public without a manual step. It is marked `prerelease`
    with `make_latest=false`, so it never becomes the Latest release. A draft
    is what a *failed* matrix leaves behind.
+7. A newer push supersedes a build still running: the newer auto dev build
+   cancels it, and the cancelled run deletes its own draft. Only
+   auto-release's dispatches cancel each other; a real release or a manual
+   dispatch is never cancelled.
 
 To try the release build on a branch without releasing anything, dispatch
 `release-dev.yml` on that branch with `dry_run: true` (the `tag` input is
