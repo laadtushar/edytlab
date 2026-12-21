@@ -271,7 +271,7 @@ async fn an_upload_lands_in_the_audio_store_and_nothing_stays_staged() {
         "the WAV's bytes are kept"
     );
     assert!(
-        files_in(&state.uploads_dir).is_empty(),
+        files_in(&state.uploads_dir.join(support::OWNER)).is_empty(),
         "staging is cleared"
     );
 
@@ -293,7 +293,7 @@ async fn an_upload_that_is_not_sensible_audio_is_refused_before_import() {
         assert!(files_in(&derived).is_empty(), "{why}: nothing imported");
     }
     assert!(
-        files_in(&state.uploads_dir).is_empty(),
+        files_in(&state.uploads_dir.join(support::OWNER)).is_empty(),
         "staging is cleared"
     );
 }
@@ -321,8 +321,73 @@ async fn an_upload_over_the_limit_is_refused_declared_or_streamed() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(files_in(&state.uploads_dir).is_empty());
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
     assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+}
+
+/// The security review's file: 60 s of digital silence, 8 channels at
+/// 192 kHz, in 31 KB of FLAC. Decoded it is 92 million samples (368 MB as
+/// `f32`); it took a server from 37 MB to 401 MB before this was bounded.
+const SILENCE_BOMB: &[u8] = include_bytes!("fixtures/silence_8ch_192k_60s.flac");
+
+/// What an upload decodes to is bounded by its size: the review's
+/// compressed silence is refused at the default limits, quickly, and nothing
+/// is imported.
+#[tokio::test]
+async fn compressed_silence_is_refused_before_it_decodes() {
+    let (dir, app, cookie, state) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    let started = std::time::Instant::now();
+    let res = send(
+        &app,
+        put("/api/uploads/silence.flac", &cookie),
+        Body::from(SILENCE_BOMB),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(files_in(&derived).is_empty(), "nothing imported");
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    // The decode stops at 256 samples per byte (8 MB here), so it is quick;
+    // a whole decode takes several seconds in a debug build.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+/// The two bounds: samples per byte sent, and the limit's worth of 16-bit
+/// PCM.
+#[test]
+fn the_decoded_limit_is_the_smaller_bound() {
+    use web_server::files::{decoded_limit, SAMPLES_PER_BYTE};
+    assert_eq!(
+        decoded_limit(1_000, 1 << 30),
+        1_000 * SAMPLES_PER_BYTE as usize
+    );
+    assert_eq!(decoded_limit(1 << 29, 1 << 29), 1 << 28);
+}
+
+/// While one upload imports, another is answered 429.
+#[tokio::test]
+async fn one_upload_imports_at_a_time() {
+    let (_dir, app, cookie, state) = app().await;
+    let held = state.upload_slot.clone().try_acquire_owned().unwrap();
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    drop(held);
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]

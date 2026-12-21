@@ -293,6 +293,15 @@ pub async fn upload(
     let Some(project) = open_project_dir(&state) else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
+    // One import at a time: a decode can hold up to the decoded limit below
+    // in memory, so parallel uploads must not multiply it.
+    let Ok(_slot) = state.upload_slot.clone().try_acquire_owned() else {
+        return error_body(
+            StatusCode::TOO_MANY_REQUESTS,
+            "another upload is being imported; send this one when it finishes",
+        )
+        .into_response();
+    };
     let limit = state.max_upload_bytes;
     let too_big = || {
         error_body(
@@ -312,8 +321,12 @@ pub async fn upload(
 
     // One folder per upload, so two uploads of one name never meet, and the
     // whole folder goes when the import is done or refused.
+    let Some(user_dir) = plain_name(&user) else {
+        return internal("this user's name cannot be a folder name");
+    };
     let staging = state
         .uploads_dir
+        .join(user_dir)
         .join(uuid::Uuid::new_v4().simple().to_string());
     let staged = staging.join(&name);
     let outcome = async {
@@ -322,7 +335,7 @@ pub async fn upload(
             .map_err(|_| internal("could not stage the upload"))?;
         // The staged file is closed at the end of this block, before the
         // import opens it again.
-        {
+        let sent = {
             let mut file = tokio::fs::File::create(&staged)
                 .await
                 .map_err(|_| internal("could not stage the upload"))?;
@@ -344,9 +357,11 @@ pub async fn upload(
             file.flush()
                 .await
                 .map_err(|_| internal("could not stage the upload"))?;
-        }
+            count
+        };
         let staged = staged.clone();
-        tokio::task::spawn_blocking(move || import(&project, &staged))
+        let max_samples = decoded_limit(sent, limit);
+        tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
             .await
             .map_err(|_| internal("the import stopped"))?
     }
@@ -363,9 +378,25 @@ fn internal(text: &str) -> Response {
     error_body(StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
 }
 
-/// The header first (rate, without decoding a packet), then the decode, then
-/// the store's copy.
-fn import(project: &Path, staged: &Path) -> Result<PathBuf, Response> {
+/// The most samples (frames times channels) one uploaded byte may decode
+/// to. Real codecs stay far below it: Opus at 6 kbps stereo is 128, MP3 and
+/// FLAC are under 10. Digital silence in FLAC is about 12 000, which is what
+/// this refuses.
+pub const SAMPLES_PER_BYTE: u64 = 256;
+
+/// The most samples an upload of `bytes` may decode to, when the limit is
+/// `max_bytes`: no more than `max_bytes` of 16-bit PCM holds, and no more
+/// than [`SAMPLES_PER_BYTE`] per byte sent. A compressed file of a few
+/// kilobytes can decode to gigabytes, so what an upload costs is bounded by
+/// its size, not by what it decodes to.
+pub fn decoded_limit(bytes: u64, max_bytes: u64) -> usize {
+    let samples = (max_bytes / 2).min(bytes.saturating_mul(SAMPLES_PER_BYTE));
+    usize::try_from(samples).unwrap_or(usize::MAX)
+}
+
+/// The header first (rate, without decoding a packet), then the decode,
+/// stopped at `max_samples`, then the store's copy.
+fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, Response> {
     let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
     let rate = audio_decoder::probe_sample_rate(staged)
         .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
@@ -376,8 +407,14 @@ fn import(project: &Path, staged: &Path) -> Result<PathBuf, Response> {
             UPLOAD_RATES.end()
         )));
     }
-    let decoded = audio_decoder::decode_file(staged)
-        .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    let decoded = audio_decoder::decode_file_within(staged, max_samples).map_err(|e| match e {
+        audio_decoder::DecodeError::TooLong { .. } => error_body(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "the audio decodes to more than an upload may hold",
+        )
+        .into_response(),
+        e => refuse(format!("not audio this app reads: {e}")),
+    })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
         return Err(refuse(format!(
             "{} channels and {} samples: an upload has 1 to {} channels and some audio",

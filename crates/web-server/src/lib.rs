@@ -55,12 +55,16 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
-    /// Where uploads are staged before they are imported (§4's
-    /// `u/<user-id>/uploads/`; one folder per process until row 8's data
-    /// root).
+    /// Where uploads are staged before they are imported, one folder per
+    /// user under it (§4's `u/<user-id>/uploads/` once row 8's data root
+    /// lands).
     pub uploads_dir: PathBuf,
-    /// [`files::MAX_UPLOAD_BYTES`], smaller in tests.
+    /// [`files::MAX_UPLOAD_BYTES`], smaller in tests. With the upload's own
+    /// size it bounds what the upload may decode to
+    /// ([`files::decoded_limit`]).
     pub max_upload_bytes: u64,
+    /// One upload imports at a time; another is answered `429` meanwhile.
+    pub upload_slot: Arc<tokio::sync::Semaphore>,
 }
 
 impl AppState {
@@ -77,6 +81,7 @@ impl AppState {
             job_after: JOB_AFTER,
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
+            upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
         }
     }
 }

@@ -104,6 +104,15 @@ pub enum DecodeError {
     #[error("{0}")]
     OsDecoderUnavailable(String),
 
+    /// The audio decodes to more than the caller's limit
+    /// ([`decode_file_within`]). Decoding stops at the limit, so a small file
+    /// that would decode to a huge one costs no more than the limit.
+    #[error("the audio is longer than {limit} samples allows")]
+    TooLong {
+        /// The limit, in samples (frames times channels).
+        limit: usize,
+    },
+
     /// A format the decoder recognises by its bytes and does not open. The
     /// name is for the person: it is what to convert from.
     #[error(
@@ -158,6 +167,22 @@ fn first_audio_track(format: &dyn FormatReader) -> Option<(u32, &AudioCodecParam
 /// and on other platforms is refused as [`DecodeError::OsDecoderUnavailable`],
 /// naming AAC and the platform.
 pub fn decode_file(path: &Path) -> Result<DecodedAudio> {
+    decode_file_limited(path, usize::MAX)
+}
+
+/// [`decode_file`], refusing with [`DecodeError::TooLong`] as soon as the
+/// decoded samples (frames times channels) pass `max_samples`. For audio from
+/// someone else: a file of a few kilobytes can decode to gigabytes (digital
+/// silence compresses thousands to one), and this bounds what it costs.
+///
+/// The bound holds for every format the app decodes itself; an M4A handed to
+/// the operating system's decoder (AAC on macOS and Windows) is decoded whole
+/// first and then checked.
+pub fn decode_file_within(path: &Path, max_samples: usize) -> Result<DecodedAudio> {
+    decode_file_limited(path, max_samples)
+}
+
+fn decode_file_limited(path: &Path, max_samples: usize) -> Result<DecodedAudio> {
     // Only the first bytes are read before the decoder is chosen. An M4A is
     // handed to the system decoder by its path (the system decoders open
     // files, so that branch opens the path again and a pipe cannot be an
@@ -169,14 +194,22 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio> {
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut bytes)?;
     if let Some(decoded) = os_aac::decode_file_if_m4a(path, &bytes) {
-        return decoded;
+        return decoded.and_then(|d| within(d, max_samples));
     }
     file.read_to_end(&mut bytes)?;
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    decode_with_hint(bytes, hint)
+    decode_with_hint(bytes, hint, max_samples)
+}
+
+fn within(decoded: DecodedAudio, limit: usize) -> Result<DecodedAudio> {
+    if decoded.samples.len() > limit {
+        Err(DecodeError::TooLong { limit })
+    } else {
+        Ok(decoded)
+    }
 }
 
 /// Decode an in-memory audio buffer. Used by the corrupt-input property test
@@ -186,7 +219,7 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedAudio> {
         return decoded;
     }
     // MediaSource requires Send+Sync+'static, so we own the buffer.
-    decode_with_hint(bytes.to_vec(), Hint::new())
+    decode_with_hint(bytes.to_vec(), Hint::new(), usize::MAX)
 }
 
 /// The sample rate of a file, read from its header alone.
@@ -255,13 +288,13 @@ fn probe_sample_rate_inner(path: &Path, source: Box<dyn MediaSource>) -> Result<
         .ok_or(DecodeError::NoAudioTrack)
 }
 
-fn decode_with_hint(bytes: Vec<u8>, hint: Hint) -> Result<DecodedAudio> {
+fn decode_with_hint(bytes: Vec<u8>, hint: Hint, max_samples: usize) -> Result<DecodedAudio> {
     // Kept only to name the format if the decode fails.
     let head = bytes[..bytes.len().min(SNIFF_BYTES)].to_vec();
-    decode_inner(bytes, hint).map_err(|e| name_unsupported(e, &head))
+    decode_inner(bytes, hint, max_samples).map_err(|e| name_unsupported(e, &head))
 }
 
-fn decode_inner(bytes: Vec<u8>, hint: Hint) -> Result<DecodedAudio> {
+fn decode_inner(bytes: Vec<u8>, hint: Hint, max_samples: usize) -> Result<DecodedAudio> {
     // An Ogg Opus file says how long it is in its last page (RFC 7845 §4.4).
     let opus_end = opus::head_in_ogg(&bytes).and_then(|_| opus::last_granule(&bytes));
     let source: Box<dyn MediaSource> = if compat::read_forward_only(&bytes) {
@@ -342,7 +375,11 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint) -> Result<DecodedAudio> {
                 // Planar -> interleaved and any native sample format -> f32
                 // in one call, appended after what is already decoded.
                 let start = samples_out.len();
-                samples_out.resize(start + audio_buf.samples_interleaved(), 0.0);
+                let end = start + audio_buf.samples_interleaved();
+                if end > max_samples {
+                    return Err(DecodeError::TooLong { limit: max_samples });
+                }
+                samples_out.resize(end, 0.0);
                 audio_buf.copy_to_slice_interleaved(&mut samples_out[start..]);
                 output.shape(&mut samples_out[start..]);
             }
@@ -355,7 +392,11 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint) -> Result<DecodedAudio> {
             Err(SymphoniaError::DecodeError(_)) => {
                 if opus_head.is_some() && channels > 0 {
                     let frames = (packet.block_dur().get() as usize).min(5_760);
-                    samples_out.resize(samples_out.len() + frames * channels as usize, 0.0);
+                    let end = samples_out.len() + frames * channels as usize;
+                    if end > max_samples {
+                        return Err(DecodeError::TooLong { limit: max_samples });
+                    }
+                    samples_out.resize(end, 0.0);
                 }
                 continue;
             }
