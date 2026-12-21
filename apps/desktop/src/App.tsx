@@ -1224,10 +1224,10 @@ function AppSession() {
 
   const handleStopRecording = useCallback(async () => {
     setRenderError(null);
-    const outcome = await stopTake(
-      () => stopRecording(`recording_${Date.now()}.wav`),
-      loadInOrder,
-    );
+    // The backend chooses where the take goes: into the open project
+    // (#1201). A bare name here used to land in the process's working
+    // directory, read-only for an app opened from the Finder.
+    const outcome = await stopTake(stopRecording, loadInOrder);
 
     // The button flips back whatever happened — the recorder has
     // stopped either way. What changed is that a lost take no longer
@@ -1257,10 +1257,7 @@ function AppSession() {
       setRenderError(null);
       setIsRecording(true);
       setTimerArmed(true);
-      void scheduledTake(
-        () => timerRecord(`recording_${Date.now()}.wav`, schedule),
-        loadInOrder,
-      ).then((outcome) => {
+      void scheduledTake(() => timerRecord(schedule), loadInOrder).then((outcome) => {
         setIsRecording(false);
         setTimerArmed(false);
         // Its head is adopted by `loadInOrder`, in its turn.
