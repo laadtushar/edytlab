@@ -20,11 +20,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlayerEntry } from "./wavesurferStub";
 
-const { players, pending } = vi.hoisted(() => ({
-  players: [] as PlayerEntry[],
-  // The mix player's load, held open: resolved when its element recovers.
-  pending: { resolve: null as (() => void) | null },
-}));
+const { players, pending, MIX, MIX_URL } = vi.hoisted(() => {
+  const MIX = "/proj/.audiograph/previews/aaa.wav";
+  return {
+    players: [] as PlayerEntry[],
+    // The mix player's load, held open: resolved when its element recovers.
+    pending: { resolve: null as (() => void) | null },
+    MIX,
+    MIX_URL: `asset://localhost/${MIX}`,
+  };
+});
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -49,8 +54,6 @@ vi.mock("wavesurfer.js", async () => {
 
 import { Timeline } from "../components/Timeline";
 
-const MIX = "/proj/.audiograph/previews/aaa.wav";
-const MIX_URL = `asset://localhost/${MIX}`;
 const TRACKS = [{ index: 0, name: "voice", audioPath: "/tmp/voice.wav", muted: false }];
 
 /** The player the mix is loading onto, and its `<audio>` element. */
@@ -84,7 +87,7 @@ beforeEach(() => {
   players.length = 0;
   pending.resolve = null;
   // jsdom does not implement `load()`; the spy is the element's reload.
-  reload = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  reload = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
 });
 
 afterEach(() => {

@@ -1629,26 +1629,28 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         );
       };
 
-      // A media error never settles `load()` (#1138). WaveSurfer awaits
-      // the element's `loadedmetadata` after setting its source, and an
-      // element that fails fires `error` instead, so neither branch below
-      // runs: nothing is said, and Play waits on a load that never lands.
-      // The lanes met the same thing (see the comment above
-      // `ws.on("error", fail)` in the lane effect); WaveSurfer's `error`
-      // event, which forwards the element's, is the only signal.
-      //
-      // Only an error the element itself holds is handled here. A fetch
-      // that fails rejects `load()` and emits `error` too, and the `catch`
-      // below owns that case, the missing-file render (#607) included.
-      //
-      // The element is reloaded first: on WebKitGTK a fresh preview's blob
-      // source can fail on a file that is fine, and `media.load()` on the
-      // same element usually recovers it. The source is unchanged, so the
-      // `loadedmetadata` that WaveSurfer is still waiting for comes from
-      // the reload and the load goes on as if nothing had happened. A
-      // failure that outlasts the retries is shown.
       const toMedia = mixMediaRef.current[toIndex];
       let retries = 0;
+      /**
+       * A media error never settles `load()` (#1138). WaveSurfer awaits
+       * the element's `loadedmetadata` after setting its source, and an
+       * element that fails fires `error` instead, so neither branch below
+       * runs: nothing is said, and Play waits on a load that never lands.
+       * The lanes met the same thing (see the comment above
+       * `ws.on("error", fail)` in the lane effect); WaveSurfer's `error`
+       * event, which forwards the element's, is the only signal.
+       *
+       * Only an error the element itself holds is handled here. A fetch
+       * that fails rejects `load()` and emits `error` too, and the `catch`
+       * below owns that case, the missing-file render (#607) included.
+       *
+       * The element is reloaded first: on WebKitGTK a fresh preview's blob
+       * source can fail on a file that is fine, and `media.load()` on the
+       * same element usually recovers it. The source is unchanged, so the
+       * `loadedmetadata` that WaveSurfer is still waiting for comes from
+       * the reload and the load goes on as if nothing had happened. A
+       * failure that outlasts the retries is shown.
+       */
       const onMediaError = () => {
         const error = toMedia?.error;
         if (superseded || !toMedia || !error) return;
