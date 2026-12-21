@@ -140,6 +140,7 @@ Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents
 │   crates/audio-*     — decode, DSP, engine, time-domain ops      │
 │   crates/ml-*        — Whisper, diarize, Demucs (run on ONNX)    │
 │   crates/mcp-server  — edytlab-mcp: tools over stdio MCP         │
+│   crates/web-server  — edytlab-server: commands over HTTP (SaaS) │
 └──────────────────────────────────────────────────────────────────┘
                        │
 ┌──────────────────────────────────────────────────────────────────┐
@@ -187,6 +188,7 @@ crates/
   agent_profiles/     Saved model + tool-whitelist + prompt profiles
   mcp/                MCP server config, lifecycle and JSON-RPC (edytlab as an MCP client)
   mcp-server/         `edytlab-mcp`: serves the tools over stdio MCP for one project, in `read`, `edit` or `full` mode (ADR 0010)
+  web-server/         `edytlab-server`: the command registry over HTTP for the hosted version, behind sign-in (ADR 0013; in progress, loopback dev sign-in only)
   ml-demucs/          Stem separation: HT-Demucs v4 on ONNX Runtime (#385)
   ml-diarize/         Speaker diarization (pyannote-style pipeline on ONNX; the `diarize` tool runs it on the speaker model the user downloads in Settings, #168)
   ml-whisper/         Transcription (run by the `transcribe` tool on the model the user downloaded, #384)

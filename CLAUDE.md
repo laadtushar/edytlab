@@ -64,7 +64,7 @@ Do these in order; each step is done only when its criterion holds.
 
 - Tauri 2 desktop app under `apps/desktop/`. Frontend in `apps/desktop/src/`, Rust backend in `apps/desktop/src-tauri/`.
 - Architecture decisions are recorded in `docs/adr/` (one record per decision; read the record for an area before reshaping it, and supersede a record with a new one rather than editing it); domain terms are defined in `GLOSSARY.md`.
-- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), others.
+- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), `web-server` (`edytlab-server`, the command registry over HTTP for the hosted version, ADR 0013), others.
 - App version is canonical in `apps/desktop/src-tauri/tauri.conf.json` — the `package.json` files and Cargo's `[workspace.package] version` mirror it, and `appVersion.test.ts` fails if they drift.
 
 ## Area guides

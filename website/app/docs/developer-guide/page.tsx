@@ -110,6 +110,7 @@ crates/
   agent_profiles/     Per-session model + tool profiles
   mcp/                MCP client: server lifecycle
   mcp-server/         edytlab-mcp: the tools over stdio MCP for one project
+  web-server/         edytlab-server: app commands over HTTP (hosted version, in progress)
 docs/                 Comprehensive technical documentation
 website/              Next.js marketing site (this site)`}</code>
       </pre>

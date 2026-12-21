@@ -97,6 +97,7 @@ edytlab/
     ├── audio-time/               # Pitch-shift / time-stretch primitives (Phase 2)
     ├── mcp/                      # MCP client: server lifecycle + JSON-RPC dispatch (edytlab as a client of others)
     ├── mcp-server/               # edytlab-mcp: the tools served over stdio MCP for one project (ADR 0010)
+    ├── web-server/               # edytlab-server: app-core's command registry over HTTP for the hosted version (ADR 0013, in progress)
     ├── memory/                   # Global/project markdown memory fragments
     ├── ml-demucs/                # Stem separation: HT-Demucs v4 on ONNX Runtime, streamed (run by the `separate_stems` tool, #385; the model is downloaded from the Stem model row in Settings → Account)
     ├── ml-diarize/               # Speaker diarization via ONNX pyannote segmentation + WeSpeaker embeddings (run by the `diarize` tool, #831, on the speaker model the user downloads in Settings, #168)
@@ -134,6 +135,9 @@ crates/mcp-server             (the `edytlab-mcp` binary; not a dependency of the
     ├── crates/tools
     ├── crates/session
     └── crates/audio-engine
+
+crates/web-server             (the `edytlab-server` binary; not a dependency of the desktop, ADR 0013)
+    └── crates/app-core
 ```
 
 **Key principle:** `session` and `audio-engine` have no dependency on `ai` — the AI layer is a consumer, not a foundation.
