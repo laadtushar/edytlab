@@ -20,6 +20,7 @@ import { basename, join } from "node:path";
 import { assert, dismissKeychainNotice, K, sleep, waitForWaveform } from "./helpers.mjs";
 import { askThrough, effectsOf, lowPassed, numbers, okBadges, onboardClaude, reply, tracks, wavSeconds } from "./claude.mjs";
 import { pointAt, press, rest } from "./human.mjs";
+import { stageWindow } from "./promo.mjs";
 
 const KEY = process.env.ANTHROPIC_E2E_KEY;
 const MODEL = process.env.DEMO_MODEL ?? "claude-opus-5-5";
@@ -94,8 +95,13 @@ function library(ctx, folder, ...keys) {
   };
 }
 
-async function start(ctx, { dir, files }, title) {
+/** `stage`: film only the page, at a fixed size and the display's scale,
+ * at 30 fps (marketing/video-sop.md stage 3; run with GDK_SCALE=2 and
+ * SCREEN=3300x2200x24 as promo.mjs does). The older demos keep the
+ * whole-screen grab their published cuts were made from. */
+async function start(ctx, { dir, files }, title, { stage = false } = {}) {
   const { d } = ctx;
+  mixHead = null;
   await onboardClaude(ctx, { model: MODEL, effort: EFFORT });
   await d.until(async () => (await d.count("[data-testid='settings']")) === 0, { timeout: 60000, label: "the welcome to close" });
   // Before recording: the demo videos should not open on a warning about
@@ -103,7 +109,12 @@ async function start(ctx, { dir, files }, title) {
   await dismissKeychainNotice(ctx);
   assert((await d.invoke("get_active_provider")) === "anthropic", "Anthropic is active");
   await sleep(800);
-  ctx.record();
+  if (stage) {
+    const { region } = await stageWindow(ctx);
+    ctx.record({ region, fps: 30, crf: 18, preset: "ultrafast" });
+  } else {
+    ctx.record();
+  }
   ctx.pace(HANDS);
   ctx.caption(title);
   await sleep(3000);
@@ -151,17 +162,61 @@ async function togglePlay(ctx) {
   else await ctx.d.keys(" ");
 }
 
-/** Render the preview mix, which is what plays. Every edit drops it, and
- * Play renders a new one when there is none (#431). The demo renders with
- * Preview anyway, because it seeks to a point before playing and a seek
- * needs the mix to have loaded first. */
+/** The head the transport's mix was last loaded for (a mix is the render
+ * of one head; Preview loads a new one only when the head has moved). */
+let mixHead = null;
+
+/** What the two mix players (Timeline's `audio[data-mix-side]`) hold. */
+const mixMedia = (d) =>
+  d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].map((m) => ({ src: m.src, ready: m.readyState, error: m.error?.code ?? 0 })));
+
+/** Render the preview mix, which is what plays, and wait until the player
+ * holds it. Every edit drops it, and Play renders a new one when there is
+ * none (#431). The demo renders with Preview anyway, because it seeks to a
+ * point before playing and a seek needs the mix to have loaded first.
+ *
+ * Play enabling is not that wait: after an edit it is enabled by the mix
+ * of the head before, while the new one is still loading (#1119), and a
+ * Listen then plays the old mix. So when the head has moved, this waits
+ * for a player to take a new source and read its metadata, then for the
+ * app to decode it and hand the transport over.
+ *
+ * WebKitGTK sometimes hands a blob: URL's bytes to wavparse from the wrong
+ * offset ("Stream is no RIFF stream", MEDIA_ERR_SRC_NOT_SUPPORTED), and
+ * WaveSurfer then waits for `loadedmetadata` for ever, so Play never
+ * enables. A new source that failed that way is loaded again, a few times
+ * at most (8, 2 s apart), and each retry is noted in the report. */
 async function freshMix(ctx) {
   const { d } = ctx;
+  const head = (await d.text("[data-testid='status-bar-head']")).trim();
+  const before = new Set((await mixMedia(d)).map((m) => m.src).filter(Boolean));
   await press(ctx, "[data-testid='render-preview-button']");
   await d.until(async () => /ready/i.test(await d.text("[data-testid='status-bar-state']")) && (await d.count("[data-testid='status-bar-mix-stale']")) === 0, {
     timeout: 60000,
     label: "the preview mix",
   });
+  if (head !== mixHead) {
+    let retries = 0;
+    let retried = 0;
+    await d.until(
+      async () => {
+        const fresh = (await mixMedia(d)).filter((m) => m.src && !before.has(m.src));
+        if (fresh.some((m) => m.ready >= 1 && !m.error)) return true;
+        const failed = fresh.find((m) => m.error === 4);
+        if (failed && retries < 8 && Date.now() - retried > 2000) {
+          retries++;
+          retried = Date.now();
+          ctx.note(`the mix player could not read the new mix (MEDIA_ERR_SRC_NOT_SUPPORTED); loaded it again (${retries})`);
+          await d.exec((src) => document.querySelector(`audio[data-mix-side][src="${src}"]`)?.load(), failed.src);
+        }
+        return false;
+      },
+      { timeout: 60000, label: `the mix of ${head} to load` },
+    );
+    // From metadata to the hand-over the app decodes the whole file.
+    await sleep(3000);
+    mixHead = head;
+  }
   // With a Play button (#425), it enables once the mix has loaded.
   if (await hasPlayButton(ctx)) {
     await d.until(async () => d.exec(() => !document.querySelector("[data-testid='play-pause-button']").disabled), {
@@ -264,7 +319,7 @@ const demos = [
     title: "Demo: beatmatch and blend two tracks, then master and export the transition",
     async run(ctx) {
       const lib = library(ctx, "Friday set", "midnightDrive", "neonRush");
-      await start(ctx, lib, "A DJ blends Midnight Drive into Neon Rush");
+      await start(ctx, lib, "A DJ blends Midnight Drive into Neon Rush", { stage: true });
       const out = join(MUSIC, "Mixes", "midnight-into-neon.wav");
 
       await listen(ctx, "Before: both tracks from the top, at different tempos", 0, 5);
@@ -310,11 +365,44 @@ const demos = [
     },
   },
   {
+    // The same blend as the story above, asked for in one request
+    // (marketing/studio/videos/one-prompt-transition/brief.md). No
+    // correction step: a second request would break the video's one
+    // claim, so a take where any part is off fails instead.
+    id: "8-demo-dj-one-prompt-transition",
+    title: "Demo: one request beatmatches and blends two tracks",
+    async run(ctx) {
+      const lib = library(ctx, "One prompt", "midnightDrive", "neonRush");
+      await start(ctx, lib, "One sentence. One DJ transition.", { stage: true });
+
+      const before = (await tracks(ctx))[1].clips[0].length_sec;
+      const blend = await step(
+        ctx,
+        "One request",
+        "Mix Midnight Drive into Neon Rush: time-stretch Neon Rush to Midnight Drive's tempo keeping its pitch, start it at 16 seconds, fade Midnight Drive out and Neon Rush in over those 16 seconds, and low-pass Midnight Drive from 16 seconds to its end.",
+      );
+      // Claude may bring Neon Rush in at 16 s by moving the clip or by
+      // putting silence in front of its audio; both sound the same, so
+      // measure what is heard: the clip's start plus the silence, and the
+      // length without it (as the mini-mix story does).
+      const neon = (await tracks(ctx))[1].clips[0];
+      const silence = wavOnset(neon.source_path);
+      const heardAt = neon.start_sec + silence;
+      const heardFor = neon.length_sec - silence;
+      assert(Math.abs(heardFor - before * (128 / 120)) < 0.4, `Neon Rush now runs at 120 BPM (${before.toFixed(2)} s to ${heardFor.toFixed(2)} s of audio)`);
+      assert(Math.abs(heardAt - 16) < 0.1, `Neon Rush comes in at 16 s (${heardAt.toFixed(3)} s: clip at ${neon.start_sec.toFixed(3)} s, ${silence.toFixed(3)} s of silence)`);
+      assert(await lowPassed(ctx, 0, blend), `Midnight Drive has a low-pass (effects: ${(await effectsOf(ctx, 0)).join(", ")})`);
+
+      await listen(ctx, "Listen: the transition, from 0:12", 12, 16);
+      await sleep(2500);
+    },
+  },
+  {
     id: "8-demo-dj-extended-club-intro",
     title: "Demo: build an extended intro for mixing, with a filter that opens into the drop",
     async run(ctx) {
       const lib = library(ctx, "Solar Flare edit", "solarFlare");
-      await start(ctx, lib, "A DJ makes a mixable intro for Solar Flare");
+      await start(ctx, lib, "A DJ makes a mixable intro for Solar Flare", { stage: true });
       const out = join(MUSIC, "Mixes", "solar-flare-extended-intro.wav");
 
       await listen(ctx, "Before: the original intro", 0, 6);
@@ -351,7 +439,7 @@ const demos = [
     title: "Demo: a three-track mini-mix, tempo- and loudness-matched, limited and exported",
     async run(ctx) {
       const lib = library(ctx, "Warm-up mix", "midnightDrive", "solarFlare", "neonRush");
-      await start(ctx, lib, "A DJ builds a three-track mini-mix at one tempo");
+      await start(ctx, lib, "A DJ builds a three-track mini-mix at one tempo", { stage: true });
       const out = join(MUSIC, "Mixes", "mini-mix-124bpm.wav");
 
       await step(ctx, "1 · Match every track to one tempo", "Time-stretch every track to 124 BPM, keeping their pitch. Solar Flare is already at 124.");

@@ -34,6 +34,12 @@ const CROP = process.env.CROP ?? "1280:776:80:82";
 // colour 0xRRGGBB. MASK=none turns it off (a recording of a build that
 // prints no version).
 const MASK = process.env.MASK ?? "1190:753:90:22:0x17161b";
+// Output frame rate, and an optional output width (WIDTH=1600 scales a
+// scale-2 page recording down after the mask, before the captions; the
+// caption size follows the width, 30 px at 1280).
+const FPS = String(process.env.FPS ?? 15);
+const WIDTH = process.env.WIDTH ? Number(process.env.WIDTH) : null;
+const FONTSIZE = Math.round(30 * (WIDTH ?? 1280) / 1280);
 const maskFilter = () => {
   if (MASK === "none") return "";
   const [x, y, w, h, color] = MASK.split(":");
@@ -131,7 +137,7 @@ for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
     const file = join(work, `cap${i}.txt`);
     writeFileSync(file, c.text);
     const to = i + 1 < caps.length ? caps[i + 1].t : 1e6;
-    const text = `fontfile=${FONT}:textfile=${file}:fontsize=30:y_align=font:x=(w-text_w)/2:y=h-text_h-40`;
+    const text = `fontfile=${FONT}:textfile=${file}:fontsize=${FONTSIZE}:y_align=font:x=(w-text_w)/2:y=h-text_h-40`;
     const when = `enable='between(t,${c.t.toFixed(2)},${to.toFixed(2)})'`;
     // A card with a violet edge: an opaque accent box, 6 px wider on the
     // left, under the card's, so the text's contrast never depends on the
@@ -141,7 +147,7 @@ for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
       `drawtext=${text}:fontcolor=${TEXT}:box=1:boxcolor=${CARD}@0.94:boxborderw=16|24|16|24:${when}`
     );
   });
-  const video = `[0:v]setpts=PTS-STARTPTS,crop=${CROP}${maskFilter()}${draws.length ? "," + draws.join(",") : ""}[v]`;
+  const video = `[0:v]setpts=PTS-STARTPTS,crop=${CROP}${maskFilter()}${WIDTH ? `,scale=${WIDTH}:-2:flags=lanczos` : ""}${draws.length ? "," + draws.join(",") : ""}[v]`;
   const inter = join(work, "inter.mkv");
   if (a0 !== null) {
     const offset = (wallClock ? a0 - v0 : 0) + AV_SKEW;
@@ -172,7 +178,7 @@ for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
     // `-t` before `-i` bounds what is *read*. After it, it bounds what is
     // written, and a stretch played 3.5x fast then read 3.5x too much
     // source, repeating the stretches after it.
-    const args = ["-ss", s.from.toFixed(3), "-t", len.toFixed(3), "-i", inter, "-vf", `setpts=(PTS-STARTPTS)/${s.speed}`, "-r", "15"];
+    const args = ["-ss", s.from.toFixed(3), "-t", len.toFixed(3), "-i", inter, "-vf", `setpts=(PTS-STARTPTS)/${s.speed}`, "-r", FPS];
     if (a0 !== null) {
       // atempo keeps pitch; the fades stop a click at every join.
       const fade = Math.min(0.03, outLen / 4);
@@ -187,7 +193,7 @@ for (const r of results.filter((r) => r.id.startsWith("8-demo-"))) {
   // 3. One web encode of the whole.
   const mp4 = join(DEST, `${slug}.mp4`);
   ff("-f", "concat", "-safe", "0", "-i", join(work, "list.txt"),
-    "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-pix_fmt", "yuv420p", "-r", "15",
+    "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-pix_fmt", "yuv420p", "-r", FPS,
     ...(a0 !== null ? ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] : ["-an"]),
     "-movflags", "+faststart", mp4);
   // The poster is the finished arrangement, a few seconds before the end.
