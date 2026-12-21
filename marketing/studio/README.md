@@ -2,7 +2,7 @@
 
 The one Remotion project every edytlab marketing video is edited in. How a video is made, start to finish, is
 [`marketing/video-sop.md`](../video-sop.md); where each video's files go is [`videos/README.md`](videos/README.md).
-Seeded from `marketing/promo-v0.7.0/remotion/src` (camera, layout, safe-zone check, brand tokens, components) without
+Seeded from the v0.7.0 promo's `remotion/src` (retired from the tree; in git history) (camera, layout, safe-zone check, brand tokens, components) without
 its release-specific cuts. Standalone: outside the pnpm workspace, like `website/`. Remotion is pinned (4.0.534);
 re-read its licence before any upgrade.
 

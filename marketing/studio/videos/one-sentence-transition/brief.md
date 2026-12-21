@@ -51,7 +51,7 @@ Each is a hook and a one-line outline, not a script. All of them use the same fo
 | The clash: both fixture tracks from the top, unstretched | The existing story already films this ("Before: both tracks from the top, at different tempos", `stories/demos.mjs`) | **new story** (the existing take is 15 fps at scale 1, which the SOP does not accept: `ffprobe` gives 1280x776, 15/1 for `website/public/demos/dj-beatmatched-transition.mp4`) |
 | One sentence typed into the chat, the reply and its tool chips | No story sends one sentence today: `8-demo-dj-beatmatched-transition` takes six numbered requests (tempo question, stretch, place, blend, master, export), plus one correction when the placement is off | **new story** `8-demo-dj-one-sentence` (proposed): the same two fixtures, one request, assertions as the existing story has (stretched to 120, placed at 16 s, fades and low-pass present) |
 | The blended transition, heard | The Listen step after the edit | **new story**, with the condition below |
-| End card | Remotion, the brand tokens from `promo-v0.7.0/remotion/src` | have (once `marketing/studio/` exists) |
+| End card | Remotion, the brand tokens in `marketing/studio/` | have |
 
 **The tempo clash in the existing take.** In the existing take, live playback of the transition plays one track unstretched, so the Listen has two tempos at once. This is under diagnosis (no issue found by a search of the repo's issues on 2026-12-20). So the footage needs **one of**:
 
@@ -76,7 +76,7 @@ How others show this, and what this brief takes from each. Status: **read** mean
 
 ## Remotion pieces
 
-The studio is seeded from `promo-v0.7.0/remotion` (Remotion 4.0.534). Useful, and what each would cost:
+The studio is seeded from the retired v0.7.0 promo's Remotion edit (Remotion 4.0.534; in git history). Useful, and what each would cost:
 
 - **TikTok template** (<https://www.remotion.dev/templates/tiktok>): word-by-word captions. We already have `.srt` timing; take the caption style only. No Whisper needed.
 - **Elements, "Popping Word Captions"** (<https://www.remotion.dev/elements/captions/popping-word-captions/>): same use. `npx remotion elements use` needs Remotion 4.0.542 or later (<https://www.remotion.dev/docs/cli/elements/use.md>), so installing it this way means a Remotion upgrade, which the SOP puts behind the owner's licence confirmation. Recommendation: copy the idea by hand, no upgrade.
