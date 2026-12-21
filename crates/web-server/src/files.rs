@@ -320,28 +320,31 @@ pub async fn upload(
         tokio::fs::create_dir_all(&staging)
             .await
             .map_err(|_| internal("could not stage the upload"))?;
-        let mut file = tokio::fs::File::create(&staged)
-            .await
-            .map_err(|_| internal("could not stage the upload"))?;
-        let mut stream = req.into_body().into_data_stream();
-        let mut count: u64 = 0;
-        use futures_util::StreamExt as _;
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|_| {
-                error_body(StatusCode::BAD_REQUEST, "the upload was cut off").into_response()
-            })?;
-            count += chunk.len() as u64;
-            if count > limit {
-                return Err(too_big());
+        // The staged file is closed at the end of this block, before the
+        // import opens it again.
+        {
+            let mut file = tokio::fs::File::create(&staged)
+                .await
+                .map_err(|_| internal("could not stage the upload"))?;
+            let mut stream = req.into_body().into_data_stream();
+            let mut count: u64 = 0;
+            use futures_util::StreamExt as _;
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|_| {
+                    error_body(StatusCode::BAD_REQUEST, "the upload was cut off").into_response()
+                })?;
+                count += chunk.len() as u64;
+                if count > limit {
+                    return Err(too_big());
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|_| internal("could not stage the upload"))?;
             }
-            file.write_all(&chunk)
+            file.flush()
                 .await
                 .map_err(|_| internal("could not stage the upload"))?;
         }
-        file.flush()
-            .await
-            .map_err(|_| internal("could not stage the upload"))?;
-        drop(file);
         let staged = staged.clone();
         tokio::task::spawn_blocking(move || import(&project, &staged))
             .await
