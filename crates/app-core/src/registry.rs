@@ -105,9 +105,26 @@ pub async fn call(
     let command = find(name).ok_or_else(|| CallError::Unknown(name.to_owned()))?;
     match command.body {
         Body::NotMoved => Err(CallError::NotServed(NOT_MOVED)),
-        Body::Blocking(body) => tokio::task::spawn_blocking(move || body(&ws, &*host, args))
+        Body::Blocking(body) => tokio::task::spawn_blocking(move || run(body, &ws, &*host, args))
             .await
             .map_err(|e| CallError::Failed(CommandError::TaskFailed(e.to_string())))?,
+    }
+}
+
+/// Runs a blocking body on the calling thread. A body that runs a tool or
+/// rebuilds history with a dispatcher of its own (`rederive`) does so under
+/// the workspace's path guard, if it has one (the web server's,
+/// [`Workspace::confine_tools`], ADR 0013 §7).
+fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
+    let guard = ws
+        .dispatcher
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .guard()
+        .cloned();
+    match guard {
+        Some(guard) => tools::confine::scoped(&guard, || body(ws, host, args)),
+        None => body(ws, host, args),
     }
 }
 
@@ -279,6 +296,31 @@ mod tests {
 
     use super::*;
     use crate::host::test_support::CollectingHost;
+
+    #[test]
+    fn a_body_runs_under_the_workspaces_path_guard_and_only_then() {
+        fn in_scope(_: &Workspace, _: &dyn Host, _: Value) -> Result<Value, CallError> {
+            Ok(Value::Bool(tools::confine::current().is_some()))
+        }
+        let host = CollectingHost::default();
+        let plain = Workspace::new();
+        assert_eq!(
+            run(in_scope, &plain, &host, Value::Null).unwrap(),
+            json!(false)
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let web = Workspace::new();
+        web.confine_tools(dir.path(), &[]).expect("confine");
+        assert_eq!(
+            run(in_scope, &web, &host, Value::Null).unwrap(),
+            json!(true)
+        );
+        assert!(
+            tools::confine::current().is_none(),
+            "the scope ends with the body"
+        );
+    }
 
     /// A project whose head is one empty ten-second node, opened.
     fn opened() -> (tempfile::TempDir, Workspace) {

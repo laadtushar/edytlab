@@ -324,3 +324,61 @@ fn with_no_guard_nothing_changes() {
     assert!(s.dispatcher.guard().is_none());
     assert_eq!(s.state().tracks.len(), 1);
 }
+
+/// Every spelling of the shared corpus (#1193), through the guarded
+/// dispatcher as the agent would send it: no read or write reaches outside,
+/// and no answer holds the planted secret.
+#[cfg(unix)]
+#[test]
+fn the_traversal_corpus_never_gets_through_the_guard() {
+    use tools::traversal::{cases, leaked, plant, Kind};
+
+    let mut a = Alice::new();
+    let outside = a.root().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let planted = plant(&a.project(), &outside).expect("plant");
+    allowed(a.load("take.wav"));
+    let before = a.s.node_count();
+
+    for case in cases(&planted) {
+        let answer = a.load(&case.path);
+        let text = match &answer {
+            ToolResult::Ok(v) => v.to_string(),
+            ToolResult::Error(m) => m.clone(),
+        };
+        assert!(!leaked(text.as_bytes()), "{}: the answer leaks", case.name);
+        match case.kind {
+            Kind::Outside | Kind::OtherUser | Kind::Malformed => {
+                assert!(
+                    matches!(answer, ToolResult::Error(_)),
+                    "{}: read allowed: {text}",
+                    case.name
+                );
+            }
+            // Inside the project, so the guard lets the read through; the
+            // file is not audio, so `load` refuses it and says nothing of
+            // what it holds (asserted above).
+            Kind::StoreInternals => {
+                assert!(matches!(answer, ToolResult::Error(_)), "{}", case.name)
+            }
+        }
+
+        let out = a.render(&case.path);
+        assert!(
+            matches!(out, ToolResult::Error(_)),
+            "{}: write allowed",
+            case.name
+        );
+    }
+    assert_eq!(a.s.node_count(), before, "no case appended a node");
+    assert_eq!(
+        std::fs::read(&planted.secret).unwrap(),
+        tools::traversal::SECRET,
+        "the secret was not overwritten"
+    );
+    assert_eq!(
+        std::fs::read(&planted.other_take).unwrap(),
+        tools::traversal::SECRET,
+        "the other user's take was not overwritten"
+    );
+}
