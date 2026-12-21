@@ -4151,6 +4151,16 @@
    "path": "marketing/studio-ai-presenter-experiment/rejected-option-2-thumb.jpg",
    "size": 21439,
    "sha256": "2b4e9cd8e6745b5d08e0dbe0390d951ba83e4e85f0351c179ec19207d84fecdc"
+  },
+  {
+   "path": "marketing/studio/out/apple-lossless-on-linux/apple-lossless-on-linux-16x9.mp4",
+   "size": 501123,
+   "sha256": "445fefc4d9c844bd958224625cb32e611902f8801b27ebc07c34b78a63e1e771"
+  },
+  {
+   "path": "marketing/studio/public/apple-lossless-on-linux/take-1.mp4",
+   "size": 562163,
+   "sha256": "d40b50df2fe75d54c61fa7a1bb85a1fb212f4735c602af8cc45fd1b1154f89bb"
   }
  ]
 }
