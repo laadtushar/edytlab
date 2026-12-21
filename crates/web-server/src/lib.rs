@@ -21,11 +21,15 @@ use std::time::Duration;
 
 use app_core::state::Workspace;
 
+/// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
+/// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
 /// The file route, uploads and export downloads (ADR 0013 §2, §7).
 pub mod files;
+/// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// The one route table and the router built from it.
 pub mod routes;
 
 pub use host::ServerHost;
