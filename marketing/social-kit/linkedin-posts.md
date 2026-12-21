@@ -184,13 +184,7 @@ What stays on your machine, what leaves, and how to run it with Ollama: https://
 
 Angle: three specific invitations. About 170 words.
 
-**The image is out of date from v0.9.4: re-render it before posting.** Two of
-the old invitations were done: the good first issues #846 to #848 (wah-wah,
-fade curves, mute all tracks) are closed and ship in v0.9.4, and so does stem
-separation (#385, closed). The text below was rewritten on 2026-12-21 from the
-open issues (#867, M4A checks on Windows, in place of stem separation; #868,
-stem separation's memory, closed on 2026-12-20), but the image still shows the
-old cards (`linkedin/README.md`).
+The text and the image were rewritten on 2026-12-21 from the open issues: the old invitations (the good first issues #846 to #848, stem separation #385) shipped in v0.9.4, and #867 (M4A checks on Windows) took stem separation's place. The image's four cards match the three invitations below plus effects on a chain.
 
 ```
 You find a project you like, you'd happily help, and you can't tell where to start. So here is where, in mine.
