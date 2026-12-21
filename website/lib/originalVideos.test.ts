@@ -11,16 +11,16 @@
  *
  * - no `.mp4` the site serves (`public/videos/`, `public/demos/`) is
  *   byte-identical to an `.mp4` in an archived scripted folder;
- * - the v0.7.0 footage (`marketing/promo-v0.7.0/`, which the site's
- *   v0.7.0 videos were cut from until v0.9.1) is live: every clip's
- *   notes say `live`, and each clip with an assistant
- *   in it carries the tool calls the metering proxy recorded from
- *   api.anthropic.com (`toolu_` ids), not a scripted list.
+ * - the recordings it serves are filmed live: the DJ demos
+ *   (`public/demos/`), and the launch video and reels cut from them, come
+ *   from `apps/desktop/e2e-native/stories/demos.mjs`, which registers its
+ *   stories only when `ANTHROPIC_E2E_KEY` is set, so it cannot run
+ *   against `fake-llm.mjs`.
  *
- * The DJ demos (`public/demos/`) and the launch video and reels cut from
- * them come from `apps/desktop/e2e-native/stories/demos.mjs`, which is
- * registered only when `ANTHROPIC_E2E_KEY` is set, so it cannot run
- * against `fake-llm.mjs`.
+ * Until 2026-12-20 a third check read the v0.7.0 promo's footage notes
+ * (`live`, and `toolu_` ids from the metering proxy). That footage was
+ * retired from the tree with the promo, and the site had stopped serving
+ * videos cut from it after v0.9.1; git history keeps both.
  */
 
 import { createHash } from "node:crypto";
@@ -33,7 +33,7 @@ import { describe, expect, it } from "vitest";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SITE_DIRS = ["website/public/videos", "website/public/demos"];
 const ARCHIVE = join(REPO, "marketing/archive");
-const FOOTAGE = join(REPO, "marketing/promo-v0.7.0/footage");
+const DEMOS_STORY = join(REPO, "apps/desktop/e2e-native/stories/demos.mjs");
 
 function mp4sIn(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -89,24 +89,16 @@ describe("the site serves no scripted video", () => {
   });
 });
 
-describe("the v0.7.0 footage is live", () => {
-  const notes = readdirSync(FOOTAGE)
-    .filter((f) => f.endsWith(".notes.json"))
-    .map((f) => [f, JSON.parse(readFileSync(join(FOOTAGE, f), "utf8"))] as const);
+describe("the demos the site serves are filmed against a real model", () => {
+  const story = readFileSync(DEMOS_STORY, "utf8");
 
-  it("has the nine clips' notes", () => {
-    expect(notes.length).toBe(9);
+  it("registers the demo stories only when a real Anthropic key is set", () => {
+    expect(story).toMatch(/^const KEY = process\.env\.ANTHROPIC_E2E_KEY;$/m);
+    expect(story).toMatch(/^export default KEY \? demos\.map\([^\n]*\) : \[\];$/m);
+    expect(story.match(/^export default /gm)).toHaveLength(1);
   });
 
-  it.each(notes)("%s was filmed live", (_file, n) => {
-    expect(n.live).toBe(true);
-  });
-
-  it.each(notes.filter(([, n]) => n.model))("%s: the assistant is a real model, and its tool calls came through the proxy", (_file, n) => {
-    expect(n.model).toMatch(/^claude-/);
-    expect(n.toolCalls?.source).toBe("claude-proxy");
-    const calls = (n.toolCalls?.turns ?? []).flatMap((t: { calls: { id: string }[] }) => t.calls);
-    expect(calls.length).toBeGreaterThan(0);
-    for (const c of calls) expect(c.id, "an id the Anthropic API issued").toMatch(/^toolu_/);
+  it("never loads the scripted model", () => {
+    expect(story).not.toMatch(/fake-llm/);
   });
 });

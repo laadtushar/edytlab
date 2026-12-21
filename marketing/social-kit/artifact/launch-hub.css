@@ -81,8 +81,6 @@ ul.ck li.is-done .ck-label{color:var(--muted);text-decoration:line-through}
 .txt{white-space:pre-wrap;word-break:break-word;padding:13px 15px;font:15px/1.55 var(--sans);max-height:none}
 .meta{padding:8px 15px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .meta p{margin:2px 0}
-details.alt{margin:12px 0;border:1px dashed var(--line);border-radius:12px;padding:6px 14px;background:var(--surface-2)}
-details.alt summary{cursor:pointer;font-weight:600;padding:6px 0}
 .badge{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--accent);background:var(--accent-soft);padding:3px 7px;border-radius:5px;margin-right:6px}
 .utm{display:flex;gap:10px;align-items:center;margin:8px 0 14px;font-size:14px}
 .utm input{width:18px;height:18px;accent-color:var(--accent)}

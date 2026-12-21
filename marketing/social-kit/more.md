@@ -440,8 +440,8 @@ Tell me which app you connect it to.
 - Show HN says "The desktop app has no telemetry" and does **not** repeat the
   older draft's "the website has no analytics". `website/app/privacy/page.tsx`
   says the website uses anonymous Vercel analytics, and
-  `marketing/launch/show-hn.md`, `marketing/README.md` and
-  `marketing/press-kit.md` now say the same (#472). Since #684 the site can
+  the older Show HN draft (retired 2026-12-20), `marketing/README.md` and
+  `marketing/press-kit.md` said the same (#472). Since #684 the site can
   also run Google Analytics 4 behind a consent banner once a measurement ID is
   set; those three files name it, and none of them says "no cookies" without
   scoping it to Vercel's pair.

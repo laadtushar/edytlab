@@ -219,9 +219,6 @@ const MORE = fenced("social-kit/more.md");
 const IG = fenced("social-kit/instagram.md");
 const RD = fenced("social-kit/reddit.md");
 const PH = fenced("launch/product-hunt.md");
-const HNA = fenced("launch/show-hn.md");
-const XT = fenced("social/x-thread.md");
-const LIA = fenced("social/linkedin.md");
 
 // ---------------------------------------------------------------- 1. checklist
 const V = (slug) => `${SITE}/videos/${slug}.mp4`;
@@ -382,28 +379,19 @@ function slugOf(t) { return THEME_SLUGS[t.n - 1]; }
 // --- Show HN
 function hnHtml() {
   const moreTitles = bullets(section("social-kit/more.md", /^6\. Show HN/).filter((l) => /^\d\. `/.test(l)));
-  const hnaTitles = bullets(section("launch/show-hn.md", /^Title/).filter((l) => /^\d\. `/.test(l)));
-  const raw = [...hnaTitles, ...moreTitles].map((l) => /^`(.+)` \((\d+)\)$/.exec(l)).filter(Boolean).map((m) => m[1]);
+  const raw = moreTitles.map((l) => /^`(.+)` \((\d+)\)$/.exec(l)).filter(Boolean).map((m) => m[1]);
   const titles = [...new Set(raw)];
   const REC = "Show HN: edytlab – desktop audio editor where an LLM calls 115 DSP tools";
   if (!titles.includes(REC)) throw new Error("recommended HN title not found");
   const first = pick(MORE, { h2: /^6\. Show HN/, label: /^First comment/ });
   const qa = tableRows(section("social-kit/more.md", /^6\. Show HN/));
-  const alt = (() => {
-    const ls = section("launch/show-hn.md", /^First comment/);
-    const a = ls.indexOf("---"), b = ls.indexOf("---", a + 1);
-    return ls.slice(a + 1, b).join("\n").trim();
-  })();
-  const altQa = tableRows(section("launch/show-hn.md", /^Questions/));
-  return `<div class="dest" id="dest-hn">${h3("Show HN")}${sourceNote("social-kit/more.md", "(section 6, refreshed for v0.9.5), with launch/show-hn.md as the alternate")}
+  return `<div class="dest" id="dest-hn">${h3("Show HN")}${sourceNote("social-kit/more.md", "(section 6, refreshed for v0.9.5)")}
 <div class="note info"><strong>Where it goes:</strong> submit ${ext("https://edytlab.com", "https://edytlab.com")} with no UTM, at <strong>12:00 UTC</strong>. Post the first comment as soon as it is up and stay for several hours. Never on the same day as a Reddit post. Do not ask anyone to upvote.</div>
 ${titles.map((t, i) => card("hn-title-" + (i === titles.indexOf(REC) ? 0 : i + 1), "Title" + (t === REC ? "" : " option"), t, { limit: 80, badge: t === REC ? "recommended" : "" })).join("")}
 ${card("hn-comment", "First comment (post it yourself, right after submitting)", first, { nolimit: true })}
 ${h3("Answers to have ready", "hn-answers")}
 <p class="sub">Likely questions, with the answer from more.md. Copy the answer cell.</p>
-${qa.slice(1).map((r, i) => card("hn-a-" + i, r[0], r[1], { nolimit: true })).join("")}
-<details class="alt"><summary>Alternate: the longer first comment from launch/show-hn.md</summary>${card("hn-comment-alt", "First comment, longer version", alt, { nolimit: true, badge: "alternate" })}
-<p class="sub">Its questions table (alternate answers):</p>${table(altQa)}</details></div>`;
+${qa.slice(1).map((r, i) => card("hn-a-" + i, r[0], r[1], { nolimit: true })).join("")}</div>`;
 }
 
 // --- Reddit
@@ -466,10 +454,6 @@ function linkedinHtml() {
   out += `<div id="li-6">${h3("LinkedIn 6: Every edit is a version (theme 5)")}
 ${card("li-6-post", "L6 post body (theme 5 LinkedIn caption, link line removed)", body6, { limit: 3000, badge: "derived", meta: `<p><strong>L6 Thu 12 Nov 11:00 ET (16:00 UK).</strong> Image: <a href="img/5-every-edit-is-a-version__linkedin-1200x627.png" target="_blank" rel="noopener">5-every-edit-is-a-version__linkedin-1200x627.png</a>. The caption as it stands in captions.md is under Images, theme 5. LinkedIn takes the link in the first comment, so its last line is removed here, as issue #728 says.</p>` })}
 ${card("li-6-comment", "L6: first comment", com6, { limit: 1250, badge: "derived" })}</div>`;
-  // alternate post
-  const alt = pick(LIA, { h2: /^Post/ });
-  const altc = pick(LIA, { h2: /^First comment/ });
-  out += `<details class="alt"><summary>Alternate: the single v0.9.3 DJ-demo post (social/linkedin.md)</summary>${card("lia-post", "Alternate post: v0.9.3 and the DJ demo", alt, { limit: 3000, badge: "alternate" })}${card("lia-comment", "Alternate post: first comment", altc, { limit: 1250, badge: "alternate" })}<p class="sub">Not in the L1 to L6 schedule. Use it only instead of one of those, never as well (no text is posted twice).</p></details>`;
   return `<div class="dest" id="dest-linkedin">${h3("LinkedIn page")}${sourceNote("social-kit/linkedin-posts.md", "(posts 1 to 5) and social-kit/images/captions.md (L6). Times are from issue #728.")}${out}</div>`;
 }
 
@@ -479,10 +463,7 @@ function xHtml() {
   const labels = [/^1\/7/, /^2\/7/, /^3\/7/, /^4\/7/, /^5\/7/, /^6\/7/, /^7\/7/];
   let out = labels.map((re, i) => card(`x-${i + 1}`, `Post ${i + 1} of 7`, pick(MORE, { h2, label: re }), { limit: 280, mode: "x", badge: i === 0 ? "attach reel-highlights.mp4" : "" })).join("");
   out += card("x-single", "Single post (attach reel-teaser.mp4 or reel-highlights.mp4)", pick(MORE, { h2, label: /^Single post/ }), { limit: 280, mode: "x" });
-  let alt = "";
-  for (let i = 1; i <= 8; i++) alt += card(`xa-${i}`, `Alternate thread: post ${i} of 8`, pick(XT, { label: new RegExp("^" + i + "/8") }), { limit: 280, mode: "x", badge: i === 1 ? "attach the 3:45 DJ demo" : "" });
-  return `<div class="dest" id="dest-x">${h3("X thread")}${sourceNote("social-kit/more.md", "(section 1). Each post is counted against 280, and a link counts as 23. The theme captions for X are under Images.")}${out}
-<details class="alt"><summary>Alternate: the 8-post thread built around the v0.9.3 release (social/x-thread.md)</summary>${alt}<p class="sub">Use one thread or the other, not both. Check its post 6 against the latest release notes before posting.</p></details></div>`;
+  return `<div class="dest" id="dest-x">${h3("X thread")}${sourceNote("social-kit/more.md", "(section 1). Each post is counted against 280, and a link counts as 23. The theme captions for X are under Images.")}${out}</div>`;
 }
 
 // --- Instagram / TikTok / Shorts / YouTube
@@ -636,7 +617,7 @@ function videosHtml() {
     ["reel-extended-club-intro", V1, "videos", "Extended intro reel", "LinkedIn L4; theme 3; r/edmproduction and r/WeAreTheMusicMakers."],
     ["reel-mini-mix", V1, "videos", "Mini-mix reel", "Instagram, TikTok and Shorts caption #4."],
     ["reel-teaser", V1, "videos", "Teaser reel", "LinkedIn L5; the X single post."],
-    ["dj-beatmatched-transition", D1, "demos", "DJ demo 1", "Full recording with sound; the Product Hunt gallery video; LinkedIn alternate post; the alternate X thread."],
+    ["dj-beatmatched-transition", D1, "demos", "DJ demo 1", "Full recording with sound; the Product Hunt gallery video."],
     ["dj-extended-club-intro", D1, "demos", "DJ demo 2", "Full recording with sound; YouTube long form."],
     ["dj-mini-mix", D1, "demos", "DJ demo 3", "Full recording with sound; YouTube long form."],
   ];
