@@ -47,6 +47,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,9 +80,40 @@ def die(message: str) -> None:
     sys.exit(1)
 
 
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SAFE_PATH = re.compile(r"marketing/(?:[A-Za-z0-9 ._()+,@-]+/)*[A-Za-z0-9 ._()+,@-]+")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def checked(manifest: dict) -> dict:
+    """The manifest, refused if a value could leave marketing/, the repo or gh's args.
+
+    Paths become file names, and the digest, repository and release become a
+    URL and gh arguments, so each must have the shape it should.
+    """
+    repo = manifest.get("repo", "")
+    owner, _, name = repo.partition("/")
+    if not (SAFE_NAME.fullmatch(owner) and SAFE_NAME.fullmatch(name)):
+        die(f"manifest: bad repo {repo!r}")
+    if not SAFE_NAME.fullmatch(manifest.get("release", "")):
+        die(f"manifest: bad release {manifest.get('release')!r}")
+    for entry in manifest["files"]:
+        path = entry.get("path", "")
+        parts = path.split("/")
+        if not SAFE_PATH.fullmatch(path) or ".." in parts or "." in parts:
+            die(f"manifest: bad path {path!r}")
+        if not path.lower().endswith(EXTENSIONS):
+            die(f"manifest: {path} is not a kind of media file")
+        if not SHA256.fullmatch(entry.get("sha256", "")):
+            die(f"manifest: bad sha256 for {path}")
+        if not isinstance(entry.get("size"), int) or entry["size"] < 0:
+            die(f"manifest: bad size for {path}")
+    return manifest
+
+
 def load() -> dict:
-    """Read the manifest."""
-    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+    """Read the manifest and check every value in it."""
+    return checked(json.loads(MANIFEST.read_text(encoding="utf-8")))
 
 
 def save(manifest: dict) -> None:

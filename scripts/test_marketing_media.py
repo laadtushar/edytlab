@@ -194,6 +194,34 @@ class TheManifest(unittest.TestCase):
         self.assertEqual(committed, [], "media belongs in the release")
 
 
+class Checked(unittest.TestCase):
+    """checked() refuses a manifest value that could escape or inject."""
+
+    def manifest(self, **entry):
+        """A one-file manifest with `entry`'s fields overriding a good entry."""
+        good = {"path": "marketing/a.mp4", "size": 1, "sha256": "0" * 64}
+        return {"repo": "o/r", "release": "media-archive", "files": [good | entry]}
+
+    def test_accepts_a_good_entry(self):
+        """A plain path under marketing/ with a hex digest passes."""
+        mod.checked(self.manifest())
+
+    def test_refuses_bad_values(self):
+        """Traversal, an absolute path, a stray kind, a bad digest or size fail."""
+        for bad in (
+            {"path": "marketing/../etc/a.mp4"},
+            {"path": "/etc/a.mp4"},
+            {"path": "marketing/a.sh"},
+            {"sha256": "--input=/etc/passwd"},
+            {"size": -1},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                mod.checked(self.manifest(**bad))
+        for repo in ("o/r/x", "-X/r", "o"):
+            with self.subTest(repo=repo), self.assertRaises(SystemExit):
+                mod.checked(self.manifest() | {"repo": repo})
+
+
 class OpenAsset(unittest.TestCase):
     """open_asset refuses every scheme but https."""
 
