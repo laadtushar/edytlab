@@ -1,0 +1,100 @@
+[
+{
+"out": "story/reel-b/b1",
+"text": "It's midnight. The episode goes out at six.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-b/b2",
+"text": "But your co-host says um like it's punctuation.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-b/b4",
+"text": "It shows you every one before it cuts.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-b/b6",
+"text": "It's one edit, so one undo brings them all back. Go to bed.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-a/a1",
+"text": "Your set's in an hour. These two won't sit at the same tempo.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-a/a2",
+"text": "Play them together and the kicks trip over each other.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-a/a3",
+"text": "Speed one up and the singer goes cartoon.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-a/a5",
+"text": "Same pitch. In under the last eight bars.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/reel-a/a6",
+"text": "It's for prep, not for playing live. You're still the DJ.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/hooks/mcp-watch",
+"text": "Watch Claude Code trim this podcast intro without opening the app.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/hooks/alac-humour",
+"text": "Linux user, Apple Lossless library. This one's for both of you. Drag it in. It plays.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/hooks/stems-humour",
+"text": "The drummer wants the drums louder. Fine. Here are just the drums.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/hooks/history-humour",
+"text": "You liked the second take. You realise this after making the fifth.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+},
+{
+"out": "story/hooks/endcard",
+"text": "An audio editor you talk to.",
+"voice": "CwhRBWXzGAHq8TQ4Fs17",
+"model": "eleven_v4",
+"takes": 2
+}
+]
