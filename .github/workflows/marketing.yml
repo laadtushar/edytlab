@@ -189,4 +189,5 @@ jobs:
         if: runner.os == 'Linux'
         run: >-
           node --test marketing/social-kit/artifact/paths.test.mjs
+          marketing/social-kit/artifact/generated-html.test.mjs
           marketing/social-kit/linkedin/tokens.test.mjs
