@@ -1,0 +1,177 @@
+[
+ {
+  "kind": "sfx",
+  "out": "sonic/logo-a-splice.wav",
+  "dur": 2.5,
+  "prompt": "A crisp tape splice snip, then a warm two-note synth chime rising a fifth, soft round attack, short airy tail, clean and premium, no voice",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/logo-b-stutter.wav",
+  "dur": 2.5,
+  "prompt": "One warm synth note chopped into three quick stutter slices, then the full note rings out as a soft major chord with a gentle tape echo, clean ending",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/logo-c-keystroke.wav",
+  "dur": 2.0,
+  "prompt": "A single soft mechanical keyboard key press, followed by a glassy plucked major chord blooming open, warm low end, short reverb tail",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/logo-d-reverse.wav",
+  "dur": 2.5,
+  "prompt": "A tiny reversed shimmer swelling into a soft felt piano note and a round sine bass note struck together, warm and intimate, ends cleanly",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/end-a-button.wav",
+  "dur": 3.5,
+  "prompt": "End of a video: a soft kick and sub hit on the downbeat while a glassy plucked synth plays a short rising three-note phrase, then a warm major chord rings and decays cleanly",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/end-b-tapestop.wav",
+  "dur": 3.5,
+  "prompt": "A warm electronic groove ends with a smooth tape-stop slowdown that lands on a single soft bell tone, short clean tail",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/end-c-swellhit.wav",
+  "dur": 3.5,
+  "prompt": "A short filtered noise swell rising into one deep round impact and a shimmering major chord tail, restrained and modern",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-chip-pop-1.wav",
+  "dur": 0.5,
+  "prompt": "A tiny rounded UI pop, like a soft rubber tag appearing on a screen, dry, close, very short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-chip-pop-2.wav",
+  "dur": 0.5,
+  "prompt": "A soft wooden bubble pop, high and gentle, a small label sliding into place, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-chip-pop-3.wav",
+  "dur": 0.5,
+  "prompt": "A short glassy blip with a quick upward pitch, friendly interface notification, very short, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-tick-1.wav",
+  "dur": 0.5,
+  "prompt": "A single crisp quiet tick, like a precise mechanical switch, dry, very short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-tick-2.wav",
+  "dur": 0.5,
+  "prompt": "A soft woodblock tick, small and muted, a checklist step completing, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-tick-3.wav",
+  "dur": 0.5,
+  "prompt": "A tiny high click with a hint of metal, clean and precise, very short, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-success-1.wav",
+  "dur": 1.0,
+  "prompt": "A gentle success chime: two soft rising marimba notes, warm, friendly, not cheesy",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-success-2.wav",
+  "dur": 1.0,
+  "prompt": "A soft bright synth sparkle that rises and settles on a warm major tone, file saved, short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-success-3.wav",
+  "dur": 1.0,
+  "prompt": "Two quick glassy bell notes a fifth apart, clean and calm, a task finished",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-whoosh-1.wav",
+  "dur": 0.6,
+  "prompt": "A short soft air whoosh for a smooth camera move, no bass boom, clean",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-whoosh-2.wav",
+  "dur": 0.6,
+  "prompt": "A quick filtered swish passing left to right, subtle and smooth, very short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-whoosh-3.wav",
+  "dur": 0.6,
+  "prompt": "A soft cloth-like swoosh with a faint airy tail, gentle motion, short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-cut-1.wav",
+  "dur": 0.5,
+  "prompt": "A clean tape-splice snip, quick and precise, a razor cutting magnetic tape, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-cut-2.wav",
+  "dur": 0.5,
+  "prompt": "A crisp scissor snip on paper, single, close and dry, very short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-cut-3.wav",
+  "dur": 0.5,
+  "prompt": "A short digital slice sound, a clean zip that stops dead, precise, dry",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-undo-1.wav",
+  "dur": 0.8,
+  "prompt": "A quick playful cassette rewind chirp that stops cleanly, short",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-undo-2.wav",
+  "dur": 0.8,
+  "prompt": "A short reversed soft pluck that sucks backwards into silence, gentle",
+  "infl": 0.6
+ },
+ {
+  "kind": "sfx",
+  "out": "sonic/ui-undo-3.wav",
+  "dur": 0.8,
+  "prompt": "A small descending two-note blip, soft and neutral, stepping back one step",
+  "infl": 0.6
+ }
+]

@@ -1,0 +1,6 @@
+{"file": "final/music/pulse-loop-15.flac", "bars": 8, "wrap_step_db": -0.48, "inner_step_median_db": 0.06, "diff_db": 0.54, "pass": true}
+{"file": "final/music/pulse-loop-30.flac", "bars": 16, "wrap_step_db": -0.17, "inner_step_median_db": 0.0, "diff_db": 0.17, "pass": true}
+{"file": "final/music/pulse-loop-60.flac", "bars": 32, "wrap_step_db": -0.26, "inner_step_median_db": -0.0, "diff_db": 0.26, "pass": true}
+{"file": "final/music/studio-loop-15.flac", "bars": 6, "wrap_step_db": 6.32, "inner_step_median_db": 7.79, "diff_db": 1.48, "pass": true}
+{"file": "final/music/studio-loop-30.flac", "bars": 12, "wrap_step_db": 7.85, "inner_step_median_db": 7.08, "diff_db": 0.77, "pass": true}
+{"file": "final/music/studio-loop-60.flac", "bars": 24, "wrap_step_db": 8.49, "inner_step_median_db": 7.08, "diff_db": 1.41, "pass": true}

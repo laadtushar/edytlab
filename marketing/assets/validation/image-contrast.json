@@ -1,0 +1,170 @@
+[
+ {
+  "out": "final/images/thumb-dj-transition-1280x720.png",
+  "size": [
+   1280,
+   720
+  ],
+  "src": "dl-img/img3.png",
+  "lines": [
+   {
+    "text": "120 BPM and 128 BPM.",
+    "px": 66,
+    "min_contrast": 17.35,
+    "median_contrast": 18.48,
+    "pass": true
+   },
+   {
+    "text": "Played together.",
+    "px": 66,
+    "min_contrast": 6.93,
+    "median_contrast": 7.31,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/thumb-edit-from-claude-code-1280x720.png",
+  "size": [
+   1280,
+   720
+  ],
+  "src": "dl-img/img0.png",
+  "lines": [
+   {
+    "text": "Claude Code can't hear audio.",
+    "px": 62,
+    "min_contrast": 16.9,
+    "median_contrast": 18.42,
+    "pass": true
+   },
+   {
+    "text": "It can still edit it.",
+    "px": 62,
+    "min_contrast": 7.09,
+    "median_contrast": 7.31,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/thumb-apple-lossless-linux-1280x720.png",
+  "size": [
+   1280,
+   720
+  ],
+  "src": "dl-img/img0.png",
+  "lines": [
+   {
+    "text": "Apple Lossless on Linux.",
+    "px": 70,
+    "min_contrast": 16.51,
+    "median_contrast": 18.44,
+    "pass": true
+   },
+   {
+    "text": "It just opens.",
+    "px": 70,
+    "min_contrast": 7.08,
+    "median_contrast": 7.31,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/endscreen-1920x1080.png",
+  "size": [
+   1920,
+   1080
+  ],
+  "src": "dl-img/img0.png",
+  "lines": [
+   {
+    "text": "An audio editor you talk to.",
+    "px": 76,
+    "min_contrast": 17.68,
+    "median_contrast": 18.5,
+    "pass": true
+   },
+   {
+    "text": "edytlab.com",
+    "px": 40,
+    "min_contrast": 7.33,
+    "median_contrast": 7.55,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/square-endcard-1080.png",
+  "size": [
+   1080,
+   1080
+  ],
+  "src": "dl-img/img1.png",
+  "lines": [
+   {
+    "text": "An audio editor",
+    "px": 84,
+    "min_contrast": 17.03,
+    "median_contrast": 17.93,
+    "pass": true
+   },
+   {
+    "text": "you talk to.",
+    "px": 84,
+    "min_contrast": 6.72,
+    "median_contrast": 7.05,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/vertical-endcard-1080x1920.png",
+  "size": [
+   1080,
+   1920
+  ],
+  "src": "dl-img/img2.png",
+  "lines": [
+   {
+    "text": "An audio editor",
+    "px": 92,
+    "min_contrast": 17.18,
+    "median_contrast": 18.36,
+    "pass": true
+   },
+   {
+    "text": "you talk to.",
+    "px": 92,
+    "min_contrast": 6.85,
+    "median_contrast": 7.22,
+    "pass": true
+   }
+  ]
+ },
+ {
+  "out": "final/images/producthunt-gallery-1270x760.png",
+  "size": [
+   1270,
+   760
+  ],
+  "src": "dl-img/img3.png",
+  "lines": [
+   {
+    "text": "Tell it the edit.",
+    "px": 66,
+    "min_contrast": 17.75,
+    "median_contrast": 18.59,
+    "pass": true
+   },
+   {
+    "text": "Undo any step.",
+    "px": 66,
+    "min_contrast": 6.93,
+    "median_contrast": 7.33,
+    "pass": true
+   }
+  ]
+ }
+]
