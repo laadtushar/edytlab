@@ -31,8 +31,9 @@ class FakeEventSource {
     FakeEventSource.instances.push(this);
   }
   addEventListener(name: string, listener: (e: MessageEvent) => void) {
-    if (!this.listeners.has(name)) this.listeners.set(name, new Set());
-    this.listeners.get(name)!.add(listener);
+    const set = this.listeners.get(name) ?? new Set();
+    set.add(listener);
+    this.listeners.set(name, set);
   }
   removeEventListener(name: string, listener: (e: MessageEvent) => void) {
     this.listeners.get(name)?.delete(listener);
@@ -227,7 +228,7 @@ describe("dialogs, drops and downloads", () => {
 
   it("uploads each chosen file and resolves with the staged paths", async () => {
     const { transport, calls } = setup((c) =>
-      json(200, { path: `/staged/${decodeURIComponent(c.url.split("/").pop()!)}` }),
+      json(200, { path: `/staged/${decodeURIComponent(c.url.slice(c.url.lastIndexOf("/") + 1))}` }),
     );
     const files = [new File(["a"], "a.wav"), new File(["b"], "b b.mp3")];
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
@@ -301,16 +302,15 @@ describe("dialogs, drops and downloads", () => {
     const out = await transport.saveDialog({ defaultPath: "export.wav" });
     expect(out).toBe("exports/export.wav");
 
-    let link: HTMLAnchorElement | undefined;
+    const clicked: { href: string | null; download: string }[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
-      link = this;
+      clicked.push({ href: this.getAttribute("href"), download: this.download });
     });
-    await transport.reveal(out!);
+    await transport.reveal(out ?? "");
     click.mockRestore();
-    expect(link?.getAttribute("href")).toBe("/api/exports/export.wav?project=p1");
-    expect(link?.download).toBe("export.wav");
+    expect(clicked).toEqual([{ href: "/api/exports/export.wav?project=p1", download: "export.wav" }]);
   });
 });
 

@@ -105,7 +105,7 @@ describe("fetch and EventSource are used only by the HTTP transport", () => {
       .map((f) => relative(SRC, f));
     expect(
       offenders,
-      `Go through \`transport.invoke\` and \`transport.listen\` from src/lib/transport instead.`,
+      "Go through `transport.invoke` and `transport.listen` from src/lib/transport instead.",
     ).toEqual([]);
   });
 

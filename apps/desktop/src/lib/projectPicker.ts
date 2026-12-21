@@ -13,6 +13,7 @@
 
 import { transport, transportKind } from "./transport";
 
+/** The project the person picked, as `open_project` takes it, or `null` when cancelled. */
 export async function pickProjectDirectory(): Promise<string | null> {
   if (transportKind === "http") {
     throw new Error("Opening a project in the browser needs the hosted server (ADR 0013 §9), which is not built yet.");

@@ -81,10 +81,12 @@ async function errorOf(response: Response): Promise<string> {
   return `HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`;
 }
 
+/** An exception's message, as the bare string a command rejects with. */
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** A `Transport` over `env`'s fetch and EventSource; `httpTransport` below uses the browser's. */
 export function createHttpTransport(env: HttpTransportEnv): Transport {
   const base = env.base ?? "";
   let project: string | null = null;
@@ -177,6 +179,7 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
     return new Promise((resolve) => pendingJobs.set(job, resolve));
   }
 
+  /** Stage one file on the server; resolves with the path a command can take. */
   async function upload(file: File): Promise<string> {
     let response: Response;
     try {
