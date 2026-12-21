@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::secrets::SecretError;
-use crate::state::AppState;
+use crate::state::Workspace;
 
 /// Internal error type for the commands layer. Converts to `String`
 /// at the IPC boundary because Tauri's return values must implement
@@ -174,7 +174,7 @@ pub fn edytlab_home() -> PathBuf {
 /// The error for a turn with no agent to run it: the plain one, unless the
 /// keychain refused access at launch, which is why the agent was left
 /// unbuilt ([`crate::agent_settings`]) and what undoes it.
-pub fn no_agent_error(state: &AppState) -> CommandError {
+pub fn no_agent_error(state: &Workspace) -> CommandError {
     match state.agent_settings.refusal_note() {
         Some(why) => CommandError::NoAgentKeychainRefused(why),
         None if crate::agent_settings::effective_provider_is_session(state) => {

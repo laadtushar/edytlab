@@ -1,6 +1,6 @@
 //! Importing several files into a multi-track session in one call.
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -27,7 +27,7 @@ pub use app_core::support::{BatchLoadFailure, BatchLoadResult};
 /// waveform without a second round trip, and name what failed.
 #[tauri::command]
 pub async fn batch_load(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, Workspace>,
     paths: Vec<String>,
 ) -> CmdResult<BatchLoadResult> {
     // Decoding each file with the store and dispatcher locks held
@@ -64,15 +64,15 @@ mod batch_load_tests {
         std::fs::write(path, b).unwrap();
     }
 
-    fn node_count(state: &AppState) -> usize {
+    fn node_count(state: &Workspace) -> usize {
         let handle = state.store_handle().unwrap();
         let store = handle.lock().unwrap();
         store.list_nodes().unwrap().len()
     }
 
-    fn project() -> (tempfile::TempDir, AppState) {
+    fn project() -> (tempfile::TempDir, Workspace) {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
         (tmp, state)
     }

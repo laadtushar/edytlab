@@ -10,7 +10,7 @@
 //! "Could not load the mix" for the mix the user was just playing.
 //!
 //! The window's own render (`render_preview`) now holds the entry it returns
-//! (`AppState::window_mix`): a held entry is skipped by eviction and counted
+//! (`Workspace::window_mix`): a held entry is skipped by eviction and counted
 //! outside the cap, so the cache is over its cap by at most that one entry.
 //! The next window render takes the hold over from the one before, and a
 //! project change lets it go. The agent's tools render into the same cache

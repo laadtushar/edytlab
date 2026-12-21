@@ -29,7 +29,7 @@
 //! # Locks
 //!
 //! The gate is a handle that is cloned to wherever it is needed: the agent,
-//! the desktop's `AppState` and the commands that answer. Answering takes
+//! the desktop's `Workspace` and the commands that answer. Answering takes
 //! the gate's own lock for the length of a pointer swap and nothing else.
 //! It never takes the agent's lock, which `send_message` holds across the
 //! whole turn, and it needs no runtime: it is a plain call (CLAUDE.md,

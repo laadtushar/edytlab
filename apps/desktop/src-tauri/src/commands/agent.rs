@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 use tools::Range;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -74,11 +74,11 @@ fn category_for(name: &str) -> &'static str {
 // The dispatcher lock can be held by a running tool, so the wait is on the
 // blocking pool (#498).
 #[tauri::command]
-pub async fn list_capabilities(state: State<'_, AppState>) -> CmdResult<Capabilities> {
+pub async fn list_capabilities(state: State<'_, Workspace>) -> CmdResult<Capabilities> {
     blocking(&state, list_capabilities_inner).await
 }
 
-fn list_capabilities_inner(state: &AppState) -> CmdResult<Capabilities> {
+fn list_capabilities_inner(state: &Workspace) -> CmdResult<Capabilities> {
     // Refresh the skill library before snapshotting, the same way
     // `list_skills` does. Keeps both surfaces consistent — the `+`
     // menu can't show a different skill set than Settings → Skills
@@ -174,7 +174,7 @@ fn list_capabilities_inner(state: &AppState) -> CmdResult<Capabilities> {
 fn apply_blacklist(
     whitelist: Option<Vec<String>>,
     blacklist: &[String],
-    state: &AppState,
+    state: &Workspace,
 ) -> Option<Vec<String>> {
     if blacklist.is_empty() {
         return whitelist;
@@ -232,7 +232,7 @@ fn session_context_for(
 #[tauri::command]
 pub async fn send_message<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     text: String,
     disabled_tools: Vec<String>,
 ) -> CmdResult<()> {
@@ -284,7 +284,7 @@ pub async fn send_message<R: Runtime>(
     // are logged rather than aborting the turn.
     //
     // Nothing here tracks whether the plan gate is open (#251): the gate
-    // (`AppState::plan_gate`) is open exactly while the turn waits on a
+    // (`Workspace::plan_gate`) is open exactly while the turn waits on a
     // card, and a turn that ends, times out or is dropped closes it.
     let app_handle = app.clone();
     let host = crate::host::TauriHost::new(app_handle);
@@ -373,7 +373,7 @@ pub async fn send_message<R: Runtime>(
 /// the model had answered, the conversation holds all of that and the message
 /// is not repeated: a line asking the model to carry on is sent instead.
 fn keep_message_for_a_new_sign_in(
-    state: &AppState,
+    state: &Workspace,
     generation: u64,
     agent: &mut ai::Agent,
     text: String,
@@ -409,7 +409,7 @@ fn keep_message_for_a_new_sign_in(
 /// first, and when it writes none the first step that would change the
 /// session is shown instead (#415).
 ///
-/// Held on `AppState` rather than the agent because the agent is rebuilt
+/// Held on `Workspace` rather than the agent because the agent is rebuilt
 /// on every key, model or base-URL change, and a preference that
 /// silently reset itself would be worse than not having one. It is also
 /// saved to `~/.edytlab/settings.json` and read back at launch (#569): it
@@ -421,7 +421,7 @@ fn keep_message_for_a_new_sign_in(
 /// asks `get_plan_first` what is in force rather than assuming the click
 /// failed.
 #[tauri::command]
-pub async fn set_plan_first(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+pub async fn set_plan_first(state: State<'_, Workspace>, enabled: bool) -> CmdResult<()> {
     // Applied and saved before the rebuild, which waits for any turn in
     // progress to end: the choice must not wait on that to be kept.
     let saved = state.save_plan_first(enabled);
@@ -436,7 +436,7 @@ pub async fn set_plan_first(state: State<'_, AppState>, enabled: bool) -> CmdRes
 /// Whether Plan first is on: what was saved at the last quit when the app
 /// has just started, then whatever `set_plan_first` has set since.
 #[tauri::command]
-pub async fn get_plan_first(state: State<'_, AppState>) -> CmdResult<bool> {
+pub async fn get_plan_first(state: State<'_, Workspace>) -> CmdResult<bool> {
     Ok(state.plan_first.load(std::sync::atomic::Ordering::SeqCst))
 }
 
@@ -446,7 +446,7 @@ pub async fn get_plan_first(state: State<'_, AppState>) -> CmdResult<bool> {
 /// With no card open, or one already answered, there is nothing to answer
 /// and this does nothing (#251): the gate takes exactly one answer.
 #[tauri::command]
-pub async fn reject_plan(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn reject_plan(state: State<'_, Workspace>) -> CmdResult<()> {
     state.plan_gate.answer(ai::plan_gate::Answer::Reject);
     Ok(())
 }
@@ -501,12 +501,12 @@ fn run_answer(steps: Option<&[EditedStep]>) -> ai::plan_gate::Answer {
 }
 
 /// Called by the frontend "Run" button. Answers the plan gate in
-/// `AppState`, unblocking the turn loop. What is approved is whatever
+/// `Workspace`, unblocking the turn loop. What is approved is whatever
 /// the card showed: a plan, or the held first edit (#415).
 ///
 /// Deliberately does NOT acquire the agent mutex — `send_message` holds
 /// it across its `.await` points, so touching the agent here would
-/// deadlock. The gate lives independently on `AppState`, and answering
+/// deadlock. The gate lives independently on `Workspace`, and answering
 /// it is a plain call.
 ///
 /// When `steps` is non-empty the edited steps, each with its tool, travel
@@ -521,7 +521,7 @@ fn run_answer(steps: Option<&[EditedStep]>) -> ai::plan_gate::Answer {
 /// next turn nor carries its revision into one.
 #[tauri::command]
 pub async fn approve_plan(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     steps: Option<Vec<EditedStep>>,
 ) -> CmdResult<()> {
     state.plan_gate.answer(run_answer(steps.as_deref()));
@@ -539,7 +539,7 @@ pub async fn approve_plan(
 ///
 /// Pass `null` / `None` to clear the selection.
 #[tauri::command]
-pub fn set_selection_context(state: State<'_, AppState>, range: Option<Range>) -> CmdResult<()> {
+pub fn set_selection_context(state: State<'_, Workspace>, range: Option<Range>) -> CmdResult<()> {
     state.set_selection(range);
     Ok(())
 }
@@ -550,9 +550,13 @@ pub fn set_selection_context(state: State<'_, AppState>, range: Option<Range>) -
 /// project whose history ends halfway through a chain. Setting the flag
 /// when nothing is running is harmless: the next run clears it before
 /// its first file.
+///
+/// The flag is the workspace's own (`Workspace::progress`, ADR 0013 §9), so
+/// on a host with several workspaces it stops only this one's tool. On the
+/// desktop it is also the process's, so the timer's Cancel is the same.
 #[tauri::command]
-pub fn cancel_long_running_tool() -> CmdResult<()> {
-    tools::progress::request_cancel();
+pub fn cancel_long_running_tool(state: State<'_, Workspace>) -> CmdResult<()> {
+    state.progress.request_cancel();
     Ok(())
 }
 
@@ -737,7 +741,7 @@ mod tests {
 
     #[test]
     fn list_capabilities_returns_built_in_tools() {
-        let state = AppState::new();
+        let state = Workspace::new();
         let dispatcher = state.dispatcher.lock().unwrap();
         let schemas = dispatcher.tool_schemas();
         drop(dispatcher);
@@ -775,7 +779,7 @@ mod tests {
     // ------------------------------------------------------------------
 
     /// Helper: exercise the filtering logic used by `apply_blacklist` for the
-    /// `Some(whitelist)` branch without needing a real `AppState`.
+    /// `Some(whitelist)` branch without needing a real `Workspace`.
     fn filter_whitelist(whitelist: Vec<String>, blacklist: &[String]) -> Vec<String> {
         whitelist
             .into_iter()
@@ -815,7 +819,7 @@ mod tests {
         // When there is no profile whitelist (None), apply_blacklist should
         // expand to all registered tool names and then remove the blacklisted
         // ones — returning Some(filtered_all_tools).
-        let state = AppState::new();
+        let state = Workspace::new();
         let all_names = state.all_tool_names();
         assert!(
             !all_names.is_empty(),

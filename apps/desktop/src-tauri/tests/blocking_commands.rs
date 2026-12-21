@@ -32,7 +32,7 @@ use std::sync::Once;
 use std::time::Duration;
 
 use edytlab_desktop_lib::commands;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::json;
 use tauri::ipc::InvokeResponse;
 use tauri::test::MockRuntime;
@@ -82,7 +82,7 @@ fn commands_waiting_on_a_lock_leave_the_worker_free() {
     one_worker();
     let project = tempfile::tempdir().expect("tempdir");
 
-    let state = AppState::new();
+    let state = Workspace::new();
     let (_app, webview) = mock_window!(
         state.clone();
         commands::open_project,
@@ -175,7 +175,7 @@ fn open_project_answers_while_an_agent_turn_holds_the_agent() {
     let first = tempfile::tempdir().expect("tempdir");
     let second = tempfile::tempdir().expect("tempdir");
 
-    let state = AppState::new();
+    let state = Workspace::new();
     let (_app, webview) = mock_window!(
         state.clone();
         commands::open_project,
@@ -231,7 +231,7 @@ fn open_project_rebuilds_the_agent_before_it_answers_when_no_turn_runs() {
     one_worker();
     let project = tempfile::tempdir().expect("tempdir");
 
-    let state = AppState::new();
+    let state = Workspace::new();
     state.agent_settings.set_api_key_cache(Some("saved".into()));
     let (_app, webview) = mock_window!(
         state.clone();
@@ -294,7 +294,7 @@ fn agent_edits(slot: &Option<ai::Agent>, store: &StoreHandle) -> bool {
 /// A mock app with `open_project` and `save_project_as`, a project open and
 /// an agent built on it (a key is cached, so there is one to build).
 struct SavedAsFixture {
-    state: AppState,
+    state: Workspace,
     webview: WebviewWindow<MockRuntime>,
     original: tempfile::TempDir,
     copies: tempfile::TempDir,
@@ -309,7 +309,7 @@ fn a_project_with_an_agent() -> SavedAsFixture {
     let original = tempfile::tempdir().expect("tempdir");
     let copies = tempfile::tempdir().expect("tempdir");
 
-    let state = AppState::new();
+    let state = Workspace::new();
     state.agent_settings.set_api_key_cache(Some("saved".into()));
     let (app, webview) = mock_window!(
         state.clone();

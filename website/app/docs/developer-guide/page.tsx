@@ -144,7 +144,7 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         </li>
         <li>
           <strong>Rust application layer</strong> — about 110 Tauri commands in{" "}
-          <code>commands/</code>. Manages <code>AppState</code>: Store,
+          <code>commands/</code>. Manages <code>Workspace</code>: Store,
           Dispatcher, Agent, Clipboard.
         </li>
         <li>
@@ -179,12 +179,12 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         <li>
           <code>--mode read|edit|full</code> picks the tools served (edit is
           the default). The lists are pinned by name in{" "}
-          <code>src/tier.rs</code>, and a tool is in no tier until it is
+          <code>crates/tools/src/tiers.rs</code>, and a tool is in no tier until it is
           classified there.
         </li>
         <li>
           A tool with a path argument needs an entry in{" "}
-          <code>src/paths.rs</code>: reads resolve under the project or an{" "}
+          <code>crates/tools/src/confine.rs</code>: reads resolve under the project or an{" "}
           <code>--import-dir</code>, writes under <code>exports/</code> or an{" "}
           <code>--export-dir</code>. A test fails until it has one.
         </li>

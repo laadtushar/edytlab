@@ -2,7 +2,7 @@
 
 use tauri::{Manager, State};
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -51,7 +51,7 @@ pub fn install_bundled_skills(app: tauri::AppHandle) -> CmdResult<usize> {
     let written = report.written();
     if written > 0 {
         // The library was loaded at startup, before this ran.
-        if let Some(state) = app.try_state::<AppState>() {
+        if let Some(state) = app.try_state::<Workspace>() {
             if let Err(e) = state.reload_skills_from_disk() {
                 tracing::warn!(error = ?e, "skill reload after updating bundled skills failed");
             }
@@ -255,7 +255,7 @@ fn download_github_plugin(repo: &str) -> Result<(std::path::PathBuf, tempfile::T
 pub fn install_plugin(
     source: String,
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<serde_json::Value> {
     // `_tmp` is bound rather than dropped so the extracted tree outlives
     // the install; every return below cleans it up automatically.
@@ -352,7 +352,7 @@ struct PluginMcpOutcome {
 /// manifest that declares a server the app cannot parse is a broken
 /// plugin, and saying so beats pretending it installed.
 fn register_plugin_mcp_servers(
-    state: &AppState,
+    state: &Workspace,
     declared: &std::collections::HashMap<String, serde_json::Value>,
 ) -> Result<PluginMcpOutcome, CommandError> {
     let mut outcome = PluginMcpOutcome::default();

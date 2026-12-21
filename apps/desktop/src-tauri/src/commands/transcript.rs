@@ -3,7 +3,7 @@
 use tauri::State;
 
 use crate::open_project::run_track_tool;
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -62,11 +62,11 @@ impl TranscriptOut {
 // the wait is on the blocking pool, off the main thread (#421) and off the
 // runtime's workers (#498).
 #[tauri::command]
-pub async fn get_transcript(state: State<'_, AppState>) -> CmdResult<TranscriptOut> {
+pub async fn get_transcript(state: State<'_, Workspace>) -> CmdResult<TranscriptOut> {
     blocking(&state, get_transcript_inner).await
 }
 
-fn get_transcript_inner(state: &AppState) -> CmdResult<TranscriptOut> {
+fn get_transcript_inner(state: &Workspace) -> CmdResult<TranscriptOut> {
     Ok(match crate::open_project::head_node_if_open(state)? {
         Some(node) => transcript_out(&node.state),
         None => TranscriptOut::none(),
@@ -116,7 +116,7 @@ fn transcript_out(state: &session::SessionState) -> TranscriptOut {
 // (#498).
 #[tauri::command]
 pub async fn cut_transcript_words(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     track: usize,
     from_word: usize,
     to_word: usize,
