@@ -193,9 +193,9 @@ edytlab is a desktop audio editor for macOS, Windows and Linux. You say what edi
 Where I'd love a hand:
 
 - Making more effects run live. Today a gain, a limiter and three filters can sit on the master bus or a bus. Reverb, echo, EQ and the compressor still get baked into a track's audio. That's Rust work in the audio-engine and tools crates, and issue 520 has the background.
-- A Mac. The macOS build has the microphone permission set up, but nobody has checked it on a signed, notarized build. That's issue 464.
-- A Linux desktop with a locked Secret Service, to see what happens to saved keys. That's issue 497.
-- Stem separation. It landed in v0.9.4 and runs on your own computer, but it keeps about 2.4 GB of memory after a run, which is issue 868.
+- A Mac. The macOS build has the microphone permission set up, but nobody has checked recording on a signed, notarized build on a real Mac yet.
+- A Linux desktop with a locked Secret Service, to see what happens to saved keys.
+- Stem separation. It landed in v0.9.4 and runs on your own computer. After a run it still holds about 249 MiB on Linux and 208 MiB on Windows, and on macOS about 1.3 GB in v0.9.5 and 856 MiB from v0.10.0, most of it the model, kept loaded so the next run is fast. If you know ONNX Runtime's memory well, I'd like ideas.
 - New audio tools or new AI providers. docs/contributing.md walks through both.
 
 Things this crowd will ask:
@@ -316,6 +316,12 @@ Facts to re-check on the day:
   names in place of 385. Its 497 bullet still points at a closed issue: the
   owner should decide whether a locked keyring on a real desktop is still the
   ask before posting.
+  Re-checked on 2026-12-21: 464 (closed 2026-12-18, fixed by #503; the check
+  on a real Mac is with the owner's hardware checks on #366), 474 and 868
+  (closed 2026-12-20) are closed too. Open are 389, 386 and 867. The post no
+  longer names 464 or 497, and its stem bullet gives the memory measured on
+  #868 (Linux 248.7 MiB, Windows 207.6 MiB, macOS 1,341.5 MiB before #1094
+  and 856.2 MiB after it; #1094 ships in v0.10.0).
 - The good first issue sentence named #846 to #848, which carried the label and
   were open when checked on 2026-11-01. All three were done in v0.9.4 (wah-wah,
   fade curves, mute all tracks), and on 2026-11-02 no open issue carried the

@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.10.0",
+    date: "2026-12",
+    summary: "Edit a project from another AI app with edytlab-mcp, and import ALAC.",
+    bullets: [
+      "New: edytlab-mcp serves edytlab's tools to Claude Desktop, Claude Code or any other MCP client, for one project at a time: read mode only looks, edit mode changes the project, and full mode also exports. It ships in every installer and as a standalone archive, reports progress and can be cancelled, and offers your skills as prompts. While it edits a project, an edytlab window cannot open the same project, and the other way round.",
+      "New: Apple Lossless (ALAC) M4A files import on every platform, Linux included.",
+      "Fixed: when the model refuses a step, edytlab now says so instead of showing an empty reply, and runs none of that step's tool calls. M4A files with a long edit list decode correctly on Windows, and stem separation gives back its memory on macOS. The track and capabilities menus ease in.",
+    ],
+  },
+  {
     version: "v0.9.5",
     date: "2026-12",
     summary: "Crossfades, declip and span repair, marker-driven edits, and chapter files.",
@@ -45,16 +55,6 @@ const entries: Entry[] = [
       "New: Punch replaces one region of a track with a new take while you hear the rest of the mix; you set the delay for your speakers and microphone once in Settings → Audio. separate_stems splits a track into vocals, drums, bass and other on this computer, after you download the stem model (about 171 MB) in Settings → Account.",
       "New: M4A/AAC files import on macOS and Windows, through the system's own decoder. render_final exports AIFF and OGG (Opus), and the whole session or just a range of it. export_transcript writes SRT, WebVTT or text, and transcript_to_markers adds timeline markers. New tools: find_markers, add_markers, edit_markers, delete_markers, join_clips, align_end_to_end, reorder_tracks, mute_all_tracks and wah_wah; fade curves, shelving EQ bands, multi-tap echo, and snap-to-zero-crossing on the cut tools.",
       "Changed: recording delays you measured or typed in an earlier version read as not measured, because the audio library was updated (cpal 0.18); measure again in Settings → Audio before you punch in. Fixed: a punch-in take is applied only to the project it was recorded in, never to a copy of it; a track's transcript moves with the track on time_shift and move_clip, exports are refused inside the project's own folders, Save As no longer calls a copy working when a generated tone is missing from it, and Escape closes the template picker.",
-    ],
-  },
-  {
-    version: "v0.9.3",
-    date: "2026-10",
-    summary: "Measure loudness, find who speaks when, and import more formats.",
-    bullets: [
-      "New: measure reports loudness, peaks, noise floor and clipping, with an ACX check. diarize finds who speaks when, on this computer, after you download its 33 MB speaker model in Settings → Account.",
-      "New: generate_click_track, generate_chirp and generate_dtmf make click tracks, sweeps and keypad tones. AIFF and Opus (mono and stereo) files import.",
-      "Fixed: the loudness-master skill no longer raises gain after the limiter.",
     ],
   },
 ];

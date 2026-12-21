@@ -182,15 +182,15 @@ What stays on your machine, what leaves, and how to run it with Ollama: https://
 
 ## 5. Open source: help wanted (attach `reel-teaser.mp4`)
 
-Angle: three specific invitations, including the big unshipped piece. About
-170 words.
+Angle: three specific invitations. About 170 words.
 
-**Out of date from v0.9.4: do not post this text as it is.** Two of its three
-invitations are done: the good first issues #846 to #848 (wah-wah, fade
-curves, mute all tracks) are closed and ship in v0.9.4, and so does stem
-separation (#385, closed). Pick new invitations from the open issues (for
-example #868, stem separation's memory after a run, or #867, M4A checks on
-Windows) and re-render the image to match (`linkedin/README.md`).
+**The image is out of date from v0.9.4: re-render it before posting.** Two of
+the old invitations were done: the good first issues #846 to #848 (wah-wah,
+fade curves, mute all tracks) are closed and ship in v0.9.4, and so does stem
+separation (#385, closed). The text below was rewritten on 2026-12-21 from the
+open issues (#867, M4A checks on Windows, in place of stem separation; #868,
+stem separation's memory, closed on 2026-12-20), but the image still shows the
+old cards (`linkedin/README.md`).
 
 ```
 You find a project you like, you'd happily help, and you can't tell where to start. So here is where, in mine.
@@ -199,9 +199,9 @@ edytlab is a free audio editor you drive by chatting with an AI, MIT licensed, f
 
 Three places to start:
 
-- A small first change. Three open issues are labelled "good first issue" (#846 to #848): a wah-wah effect, a curve option for fades and a mute-all-tracks tool. Each one says where in the code to begin and how it is checked.
-- A Mac. Microphone recording on macOS still needs a proper check by someone who has one (issue 464).
-- The big one. Stem separation isn't built yet: nothing runs a stem model. If you've shipped model inference inside a Tauri app, I'd like to talk (issue 385).
+- A small first change. Nothing is labelled "good first issue" right now, so open an issue saying what you'd like to try and I'll point you to where in the code to begin.
+- A Mac. Microphone recording on a signed macOS build still needs a proper check by someone who has one.
+- Windows. M4A import there has corners nobody has tested yet: HE-AAC files, a priming-trim edge case and the N editions of Windows (issue 867).
 
 New audio tools and new AI providers are welcome too. docs/contributing.md walks through both.
 
@@ -248,9 +248,10 @@ Decisions for you:
 - Post 3 says "I build it with Claude Code". It is true (commit trailers,
   `CLAUDE.md`) and `marketing/README.md` recommends disclosing once. Delete
   the line if you prefer, but decide before someone asks.
-- Post 5 names #846 to #848 as the open `good first issue` issues (true when
-  checked on 2026-11-01). Re-check that they are still open before posting;
-  edit that paragraph if one has been taken.
+- Post 5 named #846 to #848 as the open `good first issue` issues (true when
+  checked on 2026-11-01; all three closed by 2026-11-02). On 2026-12-21 no open
+  issue has the label, so the post now says so. Name an issue there once one
+  is labelled.
 - No post names the AI in the recordings. If asked, it is Claude, as the demo
   captions say. No model version is named anywhere.
 - A test script types the requests into the real app when the demos are

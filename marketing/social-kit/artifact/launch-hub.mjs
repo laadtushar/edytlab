@@ -320,7 +320,7 @@ const DAYS = [
     items: [
       ["w3-t6", "Mon 9 Nov: theme 6 (free and open source) on own feeds except LinkedIn; link GitHub.", { jump: "theme-6" }],
       ["w3-wtmm", "Mon 9 Nov: r/WeAreTheMusicMakers (reel-extended-club-intro.mp4 or text).", { jump: "rd-wtmm" }],
-      ["w3-li5", "Tue 10 Nov: LinkedIn page L5 at 11:00 ET / 16:00 UK: post 5 with reel-teaser.mp4, thumbnail post-5-help-wanted.png. Out of date from v0.9.4: re-render the image and pick new invitations before posting (see post 5 below).", { when: "11:00 ET", jump: "li-5", links: [vid("reel-teaser"), pub("linkedin/post-5-help-wanted.png")] }],
+      ["w3-li5", "Tue 10 Nov: LinkedIn page L5 at 11:00 ET / 16:00 UK: post 5 with reel-teaser.mp4, thumbnail post-5-help-wanted.png. The image is out of date from v0.9.4: re-render it before posting (see post 5 below).", { when: "11:00 ET", jump: "li-5", links: [vid("reel-teaser"), pub("linkedin/post-5-help-wanted.png")] }],
       ["w3-li5-pin", "Pin L5's first comment.", { jump: "li-5-comment" }],
       ["w3-opensource", "Wed 11 Nov: r/opensource contributors wanted, if the sidebar allows it (link GitHub, not a reel).", { jump: "rd-opensource" }],
       ["w3-li6", "Thu 12 Nov: LinkedIn page L6 at 11:00 ET / 16:00 UK: the theme 5 LinkedIn caption without its link line, with the 1200x627 image.", { when: "11:00 ET", jump: "li-6", links: [lk("5-every-edit-is-a-version__linkedin-1200x627.png", "img/5-every-edit-is-a-version__linkedin-1200x627.png")] }],
@@ -442,7 +442,7 @@ function linkedinHtml() {
     const meta = `<p><strong>${esc(sched[i])}.</strong> Attach ${esc(attach[i])}${thumbs[i] ? `; thumbnail <a href="${thumbs[i]}" target="_blank" rel="noopener">${thumbs[i].split("/").pop()}</a>` : ""}. Link goes in the pinned comment, not the body (post 1 has one in the body).</p>`;
     out += `<div id="li-${n}">${h3(`LinkedIn ${n}: ${heads[i].replace(/^\d\. /, "")}`)}`;
     if (n === 5) {
-      out += `<div class="note"><strong>Out of date from v0.9.4: do not post this text or image as they are.</strong> The good first issues it names (#846 to #848) and stem separation (#385) are done and ship in v0.9.4. Pick new invitations and re-render the image first (<code>linkedin-posts.md</code>, <code>linkedin/README.md</code>).</div>`;
+      out += '<div class="note"><strong>The image is out of date from v0.9.4: do not post it as it is.</strong> It still names the good first issues #846 to #848 and stem separation (#385), which are done and ship in v0.9.4. The text below was rewritten on 2026-12-21 from the open issues; re-render the image to match first (<code>linkedin-posts.md</code>, <code>linkedin/README.md</code>).</div>';
     }
     out += card(`li-${n}-post`, `Post ${n}`, post, { limit: 3000, meta });
     if (n === 3) {

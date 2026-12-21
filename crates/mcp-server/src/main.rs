@@ -12,7 +12,7 @@ use rmcp::{transport::stdio, ServiceExt};
 
 /// Printed once to stderr when an `edit` or `full` server starts.
 const OLDER_WINDOWS_NOTE: &str = "edytlab-mcp: edit/full mode: the project lock only protects \
-against edytlab windows from the release that adds it (v0.9.6 or later); close any older \
+against edytlab windows from the release that adds it (v0.10.0 or later); close any older \
 edytlab window that has this project open.";
 
 /// Serve an edytlab project to an MCP client over stdio.

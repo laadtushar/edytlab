@@ -1,0 +1,15 @@
+1
+00:00:00,100 --> 00:00:02,740
+Linux user, Apple Lossless library.
+
+2
+00:00:03,260 --> 00:00:04,645
+This one's for both of you.
+
+3
+00:00:04,800 --> 00:00:05,600
+Drag it in.
+
+4
+00:00:05,760 --> 00:00:06,560
+It plays.
