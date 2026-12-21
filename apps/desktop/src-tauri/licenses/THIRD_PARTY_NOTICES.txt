@@ -11122,7 +11122,7 @@ MIT License (MIT)
 
 Used by:
   * tokio-util 0.7.18 - declared: MIT - https://github.com/tokio-rs/tokio
-  * tokio 1.54.1 - declared: MIT - https://github.com/tokio-rs/tokio
+  * tokio 1.54.2 - declared: MIT - https://github.com/tokio-rs/tokio
 
 MIT License
 
