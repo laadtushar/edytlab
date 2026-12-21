@@ -17,7 +17,7 @@
 // captions in and plays the waits faster than the listening.
 import { existsSync, mkdirSync, readFileSync, copyFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { assert, dismissKeychainNotice, K, sleep, waitForWaveform } from "./helpers.mjs";
+import { assert, dismissKeychainNotice, K, mixLoaded, sleep, waitForWaveform } from "./helpers.mjs";
 import { askThrough, effectsOf, lowPassed, numbers, okBadges, onboardClaude, reply, tracks, wavSeconds } from "./claude.mjs";
 import { pointAt, press, rest } from "./human.mjs";
 
@@ -162,13 +162,10 @@ async function freshMix(ctx) {
     timeout: 60000,
     label: "the preview mix",
   });
-  // With a Play button (#425), it enables once the mix has loaded.
-  if (await hasPlayButton(ctx)) {
-    await d.until(async () => d.exec(() => !document.querySelector("[data-testid='play-pause-button']").disabled), {
-      timeout: 30000,
-      label: "Play to enable",
-    });
-  }
+  // Wait for the new mix to load, not for Play to enable: an older mix
+  // keeps Play enabled while the new one loads, and a seek in that window
+  // lands on the old mix (#1119).
+  if (await hasPlayButton(ctx)) await mixLoaded(ctx);
 }
 
 /** Listen to `seconds` from `from`, in real time on the film. */

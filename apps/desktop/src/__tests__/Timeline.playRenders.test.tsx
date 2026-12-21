@@ -425,6 +425,88 @@ describe("Play after an edit", () => {
   });
 });
 
+// Preview, then Play before the new mix has loaded (#1119). The render has
+// answered, so `mixCurrent` is already true, and the play button is already
+// enabled by the previous mix's duration: the press used to go to the player
+// that still held the mix of the node before the edit. The beatmatch demo
+// was recorded that way, and its "transition" played the un-beatmatched
+// session.
+describe("Play after Preview, while the new mix is still loading", () => {
+  /** Edit, Preview, the render answers, and the new mix's load is held. */
+  async function previewedAndLoading() {
+    const { controls, timelineRef } = await mount({ mix: { path: previewOf("node-1"), node: "node-1" } });
+    const before = holding(previewOf("node-1"))!;
+    const load = held<void>();
+    loads.answer = (url) => (url.includes("preview-node-2") ? load.promise : Promise.resolve());
+
+    act(() => controls.current?.edit());
+    act(() => controls.current?.preview());
+    await settle();
+    expect(holding(previewOf("node-2")), "the new mix was asked to load").toBeDefined();
+    return { before, load, timelineRef };
+  }
+
+  it("waits for the new mix, and never plays the mix of the node before the edit", async () => {
+    const { before, load } = await previewedAndLoading();
+
+    fireEvent.click(playButton());
+    await settle();
+
+    expect(before.play, "Play sounded the mix of the node before the edit").not.toHaveBeenCalled();
+    // What a script waits on before pressing Play after Preview.
+    expect(playButton()).toHaveAttribute("data-mix-loaded", "false");
+    expect(playButton()).toHaveAttribute("aria-busy", "true");
+    expect(playButton()).toHaveAccessibleName("Rendering…");
+
+    await load.resolve();
+    await waitFor(() => expect(holding(previewOf("node-2"))!.play).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(playButton()).toHaveAccessibleName("Pause"));
+    expect(playButton()).toHaveAttribute("data-mix-loaded", "true");
+    expect(before.play).not.toHaveBeenCalled();
+  });
+
+  it("Space waits the same way", async () => {
+    const { before, load, timelineRef } = await previewedAndLoading();
+
+    act(() => timelineRef.current?.togglePlay());
+    await settle();
+    expect(before.play).not.toHaveBeenCalled();
+
+    await load.resolve();
+    await waitFor(() => expect(holding(previewOf("node-2"))!.play).toHaveBeenCalledTimes(1));
+    expect(before.play).not.toHaveBeenCalled();
+  });
+
+  it("a second press while it loads cancels the play", async () => {
+    const { before, load } = await previewedAndLoading();
+
+    fireEvent.click(playButton());
+    fireEvent.click(playButton());
+    await settle();
+    expect(playButton()).not.toHaveAttribute("aria-busy", "true");
+
+    await load.resolve();
+    await settle();
+    expect(holding(previewOf("node-2"))!.play).not.toHaveBeenCalled();
+    expect(before.play).not.toHaveBeenCalled();
+  });
+
+  it("a load that fails plays nothing and leaves the button usable", async () => {
+    const { before, load } = await previewedAndLoading();
+
+    fireEvent.click(playButton());
+    await load.reject(new Error("decode failed"));
+
+    expect(await screen.findByTestId("timeline-mix-error")).toHaveTextContent("decode failed");
+    await waitFor(() => expect(playButton()).not.toHaveAttribute("aria-busy", "true"));
+    // Pressing again does not fall back to the old mix, nor park a play.
+    fireEvent.click(playButton());
+    await settle();
+    expect(playButton()).not.toHaveAttribute("aria-busy", "true");
+    expect(before.play).not.toHaveBeenCalled();
+  });
+});
+
 describe("the play button when there is nothing to play", () => {
   it("is disabled with no audio, and says so", async () => {
     await mount({ tracks: [] });

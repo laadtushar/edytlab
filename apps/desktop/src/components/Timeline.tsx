@@ -1446,6 +1446,11 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
      * read off a change in `mixPath`.
      */
     const [loadedMixPath, setLoadedMixPath] = useState<string | null>(null);
+    /**
+     * The mix whose load failed, so a press of Play while it is the one
+     * asked for does not wait for a load that will never land (#1119).
+     */
+    const failedMixPathRef = useRef<string | null>(null);
 
     /**
      * The mix whose file was found missing and asked for again (#607), so
@@ -1575,11 +1580,13 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       const to = players[toIndex];
 
       setMixError(null);
+      failedMixPathRef.current = null;
       let superseded = false;
       let fade: Crossfade | null = null;
 
       const failed = (err: unknown) => {
         setMixError(`Could not load the mix: ${String(err)}`);
+        failedMixPathRef.current = mixPath;
         // Nothing will load, so there is nothing to start when it has.
         setPendingPlay(false);
       };
@@ -1998,6 +2005,16 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         if (!rendering) onRequestRender?.();
         return;
       }
+      // The mix for this head is still loading onto the idle player
+      // (#1119): Preview has answered, but the player the transport holds
+      // still has the mix of an earlier node. Playing it would sound the
+      // session as it was, so the press waits, like one that renders
+      // first, and the pending-play effect starts it once the load lands.
+      // A load that failed has said why; nothing plays.
+      if (mixPath && loadedMixPath !== mixPath) {
+        if (failedMixPathRef.current !== mixPath) setPendingPlay(true);
+        return;
+      }
       if (!ws) return;
       // A rejected `play()` is how "nothing is decoded" reaches the
       // caller, and it was discarded — so pressing Space on a mix
@@ -2017,6 +2034,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       rendering,
       onRequestRender,
       setPendingPlay,
+      mixPath,
+      loadedMixPath,
     ]);
 
     /**
@@ -2138,6 +2157,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
               aria-busy={pendingPlay}
               aria-label={pendingPlay ? "Rendering…" : transportPlaying ? "Pause" : "Play"}
               data-active={transportPlaying || pendingPlay ? "true" : "false"}
+              // Whether the mix asked for is the one the transport holds:
+              // what a script waits on before pressing Play or seeking
+              // after Preview, since Play is enabled by an older mix too.
+              data-mix-loaded={mixPath && loadedMixPath === mixPath ? "true" : "false"}
               className="btn-tool text-xs px-2 py-1 rounded transition disabled:opacity-40 disabled:cursor-not-allowed"
               title={playTitle}
             >
