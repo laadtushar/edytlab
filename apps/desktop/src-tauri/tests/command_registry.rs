@@ -33,7 +33,7 @@ fn handler_names() -> Vec<String> {
     let end = start + lib[start..].find(']').expect("the list ends");
     lib[start..end]
         .split(',')
-        .map(|n| n.trim().rsplit("::").next().unwrap_or("").to_owned())
+        .map(|n| n.trim().rsplit("::").next().unwrap_or_default().to_owned())
         .filter(|n| !n.is_empty())
         .collect()
 }
@@ -99,7 +99,7 @@ fn sent_params(params: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
     let mut current = String::new();
-    for c in params.chars().chain([',']) {
+    for c in params.chars().chain(std::iter::once(',')) {
         match c {
             '<' | '(' | '[' => depth += 1,
             '>' | ')' | ']' => depth -= 1,
@@ -153,7 +153,9 @@ fn a_moved_command_takes_the_same_arguments_on_both_sides() {
     let sources = command_sources();
     let mut moved = 0;
     for c in registry::commands() {
-        let Body::Blocking(_) = c.body else { continue };
+        if !matches!(c.body, Body::Blocking(_)) {
+            continue;
+        }
         moved += 1;
         let (params, body) = command(&sources, c.name)
             .unwrap_or_else(|| panic!("no #[tauri::command] named `{}`", c.name));
@@ -164,7 +166,7 @@ fn a_moved_command_takes_the_same_arguments_on_both_sides() {
              frontend sends one set of names",
             c.name, c.args
         );
-        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        let compact: String = body.split_whitespace().collect();
         assert!(
             compact.contains(&format!("{}(state,&host", c.name)),
             "the desktop's `{}` does not hand its arguments to the body in \

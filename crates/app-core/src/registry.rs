@@ -47,8 +47,11 @@ pub enum Body {
 /// [`Body::NotMoved`] command), and its body.
 #[derive(Clone, Copy)]
 pub struct Command {
+    /// The name the frontend invokes, as in `generate_handler!`.
     pub name: &'static str,
+    /// The body's argument names, snake case, in order.
     pub args: &'static [&'static str],
+    /// How it runs.
     pub body: Body,
 }
 

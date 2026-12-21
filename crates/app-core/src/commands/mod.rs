@@ -17,5 +17,7 @@
 //!
 //! [`CommandError`]: crate::error::CommandError
 
+/// Reading the session graph and moving its head.
 pub mod history;
+/// The label lane: markers and regions.
 pub mod markers;

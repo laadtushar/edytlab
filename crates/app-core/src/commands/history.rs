@@ -28,8 +28,11 @@ pub fn get_node(ws: &Workspace, _host: &dyn Host, id: String) -> Result<SessionN
 /// `GraphNode` interface in `apps/desktop/src/lib/tauri-bridge.ts`.
 #[derive(Debug, Clone, Serialize)]
 pub struct GraphNode {
+    /// The node's id, as hex.
     pub id: String,
+    /// Its parent's id, as hex; `None` for the root.
     pub parent: Option<String>,
+    /// The label the edit or the user gave it.
     pub label: Option<String>,
     /// Best-effort tool name. We don't store the producing tool
     /// explicitly on `SessionNode` today, so we derive it from the
@@ -37,6 +40,7 @@ pub struct GraphNode {
     /// foo.wav"` -> `"load"`). When `label` is `None` this is `None`
     /// and the UI falls back to displaying just the id prefix.
     pub tool: Option<String>,
+    /// When it was made, RFC 3339.
     pub created_at: String,
 }
 
@@ -47,7 +51,9 @@ pub struct GraphNode {
 /// interface in `apps/desktop/src/lib/tauri-bridge.ts`.
 #[derive(Debug, Clone, Serialize)]
 pub struct GraphSummary {
+    /// Every node of the session.
     pub nodes: Vec<GraphNode>,
+    /// The head's id, as hex; `None` before the first edit.
     pub head: Option<String>,
 }
 
