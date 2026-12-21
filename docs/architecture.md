@@ -40,9 +40,10 @@ description: "Workspace layout, the AI subsystem, tool dispatch, the session gra
 └─────────────────────────────────┬───────────────────────────────────────────┘
                                   │  tauri::command (IPC) + Tauri events
 ┌─────────────────────────────────▼───────────────────────────────────────────┐
-│  APPLICATION LAYER  (apps/desktop/src-tauri — Rust)                        │
+│  APPLICATION LAYER  (Rust)                                                  │
 │                                                                             │
-│  commands/ (~110 commands)  ·  state.rs (AppState)  ·  events.rs            │
+│  apps/desktop/src-tauri: commands/ (~110 commands)  ·  lib.rs (setup)       │
+│  crates/app-core: state.rs (AppState)  ·  events.rs  ·  project.rs  ·  …    │
 └───────────┬──────────┬────────────────────┬──────────────┬──────────────────┘
             │          │                    │              │
      ┌──────▼──┐  ┌────▼────┐  ┌──────────▼───┐  ┌──────▼──────┐
