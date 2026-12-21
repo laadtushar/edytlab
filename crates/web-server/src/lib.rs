@@ -12,18 +12,26 @@
 //! quota ([`quota`]), and limits each user's request rate and work in
 //! flight ([`limits`]).
 //!
-//! Not here yet: the event stream (row 4), the file route and uploads
-//! (row 5).
+//! `GET /api/events` streams the workspace's events, with a ring that
+//! replays what a reconnecting browser missed ([`events`], row 4).
+//!
+//! Not here yet: the file route and uploads (row 5).
 
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
+/// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// `GET /api/events`: the workspace's events as SSE, with a replay ring.
+pub mod events;
+/// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
 pub mod limits;
 pub mod quota;
 pub mod registry;
+/// The one route table and the router built from it.
 pub mod routes;
 
 pub use host::ServerHost;

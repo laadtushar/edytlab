@@ -250,6 +250,15 @@ The stretch, shift and `wasm32` results were measured on 2026-12-20 against `f7c
 
 Read for sizing (**estimate**): a typical edit (a stretch, a shift or a render of a few tracks) costs about one CPU second per minute of audio, so one core serves roughly 60 audio-minutes of such work per minute. A big multitrack render is the expensive case, at about 0.06 s per track-minute. Concurrent renders do not speed each other up and memory grows linearly with them (the #960 report), so the server should queue renders per core rather than run them in parallel.
 
+**Transcription and diarization per minute of audio (ADR 0013 §9 row 0).** Measured on 2026-12-21 in [ML run 50894303316](https://github.com/laadtushar/edytlab/actions/runs/50894303316) (branch `claude/project-thread-it71j1`, commit `4727548`), on GitHub's `ubuntu-22.04` hosted runner (4 vCPUs), release build, by `crates/tools/tests/transcribe_cost_probe.rs` and `diarize_cost_probe.rs`. Each runs the real tool once on its fixture to load the model, then on about five minutes of that fixture repeated, and reads resident memory from `/proc/self/status`. Times are wall clock with four threads available, not CPU time.
+
+| Tool (model) | Audio | Seconds per minute of audio | Model load + first clip | Peak resident | Resident after |
+|---|---|---:|---:|---:|---:|
+| `transcribe` (whisper-base) | 306.9 s of `speech_words.wav` repeated | 1.74 | 0.85 s (7.3 s clip) | 816 MiB | 798 MiB |
+| `diarize` (speaker-diarization, no speaker count) | 328.0 s of the AMI excerpt repeated | 4.99 | 2.82 s (40 s clip) | 386 MiB | 347 MiB |
+
+The same probes on the four-core cloud container this was written from gave 3.89 and 8.56 s per minute and peaks within 3 % (823 and 398 MiB), so the runner's numbers are the ones above. Read for sizing (**estimate**): stems cost about 36 s per audio-minute on the same runner (ADR 0013 §6), so transcription is about 20 times and diarization about 7 times cheaper, and the memory each keeps (the loaded model stays for the process) is under 1 GB.
+
 **`cargo check --target wasm32-unknown-unknown`.**
 
 | Crate | Builds unchanged | What blocks it |

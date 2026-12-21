@@ -37,6 +37,10 @@ name: ML
 #     frame-selection embedding: the pinned ONNX embedding takes no weights
 #     input; the port also samples above 3,000 embeddings, which 3.1 never
 #     does), and the error against the corpus' human annotation;
+#   - tools `transcribe_cost_probe` and `diarize_cost_probe` (ADR 0013 §6):
+#     seconds per audio-minute and peak resident memory of each real tool on
+#     5 minutes of a repeated fixture, for sizing a server. They report, in
+#     the job summary, and assert no threshold;
 #   - tools `diarize_end_to_end` (#168): the `diarize` tool on the real speaker
 #     model, through a session and `load`, on the same AMI excerpt (the
 #     fixture is ml-diarize's, not a copy): `num_speakers = 2` gives turns for
@@ -196,6 +200,17 @@ jobs:
           WHISPER_MODEL_PATH: ${{ github.workspace }}/ml-models/whisper-base
         run: cargo test -p tools --release --test transcribe_end_to_end -- --ignored --nocapture --test-threads=1
 
+      # Seconds per audio-minute and peak resident memory of the real tool,
+      # for sizing a server (ADR 0013 §6). Its own test binary, so the peak is
+      # this run's; reported, with no threshold. The line goes to the summary.
+      - name: Transcribe cost measurement
+        env:
+          ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/linux-x64/libonnxruntime.so
+          WHISPER_MODEL_PATH: ${{ github.workspace }}/ml-models/whisper-base
+        # `shell: bash` runs with pipefail, so a failed probe fails the step through `tee`.
+        shell: bash
+        run: cargo test -p tools --release --test transcribe_cost_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee transcribe-cost.log
+
       # Needs the library only; it points WHISPER_MODEL_PATH at broken
       # folders of its own.
       - name: The transcribe tool's load errors
@@ -239,6 +254,15 @@ jobs:
           DIARIZE_MODEL_PATH: ${{ github.workspace }}/ml-models/speaker-diarization
         run: cargo test -p tools --release --test diarize_end_to_end -- --ignored --nocapture --test-threads=1
 
+      # The speaker pipeline's cost, as the transcribe measurement above.
+      - name: Diarize cost measurement
+        env:
+          ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/linux-x64/libonnxruntime.so
+          DIARIZE_MODEL_PATH: ${{ github.workspace }}/ml-models/speaker-diarization
+        # `shell: bash` runs with pipefail, so a failed probe fails the step through `tee`.
+        shell: bash
+        run: cargo test -p tools --release --test diarize_cost_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee diarize-cost.log
+
       # Which caches were hit, on the run's summary page.
       - name: Summary
         if: always()
@@ -249,6 +273,10 @@ jobs:
             echo "- ONNX Runtime cache hit: \`${{ steps.cache-runtime.outputs.cache-hit || 'false' }}\`"
             echo "- whisper-base model cache hit: \`${{ steps.cache-model.outputs.cache-hit || 'false' }}\`"
             echo "- speaker model cache hit: \`${{ steps.cache-speaker-model.outputs.cache-hit || 'false' }}\`"
+            echo ""
+            echo '```'
+            grep -h ' cost (' transcribe-cost.log diarize-cost.log 2>/dev/null || echo "no cost measurement line"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
   stems:

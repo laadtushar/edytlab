@@ -160,6 +160,8 @@ impl Entry {
     /// open project holds.
     fn close(&self) {
         self.host.emit(EVICTED, serde_json::json!({}));
+        // Open streams send the eviction, then end.
+        self.host.events().close();
         *lock(&self.workspace.store) = None;
         *lock(&self.workspace.project_dir) = None;
         if let Ok(mut agent) = self.workspace.agent.try_lock() {

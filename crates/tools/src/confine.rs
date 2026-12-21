@@ -6,13 +6,17 @@
 //! A path is canonicalised, so `..` and a symlink out are judged by where
 //! they land and never by how they are spelled (the lesson of #653 and
 //! `FolderId`), and a result outside every root is refused.
+//!
+//! `edytlab-mcp` re-exports this module as `mcp_server::paths`. The refusal
+//! texts still name its `--import-dir` and `--export-dir` flags; a second host
+//! that words them differently changes them then.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 /// `(tool, argument)` pairs that name a file the tool reads. A table and not a
-/// scan of argument names at run time; `tests/tiers.rs` walks the schemas of
+/// scan of argument names at run time; `crates/mcp-server/tests/tiers.rs` walks the schemas of
 /// the served tools and fails when a string argument that looks like a path is
 /// missing from here.
 pub const READ_PATH_ARGS: [(&str, &str); 5] = [
