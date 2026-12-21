@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use edytlab_desktop_lib::commands;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::{json, Value};
 use session::NodeId;
 use tauri::http::HeaderMap;
@@ -51,7 +51,7 @@ pub fn open_window(app: &tauri::App<MockRuntime>) -> WebviewWindow<MockRuntime> 
 }
 
 /// A mock app managing `$state` and answering the commands named after it,
-/// with its window: `mock_window!(AppState::new(); commands::open_project)`.
+/// with its window: `mock_window!(Workspace::new(); commands::open_project)`.
 /// The app is returned too, because dropping it ends the window.
 macro_rules! mock_window {
     ($state:expr; $($handlers:tt)*) => {{
@@ -178,7 +178,7 @@ impl MixBed {
     pub fn open(root: tempfile::TempDir, project: PathBuf) -> Self {
         let nodes = silence_history(&project, &[0.0, 0.3, 0.6, 0.9, 1.2], 0.1);
         let (app, webview) = mock_window!(
-            AppState::new();
+            Workspace::new();
             commands::open_project,
             commands::render_preview,
             commands::prepare_compare,

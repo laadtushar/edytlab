@@ -73,7 +73,7 @@ test.describe("a keychain that is still being read", () => {
   test("says it is waiting for the keyring, and carries on when it answers", async ({
     app,
   }) => {
-    // `has_api_key` waits on `AppState::startup_reads_settled` first.
+    // `has_api_key` waits on `Workspace::startup_reads_settled` first.
     await app.boot({ ...firstRun(), has_api_key: deferred("keyring") });
     const page = app.page;
 

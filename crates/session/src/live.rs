@@ -1,7 +1,7 @@
 //! Which project folders have a live [`Store`], by the folder itself (#501,
 //! #534, #566).
 //!
-//! A project's [`Store`] is not owned by one place. The window's `AppState`
+//! A project's [`Store`] is not owned by one place. The window's `Workspace`
 //! holds it, the agent holds the one it was built with for the length of a
 //! turn, and a command or a tool can hold a clone for as long as it runs.
 //! Two `Store`s on one folder are two writers, each with its own in-memory
@@ -65,7 +65,7 @@
 //! while it lives either, however the two are timed.
 //!
 //! Only this module makes a [`LiveStore`], so a type that asks for one
-//! (`AppState`'s open project) cannot be given a store that did not come
+//! (`Workspace`'s open project) cannot be given a store that did not come
 //! through the registry.
 //!
 //! ## One writer across processes
@@ -100,7 +100,7 @@
 //! is taken for a lookup or an insertion and dropped before the caller does
 //! anything else. The identity is worked out (it touches the disk) before it
 //! is taken, a store is built after it is dropped, and no store,
-//! dispatcher or `AppState` lock is taken under it. The only thing asked of
+//! dispatcher or `Workspace` lock is taken under it. The only thing asked of
 //! a store under it is [`Mutex::is_poisoned`], which does not lock, and no
 //! store is *dropped* under it either: what a lookup upgrades is kept in a
 //! `Keep` that outlives the guard, because letting go of a store's last
@@ -601,7 +601,7 @@ impl Opened {
 /// The shared handle of a project's store, as the registry made it.
 ///
 /// This is the only way to get one: the field is private to this module, so
-/// a type that holds a `LiveStore` (`AppState`'s open project) holds a store
+/// a type that holds a `LiveStore` (`Workspace`'s open project) holds a store
 /// the registry knows about, and a second one for the same folder cannot be
 /// built around it. It is `Arc<Mutex<Store>>` underneath: [`Deref`] gives the
 /// `Mutex`, and [`LiveStore::handle`] the `Arc`, for what takes one (the

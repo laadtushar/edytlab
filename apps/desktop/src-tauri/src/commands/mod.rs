@@ -19,7 +19,7 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 pub(crate) use app_core::error::{edytlab_home, lock_std, no_agent_error};
 pub use app_core::error::{CmdResult, CommandError};
@@ -76,7 +76,7 @@ pub use self::transcript::*;
 /// including ones that take no lock. The blocking pool exists to be
 /// blocked, so the wait happens there and the worker stays free.
 ///
-/// `body` gets the state as the commands do, as `&AppState`. [`AppState`]
+/// `body` gets the state as the commands do, as `&Workspace`. [`Workspace`]
 /// is a bundle of `Arc`s, so the clone it runs on costs a few reference
 /// counts and shares every lock with the original. Keep the rule in
 /// CLAUDE.md inside `body`: take the store lock, drop it, then take the
@@ -90,12 +90,12 @@ pub use self::transcript::*;
 ///
 /// What goes here is any command that can wait on a lock a tool holds.
 /// `tests/main_thread_commands.rs` checks that none is left outside it.
-async fn blocking<T, F>(state: &State<'_, AppState>, body: F) -> CmdResult<T>
+async fn blocking<T, F>(state: &State<'_, Workspace>, body: F) -> CmdResult<T>
 where
     T: Send + 'static,
-    F: FnOnce(&AppState) -> CmdResult<T> + Send + 'static,
+    F: FnOnce(&Workspace) -> CmdResult<T> + Send + 'static,
 {
-    let state = AppState::clone(state.inner());
+    let state = Workspace::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || body(&state))
         .await
         .map_err(|e| CommandError::TaskFailed(e.to_string()))?

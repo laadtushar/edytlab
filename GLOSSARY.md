@@ -116,3 +116,8 @@ envelope: frames of the clip's own source file, not of the session's rate (#234,
 file URLs, native dialogs and file drops (`apps/desktop/src/lib/transport`). Only its Tauri
 implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), and only its HTTP one,
 for the browser build of ADR 0013, calls `fetch` or opens an `EventSource`.
+
+**Workspace.** One open project's state: the agent, the store, the dispatcher, the plan gate, the
+selection and the rest, behind cheap clones (`app_core::state::Workspace`, called `AppState` before
+ADR 0013 phase 1). The desktop has one; a hosted server would hold one per user and project (ADR 0013
+§1). Not the Cargo workspace of crates.

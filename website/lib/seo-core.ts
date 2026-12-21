@@ -89,7 +89,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/alternatives/adobe-audition": "2026-12-21",
   "/compare": "2026-11-02",
   "/videos": "2026-12-21",
-  "/videos/launch-video": "2026-12-20",
+  "/videos/launch-video": "2026-12-21",
   "/videos/dj-beatmatched-transition": "2026-12-21",
   "/videos/dj-extended-club-intro": "2026-12-21",
   "/videos/dj-mini-mix": "2026-12-21",

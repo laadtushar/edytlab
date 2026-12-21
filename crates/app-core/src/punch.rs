@@ -56,7 +56,7 @@ use recorder::RecorderError;
 use serde_json::{json, Value};
 use session::{NodeId, SessionState};
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 /// The `kind` of the progress reports and of the strip that shows them.
 pub const KIND: &str = "punch_record";
@@ -188,7 +188,7 @@ fn lock<'a, T>(
     m.lock().map_err(|_| format!("the {what} lock is poisoned"))
 }
 
-fn snapshot(state: &AppState, req: &Request) -> Result<Snapshot, String> {
+fn snapshot(state: &Workspace, req: &Request) -> Result<Snapshot, String> {
     let handle = state
         .store_handle()
         .ok_or_else(|| "open a project before punching in".to_string())?;
@@ -319,7 +319,7 @@ fn region_frames(start_sec: f64, end_sec: f64, rate: u32) -> (u64, u64) {
 /// boundaries, while the take is recorded and between the steps; `report`
 /// gets the progress events.
 pub fn run(
-    state: &AppState,
+    state: &Workspace,
     audio: &dyn Audio,
     store: &LatencyStore,
     req: &Request,
@@ -641,7 +641,7 @@ mod tests {
     /// (quiet noise, mono), both at 48 kHz.
     struct Project {
         _dir: tempfile::TempDir,
-        state: AppState,
+        state: Workspace,
         /// Track 0 as it was loaded.
         original: Vec<f32>,
         accompaniment: Vec<f32>,
@@ -690,7 +690,7 @@ mod tests {
                 }
             }
         }
-        let state = AppState::new();
+        let state = Workspace::new();
         crate::open_project::open_project_with(
             &state,
             proj.clone(),
@@ -1319,7 +1319,7 @@ mod tests {
 
     #[test]
     fn a_punch_into_a_session_with_no_project_open_says_so() {
-        let state = AppState::new();
+        let state = Workspace::new();
         let (_d, store) = store_with(Some((TRUE_LATENCY_MS, Source::Measured)));
         let e = run(&state, &Fake::new(), &store, &req(), &|| false, &|_| {}).unwrap_err();
         assert!(e.contains("open a project"), "{e}");
