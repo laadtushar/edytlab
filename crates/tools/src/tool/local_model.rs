@@ -18,7 +18,12 @@
 //! 5. **The progress strip** ([`ProgressStrip`]): events while a run goes and
 //!    one closing `done`, sent by a drop guard only if a step was shown.
 //! 6. **What the agent is told** when the runtime is missing
-//!    ([`runtime_unavailable_answer`]).
+//!    ([`runtime_unavailable_answer`]), or, on a server, when anything the
+//!    operator provides is missing ([`operator_answer`]).
+//!
+//! Each tool takes an [`crate::ml_permit::MlPermit`] before it runs its model
+//! (on a cache miss only), and its progress strip says so while it waits
+//! ([`ProgressStrip::waiting`]).
 //!
 //! The words a tool says about its own model stay in the tool: they are what
 //! its tests, and the model, read.
@@ -255,6 +260,21 @@ pub fn runtime_unavailable_answer(what: &str, reason: &str) -> String {
     )
 }
 
+/// What the agent is told on a server ([`crate::ml_permit::models_are_the_operators`])
+/// when the model or the runtime is missing or will not load: there is no
+/// Settings row to send the user to, and nothing the user can do. `what`
+/// starts the sentence ("Stem separation"); `failure` goes to the server's
+/// log, for the operator, and not to the agent.
+pub fn operator_answer(what: &str, tool: &str, failure: &dyn std::fmt::Debug) -> String {
+    tracing::warn!(tool, ?failure, "a model this server provides is not usable");
+    format!(
+        "{what} is not available on this server right now: the model or the ONNX Runtime it \
+         needs is not set up. That is for the people who run the server to fix, and the user \
+         cannot fix it from the app. Tell the user, and do not call {tool} again in this \
+         conversation."
+    )
+}
+
 /// The model's download size in megabytes, rounded, for what the agent is
 /// told when it is missing.
 pub fn model_megabytes(id: &str) -> u64 {
@@ -345,6 +365,15 @@ impl ProgressStrip {
             "total": total,
             "file": file,
         }));
+    }
+
+    /// Say that the run waits for its turn on a server, behind `ahead` jobs.
+    pub fn waiting(&self, ahead: usize) {
+        let detail = format!(
+            "waiting for {ahead} other job{} to finish",
+            if ahead == 1 { "" } else { "s" }
+        );
+        self.step(0, 1, Some(&detail));
     }
 
     /// Say whether the run ended because the user pressed Cancel.
