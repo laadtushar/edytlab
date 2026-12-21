@@ -136,7 +136,7 @@ export default function DocsPage() {
           <tr>
             <td>Linux</td>
             <td>✅ Supported (unsigned)</td>
-            <td>Ubuntu 22.04+ (.deb / AppImage)</td>
+            <td>Ubuntu 24.04+ or Debian 13+ (glibc 2.39; .deb / AppImage)</td>
           </tr>
         </tbody>
       </table>
