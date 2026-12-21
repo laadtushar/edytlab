@@ -205,6 +205,9 @@ impl Roots {
     }
 }
 
+/// The folder of a user's folder that holds their projects, one folder each (ADR 0013 §4).
+pub const PROJECTS_DIR: &str = "p";
+
 /// What a dispatcher holds to confine every call it runs (ADR 0013 §7, mechanism 2): on the
 /// server, each workspace's dispatcher has one, so the agent's tools reach only that user's
 /// files. The desktop, the CLI and `edytlab-mcp` set none and run as before (the MCP server
@@ -212,8 +215,8 @@ impl Roots {
 ///
 /// It holds no project. Every call is judged against the project of the store the call runs
 /// on, read at the call, so opening another project moves the roots with it and nothing can
-/// go stale. That project must itself sit inside `jail` (the user's folder): a store opened
-/// anywhere else gets every path argument refused.
+/// go stale. That project must itself be one of the user's projects, `<jail>/p/<name>`: a store
+/// opened anywhere else gets every path argument refused.
 #[derive(Debug, Clone)]
 pub struct Guard {
     jail: PathBuf,
@@ -249,11 +252,17 @@ impl Guard {
 
     /// The roots of a call on the store whose project is `project`: the project and each
     /// read folder that exists, all inside the jail.
+    ///
+    /// The project must be exactly `<jail>/p/<name>` (ADR 0013 §4's layout): not the jail
+    /// itself, and not a folder elsewhere in it, so a project can never hold the user's
+    /// `cfg/` (settings, `mcp.json`, secrets) or `uploads/` as its own files.
     fn roots(&self, project: &Path) -> Result<Roots, String> {
         const OUTSIDE: &str =
             "this project is not in your folder, so no file can be read or written for it";
         let project = project.canonicalize().map_err(|_| OUTSIDE.to_string())?;
-        if !project.starts_with(&self.jail) {
+        let in_projects = project.parent() == Some(self.jail.join(PROJECTS_DIR).as_path())
+            && project.file_name().is_some();
+        if !in_projects {
             return Err(OUTSIDE.to_string());
         }
         let mut read_dirs = Vec::new();

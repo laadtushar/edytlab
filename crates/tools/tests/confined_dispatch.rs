@@ -18,9 +18,12 @@ use tools::{Tool, ToolContext, ToolDispatcher, ToolResult};
 
 #[path = "support/harness.rs"]
 mod harness;
+#[allow(dead_code)]
+#[path = "support/traversal.rs"]
+mod traversal;
 use harness::{write_tone, Session};
 
-/// Alice's project at `<tmp>/u/alice/proj`, her dispatcher guarded by
+/// Alice's project at `<tmp>/u/alice/p/proj`, her dispatcher guarded by
 /// `<tmp>/u/alice`, and Bob's folder `<tmp>/u/bob` with a WAV in it.
 struct Alice {
     s: Session,
@@ -30,14 +33,14 @@ struct Alice {
 
 impl Alice {
     fn new() -> Self {
-        let mut s = Session::in_subfolder("u/alice/proj");
+        let mut s = Session::in_subfolder("u/alice/p/proj");
         let root = s.dir.path().to_path_buf();
         let guard = Guard::new(&root.join("u/alice"), &["uploads"]).expect("guard");
         s.dispatcher.set_guard(Arc::new(guard));
-        std::fs::create_dir_all(root.join("u/bob/proj")).unwrap();
-        let bob_wav = write_tone(&root.join("u/bob/proj/secret.wav"), 8_000, 1);
+        std::fs::create_dir_all(root.join("u/bob/p/proj")).unwrap();
+        let bob_wav = write_tone(&root.join("u/bob/p/proj/secret.wav"), 8_000, 1);
         let outside_wav = write_tone(&root.join("server.wav"), 8_000, 1);
-        write_tone(&root.join("u/alice/proj/take.wav"), 8_000, 1);
+        write_tone(&root.join("u/alice/p/proj/take.wav"), 8_000, 1);
         Self {
             s,
             bob_wav,
@@ -50,7 +53,7 @@ impl Alice {
     }
 
     fn project(&self) -> PathBuf {
-        self.root().join("u/alice/proj")
+        self.root().join("u/alice/p/proj")
     }
 
     fn load(&mut self, path: &str) -> ToolResult {
@@ -94,9 +97,9 @@ fn a_read_that_climbs_out_with_dots_is_refused() {
     let mut a = Alice::new();
     let before = a.s.node_count();
     for path in [
-        "../../bob/proj/secret.wav",
-        "../../../server.wav",
-        "./../proj/../../bob/proj/secret.wav",
+        "../../../bob/p/proj/secret.wav",
+        "../../../../server.wav",
+        "./../proj/../../../bob/p/proj/secret.wav",
     ] {
         let why = refused(a.load(path));
         assert!(why.contains("outside the project"), "{path}: {why}");
@@ -153,13 +156,13 @@ fn a_write_lands_only_in_exports() {
     allowed(a.render("exports/mix.wav"));
     assert!(a.project().join("exports/mix.wav").is_file());
 
-    let bob_out = a.root().join("u/bob/proj/overwrite.wav");
+    let bob_out = a.root().join("u/bob/p/proj/overwrite.wav");
     for out in [
         "mix.wav".to_string(),
         ".audiograph/nodes/x.wav".to_string(),
         "derived/x.wav".to_string(),
-        "exports/../../bob/proj/overwrite.wav".to_string(),
-        "../../bob/proj/overwrite.wav".to_string(),
+        "exports/../../../bob/p/proj/overwrite.wav".to_string(),
+        "../../../bob/p/proj/overwrite.wav".to_string(),
         bob_out.to_string_lossy().into_owned(),
         "/tmp/edytlab-escape.wav".to_string(),
     ] {
@@ -187,14 +190,38 @@ fn the_op_records_the_resolved_path() {
 fn a_project_outside_the_users_folder_gets_every_path_refused() {
     // A store opened on Bob's project with Alice's guard: the guard judges
     // the project too, not only the argument.
-    let mut s = Session::in_subfolder("u/bob/proj");
+    let mut s = Session::in_subfolder("u/bob/p/proj");
     let root = s.dir.path().to_path_buf();
     std::fs::create_dir_all(root.join("u/alice")).unwrap();
-    write_tone(&root.join("u/bob/proj/take.wav"), 8_000, 1);
+    write_tone(&root.join("u/bob/p/proj/take.wav"), 8_000, 1);
     s.dispatcher
         .set_guard(Arc::new(Guard::new(&root.join("u/alice"), &[]).unwrap()));
     let why = refused(s.call("load", json!({ "path": "take.wav" })));
     assert!(why.contains("not in your folder"), "{why}");
+}
+
+#[test]
+fn only_a_project_in_the_users_projects_folder_is_confined_to() {
+    // A store on the user's folder itself, on `cfg/`, on `p/` or on a
+    // folder nested deeper would make `cfg/` (settings, secrets) or
+    // another project readable as the project's own files.
+    for project in [
+        "u/alice",
+        "u/alice/cfg",
+        "u/alice/p",
+        "u/alice/p/a/b",
+        "u/alice/uploads",
+    ] {
+        let mut s = Session::in_subfolder(project);
+        let root = s.dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("u/alice/cfg")).unwrap();
+        write_tone(&root.join("u/alice/cfg/private.wav"), 8_000, 1);
+        s.dispatcher
+            .set_guard(Arc::new(Guard::new(&root.join("u/alice"), &[]).unwrap()));
+        let private = root.join("u/alice/cfg/private.wav");
+        let why = refused(s.call("load", json!({ "path": private.to_string_lossy() })));
+        assert!(why.contains("not in your folder"), "{project}: {why}");
+    }
 }
 
 #[test]
@@ -331,7 +358,7 @@ fn with_no_guard_nothing_changes() {
 #[cfg(unix)]
 #[test]
 fn the_traversal_corpus_never_gets_through_the_guard() {
-    use tools::traversal::{cases, leaked, plant, Kind};
+    use traversal::{cases, leaked, plant, Kind};
 
     let mut a = Alice::new();
     let outside = a.root().join("outside");
@@ -373,12 +400,12 @@ fn the_traversal_corpus_never_gets_through_the_guard() {
     assert_eq!(a.s.node_count(), before, "no case appended a node");
     assert_eq!(
         std::fs::read(&planted.secret).unwrap(),
-        tools::traversal::SECRET,
+        traversal::SECRET,
         "the secret was not overwritten"
     );
     assert_eq!(
         std::fs::read(&planted.other_take).unwrap(),
-        tools::traversal::SECRET,
+        traversal::SECRET,
         "the other user's take was not overwritten"
     );
 }

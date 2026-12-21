@@ -107,10 +107,10 @@ fn every_path_argument_the_web_serves_is_resolved_by_the_guard() {
 fn the_workspaces_agent_cannot_reach_another_users_files() {
     let data = tempfile::tempdir().unwrap();
     let alice = data.path().join("u/alice");
-    let project = alice.join("proj");
+    let project = alice.join("p/proj");
     std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(data.path().join("u/bob/proj")).unwrap();
-    let bobs = data.path().join("u/bob/proj/secret.wav");
+    std::fs::create_dir_all(data.path().join("u/bob/p/proj")).unwrap();
+    let bobs = data.path().join("u/bob/p/proj/secret.wav");
     write_wav(&bobs);
     write_wav(&project.join("take.wav"));
 
@@ -137,7 +137,7 @@ fn the_workspaces_agent_cannot_reach_another_users_files() {
         ToolResult::Ok(_)
     ));
     let head = store_head(&project);
-    let out = data.path().join("u/bob/proj/out.wav");
+    let out = data.path().join("u/bob/p/proj/out.wav");
     assert!(matches!(
         call(
             "render_final",
