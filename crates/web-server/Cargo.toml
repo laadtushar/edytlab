@@ -23,13 +23,24 @@ path = "src/main.rs"
 
 [dependencies]
 app-core = { path = "../app-core" }
+# `ai::keychain::{KeychainError, Persistence}` and `ai::Effort`, which the
+# `SecretStore` trait names. Without default features, so the OS keychain
+# (`keyring`) stays out of the server (#1184).
+ai = { path = "../ai", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
+base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+# AES-256-GCM and the OS random source for the users' key store (#1185); the
+# same `ring` that `ai` and `rustls` already link.
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
 thiserror = "2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
+# Wipes decrypted keys and key-file text when they are dropped (#1185).
+zeroize = "1"
 
 [dev-dependencies]
 # `CollectingHost`, to see the events a job sends.
@@ -42,3 +53,5 @@ tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.
 memory = { path = "../memory" }
 tower = { version = "0.5", features = ["util"] }
+# A subscriber that captures every log line, to show no key reaches one.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

@@ -39,6 +39,7 @@ use app_core::host::Host;
 use app_core::state::Workspace;
 
 use crate::quota::Quota;
+use crate::secrets::Secrets;
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -293,6 +294,7 @@ pub struct WorkspaceRegistry {
     limits: Limits,
     data: Option<DataRoot>,
     bundled_skills: Option<PathBuf>,
+    secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
 }
 
@@ -310,6 +312,7 @@ impl WorkspaceRegistry {
             limits,
             data,
             bundled_skills: None,
+            secrets: None,
             clock,
         }
     }
@@ -319,6 +322,14 @@ impl WorkspaceRegistry {
     /// launch. The sync never overwrites a skill the user changed.
     pub fn with_bundled_skills(mut self, dir: PathBuf) -> Self {
         self.bundled_skills = Some(dir);
+        self
+    }
+
+    /// Keeps each user's provider settings and API keys in their config
+    /// folder through `secrets` (#1185). Without it, or without a data root,
+    /// a workspace refuses to save a key (`app_core::secrets::Unconfigured`).
+    pub fn with_secrets(mut self, secrets: Arc<Secrets>) -> Self {
+        self.secrets = Some(secrets);
         self
     }
 
@@ -453,9 +464,8 @@ impl WorkspaceRegistry {
     /// A new workspace for `user`: with a data root, on their own config
     /// folder with the bundled skills synced into it.
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
-        let ws = Workspace::new();
         let Some(data) = &self.data else {
-            return Ok(ws);
+            return Ok(Workspace::new());
         };
         let cfg = match data.make_user_dirs(user) {
             Ok(cfg) => cfg,
@@ -463,6 +473,17 @@ impl WorkspaceRegistry {
                 tracing::error!(error = %e, "could not make a user's config folder");
                 return Err(Refusal::NoFolder);
             }
+        };
+        let ws = match &self.secrets {
+            Some(secrets) => {
+                let ws = Workspace::with_secrets(Arc::new(secrets.for_user(user, cfg.clone())));
+                // What the desktop reads at launch: the active provider, its
+                // key and each provider's model. A file that does not open
+                // is kept as the read error `has_api_key` reports.
+                app_core::agent_settings::load_at_startup(&ws);
+                ws
+            }
+            None => Workspace::new(),
         };
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(

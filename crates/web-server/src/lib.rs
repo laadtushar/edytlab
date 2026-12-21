@@ -9,7 +9,8 @@
 //!
 //! Row 8 adds tenancy: each signed-in user gets their own workspace from the
 //! [`WorkspaceRegistry`], which evicts idle ones and enforces the storage
-//! quota ([`quota`]).
+//! quota ([`quota`]). Each user's API keys and provider settings are sealed
+//! in their config folder under the server's key file ([`secrets`], #1185).
 //!
 //! Not here yet: the event stream (row 4), the file route and uploads
 //! (row 5).
@@ -29,6 +30,8 @@ pub mod quota;
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// Each user's API keys and provider settings, sealed under the server's key file.
+pub mod secrets;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
