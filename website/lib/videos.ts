@@ -1,6 +1,7 @@
 /**
- * The videos on `/videos`: the launch video and five short vertical
- * reels, which are copies of files under `marketing/`
+ * The videos on `/videos`: the launch video, five short vertical reels
+ * and a short 16:9 clip of one feature, which are copies of files under
+ * `marketing/`
  * (`videos`, below), and the four full demos, which are `lib/demos.ts`
  * and play from `public/demos/` (`demoVideos`). Every one of them has a
  * page of its own, `/videos/<slug>`, where it is the main content
@@ -48,10 +49,11 @@ export interface WatchVideo {
   /** Kebab-case. Names the files, and the page `/videos/<slug>`. */
   slug: string;
   /**
-   * The launch video is 16:9; a reel is 9:16; a demo is a 1280 by 776
-   * screen recording that plays from `public/demos/`.
+   * The launch video is 16:9; a reel is 9:16; a clip is a short 16:9
+   * video of one feature, from `marketing/studio/out/`; a demo is a 1280
+   * by 776 screen recording that plays from `public/demos/`.
    */
-  kind: "launch" | "reel" | "demo";
+  kind: "launch" | "reel" | "clip" | "demo";
   title: string;
   /** What it shows, for the page. */
   caption: string;
@@ -101,10 +103,10 @@ export interface WatchVideo {
 
 /**
  * A video that is a copy of a file under `marketing/`, placed in
- * `public/videos/`: the launch video and the reels.
+ * `public/videos/`: the launch video, the reels and the clips.
  */
 export interface SiteVideo extends WatchVideo {
-  kind: "launch" | "reel";
+  kind: "launch" | "reel" | "clip";
   /** The file this is a copy of, from the repository root. */
   source: string;
   /** Where in the video, in seconds, the poster frame was taken. */
@@ -298,6 +300,30 @@ export const videos: readonly SiteVideo[] = [
     ],
     momentsSource: "marketing/reels/reel-mini-mix-cues.json",
   },
+  {
+    slug: "apple-lossless-on-linux",
+    kind: "clip",
+    title: "Apple Lossless opens on Linux",
+    blurb: "Drag an Apple Lossless file in from the file manager on Linux and it opens and plays.",
+    disclosure: "A real screen recording of the app on a short synthetic demo track. No assistant involved.",
+    caption:
+      "An Apple Lossless .m4a is dragged from a Linux file manager into the app's window. The track opens with its waveform, with nothing converted first, then plays with the app's own sound. Captions are available.",
+    description:
+      "A fifteen-second video of the edytlab desktop app on Linux: an Apple Lossless file dragged in from the file manager opens and plays.",
+    seconds: 15,
+    uploadDate: "2026-12-21",
+    width: 1920,
+    height: 1080,
+    source: "marketing/studio/out/apple-lossless-on-linux/apple-lossless-on-linux-16x9.mp4",
+    posterAt: 9,
+    captionsSource: "marketing/studio/out/apple-lossless-on-linux/apple-lossless-on-linux-16x9.srt",
+    momentsSource: "marketing/studio/out/apple-lossless-on-linux/apple-lossless-on-linux-16x9.srt",
+    moments: [
+      { at: 0, text: "A file manager beside the app, showing one Apple Lossless file: you ripped your CDs to Apple Lossless." },
+      { at: 2.033, text: "Then you moved to Linux: the file is dragged from the file manager into the app's window." },
+      { at: 7.767, text: "It just opens: the track and its waveform are in the timeline, and it plays." },
+    ],
+  },
 ];
 
 /**
@@ -395,6 +421,8 @@ export const demoVideos: readonly DemoVideo[] = demos.map((d) => ({
 /** The launch video and the reels, split the way the hub lays them out. */
 export const launchVideo = videos.find((v) => v.kind === "launch") as SiteVideo;
 export const reels: readonly SiteVideo[] = videos.filter((v) => v.kind === "reel");
+/** Short 16:9 videos of one feature each. */
+export const clips: readonly SiteVideo[] = videos.filter((v) => v.kind === "clip");
 
 /**
  * The reels the hub shows as cards: four, so the grid is two across on a
@@ -406,10 +434,10 @@ export const reels: readonly SiteVideo[] = videos.filter((v) => v.kind === "reel
 export const hubReels: readonly SiteVideo[] = reels.filter((v) => v.slug !== "reel-teaser");
 
 /** Every video that has a page of its own, in the hub's order. */
-export const watchVideos: readonly WatchVideo[] = [launchVideo, ...demoVideos, ...reels];
+export const watchVideos: readonly WatchVideo[] = [launchVideo, ...demoVideos, ...clips, ...reels];
 
 /** The videos the hub lists, in its order: the ones with a card (the teaser has a page but no card). */
-export const hubVideos: readonly WatchVideo[] = [launchVideo, ...demoVideos, ...hubReels];
+export const hubVideos: readonly WatchVideo[] = [launchVideo, ...demoVideos, ...clips, ...hubReels];
 
 export const getVideo = (slug: string): WatchVideo | undefined => watchVideos.find((v) => v.slug === slug);
 
