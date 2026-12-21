@@ -7,7 +7,7 @@
 //! This is the first slice of §3's table: events, read grants and opening a
 //! URL, the three the desktop's commands call today. Secrets are behind
 //! [`crate::secrets::SecretStore`], which the program hands to
-//! [`crate::state::AppState::with_secrets`] when it builds the state (the
+//! [`crate::state::Workspace::with_secrets`] when it builds the state (the
 //! desktop builds it before its window, and so before any host exists); a
 //! `secrets` method joins this trait when something builds the state from a
 //! host. Data directories, path policy and capabilities join it in their own

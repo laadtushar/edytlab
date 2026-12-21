@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -28,7 +28,7 @@ pub struct SkillSummary {
 }
 
 #[tauri::command]
-pub async fn list_skills(state: State<'_, AppState>) -> CmdResult<Vec<SkillSummary>> {
+pub async fn list_skills(state: State<'_, Workspace>) -> CmdResult<Vec<SkillSummary>> {
     // Pick up new / removed files since startup without an app
     // restart. Failures fall back to the previously-loaded library
     // and surface as an empty list rather than an error.
@@ -38,7 +38,7 @@ pub async fn list_skills(state: State<'_, AppState>) -> CmdResult<Vec<SkillSumma
     Ok(read_skill_summaries(&state))
 }
 
-pub(super) fn read_skill_summaries(state: &AppState) -> Vec<SkillSummary> {
+pub(super) fn read_skill_summaries(state: &Workspace) -> Vec<SkillSummary> {
     let handle = state.skills_handle();
     let lib = handle.lock().expect("skill library mutex poisoned");
     lib.skills()
@@ -101,11 +101,11 @@ fn default_true() -> bool {
 // while one is held: a profile change that rebuilds the agent does so after
 // its file work has come back.
 #[tauri::command]
-pub async fn read_skill(state: State<'_, AppState>, name: String) -> CmdResult<SkillContent> {
+pub async fn read_skill(state: State<'_, Workspace>, name: String) -> CmdResult<SkillContent> {
     blocking(&state, move |state| read_skill_inner(state, name)).await
 }
 
-fn read_skill_inner(state: &AppState, name: String) -> CmdResult<SkillContent> {
+fn read_skill_inner(state: &Workspace, name: String) -> CmdResult<SkillContent> {
     // Before any join (#266). `upsert_skill` and `delete_skill` have
     // always validated; this one did not, and the asymmetry was the
     // defect — `Path::join` with an *absolute* argument discards the
@@ -136,7 +136,7 @@ fn read_skill_inner(state: &AppState, name: String) -> CmdResult<SkillContent> {
 
 #[tauri::command]
 pub async fn upsert_skill(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     name: String,
     content: SkillContent,
 ) -> CmdResult<()> {
@@ -152,7 +152,7 @@ pub async fn upsert_skill(
 }
 
 /// [`upsert_skill`]'s file work, after the content has been validated.
-fn write_skill(state: &AppState, name: &str, content: &SkillContent) -> CmdResult<()> {
+fn write_skill(state: &Workspace, name: &str, content: &SkillContent) -> CmdResult<()> {
     let dir = skills_dir(state)?;
     std::fs::create_dir_all(&dir).map_err(CommandError::from)?;
     let path = skill_path(&dir, name)?;
@@ -173,11 +173,11 @@ fn write_skill(state: &AppState, name: &str, content: &SkillContent) -> CmdResul
 }
 
 #[tauri::command]
-pub async fn delete_skill(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+pub async fn delete_skill(state: State<'_, Workspace>, name: String) -> CmdResult<()> {
     blocking(&state, move |state| delete_skill_inner(state, &name)).await
 }
 
-fn delete_skill_inner(state: &AppState, name: &str) -> CmdResult<()> {
+fn delete_skill_inner(state: &Workspace, name: &str) -> CmdResult<()> {
     let dir = skills_dir(state)?;
     let path = skill_path(&dir, name)?;
     if path.exists() {
@@ -192,7 +192,7 @@ fn delete_skill_inner(state: &AppState, name: &str) -> CmdResult<()> {
     Ok(())
 }
 
-pub(super) fn skills_dir(state: &AppState) -> Result<PathBuf, CommandError> {
+pub(super) fn skills_dir(state: &Workspace) -> Result<PathBuf, CommandError> {
     let dir = state
         .skills_dir
         .lock()

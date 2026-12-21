@@ -26,7 +26,7 @@ use ai::oauth::SecretString;
 use edytlab_desktop_lib::chatgpt::Hooking;
 use edytlab_desktop_lib::commands;
 use edytlab_desktop_lib::events::CHATGPT_STATUS;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
 use tauri::{Emitter, Listener, WebviewWindow};
@@ -58,7 +58,7 @@ impl ai::chatgpt::store::RefreshTokenStore for MemoryStore {
 struct Rig {
     app: tauri::App<MockRuntime>,
     webview: WebviewWindow<MockRuntime>,
-    state: AppState,
+    state: Workspace,
     store: Arc<MemoryStore>,
     events: mpsc::Receiver<Value>,
     _config: tempfile::TempDir,
@@ -89,7 +89,7 @@ fn new_rig(signed_in: bool) -> Rig {
     let session =
         Arc::new(ChatGptSession::open(SessionConfig::new(config.path()), store.clone()).unwrap());
 
-    let state = AppState::new();
+    let state = Workspace::new();
     state.chatgpt.install(
         session,
         Hooking {
@@ -188,7 +188,7 @@ fn the_status_has_the_shape_the_bridge_types_and_holds_no_token() {
 #[test]
 fn a_build_with_no_session_says_unavailable_and_refuses_to_sign_in() {
     let app = mock_builder()
-        .manage(AppState::new())
+        .manage(Workspace::new())
         .invoke_handler(tauri::generate_handler![
             commands::chatgpt_status,
             commands::chatgpt_sign_in,

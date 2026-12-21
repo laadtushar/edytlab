@@ -4,7 +4,7 @@ use serde::Serialize;
 use session::SessionNode;
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -13,7 +13,7 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
+pub async fn get_session_head(state: State<'_, Workspace>) -> CmdResult<String> {
     blocking(&state, |state| Ok(crate::open_project::head_hex(state)?)).await
 }
 
@@ -22,7 +22,7 @@ pub async fn get_session_head(state: State<'_, AppState>) -> CmdResult<String> {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn get_node(state: State<'_, AppState>, id: String) -> CmdResult<SessionNode> {
+pub async fn get_node(state: State<'_, Workspace>, id: String) -> CmdResult<SessionNode> {
     blocking(&state, move |state| {
         Ok(crate::open_project::node(state, &id)?)
     })
@@ -66,7 +66,7 @@ pub struct GraphSummary {
 }
 
 #[tauri::command]
-pub async fn get_graph(state: State<'_, AppState>) -> CmdResult<GraphSummary> {
+pub async fn get_graph(state: State<'_, Workspace>) -> CmdResult<GraphSummary> {
     blocking(&state, |state| {
         let (nodes, head) = crate::open_project::head_nodes(state)?;
 
@@ -104,7 +104,7 @@ fn first_token(s: &str) -> Option<&str> {
 /// too (#498): the replay and the wait for the store lock both block, and
 /// neither should hold one of the runtime's workers.
 #[tauri::command]
-pub async fn set_head_to(state: State<'_, AppState>, node_id: String) -> CmdResult<String> {
+pub async fn set_head_to(state: State<'_, Workspace>, node_id: String) -> CmdResult<String> {
     blocking(&state, move |state| {
         Ok(crate::open_project::set_head_to(state, &node_id)?)
     })
@@ -118,7 +118,7 @@ pub async fn set_head_to(state: State<'_, AppState>, node_id: String) -> CmdResu
 // runtime's workers (#498).
 #[tauri::command]
 pub async fn rename_node(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     node_id: String,
     label: String,
 ) -> CmdResult<()> {
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn get_node_round_trips_an_appended_node() {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
 
         let store_handle = state.store_handle().expect("store");

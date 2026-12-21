@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use tools::reclaim::SweepReport;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 /// How often the size is checked. Under the cap a check is one directory
 /// listing, so this bounds how far past the cap a busy session can get
@@ -43,7 +43,7 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(60);
 /// `None` when there was nothing to do — no project, under the cap, or
 /// nothing over it that may go. Failures cost disk, not work, so they are
 /// logged and read as nothing done.
-pub fn reclaim_once(state: &AppState, cap_bytes: u64) -> Option<SweepReport> {
+pub fn reclaim_once(state: &Workspace, cap_bytes: u64) -> Option<SweepReport> {
     let handle = state.store_handle()?;
     let project_dir = handle.lock().ok()?.project_dir().to_path_buf();
     // A reader that cannot append (`Store::open_read_only`): it works beside
@@ -102,7 +102,7 @@ pub fn reclaim_once(state: &AppState, cap_bytes: u64) -> Option<SweepReport> {
 /// Check the open project now and then every [`CHECK_EVERY`], for as
 /// long as the app runs. Whichever project is open at each check is the
 /// one checked, so opening another needs nothing here.
-pub fn spawn(state: AppState) {
+pub fn spawn(state: Workspace) {
     let spawned = std::thread::Builder::new()
         .name("reclaim-derived-audio".into())
         .spawn(move || loop {

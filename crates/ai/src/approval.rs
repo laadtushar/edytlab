@@ -50,7 +50,7 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 ///
 /// Waits for the frontend to answer, and no longer than five minutes. The
 /// `approve_plan` and `reject_plan` commands answer through the gate that
-/// `AppState` holds, never through the agent's lock, which `send_message`
+/// `Workspace` holds, never through the agent's lock, which `send_message`
 /// holds across this `.await` (CLAUDE.md, "Lock order"). A rejection is a
 /// normal answer, not a timeout: there used to be two ways out, approve or
 /// wait, which made the gate feel like a trap rather than a checkpoint.

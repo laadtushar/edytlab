@@ -225,3 +225,49 @@ fn coverage_report_acts_only_on_this_repos_dependabot_runs() {
          coverage-report.yml reports"
     );
 }
+
+/// `release-dev.yml` cancels a superseded auto dev build, and only that.
+/// The group and `cancel-in-progress` must both require auto-release's own
+/// dispatch (github-actions[bot], channel dev, not a dry run): drop one
+/// condition and a real release, dispatched by a person at `main`, could
+/// share the group and be cancelled halfway, as v0.10.0's was on 20 Dec,
+/// leaving a half-built draft. The draft cleanup must be held to the same
+/// conditions, or it would delete a real release's draft.
+#[test]
+fn only_auto_dev_builds_cancel_each_other() {
+    let lines = code_lines(&read_workflow("release-dev.yml"));
+    let auto_dev = "github.event_name == 'workflow_dispatch' && \
+                    github.actor == 'github-actions[bot]' && \
+                    inputs.channel == 'dev' && !inputs.dry_run";
+
+    let value = |key: &str| -> String {
+        let prefix = format!("{key}:");
+        lines
+            .iter()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("release-dev.yml has no `{key}:` line"))[prefix.len()..]
+            .trim()
+            .to_string()
+    };
+
+    let group = value("group");
+    assert!(
+        group.contains(&format!("({auto_dev}) && 'auto-dev' || github.run_id")),
+        "release-dev.yml's concurrency group is no longer `auto-dev` only for \
+         auto-release's dispatches and the run id for every other run: {group}"
+    );
+    let cancel = value("cancel-in-progress");
+    assert_eq!(
+        cancel,
+        format!("${{{{ {auto_dev} }}}}"),
+        "release-dev.yml's cancel-in-progress no longer requires an auto dev build"
+    );
+    let discard = lines
+        .iter()
+        .find(|l| l.starts_with("if: ${{ cancelled()"))
+        .expect("release-dev.yml no longer discards a cancelled build's draft");
+    assert!(
+        discard.contains(auto_dev),
+        "release-dev.yml's draft cleanup no longer requires an auto dev build: {discard}"
+    );
+}

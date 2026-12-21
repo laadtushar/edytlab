@@ -169,7 +169,7 @@ impl Store {
     /// alive for the folder if there is one, else a new one, registered
     /// (#566). This is the open for the project the window has, the agent
     /// works in and every command reaches, and the only way to get the
-    /// [`LiveStore`] that `AppState` takes.
+    /// [`LiveStore`] that `Workspace` takes.
     ///
     /// "Alive" is any store something still holds, wherever: the window, an
     /// agent mid-turn on a project the window has since left, a command.

@@ -2,7 +2,7 @@
 
 use tauri::{Manager, State};
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -40,7 +40,7 @@ pub async fn third_party_notices(app: tauri::AppHandle) -> CmdResult<String> {
 /// built with an `EDYTLAB_SENTRY_DSN`). Reads memory only.
 #[tauri::command]
 pub async fn get_crash_reports(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<crate::crash_reports::CrashReportsStatus> {
     Ok(state.crash_reports.status())
 }
@@ -56,11 +56,11 @@ pub async fn get_crash_reports(
 /// status again rather than assuming the click failed.
 #[tauri::command]
 pub async fn set_crash_reports(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     enabled: bool,
 ) -> CmdResult<crate::crash_reports::CrashReportsStatus> {
-    let app_state = state.inner().clone();
-    let saved = tauri::async_runtime::spawn_blocking(move || app_state.save_crash_reports(enabled))
+    let workspace = state.inner().clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || workspace.save_crash_reports(enabled))
         .await
         .map_err(|e| CommandError::TaskFailed(e.to_string()).to_string())?;
     if let Err(e) = saved {
@@ -78,7 +78,7 @@ pub async fn set_crash_reports(
 /// Never fails: a report that cannot be made is not the window's problem.
 #[tauri::command]
 pub async fn report_webview_error(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     report: crate::crash_reports::WebviewErrorReport,
 ) -> CmdResult<()> {
     state.crash_reports.report_webview_error(&report);

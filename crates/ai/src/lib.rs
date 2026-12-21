@@ -550,14 +550,14 @@ pub struct Agent {
     dispatcher: Arc<Mutex<tools::ToolDispatcher>>,
     store: Arc<Mutex<session::Store>>,
     /// In-memory audio clipboard for copy_region / paste_region. Shared
-    /// with `AppState` so the same clipboard persists across turns.
+    /// with `Workspace` so the same clipboard persists across turns.
     pub(crate) clipboard: Arc<Mutex<Option<tools::Clipboard>>>,
     /// Per-agent conversation history. Phase 1 keeps this in memory;
     /// persistence comes later.
     conversation: conversation::Conversation,
     /// The plan gate (M27, ADR 0002): where a turn waits for the user to
     /// approve, revise or reject a plan. A clone of the handle the Tauri
-    /// `AppState` holds, so `approve_plan` and `reject_plan` answer it
+    /// `Workspace` holds, so `approve_plan` and `reject_plan` answer it
     /// without acquiring the agent Mutex.
     pub(crate) plan_gate: PlanGate,
     /// Ask for a plan on every turn, not only the ones a classifier
