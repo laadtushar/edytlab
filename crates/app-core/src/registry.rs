@@ -27,8 +27,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::commands::{
-    agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, settings,
-    skill_library, templates, tracks, transcript,
+    agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, render,
+    settings, skill_library, templates, tracks, transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -253,12 +253,12 @@ static COMMANDS: &[Command] = &[
     blocking!(get_session_head = history()),
     blocking!(get_node = history(id: String)),
     blocking!(get_graph = history()),
-    not_moved!(render_preview),
-    not_moved!(get_render_warnings),
-    not_moved!(render_range),
-    not_moved!(prepare_compare),
-    not_moved!(end_compare),
-    not_moved!(accept_b),
+    blocking!(render_preview = render(node: String)),
+    blocking!(get_render_warnings = render(node: String)),
+    blocking!(render_range = render(node_id: String, start_sec: f64, end_sec: f64, out_path: String)),
+    blocking!(prepare_compare = render(a: String, b: String)),
+    blocking!(end_compare = render(compare_id: u64)),
+    blocking!(accept_b = render(b: String)),
     blocking!(approve_plan = agent(steps: Option<Vec<agent::EditedStep>>)),
     blocking!(set_selection_context = agent(range: Option<tools::Range>)),
     blocking!(add_marker = markers(time: f64, name: String)),

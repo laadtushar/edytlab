@@ -99,6 +99,9 @@ pub enum CommandError {
     /// parses ([`crate::chatgpt::plan_usage_text`]).
     #[error("{0}")]
     PlanUsage(String),
+    /// A render, compare or export failed; the text is what the window shows.
+    #[error("{0}")]
+    RenderFailed(String),
 
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
