@@ -59,6 +59,16 @@ async fn send(app: &Router, req: axum::http::request::Builder, body: Body) -> Re
         .expect("response")
 }
 
+/// A symbolic link at `link` to the file `target`; false where the system
+/// refuses one (Windows without the symlink privilege).
+fn symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    made.is_ok()
+}
+
 async fn bytes(res: Response<Body>) -> Vec<u8> {
     res.into_body()
         .collect()
@@ -158,7 +168,7 @@ async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
     std::fs::write(&secret, "secret").unwrap();
     std::fs::write(dir.path().join("ok.txt"), "ok").unwrap();
     let link = dir.path().join("link.txt");
-    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    let linked = symlink(&secret, &link);
     let store_record = dir.path().join(".audiograph").join("record.json");
     std::fs::write(&store_record, "{}").unwrap();
     let climbing = dir
@@ -174,7 +184,7 @@ async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let corpus: Vec<(String, StatusCode)> = vec![
+    let mut corpus: Vec<(String, StatusCode)> = vec![
         (file_uri(&secret), StatusCode::FORBIDDEN),
         (file_uri(&climbing), StatusCode::FORBIDDEN),
         // `..` sent with its dots encoded.
@@ -185,7 +195,6 @@ async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
             ),
             StatusCode::FORBIDDEN,
         ),
-        (file_uri(&link), StatusCode::FORBIDDEN),
         (file_uri(&store_record), StatusCode::FORBIDDEN),
         (file_uri(Path::new("/etc/passwd")), StatusCode::FORBIDDEN),
         ("/api/file?p=ok.txt".into(), StatusCode::FORBIDDEN),
@@ -203,6 +212,9 @@ async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
         ),
         (file_uri(dir.path()), StatusCode::FORBIDDEN),
     ];
+    if linked {
+        corpus.push((file_uri(&link), StatusCode::FORBIDDEN));
+    }
     for (uri, want) in corpus {
         let res = send(&app, get(&uri, &cookie), Body::empty()).await;
         let status = res.status();
@@ -488,8 +500,12 @@ async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
     std::fs::write(dir.path().join("project.txt"), "not an export").unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
-    std::os::unix::fs::symlink(outside.path().join("secret.txt"), exports.join("link.txt"))
-        .unwrap();
+    // Without a link (Windows without the privilege) `link.txt` is simply
+    // missing, which answers the same 404.
+    symlink(
+        &outside.path().join("secret.txt"),
+        &exports.join("link.txt"),
+    );
 
     let res = send(
         &app,
