@@ -14,6 +14,18 @@ tools/build.sh <Comp>                                             # silent rende
 pnpm typecheck && pnpm tokens:check && pnpm test
 ```
 
+Before stage 3, lint each script (from the repository root; Python 3.10 or later, standard library only):
+
+```bash
+python3 marketing/studio/scripts/check_script.py marketing/studio/videos/<slug>/script.md
+```
+
+It fails, with `file:line` messages, on a voice line over 2.4 words a second of its beat (`--wps 2.2` for a calm read),
+on-screen words over two lines, 42 characters a line or 20 a second, "and then", a C1 (evergreen) or C3 (banned phrase)
+hit the video's `claims.md` does not mention, a gap or overlap in the timings, and a `[TK]` or `[NEED: …]` left in. The
+full list is in its docstring. It is adapted from vargHQ/skills' `video-script` lint (MIT, © 2026 vargai Inc.; the
+licence and the pinned source are in the file's header). Its tests: `python3 -m unittest discover -s scripts -p "test_*.py"`.
+
 Agent sessions: `npx remotion skills add` installs Remotion's skills (`remotion-studio`, `remotion-render`, …) into
 `.agents/skills/`, which git ignores: they are Remotion-licensed, so each checkout installs its own. `skills-lock.json`
 pins the source and the hashes last reviewed; read a skill before using it, as the installer asks. The skills track
@@ -29,4 +41,5 @@ zod is 4.6.7 rather than 4.5.4: that is the override in `package.json`, kept for
 | `src/camera.ts`, `components/FootageCam.tsx` | The virtual camera over a scale-2 take, capped at `MAX_SCALE` |
 | `components/HonestyNote.tsx`, `components/SpeedBadge.tsx` | "real app · real Claude" on every app shot; "N× speed" on every sped-up stretch |
 | `src/timeline.ts`, `src/cuts.ts` | A cut as data (shots, segments, titles, rings, the end card) and the list of cuts |
+| `scripts/check_script.py` | The script lint (SOP stage 2): voice pace, on-screen limits, C1, C3, "and then", placeholders |
 | `src/examples/TitleCard.tsx` | `TitleCard-9x16` and `TitleCard-16x9`: the pipeline's smoke test, never published |
