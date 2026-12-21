@@ -23,7 +23,7 @@ dirs = "7"
 # (`GetFileInformationByHandleEx` with `FileIdInfo`), which std only offers behind
 # an unstable feature. 0.61.2 is the version already in the lock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [features]
 # `Store::open`, the open that asks the registry nothing. Only tests use it, so
