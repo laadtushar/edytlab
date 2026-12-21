@@ -383,13 +383,17 @@ function frames(dirs, prepare) {
   return { ...result, calls, out: path.join(images, "frames") };
 }
 
-test("extract-frames reads the allowlisted recordings into the project", { skip: process.platform === "win32" }, (t) => {
+// Until #1129 brings footage for themes 1, 5 and 6, the script checks every path and then
+// refuses. When it extracts again, this test goes back to counting every ffmpeg call.
+test("extract-frames checks the allowlisted recordings, then refuses until #1129 without writing", { skip: process.platform === "win32" }, (t) => {
   const dirs = fixture(t);
   const result = frames(dirs);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.calls.length, 12);
-  assert.ok(result.calls.every((call) => / -i (marketing\/promo-v0\.7\.0\/out|website\/public\/demos)\//.test(call)));
-  assert.ok(fs.statSync(result.out).isDirectory());
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /^Refused: themes 1 5 6 have no recording/);
+  assert.match(result.stderr, /issues\/1129/);
+  assert.deepEqual(result.calls, []);
+  assert.equal(fs.existsSync(result.out), false);
+  assert.deepEqual(fs.readdirSync(dirs.outside), ["sentinel"]);
 });
 
 for (const [label, prepare, refusal] of [

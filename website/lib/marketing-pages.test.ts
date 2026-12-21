@@ -219,9 +219,23 @@ describe("analytics claims", () => {
   });
 });
 
+/** The body of a markdown file's `## <heading>` section, up to the next `## `. */
+function section(markdown: string, heading: RegExp): string {
+  const lines = markdown.split("\n");
+  const start = lines.findIndex((l) => l.startsWith("## ") && heading.test(l.slice(3)));
+  if (start < 0) throw new Error(`no section ${heading}`);
+  const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
+
+/** A post's length as X counts it: any link is 23 characters. */
+const xLength = (post: string) => post.replace(/https?:\/\/\S+/g, "x".repeat(23)).length;
+
 describe("launch kit limits", () => {
+  const more = read(join(MARKETING, "social-kit/more.md"));
+
   it("keeps every Show HN title within 80 characters", () => {
-    const text = read(join(MARKETING, "launch/show-hn.md"));
+    const text = section(more, /^6\. Show HN/);
     const titles = [...text.matchAll(/^\d\. `(Show HN: [^`]+)`/gm)].map(
       (m) => m[1],
     );
@@ -237,19 +251,18 @@ describe("launch kit limits", () => {
     expect(description.length).toBeLessThanOrEqual(260);
   });
 
-  it("keeps every post in the X thread within 280 characters", () => {
-    const posts = fences(read(join(MARKETING, "social/x-thread.md")));
+  it("keeps every post in the X thread and the single post within 280 characters", () => {
+    const posts = fences(section(more, /^1\. X thread/));
     expect(posts.length).toBe(8);
-    for (const p of posts) expect(p.length, p).toBeLessThanOrEqual(280);
+    for (const p of posts) expect(xLength(p), p).toBeLessThanOrEqual(280);
   });
 
   it("names the exact links in the files that need them", () => {
     for (const file of [
-      "launch/show-hn.md",
       "launch/product-hunt.md",
       "launch/reddit.md",
-      "social/x-thread.md",
-      "social/linkedin.md",
+      "social-kit/more.md",
+      "social-kit/linkedin-posts.md",
       "press-kit.md",
     ]) {
       const text = read(join(MARKETING, file));

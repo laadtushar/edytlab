@@ -15,8 +15,10 @@
 //
 // Without ANTHROPIC_E2E_KEY the stories run against the scripted model
 // (fake-llm.mjs, free), to rehearse the screen work; that is a rehearsal, not
-// footage. `marketing/promo-v0.7.0/record/make-footage.mjs` turns what these
-// leave in $OUT (videos/, results.json, promo/) into the footage folder.
+// footage. The script that turned what these leave in $OUT (videos/,
+// results.json, promo/) into the promo's footage folder was retired with the
+// v0.7.0 promo on 2026-12-20 (git history keeps it); footage is now edited
+// in marketing/studio/ (marketing/video-sop.md).
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";

@@ -19,7 +19,7 @@ The procedure for every demo, reel, launch cut, feature short and tutorial. The 
 ## Where a video lives
 
 - One folder per video: `marketing/studio/videos/<slug>/` with `brief.md`, `claims.md` (the claim ledger), `script.md`, and the take notes. Finished files go to `marketing/studio/out/<slug>/` (`<slug>-<aspect>.mp4`, `.srt`, `-contact.png`, `picture-only/`).
-- The edit is one standalone Remotion project, `marketing/studio/` (outside the pnpm workspace, `pnpm install --ignore-workspace`), seeded from `marketing/promo-v0.7.0/remotion/src` (camera, layout, safe-zone check, brand tokens, components) without the release-specific cuts. Until it exists, its creation is its own PR, done before the first redo. Do not edit `promo-v0.7.0/` in place: its `out/` is the record of a release.
+- The edit is one standalone Remotion project, `marketing/studio/` (outside the pnpm workspace, `pnpm install --ignore-workspace`), seeded from the v0.7.0 promo's Remotion source (camera, layout, safe-zone check, brand tokens, components) without the release-specific cuts. The v0.7.0 promo itself was retired from the tree on 2026-12-20 with the owner's approval; git history keeps its footage, edit and finished cuts.
 - Audio, QC and caption tools stay Python: `launch-video/tools/audio.py` (mix, two-pass loudness, true peak measured on the final AAC), `launch-video/tools/sfx.py`, `launch-video/tools/verify.py`, `reels/tools/detect_captions.py`, `reels/tools/sheet.py`. They need Python 3.12 (`audioop`): `python3.12`.
 - `launch-video/tools/engine.py` and `reels/tools/render.py` are frozen: only for rebuilding archived cuts.
 

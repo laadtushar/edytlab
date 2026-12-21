@@ -52,8 +52,11 @@ kit, which keeps the files small).
 
 ## Which video and time each frame came from
 
-Videos are in `website/public/demos/` and `marketing/promo-v0.7.0/out/`. Crops are
-in pixels of the video; [`extract-frames.sh`](extract-frames.sh) holds every
+Themes 2 to 4 come from the videos in `website/public/demos/`. Themes 1, 5 and 6
+come from the v0.7.0 promo's 16:9 video, which was retired from the tree on
+2026-12-20 (git history keeps it). Their committed frames are unchanged, but
+`extract-frames.sh` cannot rebuild them and refuses until #1129 brings current
+footage for those three moments. Crops are in pixels of the video; [`extract-frames.sh`](extract-frames.sh) holds every
 number. Each crop starts in a clear gap above a line of the chat (found by
 scanning the pixels), so no message is cut through, and none includes the mouse
 pointer, the video's own speed badge, title or caption, or the status bar with
@@ -61,12 +64,12 @@ the app's version.
 
 | Theme | Video | At | Why that moment |
 |---|---|---|---|
-| 1 | `promo-v0.7.0/out/edytlab-v0.7.0-16x9.mp4` (16:9, 1920x1080; the site served it as `videos/whats-new-v070.mp4` until v0.9.1) | 11 s | the request typed into the chat, then the Fade and Gain edits; its own "Describe the edit" moment, 6.8 s to 13 s |
+| 1 | the retired v0.7.0 16:9 video (1920x1080; the site served it as `videos/whats-new-v070.mp4` until v0.9.1; #1129) | 11 s | the request typed into the chat, then the Fade and Gain edits; its own "Describe the edit" moment, 6.8 s to 13 s |
 | 2 | `demos/dj-beatmatched-transition.mp4` (1280x776) | 84 s | Claude's reply after the blend (the filter, the bars still a beat apart); the "Blend" step starts at 59.6 s and the pointer has left the chat |
 | 3 | `demos/dj-extended-club-intro.mp4` | 52 s | Claude's summary of the 16-bar intro (new length, where the music comes in); the "Extend the intro" step starts at 35.4 s |
 | 4 | `demos/dj-mini-mix.mp4` | 72 s | Claude's reply on loudness and the limiter, with a lane beside it ("Match loudness, limit the master" starts at 46.7 s) |
-| 5 | `promo-v0.7.0/out/edytlab-v0.7.0-16x9.mp4` | 28.5 s | the history graph, in the graph moment that starts at 25.967 s |
-| 6 | `promo-v0.7.0/out/edytlab-v0.7.0-16x9.mp4` | 44 s | the chat's run of Gain edits beside the lanes, in the 200-track moment (36.6 s to 48.3 s); the chat and the lanes are both in the frame, so "Real app, real Claude" is true of it |
+| 5 | the retired v0.7.0 16:9 video (#1129) | 28.5 s | the history graph, in the graph moment that starts at 25.967 s |
+| 6 | the retired v0.7.0 16:9 video (#1129) | 44 s | the chat's run of Gain edits beside the lanes, in the 200-track moment (36.6 s to 48.3 s); the chat and the lanes are both in the frame, so "Real app, real Claude" is true of it |
 
 ## What the images claim
 
@@ -82,7 +85,7 @@ and `CLAUDE.md`.
 | No tool count | no image shows one (theme 6's chips are MIT and the platforms). `render.mjs` can still fill `{{tools}}` from `docs/tools-reference.md` (`toolCount()` in `../linkedin/tokens.mjs`; 115 for v0.9.5), but no template uses it |
 | Every edit is a node in a history graph; go back to any version | `README.md`, `docs/architecture.md`; the frame is the real History graph |
 | The DJ steps (beatmatch, crossfade with a low-pass filter on the outgoing track; 8 bars become 16, a high-pass holds the low end until the drop) | the demos' captions in `website/lib/demos.ts` and the videos' own moments in `website/lib/videos.ts` |
-| "Real app, real Claude" / "Real app, recorded live" | the videos' own disclosures (`disclosure` in `website/lib/videos.ts`; `marketing/promo-v0.7.0/claims.md`) |
+| "Real app, real Claude" / "Real app, recorded live" | the videos' own disclosures (`disclosure` in `website/lib/videos.ts`; the v0.7.0 promo's claim ledger, in git history) |
 
 Said nowhere: a version number, a user count, a testimonial, a benchmark, a
 superlative, another product's name, or anything that has not shipped.

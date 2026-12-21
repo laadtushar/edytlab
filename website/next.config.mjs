@@ -22,8 +22,8 @@ const cacheMedia = [{ key: "Cache-Control", value: MEDIA_CACHE_CONTROL }];
 /**
  * Videos the site no longer serves: the v0.7.0 release video and its
  * three reels, taken down once v0.9.1 shipped, because a page of what an
- * old release changed reads as stale. Their sources stay under
- * `marketing/promo-v0.7.0/out/`. Search engines, the sitemap Google
+ * old release changed reads as stale. Their sources were retired from the
+ * tree with the v0.7.0 promo on 2026-12-20 (git history keeps them). Search engines, the sitemap Google
  * already read and posts elsewhere still link to their pages and files,
  * so each of those moves permanently (308) to the hub rather than
  * answering 404. `lib/redirects.test.ts` pins the list.

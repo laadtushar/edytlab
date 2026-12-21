@@ -12,11 +12,8 @@ const REPO_ROOT = dirname(dirname(PROJECT_ROOT));
  * a link anywhere below the repository root that redirects it is refused.
  */
 export const SHARED_SOURCES = Object.freeze([
-  // artifact/launch-hub.mjs: post copy kept in the launch and social folders.
+  // artifact/launch-hub.mjs: the Product Hunt copy and the press kit.
   "marketing/launch/product-hunt.md",
-  "marketing/launch/show-hn.md",
-  "marketing/social/x-thread.md",
-  "marketing/social/linkedin.md",
   "marketing/press-kit.md",
   // artifact/launch-hub.mjs: the site's video lists and the posters it publishes beside the page.
   "website/lib/videos.ts",
@@ -31,8 +28,8 @@ export const SHARED_SOURCES = Object.freeze([
   "website/public/logo.svg",
   "apps/desktop/src-tauri/tauri.conf.json",
   "docs/tools-reference.md",
-  // images/extract-frames.sh: the recordings its app frames are cut from.
-  "marketing/promo-v0.7.0/out/edytlab-v0.7.0-16x9.mp4",
+  // images/extract-frames.sh: the recordings its app frames are cut from (themes 1, 5 and 6
+  // have none until #1129).
   ...["dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix"]
     .map((slug) => `website/public/demos/${slug}.mp4`),
 ]);

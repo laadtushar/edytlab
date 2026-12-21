@@ -22,22 +22,23 @@ full releases list on purpose, so they can also reach dev builds.)
 
 | File | What it is |
 |---|---|
-| [`launch/show-hn.md`](launch/show-hn.md) | Show HN title, body and the author's first comment, plus answers to the questions HN will ask |
 | [`launch/product-hunt.md`](launch/product-hunt.md) | Tagline, description, maker's first comment, 5 gallery captions, topics |
 | [`launch/reddit.md`](launch/reddit.md) | Seven separate posts: r/WeAreTheMusicMakers, r/DJs, r/audioengineering, r/podcasting, r/LocalLLaMA, r/rust, r/tauri |
-| [`social/x-thread.md`](social/x-thread.md) | 8-post thread for the v0.9.4 release and the DJ demo |
-| [`social/linkedin.md`](social/linkedin.md) | One LinkedIn post, same angle |
 | [`social-kit/`](social-kit/README.md) | The 2026-10-10 social set: 5 LinkedIn posts, 5 Instagram reel captions, 6 Reddit posts, X, Bluesky, Mastodon, TikTok, Shorts, YouTube, Show HN and newsletter copy, and a two-week calendar |
 | [`social-kit/linkedin/`](social-kit/linkedin/README.md) | The LinkedIn visuals in the website's design: five 1200x1200 images (one per post in `social-kit/linkedin-posts.md`), a seven-page carousel PDF for post 3, the HTML templates, staged screenshots of the real app and the script that renders them |
 | [`reels/`](reels/README.md) | Vertical reels (1080×1920) cut from the three DJ demos, plain (no narration), with cue files and the scripts that build them. Re-cut on 2026-10-26 from the new recordings; the earlier reels and the narration made for the old takes are in `archive/` |
-| [`demos/narration/`](demos/narration/README.md) | Nothing narrated is current: the voice-over for the old recordings of the DJ demos (narrated mp4s, voice tracks, script, timing and loudness checks) was moved to `archive/demos-narration/2026-10-26-old-recordings/` when the demos were re-recorded. The README there says how to start again |
 | [`launch-video/`](launch-video/README.md) | The launch video, cut three ways (LinkedIn 1:1, Reddit 16:9, Instagram 9:16) from the 2026-12-20 recordings, plain (no narration), with `.srt` captions, contact sheets, silent picture-only masters, the script and claim ledger, the research and the code that renders them. It names no version, tool count, model or provider (see "Evergreen media rules" below). The earlier cuts and the narration clips for the old takes are in `archive/` |
-| [`promo-v0.7.0/`](promo-v0.7.0/README.md) | The v0.7.0 promo: nine live screen recordings of the released v0.7.0 app at 3200x2000 and 15 fps (`footage/`, with the sound of the two clips that play), the script that cuts them from the native suite's recordings (`record/`; the stories that film them are `apps/desktop/e2e-native/stories/promo.mjs`), the claim ledger (`claims.md`), and the Remotion edit (`remotion/`, outside the pnpm workspace) that cuts them into five finished videos in `out/`: three 9:16 reels (What's new in v0.7.0, Describe the edit, 200 tracks? Ask.), the 16:9 launch video and its 1:1 cut, each with an `.srt` and a contact sheet, mastered to -14 LUFS. The assistant, where there is one, is real Claude (Sonnet 5.5) through the app's own provider and the audio is synthetic, and every app shot says so. The first, scripted version is in `archive/promo-v0.7.0/`. Read its licence note: Remotion's Free License covers an individual's project, not a company of more than three people |
-| [`promo-v0.7.0/narration/`](promo-v0.7.0/narration/README.md) | A voice-over for the five finished v0.7.0 promo videos (16:9, its 1:1 twin and the three 9:16 reels): the narrated mp4s with Daniel (all five) and River (the 16:9), the voice tracks, three voice samples, the script traced line by line to `promo-v0.7.0/claims.md`, the lines as ElevenLabs returned them, the timing, loudness and true-peak checks, and the scripts that rebuild any mix. Voice: synthetic, made with ElevenLabs (`eleven_multilingual_v2`), 2026-10-24; the owner confirmed with ElevenLabs that this open-source (MIT) project may use the output |
-| [`archive/`](archive/README.md) | Every earlier version of the launch video, the reels, the website demos and the LinkedIn renders, with their captions, contact sheets, cue and timing files, sorted by what it is, then by version, then by kind. Kept for reference, nothing is deleted. Read its licence note: the narrated files use ElevenLabs free-plan audio and are not for posting |
+| [`studio/`](studio/README.md) | The one Remotion project every marketing video is now edited in ([`video-sop.md`](video-sop.md) is the procedure). It was seeded from the v0.7.0 promo's Remotion edit; that promo (its footage, narration, five finished videos and the edit itself) was retired from the tree on 2026-12-20 with the owner's approval and is in git history. The first, scripted version of the promo stays in `archive/promo-v0.7.0/`. Read its licence note: Remotion's Free License covers an individual's project, not a company of more than three people |
+| [`archive/`](archive/README.md) | Every earlier version of the launch video, the reels, the website demos and the LinkedIn renders, with their captions, contact sheets, cue and timing files, sorted by what it is, then by version, then by kind. Kept for reference. What was retired from the tree instead of archived, and why, is in its README. Read its licence note: the narrated files use ElevenLabs free-plan audio and are not for posting |
 | [`studio-ai-presenter-experiment/`](studio-ai-presenter-experiment/README.md) | A budget-capped Higgsfield test: a fictional AI presenter (Soul 2.0), two 1080p talking-head takes explaining the app (MAGI-2), their 480p drafts and a 5 s DJ B-roll draft (Seedance 2.5), with prompts, credits, transcripts and contact sheets. Not posted; waits on the owner listening |
 | [`press-kit.md`](press-kit.md) | Boilerplate, fact sheet, asset links |
 | [`awesome-lists.md`](awesome-lists.md) | Lists worth a pull request, exact entry text, and which ones are blocked today |
+
+The Show HN copy (`social-kit/more.md` section 6) and the X thread
+(`social-kit/more.md` section 1) replace the older `launch/` and `social/`
+drafts, which were retired on 2026-12-20; `launch/reddit.md` stays for its
+r/audioengineering, r/podcasting and r/tauri posts, which `social-kit/reddit.md`
+does not have.
 
 Character limits (HN title 80, Product Hunt tagline 60 and description 260,
 X posts 280) were counted by script when the files were written. Re-count if
@@ -60,7 +61,7 @@ Every recording, reel, launch video, poster, caption, overlay, title card and na
 
 Where this is applied: `apps/desktop/e2e-native/stories/demos.mjs` (prompts and captions), `make-demo-videos.mjs` (the version box), `website/lib/demos.ts` and `website/lib/videos.ts` (captions and moments), `reels/tools/spec.py` (captions, cards, lines), `launch-video/tools/launch.py` (titles, callouts, tail card) and `social-kit/linkedin/templates`, `social-kit/images/themes.mjs` (no `{{version}}`, no `{{tools}}`). The renderers still know how to fill `{{version}}` and `{{tools}}`; do not use them in a template.
 
-**Known exceptions, not yet applied** (they are text for the owner or UI screenshots, and need a decision): the launch kit's posts and the `social-kit/artifact/launch-hub.mjs` page name the release they were written for, quote the tool count and say the installers are unsigned (true today, and a post is text for the owner, not footage); `social-kit/*.md`, `launch/*.md` and `social/*.md` no longer quote readings, cutoffs or export lengths from the old recordings (the owner's #710 text follow-up), only what the DJ types and the fixture tempos, and `social-kit/artifact/launch-hub.mjs` reads them; `social-kit/linkedin/shots/*.png` are screenshots of the app's Settings and chat and show the UI of the day (retake with `node render.mjs --shots` after a UI change); `docs/brand/` is a before/after record of the 2026 restyle and is kept as it was.
+**Known exceptions, not yet applied** (they are text for the owner or UI screenshots, and need a decision): the launch kit's posts and the `social-kit/artifact/launch-hub.mjs` page name the release they were written for, quote the tool count and say the installers are unsigned (true today, and a post is text for the owner, not footage); `social-kit/*.md` and `launch/*.md` no longer quote readings, cutoffs or export lengths from the old recordings (the owner's #710 text follow-up), only what the DJ types and the fixture tempos, and `social-kit/artifact/launch-hub.mjs` reads them; `social-kit/linkedin/shots/*.png` are screenshots of the app's Settings and chat and show the UI of the day (retake with `node render.mjs --shots` after a UI change); `docs/brand/` is a before/after record of the 2026 restyle and is kept as it was.
 
 ## How the copy should sound
 
@@ -262,8 +263,8 @@ comments, and one thread cannot be answered well while three others are open.
 
 | Day | Post | Why here |
 |---|---|---|
-| 0 | **Show HN** ([`launch/show-hn.md`](launch/show-hn.md)) | Submit the site URL, then post the first comment within minutes. Stay on for 4 to 6 hours. Do not ask anyone to upvote; HN treats that as a violation. |
-| 0 | **X thread** and **LinkedIn** | Same day, after the HN comment is up. Use the HN link only if the post is doing well. |
+| 0 | **Show HN** ([`social-kit/more.md`](social-kit/more.md), section 6) | Submit the site URL, then post the first comment within minutes. Stay on for 4 to 6 hours. Do not ask anyone to upvote; HN treats that as a violation. |
+| 0 | **X thread** and **LinkedIn** ([`social-kit/more.md`](social-kit/more.md) section 1, [`social-kit/linkedin-posts.md`](social-kit/linkedin-posts.md)) | Same day, after the HN comment is up. Use the HN link only if the post is doing well. |
 | 1 | **r/rust** and **r/tauri** | Technical audiences; the easiest to be useful to. Fix anything HN found first. |
 | 2 | **r/LocalLLaMA** | Wants the Ollama angle and honest numbers. Bring the #395 data and the request sizes from #479, and say that no local model has run a full job. |
 | 3 | **r/DJs** | Lead with the demo video. |
