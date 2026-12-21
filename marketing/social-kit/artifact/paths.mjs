@@ -28,9 +28,9 @@ export const SHARED_SOURCES = Object.freeze([
   "website/public/logo.svg",
   "apps/desktop/src-tauri/tauri.conf.json",
   "docs/tools-reference.md",
-  // images/extract-frames.sh: the recordings its app frames are cut from (themes 1, 5 and 6
-  // have none until #1129).
-  ...["dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix"]
+  // images/extract-frames.sh: the site recordings its app frames are cut from (theme 5's
+  // History graph take is inside this project, in images/footage/).
+  ...["dj-beatmatched-transition", "dj-extended-club-intro", "dj-mini-mix", "dj-one-prompt-transition"]
     .map((slug) => `website/public/demos/${slug}.mp4`),
 ]);
 
