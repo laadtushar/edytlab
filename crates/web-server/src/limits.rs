@@ -22,6 +22,11 @@ use crate::registry::{Clock, SystemClock};
 /// The work in flight, by user and kind.
 type Running = Arc<Mutex<HashSet<(String, Exclusive)>>>;
 
+/// Requests a user may send at once by default.
+pub const DEFAULT_BURST: u32 = 120;
+/// Requests a minute a user's bucket refills by, by default.
+pub const DEFAULT_PER_MINUTE: u32 = 240;
+
 /// The text a request over the rate answers with.
 pub const TOO_MANY: &str = "too many requests; slow down and try again";
 
@@ -80,11 +85,13 @@ pub struct RateLimits {
     clock: Arc<dyn Clock>,
 }
 
-/// Starting values: 120 requests a minute with bursts of 60, enough for the
-/// page's polling and a burst of edits, not for a loop hammering the API.
+/// Starting values: 240 requests a minute with bursts of 120. One page load
+/// sends about 20 commands in a second, so a few reloads in a row and a burst
+/// of edits fit; a loop hammering the API does not. `--rate-burst` and
+/// `--rate-per-minute` set them at launch.
 impl Default for RateLimits {
     fn default() -> Self {
-        Self::new(60, 120)
+        Self::new(DEFAULT_BURST, DEFAULT_PER_MINUTE)
     }
 }
 

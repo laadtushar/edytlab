@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
+use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -44,6 +45,12 @@ struct Args {
     /// Live workspaces this process holds at most.
     #[arg(long, default_value_t = 1)]
     max_workspaces: usize,
+    /// Requests one user may send at once before the rate applies.
+    #[arg(long, default_value_t = DEFAULT_BURST)]
+    rate_burst: u32,
+    /// Requests a minute one user's allowance refills by.
+    #[arg(long, default_value_t = DEFAULT_PER_MINUTE)]
+    rate_per_minute: u32,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -88,6 +95,7 @@ async fn main() -> ExitCode {
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
     let mut state = AppState::new(registry);
     state.dev_user = Some(user);
+    state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),
