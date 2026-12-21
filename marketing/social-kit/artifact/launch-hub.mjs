@@ -442,7 +442,7 @@ function linkedinHtml() {
     const meta = `<p><strong>${esc(sched[i])}.</strong> Attach ${esc(attach[i])}${thumbs[i] ? `; thumbnail <a href="${thumbs[i]}" target="_blank" rel="noopener">${thumbs[i].split("/").pop()}</a>` : ""}. Link goes in the pinned comment, not the body (post 1 has one in the body).</p>`;
     out += `<div id="li-${n}">${h3(`LinkedIn ${n}: ${heads[i].replace(/^\d\. /, "")}`)}`;
     if (n === 5) {
-      out += `<div class="note"><strong>The image is out of date from v0.9.4: do not post it as it is.</strong> It still names the good first issues #846 to #848 and stem separation (#385), which are done and ship in v0.9.4. The text below was rewritten on 2026-12-21 from the open issues; re-render the image to match first (<code>linkedin-posts.md</code>, <code>linkedin/README.md</code>).</div>`;
+      out += '<div class="note"><strong>The image is out of date from v0.9.4: do not post it as it is.</strong> It still names the good first issues #846 to #848 and stem separation (#385), which are done and ship in v0.9.4. The text below was rewritten on 2026-12-21 from the open issues; re-render the image to match first (<code>linkedin-posts.md</code>, <code>linkedin/README.md</code>).</div>';
     }
     out += card(`li-${n}-post`, `Post ${n}`, post, { limit: 3000, meta });
     if (n === 3) {
