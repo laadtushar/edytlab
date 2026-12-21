@@ -141,18 +141,23 @@ pub fn run() {
     // keychain reads that settle it start in `setup` below and can take
     // as long as the user does (#497).
     workspace.agent_settings.begin_startup_reads();
+    // The desktop has one workspace, so its progress is also the process's:
+    // a job that reports outside a tool call (the timer) and the Cancel
+    // button reach the same sink and flag as the agent's tools. Before
+    // anything can report.
+    tools::progress::set_process_progress(std::sync::Arc::clone(&workspace.progress));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(workspace.clone())
         .manage(RecorderState(std::sync::Mutex::new(None)))
         .setup(move |app| {
-            // Where a long tool's progress goes (#169 §1). Registered
-            // once, here, because `tools` reports without knowing who
-            // is listening — see `tools::progress`. The handle is
-            // cloned into the closure so the sink outlives setup.
+            // Where a long tool's progress goes (#169 §1): the workspace's
+            // sink, registered once, here, because the window exists only
+            // now — see `tools::progress`. The handle is cloned into the
+            // closure so the sink outlives setup.
             let progress_host = crate::host::TauriHost::new(app.handle().clone());
-            tools::progress::set_sink(move |event| {
+            workspace.progress.set_sink(move |event| {
                 app_core::host::emit(&progress_host, "tool-progress", event);
             });
 

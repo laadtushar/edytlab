@@ -550,9 +550,13 @@ pub fn set_selection_context(state: State<'_, Workspace>, range: Option<Range>) 
 /// project whose history ends halfway through a chain. Setting the flag
 /// when nothing is running is harmless: the next run clears it before
 /// its first file.
+///
+/// The flag is the workspace's own (`Workspace::progress`, ADR 0013 §9), so
+/// on a host with several workspaces it stops only this one's tool. On the
+/// desktop it is also the process's, so the timer's Cancel is the same.
 #[tauri::command]
-pub fn cancel_long_running_tool() -> CmdResult<()> {
-    tools::progress::request_cancel();
+pub fn cancel_long_running_tool(state: State<'_, Workspace>) -> CmdResult<()> {
+    state.progress.request_cancel();
     Ok(())
 }
 

@@ -37,6 +37,14 @@ pub struct Workspace {
     /// Tool dispatcher (Phase 1 default tool set). Constructed once at
     /// boot; never replaced.
     pub dispatcher: Arc<Mutex<ToolDispatcher>>,
+    /// Where this workspace's long tools report and what its Cancel stops
+    /// (ADR 0013 §9 PR 2): the dispatcher runs every tool inside it, so two
+    /// workspaces in one process never see each other's progress or cancel.
+    /// Made with no sink; the program says where events go with
+    /// [`tools::progress::Progress::set_sink`] (the desktop: the
+    /// `tool-progress` event, in `lib.rs` setup). Cancel is
+    /// `progress.request_cancel()`.
+    pub progress: Arc<tools::progress::Progress>,
     /// Session store. `None` until `open_project` is called. A
     /// [`LiveStore`], which only the registry in `session` makes, so a store
     /// that is not the one live for its folder cannot be put here (#566): a
@@ -166,9 +174,13 @@ impl Workspace {
     /// the desktop (`OsKeychain`, in the desktop crate). The core reaches no
     /// keychain but through it.
     pub fn with_secrets(secrets: Arc<dyn crate::secrets::SecretStore>) -> Self {
+        let progress = tools::progress::Progress::unwired();
+        let mut dispatcher = ToolDispatcher::default_dispatcher();
+        dispatcher.set_progress(Arc::clone(&progress));
         Self {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
-            dispatcher: Arc::new(Mutex::new(ToolDispatcher::default_dispatcher())),
+            dispatcher: Arc::new(Mutex::new(dispatcher)),
+            progress,
             store: Arc::new(Mutex::new(None)),
             project_dir: Arc::new(Mutex::new(None)),
             agent_settings: crate::agent_settings::AgentSettings::with_keychain(secrets),
@@ -849,5 +861,31 @@ mod plan_first_settings_tests {
         }
 
         assert_eq!(is_on(&launch(&path)), is_on(&state));
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    //! Each workspace's tools report to and cancel through its own
+    //! `Progress` (ADR 0013 §9 PR 2); `tools/tests/progress_scopes.rs` shows
+    //! a dispatcher's scope keeps two of them apart.
+
+    use super::*;
+
+    #[test]
+    fn a_workspaces_dispatcher_runs_its_tools_in_its_own_progress() {
+        let (a, b) = (Workspace::new(), Workspace::new());
+        for w in [&a, &b] {
+            let dispatcher = w.dispatcher.lock().unwrap();
+            let held = dispatcher.progress().expect("the dispatcher has one");
+            assert!(Arc::ptr_eq(held, &w.progress));
+        }
+        assert!(!Arc::ptr_eq(&a.progress, &b.progress));
+
+        a.progress.request_cancel();
+        assert!(a.progress.cancelled());
+        assert!(!b.progress.cancelled(), "a's cancel reached b");
+        // A clone is the same workspace, so the same flag.
+        assert!(a.clone().progress.cancelled());
     }
 }
