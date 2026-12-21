@@ -29,6 +29,7 @@
  * since on the web those arguments are project ids (§7).
  */
 
+import { noticeFor, serverNotices, type FailureBody, type ServerNotice } from "../serverNotices";
 import type { FileFilter, OpenDialogOptions, Transport, TransportEvent, Unlisten } from "./index";
 
 /** The pieces of the browser this transport uses, so tests can fake them. */
@@ -38,6 +39,8 @@ export interface HttpTransportEnv {
   document: Document;
   /** Prefix for every route; "" for the page's own origin. */
   base?: string;
+  /** Told of failures that concern the whole page (`lib/serverNotices`). */
+  onNotice?: (notice: ServerNotice) => void;
 }
 
 /** What `job://done` carries: the 202's job id and the outcome. */
@@ -69,16 +72,24 @@ function acceptOf(filters: FileFilter[] | undefined): string {
   return (filters ?? []).flatMap((f) => f.extensions.map((e) => `.${e}`)).join(",");
 }
 
-/** The bare error string from a failed response, as a Tauri command rejects. */
-async function errorOf(response: Response): Promise<string> {
+/** A failed response: the bare error string a Tauri command rejects with, and the JSON body. */
+async function failureOf(response: Response): Promise<{ message: string; body: FailureBody }> {
   const text = await response.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown };
-    if (typeof body.error === "string") return body.error;
+    const parsed: unknown = JSON.parse(text);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const body = parsed as Record<string, unknown>;
+      if (typeof body.error === "string") return { message: body.error, body };
+    }
   } catch {
     // Not JSON: a proxy's or the platform's page, not the server's answer.
   }
-  return `HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`;
+  return { message: `HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`, body: null };
+}
+
+/** The bare error string from a failed response, as a Tauri command rejects. */
+async function errorOf(response: Response): Promise<string> {
+  return (await failureOf(response)).message;
 }
 
 /** An exception's message, as the bare string a command rejects with. */
@@ -98,6 +109,14 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
   const sourceListeners = new Map<string, (e: MessageEvent) => void>();
 
   const pendingJobs = new Map<string, (o: Outcome) => void>();
+
+  /** The error string to reject with; tells `onNotice` when the failure concerns the page. */
+  async function rejectionOf(response: Response): Promise<string> {
+    const { message, body } = await failureOf(response);
+    const notice = noticeFor(response.status, body, message, response.headers.get("Retry-After"));
+    if (notice) env.onNotice?.(notice);
+    return message;
+  }
   const earlyOutcomes = new Map<string, Outcome>();
 
   function headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -192,7 +211,7 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
     } catch (e) {
       throw messageOf(e);
     }
-    if (!response.ok) throw await errorOf(response);
+    if (!response.ok) throw await rejectionOf(response);
     const { path } = (await response.json()) as { path: string };
     return path;
   }
@@ -226,7 +245,7 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
       } catch (e) {
         throw messageOf(e);
       }
-      if (!response.ok) throw await errorOf(response);
+      if (!response.ok) throw await rejectionOf(response);
 
       let result: unknown;
       if (response.status === 202) {
@@ -330,30 +349,65 @@ export interface ServerSession {
   start(accessToken: string): Promise<void>;
   /** End the session; a session already gone is not an error. */
   end(): Promise<void>;
+  /**
+   * Whether the signed-in person may use the app or waits for a place
+   * (`GET /api/account`, #1194). Asking is what admits them when there is
+   * room, so it is asked after each sign-in and again on request.
+   */
+  account(): Promise<AccountStatus>;
+  /**
+   * Delete the account and everything in it (`POST /api/account/delete`,
+   * #1195). The server only does it within 10 minutes of an emailed-link
+   * sign-in; older, it answers `signInAgain` and deletes nothing. Any other
+   * refusal (work still running, the server unable to reach Supabase)
+   * rejects with the server's error string.
+   */
+  deleteAccount(): Promise<DeleteAnswer>;
 }
+
+export type AccountStatus = { status: "active" } | { status: "waitlisted"; position: number };
+
+export type DeleteAnswer = { kind: "deleted" } | { kind: "signInAgain"; message: string };
 
 /** A `ServerSession` over `env`'s fetch; `serverSession` below uses the browser's. */
 export function createServerSession(env: Pick<HttpTransportEnv, "fetch" | "base">): ServerSession {
   const base = env.base ?? "";
-  async function post(path: string, headers: Record<string, string>): Promise<Response> {
+  async function call(
+    method: "GET" | "POST",
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
     try {
-      return await env.fetch(`${base}${path}`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers,
-      });
+      return await env.fetch(`${base}${path}`, { method, credentials: "same-origin", headers });
     } catch (e) {
       throw messageOf(e);
     }
   }
+  const post = (path: string, headers: Record<string, string> = {}) => call("POST", path, headers);
   return {
     async start(accessToken) {
       const response = await post("/auth/session", { Authorization: `Bearer ${accessToken}` });
       if (!response.ok) throw await errorOf(response);
     },
     async end() {
-      const response = await post("/api/sign-out", {});
+      const response = await post("/api/sign-out");
       if (!response.ok && response.status !== 401) throw await errorOf(response);
+    },
+    async account() {
+      const response = await call("GET", "/api/account");
+      if (!response.ok) throw await errorOf(response);
+      const body = (await response.json()) as { status?: unknown; position?: unknown };
+      if (body.status === "waitlisted") {
+        return { status: "waitlisted", position: typeof body.position === "number" ? body.position : 0 };
+      }
+      return { status: "active" };
+    },
+    async deleteAccount() {
+      const response = await post("/api/account/delete");
+      if (response.ok) return { kind: "deleted" };
+      const { message, body } = await failureOf(response);
+      if (response.status === 403 && body?.signInAgain === true) return { kind: "signInAgain", message };
+      throw message;
     },
   };
 }
@@ -373,6 +427,7 @@ function browser(): Transport {
     fetch: (...a) => globalThis.fetch(...a),
     EventSource: globalThis.EventSource,
     document: globalThis.document,
+    onNotice: (notice) => serverNotices.report(notice),
   });
   return shared;
 }

@@ -1,19 +1,29 @@
 /**
  * SignInGate — the browser build's sign-in page (ADR 0013 §9 row 10).
  *
- * Nothing behind it renders until the server holds a session: every
- * command needs one, and the app would only show a wall of 401s. While
- * Supabase has a session, each access token it hands out is traded for the
- * server's (see `lib/signIn`); when the trade fails the page says why and
- * offers to sign in again. With no session, one email field sends a sign-in
- * link that comes back to this page.
+ * Nothing behind it renders until the server holds a session and lets the
+ * person in: every command needs one, and the app would only show a wall of
+ * 401s. While Supabase has a session, each access token it hands out is
+ * traded for the server's (see `lib/signIn`); then the server is asked
+ * whether the account is in or on the waitlist (#1194). With no session, one
+ * email field sends a sign-in link that comes back to this page.
+ *
+ * Once in, the gate also shows, over the app:
+ * - the page-wide notices the transport reports (`lib/serverNotices`): rate
+ *   and daily limits, a full disk, a tab whose project moved on;
+ * - an Account button with Sign out and Delete account (#1195). The server
+ *   deletes only within 10 minutes of an emailed-link sign-in, so an older
+ *   sign-in gets a fresh link first and the delete box opens again when the
+ *   person comes back through it.
  *
  * The desktop build never mounts this (`main.tsx`).
  */
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { ErrorBanner } from "./ErrorBanner";
 import { loadSupabaseAuth, supabaseConfig, type SupabaseAuth } from "../lib/signIn";
+import { localTime, serverNotices, type NoticeChannel, type ServerNotice } from "../lib/serverNotices";
 import { serverSession, type ServerSession } from "../lib/transport/http";
 
 type Phase =
@@ -22,20 +32,85 @@ type Phase =
   | { kind: "sending" }
   | { kind: "sent"; email: string }
   | { kind: "signedIn" }
+  | { kind: "waitlisted"; position: number }
+  | { kind: "deleted" }
   | { kind: "failed"; message: string };
+
+/** Notices the gate shows as a banner; the others change the phase instead. */
+type BannerNotice = Exclude<ServerNotice, { kind: "signedOut" } | { kind: "accountCheck" }>;
+
+/** Where a delete waiting on a fresh sign-in is remembered, as the time it was asked for. */
+export const DELETE_AFTER_SIGN_IN = "edytlab-delete-after-sign-in";
+/** The server's window for deleting after an emailed-link sign-in. */
+const DELETE_WINDOW_MS = 10 * 60 * 1000;
 
 interface SignInGateProps {
   /** Supabase, once loaded; `null` while it loads. A string is why it cannot be. */
   auth: SupabaseAuth | string | null;
   server: ServerSession;
+  /** Page-wide notices from the transport; none when left out. */
+  notices?: NoticeChannel;
   /** Where the emailed link returns; the page's own address by default. */
   redirectTo?: string;
+  /** Where a pending delete is remembered; the page's `localStorage` by default. */
+  storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  now?: () => number;
   children: ReactNode;
 }
 
-export function SignInGate({ auth, server, redirectTo, children }: SignInGateProps) {
+/** Storage that may be missing or refuse (private windows): a failure is no pending delete. */
+function safely<T>(f: () => T, fallback: T): T {
+  try {
+    return f();
+  } catch {
+    return fallback;
+  }
+}
+
+export function SignInGate({
+  auth,
+  server,
+  notices,
+  redirectTo,
+  storage = safely(() => window.localStorage, undefined),
+  now = Date.now,
+  children,
+}: SignInGateProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [email, setEmail] = useState("");
+  const [banner, setBanner] = useState<BannerNotice | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  /** The signed-in account's address, from Supabase, for a fresh link before deleting. */
+  const accountEmail = useRef<string | null>(null);
+  const link = redirectTo ?? window.location.origin + window.location.pathname;
+
+  /** Whether a delete asked for before a fresh sign-in is still inside the server's window. */
+  const takePendingDelete = useCallback((): boolean => {
+    if (!storage) return false;
+    const asked = Number(safely(() => storage.getItem(DELETE_AFTER_SIGN_IN), null));
+    safely(() => storage.removeItem(DELETE_AFTER_SIGN_IN), undefined);
+    return Number.isFinite(asked) && asked > 0 && now() - asked < DELETE_WINDOW_MS;
+  }, [storage, now]);
+
+  /** Ask the server whether the account is in; waitlisted people wait on their own screen. */
+  const checkAccount = useCallback(
+    async (live: () => boolean) => {
+      try {
+        const account = await server.account();
+        if (!live()) return;
+        if (account.status === "waitlisted") {
+          setPhase({ kind: "waitlisted", position: account.position });
+          return;
+        }
+        setPhase({ kind: "signedIn" });
+        if (takePendingDelete()) setDeleting(true);
+      } catch (error) {
+        if (live()) setPhase({ kind: "failed", message: String(error) });
+      }
+    },
+    [server, takePendingDelete],
+  );
 
   useEffect(() => {
     if (auth === null) return;
@@ -44,10 +119,12 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
       return;
     }
     let live = true;
+    const isLive = () => live;
     const stop = auth.watch(
-      (token) => {
+      (token, address) => {
+        accountEmail.current = address;
         server.start(token).then(
-          () => live && setPhase({ kind: "signedIn" }),
+          () => checkAccount(isLive),
           (error: unknown) =>
             live &&
             setPhase({
@@ -58,18 +135,91 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
       },
       () => {
         if (!live) return;
+        accountEmail.current = null;
         // A sign-out elsewhere (another tab) ends the server's session too.
         server.end().catch(() => {});
-        setPhase((p) => (p.kind === "sent" || p.kind === "sending" ? p : { kind: "signedOut" }));
+        setPhase((p) =>
+          p.kind === "sent" || p.kind === "sending" || p.kind === "deleted" ? p : { kind: "signedOut" },
+        );
       },
     );
     return () => {
       live = false;
       stop();
     };
-  }, [auth, server]);
+  }, [auth, server, checkAccount]);
 
-  if (phase.kind === "signedIn") return <>{children}</>;
+  useEffect(() => {
+    if (!notices) return;
+    let live = true;
+    const isLive = () => live;
+    const stop = notices.subscribe((notice) => {
+      if (notice.kind === "signedOut") {
+        setPhase({ kind: "failed", message: "Your session on the server ended. Sign in again." });
+      } else if (notice.kind === "accountCheck") {
+        void checkAccount(isLive);
+      } else {
+        setBanner(notice);
+      }
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [notices, checkAccount]);
+
+  async function startOver() {
+    setAccountOpen(false);
+    setDeleting(false);
+    if (auth && typeof auth !== "string") await auth.signOut().catch(() => {});
+    setPhase({ kind: "signedOut" });
+  }
+
+  async function deleted() {
+    setDeleting(false);
+    setAccountOpen(false);
+    setPhase({ kind: "deleted" });
+    // The server already ended its session and the Supabase user is gone.
+    if (auth && typeof auth !== "string") await auth.signOut().catch(() => {});
+  }
+
+  /** Remember the delete, then send a fresh link to the account's address (or sign out to get one). */
+  async function freshSignInForDelete(): Promise<string> {
+    safely(() => storage?.setItem(DELETE_AFTER_SIGN_IN, String(now())), undefined);
+    const address = accountEmail.current;
+    if (!address || !auth || typeof auth === "string") {
+      await startOver();
+      return "";
+    }
+    await auth.sendLink(address, link);
+    return address;
+  }
+
+  if (phase.kind === "signedIn") {
+    return (
+      <>
+        {children}
+        {banner && <NoticeBanner notice={banner} onDismiss={() => setBanner(null)} />}
+        <AccountMenu
+          open={accountOpen}
+          onToggle={() => setAccountOpen((o) => !o)}
+          onSignOut={() => void startOver()}
+          onDelete={() => {
+            setAccountOpen(false);
+            setDeleting(true);
+          }}
+        />
+        {deleting && (
+          <DeleteAccountDialog
+            server={server}
+            onCancel={() => setDeleting(false)}
+            onDeleted={() => void deleted()}
+            onFreshSignIn={freshSignInForDelete}
+          />
+        )}
+      </>
+    );
+  }
 
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -77,17 +227,19 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
     const address = email.trim();
     setPhase({ kind: "sending" });
     try {
-      await auth.sendLink(address, redirectTo ?? window.location.origin + window.location.pathname);
+      await auth.sendLink(address, link);
       setPhase({ kind: "sent", email: address });
     } catch (error) {
       setPhase({ kind: "failed", message: `The link could not be sent: ${String(error)}` });
     }
   }
 
-  async function startOver() {
-    if (auth && typeof auth !== "string") await auth.signOut().catch(() => {});
-    setPhase({ kind: "signedOut" });
-  }
+  const heading =
+    phase.kind === "waitlisted"
+      ? "You're on the waitlist"
+      : phase.kind === "deleted"
+        ? "Your account is deleted"
+        : "Sign in to edytlab";
 
   return (
     <main
@@ -95,7 +247,7 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
       className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4 text-[var(--text)]"
     >
       <div className="w-full max-w-sm rounded-lg border border-[var(--border-strong)] p-6">
-        <h1 className="mb-4 text-lg font-semibold">Sign in to edytlab</h1>
+        <h1 className="mb-4 text-lg font-semibold">{heading}</h1>
         {phase.kind === "loading" && <p role="status">Checking your sign-in…</p>}
         {(phase.kind === "signedOut" || phase.kind === "sending") && (
           <form onSubmit={send} className="flex flex-col gap-3">
@@ -124,6 +276,47 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
             We sent a sign-in link to {phase.email}. Open it in this browser to continue.
           </p>
         )}
+        {phase.kind === "waitlisted" && (
+          <div role="status" className="flex flex-col gap-3 text-sm">
+            <p>
+              edytlab is full for now, so new accounts wait for a place.{" "}
+              {phase.position > 0 && (
+                <>
+                  You are number {phase.position} in line.{" "}
+                </>
+              )}
+              We let people in as places open. Come back later, or check now.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void checkAccount(() => true)}
+                className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium"
+              >
+                Check again
+              </button>
+              <button
+                type="button"
+                onClick={() => void startOver()}
+                className="rounded border border-[var(--border-strong)] px-3 py-1.5"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
+        {phase.kind === "deleted" && (
+          <div role="status" className="flex flex-col gap-3 text-sm">
+            <p>Your account, its projects and its files are deleted, and you are signed out.</p>
+            <button
+              type="button"
+              onClick={() => setPhase({ kind: "signedOut" })}
+              className="rounded border border-[var(--border-strong)] px-3 py-1.5"
+            >
+              Back to sign-in
+            </button>
+          </div>
+        )}
         {phase.kind === "failed" && (
           <div role="alert" className="flex flex-col gap-3">
             <p>{phase.message}</p>
@@ -143,6 +336,192 @@ export function SignInGate({ auth, server, redirectTo, children }: SignInGatePro
   );
 }
 
+/** The words for a page-wide notice, with what the person can do about it. */
+function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: () => void }) {
+  let message: string;
+  let action: { label: string; onClick: () => void } | undefined;
+  let tone: "error" | "warning" = "warning";
+  switch (notice.kind) {
+    case "rate":
+      message =
+        notice.retryAfterSeconds !== null && notice.retryAfterSeconds > 0
+          ? `Too many requests at once. Wait ${notice.retryAfterSeconds} seconds, then try again.`
+          : "Too many requests at once. Wait a moment, then try again.";
+      break;
+    case "dailyLimit": {
+      const at = notice.resetsAt ? localTime(notice.resetsAt) : null;
+      message = at ? `${notice.message}. That is ${at} your time.` : notice.message;
+      break;
+    }
+    case "storageFull":
+      tone = "error";
+      message = notice.message;
+      break;
+    case "reload":
+      message = notice.message;
+      action = { label: "Reload", onClick: () => window.location.reload() };
+      break;
+  }
+  return (
+    <div className="fixed inset-x-0 top-0 z-50" data-testid="server-notice">
+      <ErrorBanner
+        message={message}
+        tone={tone}
+        action={action}
+        onDismiss={onDismiss}
+        dismissLabel="Dismiss notice"
+      />
+    </div>
+  );
+}
+
+function AccountMenu({
+  open,
+  onToggle,
+  onSignOut,
+  onDelete,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  onSignOut: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-1 text-sm">
+      {open && (
+        <div
+          role="menu"
+          aria-label="Account"
+          className="flex flex-col rounded-md border border-[var(--border-strong)] bg-[var(--surface-elev-2)] py-1"
+        >
+          <button type="button" role="menuitem" onClick={onSignOut} className="px-3 py-1.5 text-left hover:bg-white/5">
+            Sign out
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onDelete}
+            className="px-3 py-1.5 text-left text-[var(--danger)] hover:bg-white/5"
+          >
+            Delete account…
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-elev-2)] px-3 py-1"
+      >
+        Account
+      </button>
+    </div>
+  );
+}
+
+type DeleteStep =
+  | { kind: "confirm" }
+  | { kind: "working" }
+  | { kind: "linkSent"; email: string }
+  | { kind: "failed"; message: string };
+
+/** The word typed to confirm, so a stray click cannot delete an account. */
+const CONFIRM_WORD = "delete";
+
+function DeleteAccountDialog({
+  server,
+  onCancel,
+  onDeleted,
+  onFreshSignIn,
+}: {
+  server: ServerSession;
+  onCancel: () => void;
+  onDeleted: () => void;
+  /** Sends a fresh link and resolves with its address ("" when it signed out instead). */
+  onFreshSignIn: () => Promise<string>;
+}) {
+  const [typed, setTyped] = useState("");
+  const [step, setStep] = useState<DeleteStep>({ kind: "confirm" });
+
+  async function remove() {
+    setStep({ kind: "working" });
+    try {
+      const answer = await server.deleteAccount();
+      if (answer.kind === "deleted") {
+        onDeleted();
+        return;
+      }
+      const address = await onFreshSignIn();
+      if (address) setStep({ kind: "linkSent", email: address });
+    } catch (error) {
+      setStep({ kind: "failed", message: String(error) });
+    }
+  }
+
+  const ready = typed.trim().toLowerCase() === CONFIRM_WORD && step.kind !== "working";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-account-title"
+        className="w-full max-w-sm rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] p-6 text-sm text-[var(--text)]"
+      >
+        <h2 id="delete-account-title" className="mb-3 text-base font-semibold">
+          Delete your account
+        </h2>
+        {step.kind === "linkSent" ? (
+          <p role="status">
+            For safety, deleting needs a sign-in from the last 10 minutes. We sent a new sign-in link
+            to {step.email}. Open it in this browser, and this box opens again so you can finish.
+          </p>
+        ) : (
+          <>
+            <p className="mb-3">
+              This deletes your account and every project and file it has on the server, then signs
+              you out. It cannot be undone.
+            </p>
+            <label className="mb-3 flex flex-col gap-1">
+              Type {CONFIRM_WORD} to confirm
+              <input
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                autoComplete="off"
+                className="rounded border border-[var(--border-strong)] bg-transparent px-2 py-1.5"
+              />
+            </label>
+            {step.kind === "failed" && (
+              <p role="alert" className="mb-3 text-[var(--danger)]">
+                {step.message}
+              </p>
+            )}
+          </>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded border border-[var(--border-strong)] px-3 py-1.5"
+          >
+            {step.kind === "linkSent" ? "Close" : "Cancel"}
+          </button>
+          {step.kind !== "linkSent" && (
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={() => void remove()}
+              className="rounded bg-[var(--danger)] px-3 py-1.5 font-medium text-white disabled:opacity-60"
+            >
+              {step.kind === "working" ? "Deleting…" : "Delete my account"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The gate as the browser build mounts it: Supabase from the build's settings, the real server. */
 export function BrowserSignIn({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<SupabaseAuth | string | null>(null);
@@ -157,7 +536,7 @@ export function BrowserSignIn({ children }: { children: ReactNode }) {
     );
   }, []);
   return (
-    <SignInGate auth={auth} server={serverSession}>
+    <SignInGate auth={auth} server={serverSession} notices={serverNotices}>
       {children}
     </SignInGate>
   );
