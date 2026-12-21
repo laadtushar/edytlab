@@ -43,7 +43,7 @@ Total model spend for these checks: USD 0.34.
 
 | Check | Result |
 |---|---|
-| `edytlab-mcp` shipped | "Shipped in" table, `docs/agents/ci-release.md`: "`edytlab-mcp`, the MCP server, in the installers (#762) | v0.10.0". Changelog v0.10.0 entry (`website/app/changelog/page.tsx`): "New: edytlab-mcp serves edytlab's tools to Claude Desktop, Claude Code or any other MCP client..." [Certain] on `main` |
+| `edytlab-mcp` shipped | "Shipped in" table, `docs/agents/ci-release.md`: "`edytlab-mcp`, the MCP server, in the installers (#762) \| v0.10.0". Changelog v0.10.0 entry (`website/app/changelog/page.tsx`): "New: edytlab-mcp serves edytlab's tools to Claude Desktop, Claude Code or any other MCP client..." [Certain] on `main` |
 | v0.10.0 published | **Not yet** at 22:40 UTC on 2026-12-20: `releases/latest` was `v0.9.5`; `v0.10.0` was a draft with 6 of its 9 assets. The README still says "On `main`; not in the latest release (v0.9.5)". The research file's own condition holds: say it only once a release carries `edytlab-mcp`. Record after Release day step 5 passes. |
 | Install paths | macOS and Linux `.deb` read from a dry run (#1081); the Windows folder is unconfirmed until a real install (`docs/agents/ci-release.md`). Do not show a Windows path on screen until it is confirmed. |
 

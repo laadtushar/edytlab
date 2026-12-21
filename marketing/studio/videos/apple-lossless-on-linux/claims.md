@@ -41,6 +41,6 @@ Every claim the brief implies, where it is true, and how sure. Checked 2026-12-2
 
 | Check | Result |
 |---|---|
-| ALAC import shipped | "Shipped in" table, `docs/agents/ci-release.md`: "ALAC import (#867) | v0.10.0"; changelog v0.10.0 entry: "New: Apple Lossless (ALAC) M4A files import on every platform, Linux included." PR #1070 (closed). [Certain] on `main` |
+| ALAC import shipped | "Shipped in" table, `docs/agents/ci-release.md`: "ALAC import (#867) \| v0.10.0"; changelog v0.10.0 entry: "New: Apple Lossless (ALAC) M4A files import on every platform, Linux included." PR #1070 (closed). [Certain] on `main` |
 | v0.10.0 published | **Not yet** at 22:40 UTC on 2026-12-20 (`releases/latest` = `v0.9.5`; `v0.10.0` a draft with 6 of 9 assets). Record after Release day step 5 passes. |
 | #867 | Still open (`gh api repos/laadtushar/edytlab/issues/867`: "M4A on Windows: HE-AAC untested, priming-trim edge case, N editions not run, ALAC"); the picker question is in it. |

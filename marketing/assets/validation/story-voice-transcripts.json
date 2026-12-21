@@ -1,0 +1,254 @@
+[
+{
+"file": "gen/tts/story/hooks/alac-humour-take1.mp3",
+"expected": "Linux user, Apple Lossless library. This one's for both of you. Drag it in. It plays.",
+"scribe": "Linux user, Apple Lossless library. This one's for both of you. Drag it in, it plays.",
+"wer": 0.0,
+"speech_s": 6.26,
+"words": 16,
+"wps": 2.56
+},
+{
+"file": "gen/tts/story/hooks/alac-humour-take2.mp3",
+"expected": "Linux user, Apple Lossless library. This one's for both of you. Drag it in. It plays.",
+"scribe": "Linux user, Apple Lossless library. This one's for both of you. Drag it in, it plays.",
+"wer": 0.0,
+"speech_s": 6.25,
+"words": 16,
+"wps": 2.56
+},
+{
+"file": "gen/tts/story/hooks/endcard-take1.mp3",
+"expected": "An audio editor you talk to.",
+"scribe": "An audio editor you talk to.",
+"wer": 0.0,
+"speech_s": 1.95,
+"words": 6,
+"wps": 3.07
+},
+{
+"file": "gen/tts/story/hooks/endcard-take2.mp3",
+"expected": "An audio editor you talk to.",
+"scribe": "An audio editor you talk to.",
+"wer": 0.0,
+"speech_s": 1.97,
+"words": 6,
+"wps": 3.05
+},
+{
+"file": "gen/tts/story/hooks/history-humour-take1.mp3",
+"expected": "You liked the second take. You realise this after making the fifth.",
+"scribe": "You liked the second take. You realize this after making the fifth.",
+"wer": 0.083,
+"speech_s": 4.06,
+"words": 12,
+"wps": 2.96
+},
+{
+"file": "gen/tts/story/hooks/history-humour-take2.mp3",
+"expected": "You liked the second take. You realise this after making the fifth.",
+"scribe": "You liked the second take. You realize this after making the fifth.",
+"wer": 0.083,
+"speech_s": 4.08,
+"words": 12,
+"wps": 2.94
+},
+{
+"file": "gen/tts/story/hooks/mcp-watch-take1.mp3",
+"expected": "Watch Claude Code trim this podcast intro without opening the app.",
+"scribe": "Watch Claude Code trim this podcast intro without opening the app.",
+"wer": 0.0,
+"speech_s": 3.99,
+"words": 11,
+"wps": 2.76
+},
+{
+"file": "gen/tts/story/hooks/mcp-watch-take2.mp3",
+"expected": "Watch Claude Code trim this podcast intro without opening the app.",
+"scribe": "Watch Claude Code trim this podcast intro without opening the app.",
+"wer": 0.0,
+"speech_s": 4.13,
+"words": 11,
+"wps": 2.66
+},
+{
+"file": "gen/tts/story/hooks/stems-humour-take1.mp3",
+"expected": "The drummer wants the drums louder. Fine. Here are just the drums.",
+"scribe": "The drummer wants the drums louder. Fine. Here are just the drums.",
+"wer": 0.0,
+"speech_s": 4.42,
+"words": 12,
+"wps": 2.72
+},
+{
+"file": "gen/tts/story/hooks/stems-humour-take2.mp3",
+"expected": "The drummer wants the drums louder. Fine. Here are just the drums.",
+"scribe": "The drummer wants the drums louder. Fine. Here are just the drums.",
+"wer": 0.0,
+"speech_s": 4.43,
+"words": 12,
+"wps": 2.71
+},
+{
+"file": "gen/tts/story/reel-a/a1-take1.mp3",
+"expected": "Your set's in an hour. These two won't sit at the same tempo.",
+"scribe": "Your set's in an hour. These two won't sit at the same tempo.",
+"wer": 0.0,
+"speech_s": 3.62,
+"words": 13,
+"wps": 3.59
+},
+{
+"file": "gen/tts/story/reel-a/a1-take2.mp3",
+"expected": "Your set's in an hour. These two won't sit at the same tempo.",
+"scribe": "Your set's in an hour. These two won't sit at the same tempo.",
+"wer": 0.0,
+"speech_s": 3.52,
+"words": 13,
+"wps": 3.7
+},
+{
+"file": "gen/tts/story/reel-a/a2-take1.mp3",
+"expected": "Play them together and the kicks trip over each other.",
+"scribe": "Play them together, and the kicks trip over each other.",
+"wer": 0.0,
+"speech_s": 2.98,
+"words": 10,
+"wps": 3.35
+},
+{
+"file": "gen/tts/story/reel-a/a2-take2.mp3",
+"expected": "Play them together and the kicks trip over each other.",
+"scribe": "Play them together, and the kicks trip over each other.",
+"wer": 0.0,
+"speech_s": 3.0,
+"words": 10,
+"wps": 3.34
+},
+{
+"file": "gen/tts/story/reel-a/a3-take1.mp3",
+"expected": "Speed one up and the singer goes cartoon.",
+"scribe": "Speed one up and the singer goes cartoon.",
+"wer": 0.0,
+"speech_s": 2.65,
+"words": 8,
+"wps": 3.02
+},
+{
+"file": "gen/tts/story/reel-a/a3-take2.mp3",
+"expected": "Speed one up and the singer goes cartoon.",
+"scribe": "Speed one up and the singer goes cartoon.",
+"wer": 0.0,
+"speech_s": 2.68,
+"words": 8,
+"wps": 2.98
+},
+{
+"file": "gen/tts/story/reel-a/a5-take1.mp3",
+"expected": "Same pitch. In under the last eight bars.",
+"scribe": "Same pitch, in under the last eight bars.",
+"wer": 0.0,
+"speech_s": 3.12,
+"words": 8,
+"wps": 2.57
+},
+{
+"file": "gen/tts/story/reel-a/a5-take2.mp3",
+"expected": "Same pitch. In under the last eight bars.",
+"scribe": "Same pitch, in under the last eight bars.",
+"wer": 0.0,
+"speech_s": 3.22,
+"words": 8,
+"wps": 2.48
+},
+{
+"file": "gen/tts/story/reel-a/a6-take1.mp3",
+"expected": "It's for prep, not for playing live. You're still the DJ.",
+"scribe": "It's for prep, not for playing live. You're still the DJ.",
+"wer": 0.0,
+"speech_s": 4.07,
+"words": 11,
+"wps": 2.7
+},
+{
+"file": "gen/tts/story/reel-a/a6-take2.mp3",
+"expected": "It's for prep, not for playing live. You're still the DJ.",
+"scribe": "It's for prep, not for playing live. You're still the DJ.",
+"wer": 0.0,
+"speech_s": 4.06,
+"words": 11,
+"wps": 2.71
+},
+{
+"file": "gen/tts/story/reel-b/b1-take1.mp3",
+"expected": "It's midnight. The episode goes out at six.",
+"scribe": "It's midnight. The episode goes out at 6:00.",
+"wer": 0.25,
+"speech_s": 2.86,
+"words": 8,
+"wps": 2.8
+},
+{
+"file": "gen/tts/story/reel-b/b1-take2.mp3",
+"expected": "It's midnight. The episode goes out at six.",
+"scribe": "It's midnight. The episode goes out at 6:00.",
+"wer": 0.25,
+"speech_s": 2.89,
+"words": 8,
+"wps": 2.77
+},
+{
+"file": "gen/tts/story/reel-b/b2-take1.mp3",
+"expected": "But your co-host says um like it's punctuation.",
+"scribe": "But your co-host says \"um\" like it's punctuation.",
+"wer": 0.0,
+"speech_s": 3.32,
+"words": 9,
+"wps": 2.71
+},
+{
+"file": "gen/tts/story/reel-b/b2-take2.mp3",
+"expected": "But your co-host says um like it's punctuation.",
+"scribe": "But your co-host says \"um\" like it's punctuation.",
+"wer": 0.0,
+"speech_s": 3.19,
+"words": 9,
+"wps": 2.82
+},
+{
+"file": "gen/tts/story/reel-b/b4-take1.mp3",
+"expected": "It shows you every one before it cuts.",
+"scribe": "It shows you every one before it cuts.",
+"wer": 0.0,
+"speech_s": 2.53,
+"words": 8,
+"wps": 3.16
+},
+{
+"file": "gen/tts/story/reel-b/b4-take2.mp3",
+"expected": "It shows you every one before it cuts.",
+"scribe": "It shows you every one before it cuts.",
+"wer": 0.0,
+"speech_s": 2.51,
+"words": 8,
+"wps": 3.18
+},
+{
+"file": "gen/tts/story/reel-b/b6-take1.mp3",
+"expected": "It's one edit, so one undo brings them all back. Go to bed.",
+"scribe": "It's one edit, so one undo brings them all back. Go to bed.",
+"wer": 0.0,
+"speech_s": 4.54,
+"words": 13,
+"wps": 2.86
+},
+{
+"file": "gen/tts/story/reel-b/b6-take2.mp3",
+"expected": "It's one edit, so one undo brings them all back. Go to bed.",
+"scribe": "It's one edit, so one undo brings them all back. Go to bed.",
+"wer": 0.0,
+"speech_s": 4.61,
+"words": 13,
+"wps": 2.82
+}
+]
