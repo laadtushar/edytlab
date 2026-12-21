@@ -45,7 +45,8 @@ pub fn error_body(status: StatusCode, text: &str) -> (StatusCode, Json<Value>) {
 
 /// The status a workspace refusal answers with (§1): 409 while the user's
 /// other project works, 503 when the process is full, 404 when there is no
-/// workspace to attach to, 403 for a user on the waitlist.
+/// workspace to attach to, 403 for a user on the waitlist or a deleted
+/// account.
 pub fn refusal_status(refusal: &Refusal) -> StatusCode {
     match refusal {
         Refusal::Busy => StatusCode::CONFLICT,
@@ -53,7 +54,7 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
         Refusal::NotOpen => StatusCode::NOT_FOUND,
         Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
         Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
-        Refusal::Waitlisted => StatusCode::FORBIDDEN,
+        Refusal::Waitlisted | Refusal::Deleted => StatusCode::FORBIDDEN,
     }
 }
 

@@ -135,6 +135,16 @@ impl DataRoot {
         self.0.join("waitlist")
     }
 
+    /// The folder of deleted accounts' tombstones.
+    pub fn deleted_dir(&self) -> PathBuf {
+        self.0.join("deleted")
+    }
+
+    /// `user`'s tombstone, which holds the Unix second they were deleted.
+    pub fn tombstone(&self, user: &str) -> PathBuf {
+        self.deleted_dir().join(user)
+    }
+
     /// `user`'s config folder, which stands in for `~/.edytlab`.
     pub fn config_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("cfg")
@@ -218,6 +228,9 @@ pub enum Refusal {
     /// mark, and the user has no account yet: they wait (403).
     #[error("you are on the waitlist; we will let you in as soon as there is room")]
     Waitlisted,
+    /// The account was deleted (403).
+    #[error("this account was deleted")]
+    Deleted,
 }
 
 /// One live workspace: §1's `AppState` plus what a server adds.
@@ -405,8 +418,8 @@ impl WorkspaceRegistry {
         }
     }
 
-    /// Admits new accounts through `admission` (the account cap and the
-    /// disk mark) instead of letting everyone in.
+    /// Admits new accounts through `admission` (the account cap, the disk
+    /// mark and deleted accounts) instead of letting everyone in.
     pub fn with_admission(mut self, admission: Arc<Admission>) -> Self {
         self.admission = admission;
         self
@@ -460,6 +473,7 @@ impl WorkspaceRegistry {
     /// workspace (its folder, the skill sync, the quota count) happens
     /// outside it, so one user's slow start never stalls another's request.
     pub fn lease(&self, user: &str) -> Result<Lease, Refusal> {
+        self.refuse_deleted(user)?;
         {
             let live = lock(&self.live);
             if let Some(entry) = live.get(user) {
@@ -473,6 +487,9 @@ impl WorkspaceRegistry {
         let made = self.build_entry(user, self.new_workspace(user)?);
         let (lease, evicted) = {
             let mut live = lock(&self.live);
+            // Checked again under the lock: a deletion that ran while the
+            // workspace was made outside it must not get a live one back.
+            self.refuse_deleted(user)?;
             match live.get(user) {
                 // Another request made it meanwhile: use theirs.
                 Some(entry) if entry.is_exclusive() => return Err(Refusal::Busy),
@@ -492,6 +509,7 @@ impl WorkspaceRegistry {
     /// [`Refusal::NotOpen`]: never makes one, so a read (a file, an export)
     /// cannot evict another user's workspace to make room.
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
+        self.refuse_deleted(user)?;
         let live = lock(&self.live);
         let entry = live.get(user).ok_or(Refusal::NotOpen)?;
         if entry.is_exclusive() {
@@ -535,6 +553,7 @@ impl WorkspaceRegistry {
         dir: &Path,
         open: impl FnOnce(&Workspace) -> Result<(), E>,
     ) -> Result<Result<Lease, E>, Refusal> {
+        self.refuse_deleted(user)?;
         let prepared = match self.prepare(user, dir)? {
             Opening::Attached(lease) => return Ok(Ok(lease)),
             Opening::Fresh(prepared) => prepared,
@@ -552,6 +571,7 @@ impl WorkspaceRegistry {
     /// to give up, drop it. The registry's lock is not held in between, so a
     /// slow open never stalls another user.
     pub fn prepare(&self, user: &str, dir: &Path) -> Result<Opening, Refusal> {
+        self.refuse_deleted(user)?;
         {
             let live = lock(&self.live);
             if let Some(entry) = live.get(user) {
@@ -584,6 +604,10 @@ impl WorkspaceRegistry {
         let Prepared { entry: made, dir } = prepared;
         let (lease, evicted) = {
             let mut live = lock(&self.live);
+            // The project opened outside the lock, which can take seconds: a
+            // deletion that ran meanwhile must not get a live workspace back,
+            // whose writes would remake the deleted folder.
+            self.refuse_deleted(&made.user)?;
             let mut evicted = Vec::new();
             if let Some(entry) = live.get(&made.user) {
                 if entry.is_exclusive() {
@@ -634,6 +658,7 @@ impl WorkspaceRegistry {
     /// `user`'s live workspace for an event stream, which keeps it from
     /// going idle until the [`Subscriber`] is dropped.
     pub fn subscribe(&self, user: &str) -> Result<Subscriber, Refusal> {
+        self.refuse_deleted(user)?;
         let live = lock(&self.live);
         let entry = live.get(user).ok_or(Refusal::NotOpen)?;
         let held = entry.subscribers.fetch_add(1, Ordering::SeqCst);
@@ -646,6 +671,32 @@ impl WorkspaceRegistry {
             entry: Arc::clone(entry),
             clock: Arc::clone(&self.clock),
         })
+    }
+
+    /// Closes and drops `user`'s live workspace, if they have one: its
+    /// subscribers hear [`EVICTED`] and its project is let go, as on
+    /// eviction. [`Refusal::Busy`] while a request holds it (a turn, a
+    /// render, an upload), so nothing is cut off mid-write. Account deletion
+    /// calls it after the user's tombstone is written, so no new lease can
+    /// be taken in between.
+    pub fn remove(&self, user: &str) -> Result<(), Refusal> {
+        let mut live = lock(&self.live);
+        if let Some(entry) = live.get(user) {
+            if !entry.is_idle() {
+                return Err(Refusal::Busy);
+            }
+        }
+        if let Some(entry) = live.remove(user) {
+            entry.close();
+        }
+        Ok(())
+    }
+
+    fn refuse_deleted(&self, user: &str) -> Result<(), Refusal> {
+        if self.admission.is_deleted(user) {
+            return Err(Refusal::Deleted);
+        }
+        Ok(())
     }
 
     /// Evicts every workspace idle for at least [`Limits::idle_ttl`] and
@@ -1072,6 +1123,21 @@ mod tests {
             Some(b.path())
         );
         assert_eq!(reg.users(), ["dana"]);
+    }
+
+    #[test]
+    fn an_account_deleted_while_its_project_opens_gets_no_workspace() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        let Opening::Fresh(slow) = reg.prepare("dana", a.path()).expect("room") else {
+            panic!("nothing open yet");
+        };
+        // The deletion runs while the project opens outside the lock.
+        reg.admission().begin_delete("dana").expect("tombstone");
+        reg.remove("dana").expect("nothing live yet");
+        assert_eq!(reg.commit(slow).err(), Some(Refusal::Deleted));
+        assert!(reg.users().is_empty());
+        assert_eq!(reg.lease("dana").err(), Some(Refusal::Deleted));
     }
 
     #[test]

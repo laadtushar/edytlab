@@ -45,6 +45,8 @@ struct Session {
     user: String,
     /// Unix seconds; `None` for a dev session, which lasts the process.
     expires_at: Option<u64>,
+    /// When the user last clicked a sign-in link, Unix seconds, if known.
+    signed_in_at: Option<u64>,
 }
 
 /// Session token to user.
@@ -61,23 +63,30 @@ impl Sessions {
     /// Starts a session for `user` that lasts the process, and returns its
     /// token.
     pub fn start(&self, user: &str) -> String {
-        self.insert(user, None)
+        self.insert(user, None, None)
     }
 
     /// Starts a session for `user` that ends at `expires_at` (Unix seconds),
     /// and returns its token. Sessions already over are dropped.
     pub fn start_until(&self, user: &str, expires_at: u64) -> String {
+        self.start_verified(user, expires_at, None)
+    }
+
+    /// [`Self::start_until`], remembering when the user last signed in by
+    /// email link (see [`Self::signed_in_at`]).
+    pub fn start_verified(&self, user: &str, expires_at: u64, signed_in_at: Option<u64>) -> String {
         let now = unix_now();
         self.lock()
             .retain(|_, s| s.expires_at.is_none_or(|at| at > now));
-        self.insert(user, Some(expires_at))
+        self.insert(user, Some(expires_at), signed_in_at)
     }
 
-    fn insert(&self, user: &str, expires_at: Option<u64>) -> String {
+    fn insert(&self, user: &str, expires_at: Option<u64>, signed_in_at: Option<u64>) -> String {
         let token = uuid::Uuid::new_v4().simple().to_string();
         let session = Session {
             user: user.to_owned(),
             expires_at,
+            signed_in_at,
         };
         self.lock().insert(token.clone(), session);
         token
@@ -94,9 +103,21 @@ impl Sessions {
         Some(session.user.clone())
     }
 
+    /// When the user of session `token` last signed in by email link, Unix
+    /// seconds; `None` for a dev session or when the token did not say.
+    pub fn signed_in_at(&self, token: &str) -> Option<u64> {
+        self.lock().get(token)?.signed_in_at
+    }
+
     /// Ends the session `token`, if there is one.
     pub fn end(&self, token: &str) {
         self.lock().remove(token);
+    }
+
+    /// Ends every session of `user`, in every browser: their account is
+    /// gone.
+    pub fn end_user(&self, user: &str) {
+        self.lock().retain(|_, s| s.user != user);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Session>> {
@@ -107,7 +128,7 @@ impl Sessions {
 }
 
 /// The value of the session cookie, if the request sends one.
-fn session_token(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -146,7 +167,7 @@ fn same_origin(state: &AppState, method: &Method, headers: &HeaderMap) -> bool {
 
 /// The `Set-Cookie` for session `token`, kept by the browser for `max_age`
 /// seconds when given (0 deletes it), or for the browser's session.
-fn session_cookie(token: &str, max_age: Option<u64>) -> Response {
+pub(crate) fn session_cookie(token: &str, max_age: Option<u64>) -> Response {
     let mut cookie = format!("{COOKIE}={token}; HttpOnly; Secure; SameSite=Lax; Path=/");
     if let Some(age) = max_age {
         cookie.push_str(&format!("; Max-Age={age}"));
@@ -230,12 +251,18 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
                 .into_response();
         }
     };
+    // A token issued before the account was deleted still verifies until
+    // it expires; it must not sign in to an empty new account.
+    if state.registry.admission().is_deleted(&verified.user) {
+        return error_body(StatusCode::FORBIDDEN, "this account was deleted").into_response();
+    }
     if let Some(old) = session_token(req.headers()) {
         state.sessions.end(old);
     }
-    let session = state
-        .sessions
-        .start_until(&verified.user, verified.expires_at);
+    let session =
+        state
+            .sessions
+            .start_verified(&verified.user, verified.expires_at, verified.signed_in_at);
     session_cookie(
         &session,
         Some(verified.expires_at.saturating_sub(unix_now())),
@@ -266,6 +293,20 @@ mod tests {
         assert_eq!(sessions.user(&live), None);
         let dev = sessions.start("dana");
         assert_eq!(sessions.user(&dev).as_deref(), Some("dana"));
+    }
+
+    #[test]
+    fn end_user_ends_every_session_of_that_user_only() {
+        let sessions = Sessions::default();
+        let a = sessions.start_verified("u1", unix_now() + 600, Some(5));
+        let b = sessions.start("u1");
+        let other = sessions.start("u2");
+        assert_eq!(sessions.signed_in_at(&a), Some(5));
+        assert_eq!(sessions.signed_in_at(&b), None);
+        sessions.end_user("u1");
+        assert_eq!(sessions.user(&a), None);
+        assert_eq!(sessions.user(&b), None);
+        assert_eq!(sessions.user(&other).as_deref(), Some("u2"));
     }
 
     #[test]

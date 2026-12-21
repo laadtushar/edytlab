@@ -1,5 +1,5 @@
 //! Who may have an account, and when the server stops taking new work
-//! (ADR 0013 §7, issue #1194).
+//! (ADR 0013 §7, issue #1194; account deletion's bookkeeping, #1195).
 //!
 //! Open sign-up runs on one small box (owner's choices, 2026-12-21), so the
 //! server caps it in three ways, each a launch setting that can be set lower:
@@ -19,10 +19,17 @@
 //! - **Sign-in rate.** `POST /auth/session` is limited per client address
 //!   ([`SIGN_IN_BURST`], [`SIGN_IN_PER_MINUTE`]); see [`client_key`].
 //!
+//! A deleted account leaves a tombstone, `<data-root>/deleted/<id>` holding
+//! the deletion time: while it stands that id is refused everywhere, so a
+//! sign-in token issued before the deletion cannot make the account again.
+//! It is removed after [`TOMBSTONE_KEEP`], longer than any Supabase access
+//! token lives. A deletion that stopped half way (a crash) is finished at
+//! the next start or sweep.
+//!
 //! Without a data root (local dev) everyone is admitted and nothing is
 //! counted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -41,6 +48,10 @@ pub const DEFAULT_DISK_HIGH_WATER: u8 = 85;
 
 /// How long a measurement of the data volume is trusted.
 pub const DISK_CHECK_EVERY: Duration = Duration::from_secs(10);
+
+/// How long a deleted account's id stays refused: a week (the longest
+/// access-token lifetime Supabase allows) and a day.
+pub const TOMBSTONE_KEEP: Duration = Duration::from_secs(8 * 24 * 60 * 60);
 
 /// Sign-in attempts one client address may make at once.
 pub const SIGN_IN_BURST: u32 = 20;
@@ -127,12 +138,14 @@ pub enum Standing {
     },
 }
 
-/// The accounts and the waitlist, as last read or written.
+/// The accounts, the waitlist and the tombstones, as last read or written.
 #[derive(Default)]
 struct Book {
     accounts: HashSet<String>,
     /// In the order they joined, with the Unix second they did.
     waitlist: Vec<(String, u64)>,
+    /// Deleted ids and the Unix second they were deleted.
+    deleted: HashMap<String, u64>,
 }
 
 /// Account admission and the server-wide disk mark.
@@ -164,7 +177,7 @@ impl Admission {
     }
 
     /// Admission over the accounts in `data`, read from it now, on the real
-    /// disk and clock.
+    /// disk and clock. Finishes any deletion a crash left half done.
     pub fn load(data: DataRoot, settings: AdmissionSettings) -> io::Result<Self> {
         Self::load_with(data, settings, Arc::new(SystemDisk), Arc::new(SystemClock))
     }
@@ -177,7 +190,11 @@ impl Admission {
         clock: Arc<dyn Clock>,
     ) -> io::Result<Self> {
         std::fs::create_dir_all(data.users_dir())?;
-        let mut book = Book::default();
+        std::fs::create_dir_all(data.deleted_dir())?;
+        let mut book = Book {
+            deleted: read_tombstones(&data.deleted_dir())?,
+            ..Book::default()
+        };
         for entry in std::fs::read_dir(data.users_dir())? {
             let entry = entry?;
             if !entry.file_type()?.is_dir() {
@@ -186,20 +203,24 @@ impl Admission {
             let Some(user) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            book.accounts.insert(user);
+            if !book.deleted.contains_key(&user) {
+                book.accounts.insert(user);
+            }
         }
         book.waitlist = read_waitlist(&data.waitlist_file())?
             .into_iter()
-            .filter(|(user, _)| !book.accounts.contains(user))
+            .filter(|(user, _)| !book.accounts.contains(user) && !book.deleted.contains_key(user))
             .collect();
-        Ok(Self {
+        let admission = Self {
             data: Some(data),
             settings,
             disk,
             clock,
             book: Mutex::new(book),
             disk_seen: Mutex::new(None),
-        })
+        };
+        admission.finish_deletions();
+        Ok(admission)
     }
 
     /// The settings it follows.
@@ -214,7 +235,8 @@ impl Admission {
 
     /// Admits `user` if they have an account or there is room for one (and
     /// the disk is under the mark), making their folder; otherwise puts them
-    /// on the waitlist and answers [`Refusal::Waitlisted`].
+    /// on the waitlist and answers [`Refusal::Waitlisted`]. A deleted id is
+    /// [`Refusal::Deleted`].
     pub fn admit(&self, user: &str) -> Result<(), Refusal> {
         self.standing(user).and_then(|standing| match standing {
             Standing::Active => Ok(()),
@@ -229,6 +251,9 @@ impl Admission {
             return Ok(Standing::Active);
         };
         let mut book = lock(&self.book);
+        if book.deleted.contains_key(user) {
+            return Err(Refusal::Deleted);
+        }
         if book.accounts.contains(user) {
             return Ok(Standing::Active);
         }
@@ -271,6 +296,11 @@ impl Admission {
         })
     }
 
+    /// Whether `user` was deleted (and the tombstone still stands).
+    pub fn is_deleted(&self, user: &str) -> bool {
+        lock(&self.book).deleted.contains_key(user)
+    }
+
     /// Whether commands that write may run: the data volume is under the
     /// high-water mark. A volume that cannot be measured counts as past it
     /// (logged as an error): writes stop rather than risk filling the disk.
@@ -307,6 +337,96 @@ impl Admission {
         }
         *seen = Some((now, past));
         past
+    }
+
+    /// Starts deleting `user`: writes their tombstone, so from now on every
+    /// request of theirs is refused, and takes them off the account list
+    /// and the waitlist. Their folder stays until [`Self::finish_delete`].
+    pub fn begin_delete(&self, user: &str) -> io::Result<()> {
+        let mut book = lock(&self.book);
+        let now = unix_now();
+        if let Some(data) = &self.data {
+            write_atomic(&data.tombstone(user), now.to_string().as_bytes())?;
+        }
+        book.deleted.insert(user.to_owned(), now);
+        Ok(())
+    }
+
+    /// Undoes [`Self::begin_delete`] when the deletion could not go ahead
+    /// (the sign-in record could not be deleted): the account stands as it
+    /// was.
+    pub fn cancel_delete(&self, user: &str) {
+        let mut book = lock(&self.book);
+        book.deleted.remove(user);
+        if let Some(data) = &self.data {
+            if let Err(e) = std::fs::remove_file(data.tombstone(user)) {
+                tracing::error!(error = %e, "could not remove a cancelled deletion's tombstone");
+            }
+        }
+    }
+
+    /// Deletes `user`'s folder and their waitlist place. The tombstone
+    /// stays for [`TOMBSTONE_KEEP`]. If the folder cannot be removed now,
+    /// the next sweep tries again.
+    pub fn finish_delete(&self, user: &str) -> io::Result<()> {
+        let mut book = lock(&self.book);
+        book.accounts.remove(user);
+        let Some(data) = &self.data else {
+            return Ok(());
+        };
+        if book.waitlist.iter().any(|(u, _)| u == user) {
+            book.waitlist.retain(|(u, _)| u != user);
+            write_waitlist(&data.waitlist_file(), &book.waitlist);
+        }
+        remove_dir_if_present(&data.user_dir(user))
+    }
+
+    /// Removes the folders of deleted accounts that are still on disk, and
+    /// tombstones older than [`TOMBSTONE_KEEP`]. Run at start and by the
+    /// sweeper.
+    pub fn finish_deletions(&self) {
+        let Some(data) = &self.data else {
+            return;
+        };
+        let now = unix_now();
+        let mut book = lock(&self.book);
+        let mut expired = Vec::new();
+        for (user, at) in &book.deleted {
+            if let Err(e) = remove_dir_if_present(&data.user_dir(user)) {
+                tracing::error!(error = %e, "could not remove a deleted account's folder");
+                continue;
+            }
+            if now.saturating_sub(*at) >= TOMBSTONE_KEEP.as_secs() {
+                expired.push(user.clone());
+            }
+        }
+        for user in expired {
+            match std::fs::remove_file(data.tombstone(&user)) {
+                Ok(()) => {
+                    book.deleted.remove(&user);
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    book.deleted.remove(&user);
+                }
+                Err(e) => tracing::error!(error = %e, "could not remove an old tombstone"),
+            }
+        }
+    }
+
+    /// Calls [`Self::finish_deletions`] every `period` until dropped.
+    pub fn spawn_sweeper(self: &Arc<Self>, period: Duration) -> tokio::task::JoinHandle<()> {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(period);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(admission) = weak.upgrade() else {
+                    return;
+                };
+                tokio::task::spawn_blocking(move || admission.finish_deletions());
+            }
+        })
     }
 }
 
@@ -354,6 +474,13 @@ fn unix_now() -> u64 {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
 }
 
 /// Writes `bytes` to `path` through a temporary file and a rename, so a
@@ -404,6 +531,26 @@ fn read_waitlist(path: &Path) -> io::Result<Vec<(String, u64)>> {
         })
         .filter(|(user, _)| seen.insert(user.clone()))
         .collect())
+}
+
+fn read_tombstones(dir: &Path) -> io::Result<HashMap<String, u64>> {
+    let mut deleted = HashMap::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let Some(user) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if user.ends_with(".tmp") {
+            continue;
+        }
+        // An unreadable time counts as now: kept the full time.
+        let at = std::fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+            .unwrap_or_else(unix_now);
+        deleted.insert(user, at);
+    }
+    Ok(deleted)
 }
 
 #[cfg(test)]
@@ -610,6 +757,83 @@ mod tests {
         let adm = Admission::open();
         assert!(adm.disk_ok());
         assert_eq!(adm.standing("anyone"), Ok(Standing::Active));
+    }
+
+    #[test]
+    fn a_deleted_account_is_refused_and_its_folder_goes() {
+        let rig = Rig::new();
+        let adm = rig.admission(1);
+        adm.admit("ann").expect("room");
+        std::fs::write(rig.data().user_dir("ann").join("f"), b"x").expect("write");
+        adm.begin_delete("ann").expect("tombstone");
+        assert_eq!(adm.admit("ann"), Err(Refusal::Deleted));
+        adm.finish_delete("ann").expect("rm");
+        assert!(!rig.data().user_dir("ann").exists());
+        assert_eq!(adm.accounts(), 0);
+        assert_eq!(adm.admit("bob"), Ok(()), "the place is free again");
+        let reloaded = rig.admission(5);
+        assert_eq!(
+            reloaded.admit("ann"),
+            Err(Refusal::Deleted),
+            "the tombstone outlives a restart"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_deletion_leaves_the_account_as_it_was() {
+        let rig = Rig::new();
+        let adm = rig.admission(1);
+        adm.admit("ann").expect("room");
+        adm.begin_delete("ann").expect("tombstone");
+        adm.cancel_delete("ann");
+        assert_eq!(adm.admit("ann"), Ok(()));
+        assert!(rig.data().user_dir("ann").is_dir());
+        assert!(!rig.data().tombstone("ann").exists());
+    }
+
+    #[test]
+    fn a_deletion_cut_short_is_finished_at_the_next_start() {
+        let rig = Rig::new();
+        {
+            let adm = rig.admission(1);
+            adm.admit("ann").expect("room");
+            adm.begin_delete("ann").expect("tombstone");
+            // The process stops here, before finish_delete.
+        }
+        assert!(rig.data().user_dir("ann").is_dir());
+        let adm = rig.admission(1);
+        assert!(!rig.data().user_dir("ann").exists());
+        assert_eq!(adm.accounts(), 0);
+    }
+
+    #[test]
+    fn old_tombstones_are_removed_and_recent_ones_kept() {
+        let rig = Rig::new();
+        let data = rig.data();
+        std::fs::create_dir_all(data.deleted_dir()).expect("mkdir");
+        let old = unix_now() - TOMBSTONE_KEEP.as_secs();
+        std::fs::write(data.tombstone("old"), old.to_string()).expect("write");
+        std::fs::write(data.tombstone("new"), unix_now().to_string()).expect("write");
+        let adm = rig.admission(5);
+        assert!(!adm.is_deleted("old"));
+        assert!(!data.tombstone("old").exists());
+        assert!(adm.is_deleted("new"));
+    }
+
+    #[test]
+    fn a_waiter_who_deletes_their_account_leaves_the_queue() {
+        let rig = Rig::new();
+        let adm = rig.admission(0);
+        assert_eq!(adm.admit("ann"), Err(Refusal::Waitlisted));
+        assert_eq!(adm.admit("bob"), Err(Refusal::Waitlisted));
+        adm.begin_delete("ann").expect("tombstone");
+        adm.finish_delete("ann").expect("nothing to remove");
+        assert_eq!(
+            adm.standing("bob"),
+            Ok(Standing::Waitlisted { position: 1 })
+        );
+        let saved = std::fs::read_to_string(rig.data().waitlist_file()).expect("read");
+        assert!(!saved.contains("ann"), "{saved}");
     }
 
     #[test]

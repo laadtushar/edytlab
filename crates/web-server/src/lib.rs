@@ -25,18 +25,19 @@
 //! `GET /api/events` streams the workspace's events, with a ring that
 //! replays what a reconnecting browser missed ([`events`], row 4).
 //!
-//! Open sign-up's limits (#1194): new accounts
+//! Open sign-up's limits (#1194) and account deletion (#1195): new accounts
 //! are admitted up to a cap, then wait; writes stop server-wide past a disk
 //! high-water mark; sign-in is limited per client address ([`admission`]);
-//! `GET /api/account` says where a user stands ([`account`]).
+//! `GET /api/account` says where a user stands and `POST
+//! /api/account/delete` deletes everything of theirs ([`account`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// `GET /api/account`: where the user stands.
+/// `GET /api/account` and `POST /api/account/delete`.
 pub mod account;
-/// The account cap and waitlist, the disk high-water mark.
+/// The account cap and waitlist, the disk high-water mark, tombstones.
 pub mod admission;
 /// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
