@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 
 use super::*;
 
@@ -309,9 +309,12 @@ pub fn ml_models_with_catalog_for_app<R: Runtime>(
     offered: Option<&[&str]>,
 ) -> MlModels {
     match models_dir {
-        Some(dir) => MlModels::with_offered(dir, catalog, offered, move |status| {
-            let _ = handle.emit(ML_MODEL_PROGRESS_EVENT, status);
-        }),
+        Some(dir) => {
+            let host = crate::host::TauriHost::new(handle);
+            MlModels::with_offered(dir, catalog, offered, move |status| {
+                app_core::host::emit(&host, ML_MODEL_PROGRESS_EVENT, status);
+            })
+        }
         None => MlModels::unavailable(),
     }
 }

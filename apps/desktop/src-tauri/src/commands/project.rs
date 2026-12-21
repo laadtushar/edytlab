@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 
 use crate::open_project::open_project_with;
 use crate::state::AppState;
@@ -17,41 +17,16 @@ pub use app_core::support::ProjectInfo;
 
 pub(crate) use app_core::support::sweep_orphaned_audio_listed;
 
-/// Let the webview read a project's audio over the asset protocol (#334).
-///
-/// The asset scope used to be `**` — any file the user can read, which
-/// is what an injection in the webview would have been able to read too.
-/// It is now the app's own data directory (the default project lives
-/// there) plus what the app grants as it goes: each project as it opens
-/// (with its preview caches, where `render_preview` and `prepare_compare`
-/// put what the transport plays) and the files `list_tracks` hands the
-/// timeline.
-/// A failed grant shows as audio that will not load, so it is logged.
-///
-/// `allow_directory(dir, true)` is not enough on Linux and macOS: Tauri
-/// matches the asset scope with `require_literal_leading_dot` there, so
-/// `dir/**` does not reach through `.audiograph`, and the previews the
-/// transport plays and the auditions the chat plays live under it (#402).
-/// The caches are therefore granted by name, which a literal `.`
-/// satisfies; the rest of `.audiograph` stays out of reach. Their names
-/// are `tools::preview_cache::CACHE_DIRS`, the list Save As leaves out of
-/// a copy too (#576), so a new cache is granted by being added there.
+/// Lets the webview read a project folder and its preview caches; see
+/// [`app_core::host::grant_project_read`] for why the caches are named.
 pub(crate) fn allow_assets_in_dir<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path) {
-    let scope = app.asset_protocol_scope();
-    let caches =
-        tools::preview_cache::CACHE_DIRS.map(|name| tools::PreviewCache::in_dir(dir, name));
-    for allowed in std::iter::once(dir).chain(caches.iter().map(|c| c.dir())) {
-        if let Err(e) = scope.allow_directory(allowed, true) {
-            tracing::warn!(dir = %allowed.display(), error = %e, "could not allow a project in the asset scope");
-        }
-    }
+    app_core::host::grant_project_read(&crate::host::TauriHost::new(app.clone()), dir);
 }
 
 /// One file the webview is about to load; see [`allow_assets_in_dir`].
 pub(crate) fn allow_asset_file<R: Runtime>(app: &AppHandle<R>, file: &std::path::Path) {
-    if let Err(e) = app.asset_protocol_scope().allow_file(file) {
-        tracing::warn!(file = %file.display(), error = %e, "could not allow a file in the asset scope");
-    }
+    use app_core::host::Host as _;
+    crate::host::TauriHost::new(app.clone()).grant_read_file(file);
 }
 
 #[tauri::command]

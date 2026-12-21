@@ -1297,7 +1297,7 @@ Errors propagate as Promise rejections. The `tauri-bridge.ts` layer wraps these 
 
 ### Events
 
-The agent turn emits events via Tauri's event system (names in `crates/app-core/src/events.rs`). The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts` over `transport.listen`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
+The agent turn emits events via Tauri's event system (names in `crates/app-core/src/events.rs`). The core sends every event, and asks for every asset-scope grant, through the `Host` trait (`crates/app-core/src/host.rs`, ADR 0013 §3); the desktop's `TauriHost` (`apps/desktop/src-tauri/src/host.rs`) turns them into `AppHandle::emit` and the asset protocol's scope, so a hosted server can answer the same calls. The frontend subscribes with `listen()`, wrapped by `tauri-bridge.ts` over `transport.listen`. These are Tauri events, not SSE — SSE is only the wire format between `crates/ai` and the LLM provider.
 
 | Event name | Payload | When emitted |
 |-----------|---------|-------------|
