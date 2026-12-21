@@ -26,11 +26,17 @@ path = "src/main.rs"
 app-core = { path = "../app-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive"] }
+# The UTC day the usage ledger counts by; already in the tree.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # `stream::unfold` and `StreamExt` for the SSE body; already in the tree.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json = "1"
+# The length of a fresh preview render, for the render budget; already in the tree.
+hound = "3.5"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
 thiserror = "2"
+# `render::MAX_CONCURRENT_RENDERS`, the width of the render line.
+tools = { path = "../tools" }
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 

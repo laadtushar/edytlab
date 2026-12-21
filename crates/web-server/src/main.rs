@@ -14,6 +14,7 @@ use std::time::Duration;
 use clap::Parser;
 use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::usage::{Budgets, UsageLedger, DEFAULT_RENDER_MINUTES};
 use web_server::{router, AppState, WorkspaceRegistry};
 
 /// Serve edytlab's commands over HTTP.
@@ -55,6 +56,9 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
+    /// Minutes of audio one user may render a day (UTC); 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_RENDER_MINUTES)]
+    render_minutes_per_day: u32,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -82,7 +86,14 @@ async fn main() -> ExitCode {
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
     };
-    let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
+    let data = args.data_root.map(DataRoot::new);
+    let budgets = Budgets {
+        render: (args.render_minutes_per_day > 0)
+            .then(|| f64::from(args.render_minutes_per_day) * 60.0),
+        ..Budgets::default()
+    };
+    let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
+    let mut registry = WorkspaceRegistry::new(limits, data);
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
     }
@@ -101,6 +112,7 @@ async fn main() -> ExitCode {
     let mut state = AppState::new(registry);
     state.dev_user = Some(user);
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
+    state.usage = usage;
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),

@@ -10,7 +10,10 @@
 //! Row 8 adds tenancy: each signed-in user gets their own workspace from the
 //! [`WorkspaceRegistry`], which evicts idle ones and enforces the storage
 //! quota ([`quota`]), and limits each user's request rate and work in
-//! flight ([`limits`]).
+//! flight ([`limits`]). Each user also has a daily audio budget
+//! ([`usage`]); renders wait in one line per process and a queued job's
+//! place goes out as `job://queued` ([`queue`]). `workspace_status`, a
+//! command only this server has, reports all of that ([`status`]).
 //!
 //! `GET /api/events` streams the workspace's events, with a ring that
 //! replays what a reconnecting browser missed ([`events`], row 4).
@@ -30,12 +33,18 @@ pub mod events;
 pub mod host;
 /// Per-user rate limits and work in flight.
 pub mod limits;
+/// The line renders wait in, and `job://queued`.
+pub mod queue;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// `workspace_status`, a command only the server has.
+pub mod status;
+/// Each user's daily audio budget, per meter.
+pub mod usage;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -62,6 +71,10 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// Each user's audio used today, against the daily budgets.
+    pub usage: Arc<usage::UsageLedger>,
+    /// The line the window's renders wait in, one process-wide.
+    pub renders: Arc<queue::JobQueue>,
 }
 
 impl AppState {
@@ -75,6 +88,11 @@ impl AppState {
             dev_user: None,
             origin: None,
             job_after: JOB_AFTER,
+            usage: Arc::new(usage::UsageLedger::default()),
+            renders: Arc::new(queue::JobQueue::new(
+                "render",
+                tools::render::MAX_CONCURRENT_RENDERS,
+            )),
         }
     }
 }

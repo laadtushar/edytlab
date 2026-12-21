@@ -21,9 +21,13 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::auth::User;
-use crate::limits::{Limited, TOO_MANY};
+use crate::host::ServerHost;
+use crate::limits::{Exclusive, Limited, TOO_MANY};
+use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
+use crate::status::{is_server_command, workspace_status};
+use crate::usage::{render_cost_up_front, rendered_secs, Meter, OverBudget, UsageLedger};
 use crate::AppState;
 
 /// The event a command answered with a job finishes with.
@@ -76,11 +80,27 @@ pub async fn answer_or_job<F>(work: F, after: Duration, host: Arc<dyn Host>) -> 
 where
     F: Future<Output = Result<Value, CallError>> + Send + 'static,
 {
+    answer_or_job_with(work, after, host, |_| {}).await
+}
+
+/// [`answer_or_job`], calling `on_job` with the job's id when the work
+/// becomes a job, before its `job://done` can go out.
+pub async fn answer_or_job_with<F, J>(
+    work: F,
+    after: Duration,
+    host: Arc<dyn Host>,
+    on_job: J,
+) -> Answer
+where
+    F: Future<Output = Result<Value, CallError>> + Send + 'static,
+    J: FnOnce(&str) + Send,
+{
     let mut task = tokio::spawn(work);
     match tokio::time::timeout(after, &mut task).await {
         Ok(joined) => Answer::Done(flatten(joined)),
         Err(_) => {
             let id = uuid::Uuid::new_v4().simple().to_string();
+            on_job(&id);
             let job = id.clone();
             tokio::spawn(async move {
                 let payload = match flatten(task.await) {
@@ -141,6 +161,12 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
 /// otherwise), and the folder is summed again after each command. Over the
 /// user's request rate it is 429 with `Retry-After`, and a second turn or
 /// render while one runs is 409.
+///
+/// A render also needs render minutes left today (429 otherwise): a
+/// selection's length is charged before it runs and given back if it
+/// fails; a preview is checked first and charged what it rendered after.
+/// It then waits its turn in the process's render line; once it is a job,
+/// its place goes out as `job://queued`.
 pub async fn invoke(
     State(state): State<AppState>,
     Extension(User(user)): Extension<User>,
@@ -152,6 +178,12 @@ pub async fn invoke(
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
+    if is_server_command(&name) {
+        return match state.limits.admit(&user, &name) {
+            Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
+            Err(limited) => limited_response(&state, &user, limited),
+        };
+    }
     // An unknown or not-yet-moved name answers before the rate is charged:
     // the answer costs a table lookup, and the app's boot still asks for
     // commands this server does not serve, which must not eat a reload's
@@ -169,16 +201,7 @@ pub async fn invoke(
     }
     let slot = match state.limits.admit(&user, &name) {
         Ok(slot) => slot,
-        Err(Limited::Rate) => {
-            let wait = state.limits.retry_after(&user).as_secs().max(1);
-            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
-            res.headers_mut()
-                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
-            return res;
-        }
-        Err(Limited::Busy(kind)) => {
-            return error_body(StatusCode::CONFLICT, kind.busy_text()).into_response()
-        }
+        Err(limited) => return limited_response(&state, &user, limited),
     };
     let lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
@@ -189,10 +212,29 @@ pub async fn invoke(
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
     }
+    let mut run = if Exclusive::of(&name) == Some(Exclusive::Render) {
+        match RenderRun::begin(&state.usage, &state.renders, &user, &name, &args) {
+            Ok(run) => Some(run),
+            Err(over) => {
+                return error_body(StatusCode::TOO_MANY_REQUESTS, &over.to_string()).into_response()
+            }
+        }
+    } else {
+        None
+    };
+    let place = run.as_ref().map(RenderRun::place);
     let host: Arc<dyn Host> = lease.host().clone();
     let (ws, call_host) = (lease.workspace().clone(), Arc::clone(&host));
+    let on_job = job_hooks(Arc::clone(lease.host()), name.clone(), place);
     let work = async move {
+        if let Some(run) = run.as_mut() {
+            run.turn().await;
+        }
+        let since = std::time::SystemTime::now();
         let result = registry::call(&name, ws, call_host, args).await;
+        if let Some(run) = run {
+            run.finish(&result, since);
+        }
         drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
@@ -201,10 +243,111 @@ pub async fn invoke(
         tokio::task::spawn_blocking(move || lease.quota().recount());
         result
     };
-    match answer_or_job(work, state.job_after, host).await {
+    match answer_or_job_with(work, state.job_after, host, on_job).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => error_body(status_of(&err), &err.to_string()).into_response(),
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
+    }
+}
+
+/// The place a job waits at: its line's name and a view of its position.
+type Place = (&'static str, tokio::sync::watch::Receiver<usize>);
+
+/// What happens when `command` becomes a job: it is listed on `host` for
+/// `workspace_status`, and if it waits in a line, its place goes out as
+/// `job://queued` until its turn.
+fn job_hooks(
+    host: Arc<ServerHost>,
+    command: String,
+    place: Option<Place>,
+) -> impl FnOnce(&str) + Send {
+    move |id: &str| {
+        if let Some((kind, watch)) = &place {
+            let to: Arc<dyn Host> = host.clone();
+            crate::queue::announce(watch.clone(), id.to_owned(), to, kind);
+        }
+        host.track_job(id, &command, place);
+    }
+}
+
+/// What a render command does around its call: the day's render budget and
+/// its place in the process's render line.
+struct RenderRun {
+    usage: Arc<UsageLedger>,
+    user: String,
+    /// Seconds charged up front (a selection), or `None` for a render
+    /// measured once done (a preview).
+    charged: Option<f64>,
+    ticket: Ticket,
+    kind: &'static str,
+}
+
+impl RenderRun {
+    /// Charges or checks the budget, then joins the line; nothing is charged
+    /// or joined when the budget refuses.
+    fn begin(
+        usage: &Arc<UsageLedger>,
+        renders: &JobQueue,
+        user: &str,
+        command: &str,
+        args: &Value,
+    ) -> Result<Self, OverBudget> {
+        let charged = match render_cost_up_front(command, args) {
+            Some(secs) => {
+                usage.charge(user, Meter::Render, secs)?;
+                Some(secs)
+            }
+            None => {
+                usage.check(user, Meter::Render)?;
+                None
+            }
+        };
+        Ok(Self {
+            usage: Arc::clone(usage),
+            user: user.to_owned(),
+            charged,
+            ticket: renders.join(),
+            kind: renders.kind(),
+        })
+    }
+
+    /// The line's name and a view of this render's place in it.
+    fn place(&self) -> Place {
+        (self.kind, self.ticket.watch())
+    }
+
+    /// Waits for this render's turn.
+    async fn turn(&mut self) {
+        self.ticket.turn().await;
+    }
+
+    /// Leaves the line, gives back what a failed render was charged, and
+    /// charges a measured one what it rendered since `since`.
+    fn finish(self, result: &Result<Value, CallError>, since: std::time::SystemTime) {
+        drop(self.ticket);
+        match (result, self.charged) {
+            (Err(_), Some(secs)) => self.usage.refund(&self.user, Meter::Render, secs),
+            (Ok(value), None) => {
+                self.usage
+                    .record(&self.user, Meter::Render, rendered_secs(value, since));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The answer to a request refused by the rate limits: 429 with
+/// `Retry-After` over the rate, 409 while the same kind of work runs.
+fn limited_response(state: &AppState, user: &str, limited: Limited) -> Response {
+    match limited {
+        Limited::Rate => {
+            let wait = state.limits.retry_after(user).as_secs().max(1);
+            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            res
+        }
+        Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
     }
 }
 
@@ -281,5 +424,128 @@ mod tests {
             "{answer:?}"
         );
         assert!(host.events().is_empty());
+    }
+
+    fn ledger(render_minutes: f64) -> Arc<UsageLedger> {
+        Arc::new(UsageLedger::new(
+            crate::usage::Budgets {
+                render: Some(render_minutes * 60.0),
+                ..crate::usage::Budgets::default()
+            },
+            None,
+        ))
+    }
+
+    fn selection(secs: f64) -> Value {
+        json!({"nodeId": "ab", "startSec": 0.0, "endSec": secs, "outPath": "x.wav"})
+    }
+
+    /// A selection is charged before it runs; one longer than what is left
+    /// is refused with nothing charged and no place taken.
+    #[test]
+    fn a_selection_past_the_budget_is_refused_up_front() {
+        let usage = ledger(1.0);
+        let line = JobQueue::new("render", 1);
+        let run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(45.0))
+            .expect("in budget");
+        assert_eq!(usage.left("dana", Meter::Render), Some(15.0));
+        let over = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(30.0))
+            .err()
+            .expect("past the budget");
+        assert_eq!(over.left, 15.0);
+        assert_eq!(line.waiting(), 0, "the refused one took no place");
+        run.finish(&Ok(json!({"warnings": []})), std::time::SystemTime::now());
+        assert_eq!(usage.used("dana", Meter::Render), 45.0);
+    }
+
+    /// A render that fails gives its charge back.
+    #[test]
+    fn a_failed_selection_is_refunded() {
+        let usage = ledger(1.0);
+        let line = JobQueue::new("render", 1);
+        let run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(45.0))
+            .expect("in budget");
+        let failed = Err(CallError::Failed(app_core::error::CommandError::NoSession));
+        run.finish(&failed, std::time::SystemTime::now());
+        assert_eq!(usage.used("dana", Meter::Render), 0.0);
+    }
+
+    /// A preview is checked first and charged what it rendered; once
+    /// nothing is left the next one is refused.
+    #[test]
+    fn a_preview_is_charged_what_it_rendered() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("mix.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 1000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let usage = ledger(1.0);
+        let line = JobQueue::new("render", 1);
+        let args = json!({"node": "ab"});
+        let since = std::time::SystemTime::now() - Duration::from_secs(5);
+        let run = RenderRun::begin(&usage, &line, "dana", "render_preview", &args).expect("left");
+        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+        for _ in 0..70_000 {
+            w.write_sample(0i16).unwrap();
+        }
+        w.finalize().unwrap();
+        run.finish(&Ok(json!(wav.to_string_lossy())), since);
+        assert_eq!(
+            usage.used("dana", Meter::Render),
+            70.0,
+            "past the line once"
+        );
+        assert!(RenderRun::begin(&usage, &line, "dana", "render_preview", &args).is_err());
+    }
+
+    /// A render behind another becomes a job that is listed with its place,
+    /// sends `job://queued` with it, runs when the first is done, and leaves
+    /// the list with its `job://done`.
+    #[tokio::test]
+    async fn a_queued_render_announces_its_place_then_finishes() {
+        let usage = ledger(10.0);
+        let line = JobQueue::new("render", 1);
+        let first = line.join();
+        let host = Arc::new(ServerHost::default());
+        let start = host.events().latest_id();
+        let mut run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(5.0))
+            .expect("in budget");
+        let on_job = job_hooks(Arc::clone(&host), "render_range".into(), Some(run.place()));
+        let work = async move {
+            run.turn().await;
+            let result = Ok(json!({"warnings": []}));
+            run.finish(&result, std::time::SystemTime::now());
+            result
+        };
+        let to: Arc<dyn Host> = host.clone();
+        let Answer::Job(id) = answer_or_job_with(work, Duration::from_millis(10), to, on_job).await
+        else {
+            panic!("expected a job");
+        };
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let jobs = host.jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0]["job"], id.as_str());
+        assert_eq!(jobs[0]["command"], "render_range");
+        assert_eq!(jobs[0]["queue"], json!({"kind": "render", "position": 1}));
+
+        drop(first);
+        for _ in 0..100 {
+            if host.jobs().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(host.jobs().is_empty(), "job://done takes it off the list");
+        let crate::events::Catchup::Replay(frames) = host.events().subscribe(Some(&start)).0 else {
+            panic!("the ring holds every event since the start");
+        };
+        let names: Vec<_> = frames.iter().map(|f| f.event.as_str()).collect();
+        assert_eq!(names, vec![crate::queue::JOB_QUEUED, JOB_DONE]);
+        let data: Value = serde_json::from_str(&frames[0].data).unwrap();
+        assert_eq!(data, json!({"job": id, "position": 1, "kind": "render"}));
     }
 }
