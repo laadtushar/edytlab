@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -446,7 +446,7 @@ fn begin_punch_with<'g>(
 /// with none held.
 #[tauri::command]
 pub async fn punch_record(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     recording: State<'_, RecorderState>,
     track: usize,
     start_sec: f64,

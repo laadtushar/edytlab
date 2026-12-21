@@ -17,13 +17,13 @@
 //!
 //! It matches on what holds a lock, not on how a lock is spelt. A body
 //! counts when it names the `dispatcher` or `clipboard` field
-//! of `AppState` (`state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`,
+//! of `Workspace` (`state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`,
 //! `let d = &state.dispatcher`, `Arc::clone(&state.dispatcher)` all do), or
 //! reaches the session store (`store_handle()`, `lock_std(&store ..)`), or
 //! calls a function or method that does. What it does not see: a function
 //! reached through a name it does not match (a call through a closure or a
-//! trait object), `AppState` taken apart by a pattern
-//! (`let AppState { dispatcher, .. } = ..`). It reads every `.rs` file under
+//! trait object), `Workspace` taken apart by a pattern
+//! (`let Workspace { dispatcher, .. } = ..`). It reads every `.rs` file under
 //! `src/`, `src/commands/` (the commands, one file per concern) included, so
 //! a command moved into a new file is still found, and `crates/app-core/src/`,
 //! where the modules the commands call now live (ADR 0012). Functions are matched by name, not
@@ -47,7 +47,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-/// The `AppState` fields whose lock a running agent tool can hold for the
+/// The `Workspace` fields whose lock a running agent tool can hold for the
 /// whole of its call: the dispatcher and the clipboard. A body
 /// that names one either locks it or takes a handle to it that the caller
 /// locks next, so the field is matched wherever it appears rather than in
@@ -59,13 +59,13 @@ use std::path::PathBuf;
 const TURN_LOCK_FIELDS: [&str; 2] = ["dispatcher", "clipboard"];
 
 /// How the session store is reached. It has no field to match:
-/// `AppState::store` holds only the outer `Option` that is swapped when a
+/// `Workspace::store` holds only the outer `Option` that is swapped when a
 /// project opens, and the lock a tool holds is the inner `Arc<Mutex<Store>>`
 /// inside it. `store_handle()` takes the outer lock for an instant and
 /// returns that inner handle, which the caller then locks; so does the
 /// registry of live stores (`Store::open_shared(..)`, which `session::live`
 /// answers from, #501 and #566), which is how opening a project reaches the
-/// store without going through `AppState::store` first. The other two are the
+/// store without going through `Workspace::store` first. The other two are the
 /// locks themselves.
 const STORE_LOCKS: [&str; 4] = [
     "store_handle()",
@@ -510,7 +510,7 @@ fn no_main_thread_command_waits_on_a_lock_a_tool_holds() {
         (
             Kind::Method,
             "all_tool_names",
-            "an `impl AppState` method that locks the dispatcher",
+            "an `impl Workspace` method that locks the dispatcher",
         ),
         (
             Kind::Free,
@@ -561,25 +561,25 @@ fn no_async_command_waits_on_a_lock_on_the_runtimes_worker() {
 /// on a worker in a way it has to name; the last three do not.
 const ON_THE_WORKER: &str = r#"
 #[tauri::command]
-pub async fn waits_directly(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn waits_directly(state: State<'_, Workspace>) -> CmdResult<()> {
     let store = lock_std(&state.store_handle().unwrap(), "store")?;
     drop(store);
     Ok(())
 }
 
 #[tauri::command(async)]
-pub fn waits_directly_but_is_async_by_attribute(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn waits_directly_but_is_async_by_attribute(state: State<'_, Workspace>) -> CmdResult<()> {
     let _dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn waits_through_a_helper(state: State<'_, AppState>) -> CmdResult<String> {
+pub async fn waits_through_a_helper(state: State<'_, Workspace>) -> CmdResult<String> {
     run_track_tool(&state, "mute_track", serde_json::json!({}))
 }
 
 #[tauri::command]
-pub async fn waits_outside_the_one_call_it_moved(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn waits_outside_the_one_call_it_moved(state: State<'_, Workspace>) -> CmdResult<()> {
     blocking(&state, |state| {
         let _store = lock_std(&state.store_handle().unwrap(), "store")?;
         Ok(())
@@ -591,7 +591,7 @@ pub async fn waits_outside_the_one_call_it_moved(state: State<'_, AppState>) -> 
 }
 
 #[tauri::command]
-pub async fn waits_on_the_blocking_pool(state: State<'_, AppState>) -> CmdResult<String> {
+pub async fn waits_on_the_blocking_pool(state: State<'_, Workspace>) -> CmdResult<String> {
     blocking(&state, |state| {
         // A parenthesis in a comment ( and in text: ")" and '(' ...
         let _msg = "closes ) early?";
@@ -603,7 +603,7 @@ pub async fn waits_on_the_blocking_pool(state: State<'_, AppState>) -> CmdResult
 }
 
 #[tauri::command]
-pub async fn waits_on_the_blocking_pool_directly(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn waits_on_the_blocking_pool_directly(state: State<'_, Workspace>) -> CmdResult<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _dispatcher = lock_std(&state.dispatcher, "dispatcher").unwrap();
@@ -614,18 +614,18 @@ pub async fn waits_on_the_blocking_pool_directly(state: State<'_, AppState>) -> 
 }
 
 #[tauri::command]
-pub async fn rebuilds_the_agent(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn rebuilds_the_agent(state: State<'_, Workspace>) -> CmdResult<()> {
     rebuild_agent(&state).await?;
     Ok(())
 }
 
-async fn rebuild_agent(state: &AppState) -> Result<(), CommandError> {
+async fn rebuild_agent(state: &Workspace) -> Result<(), CommandError> {
     let _store = state.store_handle();
     let _dispatcher = Arc::clone(&state.dispatcher);
     Ok(())
 }
 
-fn run_track_tool(state: &AppState, tool: &str, args: serde_json::Value) -> CmdResult<String> {
+fn run_track_tool(state: &Workspace, tool: &str, args: serde_json::Value) -> CmdResult<String> {
     let _store = lock_std(&state.store_handle().unwrap(), "store")?;
     Ok(String::new())
 }
@@ -679,7 +679,7 @@ fn the_blocking_cut_takes_out_the_call_and_nothing_else() {
 /// they go through are written the way `state.rs` and `commands/` write
 /// theirs. The last two are fine and must not be named.
 const BYPASSES: &str = r#"
-impl AppState {
+impl Workspace {
     pub fn all_tool_names(&self) -> Vec<String> {
         self.dispatcher
             .lock()
@@ -688,59 +688,59 @@ impl AppState {
     }
 }
 
-fn apply_blacklist(list: Option<Vec<String>>, state: &AppState) -> Option<Vec<String>> {
+fn apply_blacklist(list: Option<Vec<String>>, state: &Workspace) -> Option<Vec<String>> {
     list.or_else(|| Some(state.all_tool_names()))
 }
 
 #[tauri::command]
-pub fn through_a_method(state: State<'_, AppState>) -> Vec<String> {
+pub fn through_a_method(state: State<'_, Workspace>) -> Vec<String> {
     state.all_tool_names()
 }
 
 #[tauri::command]
-pub fn through_a_free_function_and_a_method(state: State<'_, AppState>) -> usize {
+pub fn through_a_free_function_and_a_method(state: State<'_, Workspace>) -> usize {
     apply_blacklist(None, &state).map_or(0, |l| l.len())
 }
 
 #[tauri::command]
-pub fn dispatcher_lock_called_directly(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn dispatcher_lock_called_directly(state: State<'_, Workspace>) -> CmdResult<()> {
     let _dispatcher = state.dispatcher.lock().map_err(|_| "poisoned")?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn clipboard_lock_called_directly(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn clipboard_lock_called_directly(state: State<'_, Workspace>) -> CmdResult<()> {
     let _clip = state.clipboard.lock().map_err(|_| "poisoned")?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn dispatcher_lock_through_a_binding(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn dispatcher_lock_through_a_binding(state: State<'_, Workspace>) -> CmdResult<()> {
     let d = &state.dispatcher;
     let _dispatcher = lock_std(d, "dispatcher")?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn dispatcher_lock_through_lock_std(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn dispatcher_lock_through_lock_std(state: State<'_, Workspace>) -> CmdResult<()> {
     let _dispatcher = lock_std(&state.dispatcher, "dispatcher")?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn store_lock_through_the_registry(state: State<'_, AppState>) -> CmdResult<()> {
+pub fn store_lock_through_the_registry(state: State<'_, Workspace>) -> CmdResult<()> {
     let handle = session::Store::open_shared(&dir).map_err(|e| e.to_string())?;
     let _store = lock_std(&handle, "store")?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn fine_because_it_is_async(state: State<'_, AppState>) -> Vec<String> {
+pub async fn fine_because_it_is_async(state: State<'_, Workspace>) -> Vec<String> {
     state.all_tool_names()
 }
 
 #[tauri::command]
-pub fn fine_because_it_takes_no_such_lock(state: State<'_, AppState>) -> Option<String> {
+pub fn fine_because_it_takes_no_such_lock(state: State<'_, Workspace>) -> Option<String> {
     state.api_key_snapshot()
 }
 "#;
@@ -789,14 +789,17 @@ fn the_call_check_tells_a_call_from_a_lookalike() {
     assert!(!free("    my_run_track_tool(&state)", "run_track_tool"));
     assert!(!free("    state.run_track_tool(x)", "run_track_tool"));
     assert!(!free(
-        "fn run_track_tool(state: &AppState)",
+        "fn run_track_tool(state: &Workspace)",
         "run_track_tool"
     ));
 
     let method = |body, name| calls(body, name, Kind::Method);
     assert!(method("    state.all_tool_names()", "all_tool_names"));
     assert!(method("state\n    .all_tool_names()", "all_tool_names"));
-    assert!(method("AppState::all_tool_names(&state)", "all_tool_names"));
+    assert!(method(
+        "Workspace::all_tool_names(&state)",
+        "all_tool_names"
+    ));
     assert!(method("Self::all_tool_names(self)", "all_tool_names"));
     assert!(!method("    all_tool_names(&state)", "all_tool_names"));
     assert!(!method("    state.my_all_tool_names()", "all_tool_names"));
@@ -828,7 +831,7 @@ fn functions_are_collected_with_their_kind_and_their_own_body() {
     let src = "\
 use std::sync::Mutex;
 
-impl AppState {
+impl Workspace {
     pub fn locks(&self) {
         self.dispatcher.lock();
     }
@@ -886,7 +889,7 @@ const THROUGH_OPEN_PROJECT: [&str; 6] = [
 ];
 
 /// What a command that goes through `open_project` must not do itself: reach
-/// a slot or a lock of `AppState` by name.
+/// a slot or a lock of `Workspace` by name.
 const OWNED_BY_OPEN_PROJECT: [&str; 8] = [
     "store_handle()",
     "lock_std(",

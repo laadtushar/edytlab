@@ -7,7 +7,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 
-use edytlab_desktop_lib::{punch, state::AppState};
+use edytlab_desktop_lib::{punch, state::Workspace};
 use recorder::duplex::DevicePair;
 use recorder::punch::{Progress, PunchError, Region, Take};
 use recorder::store::LatencyStore;
@@ -263,7 +263,7 @@ fn preparing_a_long_punch_does_not_keep_multiple_full_length_audio_buffers() {
             }
         }
     }
-    let state = AppState::new();
+    let state = Workspace::new();
     edytlab_desktop_lib::open_project::set_open_project(&state, live, project_dir);
     let latency = LatencyStore::at(dir.path().join("latency.json"));
     latency.put_manual(&pair(), 45.0).unwrap();

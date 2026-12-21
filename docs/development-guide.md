@@ -322,10 +322,10 @@ Allowed prefixes: `feat`, `fix`, `ci`, `chore`, `docs`, `test`, `refactor`.
 
 1. Add the function to the file in `apps/desktop/src-tauri/src/commands/` for its concern (`project.rs`, `tracks.rs`, `agent.rs`, ...), or a new file there, and re-export it from `commands/mod.rs` with a `pub use` line (`lib.rs` registers it as `commands::name`)
 2. Add the `#[tauri::command]` attribute. If the command takes a lock a running tool can hold, it must not run on the main thread: make it an `async fn` (#421), and do the waiting inside `blocking(&state, |state| ..)` so it happens on Tokio's blocking pool and not on one of the async runtime's few workers (#498). `src-tauri/tests/main_thread_commands.rs` fails a synchronous command when its body, or the body of a function or method it calls (matched by name), does either of these:
-   - names the `dispatcher` or `clipboard` field of `AppState`, however the lock is then taken: `state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`, `let d = &state.dispatcher`
+   - names the `dispatcher` or `clipboard` field of `Workspace`, however the lock is then taken: `state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`, `let d = &state.dispatcher`
    - reaches the session store with `store_handle()` or `lock_std(&store, ..)`
 
-   So a command that calls `run_track_tool`, `AppState::all_tool_names` or `apply_blacklist` fails too. The scan reads the `.rs` files directly in `src-tauri/src/`. It does not see a call through a closure or a trait object, `AppState` taken apart by a pattern (`let AppState { dispatcher, .. } = ..`), or a function in another crate that locks for itself.
+   So a command that calls `run_track_tool`, `Workspace::all_tool_names` or `apply_blacklist` fails too. The scan reads the `.rs` files directly in `src-tauri/src/`. It does not see a call through a closure or a trait object, `Workspace` taken apart by a pattern (`let Workspace { dispatcher, .. } = ..`), or a function in another crate that locks for itself.
 
    The same test fails an `async` command that does either of those outside a `blocking(..)` or `spawn_blocking(..)` call: a `std` lock blocks the thread, so a command left waiting in its task holds a worker until the lock is free, and enough of them leave none to run any async command. The agent rebuild (`rebuild_agent` and the two it is made of) is exempt from that scan, because it takes no lock a tool holds, only clones the handles; but `rebuild_agent` waits on the agent's own `tokio` mutex, which `send_message` holds for a whole turn. A command that is in the session's line (see below) must therefore not call it: use `rebuild_agent_soon`, as `open_project` does, which rebuilds at once if no turn is running and otherwise leaves the rebuild to run when the turn ends. `tests/blocking_commands.rs` shows both effects: the runtime with one worker, and `open_project` answering while a turn holds the agent.
 
@@ -411,14 +411,14 @@ src/
 ├── reclaimer.rs   # Background cap on a project's derived audio
 ├── runtime.rs     # Where background tasks run: the host's runtime, or the crate's own
 ├── settings.rs    # ~/.edytlab/settings.json: Plan first (#569) and Send crash reports (#958), kept across a restart
-├── state.rs       # AppState
+├── state.rs       # Workspace
 ├── support.rs     # `ProjectInfo`, the batch-load and render-warning shapes, the orphan sweep
 └── window_mix.rs  # The mix the window plays and the preview-cache entry it holds (#607)
 ```
 
-`AppState` (defined in `state.rs`; abridged — read the struct for the directory fields):
+`Workspace` (defined in `state.rs`; abridged — read the struct for the directory fields):
 ```rust
-pub struct AppState {
+pub struct Workspace {
     pub agent:                    Arc<tokio::sync::Mutex<Option<Agent>>>,
     pub dispatcher:               Arc<Mutex<ToolDispatcher>>,
     pub store:                    Arc<Mutex<Option<LiveStore>>>, // only `session`'s registry makes a LiveStore (#566)

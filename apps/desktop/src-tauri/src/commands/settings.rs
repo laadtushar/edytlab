@@ -3,7 +3,7 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -27,7 +27,7 @@ pub use crate::agent_settings::KeychainPersistenceDto;
 /// See [`crate::agent_settings::save`].
 #[tauri::command]
 pub async fn save_provider_settings(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     provider: String,
     key: Option<String>,
     model: Option<String>,
@@ -56,7 +56,7 @@ pub async fn save_provider_settings(
 /// reading after a startup it refused: see [`crate::agent_settings::base_url`].
 #[tauri::command]
 pub async fn get_base_url_for(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     provider: String,
 ) -> CmdResult<Option<String>> {
     crate::agent_settings::base_url(&state, &provider).await
@@ -82,7 +82,7 @@ pub async fn default_base_url_for(provider: String) -> CmdResult<String> {
 /// startup the keychain refused, for the reason it gives.
 #[tauri::command]
 pub async fn get_effort_for(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     provider: String,
 ) -> CmdResult<Option<String>> {
     crate::agent_settings::effort(&state, &provider).await
@@ -101,7 +101,7 @@ pub async fn get_effort_for(
 /// `false` sends the user to enter a key, which on a locked keyring they
 /// already have (#394).
 #[tauri::command]
-pub async fn has_api_key(state: State<'_, AppState>) -> CmdResult<bool> {
+pub async fn has_api_key(state: State<'_, Workspace>) -> CmdResult<bool> {
     crate::agent_settings::has_api_key(&state).await
 }
 
@@ -112,7 +112,7 @@ pub async fn has_api_key(state: State<'_, AppState>) -> CmdResult<bool> {
 /// Rejects when the keychain could not be read, which is not the same as
 /// `false`; Settings shows the reason where it shows other save errors.
 #[tauri::command]
-pub async fn has_api_key_for(state: State<'_, AppState>, provider: String) -> CmdResult<bool> {
+pub async fn has_api_key_for(state: State<'_, Workspace>, provider: String) -> CmdResult<bool> {
     crate::agent_settings::has_api_key_for(&state, &provider).await
 }
 
@@ -126,7 +126,7 @@ pub async fn has_api_key_for(state: State<'_, AppState>, provider: String) -> Cm
 /// Asks the state's secret store (ADR 0013, §3), the OS keychain here.
 #[tauri::command]
 pub async fn get_keychain_persistence(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<KeychainPersistenceDto> {
     Ok(state.agent_settings.keychain().persistence().into())
 }
@@ -136,7 +136,7 @@ pub async fn get_keychain_persistence(
 /// just launched with no key configured for it (M13 acceptance criterion #3),
 /// with no restart.
 #[tauri::command]
-pub async fn clear_api_key_for(state: State<'_, AppState>, provider: String) -> CmdResult<()> {
+pub async fn clear_api_key_for(state: State<'_, Workspace>, provider: String) -> CmdResult<()> {
     crate::agent_settings::clear_key(&state, &provider).await
 }
 
@@ -150,7 +150,7 @@ pub async fn clear_api_key_for(state: State<'_, AppState>, provider: String) -> 
 /// returns `Err("<status> <body>")` (e.g. `"401 invalid x-api-key"`),
 /// matching M13 acceptance criterion #2.
 #[tauri::command]
-pub async fn test_api_key(state: State<'_, AppState>, key: String) -> CmdResult<()> {
+pub async fn test_api_key(state: State<'_, Workspace>, key: String) -> CmdResult<()> {
     let provider_id = state.agent_settings.active_provider_id();
     ai::validate::test_api_key_for(&provider_id, &key).await
 }
@@ -194,7 +194,7 @@ impl From<ai::validate::ProbeReport> for ProbeReportDto {
 /// connects but will fail on the first edit.
 #[tauri::command]
 pub async fn test_api_key_for(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     provider: String,
     key: String,
     base_url: Option<String>,
@@ -235,7 +235,7 @@ pub async fn list_providers() -> CmdResult<Vec<String>> {
 /// preference has been recorded yet. Rejects while startup's keychain read is
 /// still unaccounted for: see [`crate::agent_settings::active_provider`].
 #[tauri::command]
-pub async fn get_active_provider(state: State<'_, AppState>) -> CmdResult<String> {
+pub async fn get_active_provider(state: State<'_, Workspace>) -> CmdResult<String> {
     crate::agent_settings::active_provider(&state).await
 }
 
@@ -316,7 +316,7 @@ impl From<ai::Catalogue> for ModelCatalogueDto {
 /// refused (see [`crate::agent_settings::catalogue_inputs`]).
 #[tauri::command]
 pub async fn list_models_for(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     provider: String,
     api_key: Option<String>,
 ) -> CmdResult<ModelCatalogueDto> {
@@ -352,7 +352,7 @@ pub async fn list_models_for(
 /// what the map lacks, not what the keychain says, and Settings would save
 /// what its field shows over the stored model (#497).
 #[tauri::command]
-pub async fn get_active_model(state: State<'_, AppState>, provider: String) -> CmdResult<String> {
+pub async fn get_active_model(state: State<'_, Workspace>, provider: String) -> CmdResult<String> {
     crate::agent_settings::chosen_model(&state, &provider).await
 }
 

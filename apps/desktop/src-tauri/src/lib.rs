@@ -12,7 +12,7 @@ pub mod host;
 pub mod keychain;
 
 /// The modules that moved into `app-core` (ADR 0012), under the paths they
-/// have always had here: `crate::state::AppState`, `crate::agent_settings::..`
+/// have always had here: `crate::state::Workspace`, `crate::agent_settings::..`
 /// and the rest resolve as before.
 pub use app_core::{
     agent_settings, bundled_skills, chatgpt, compare, crash_reports, events, mcp_tool,
@@ -44,7 +44,7 @@ use crate::commands::{
     update_marker, upsert_agent_profile, upsert_mcp_server, upsert_skill, write_memory,
     RecorderState,
 };
-use crate::state::AppState;
+use crate::state::Workspace;
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     Manager,
@@ -131,20 +131,20 @@ pub fn run() {
     // Keys, provider settings and the ChatGPT refresh token live in the OS
     // keychain and the settings file beside it; the core reaches them only
     // through this store (ADR 0013, §3).
-    let app_state = AppState::with_secrets(std::sync::Arc::new(keychain::OsKeychain));
+    let workspace = Workspace::with_secrets(std::sync::Arc::new(keychain::OsKeychain));
     // Panics are reported once the person turns crash reports on (#958). The
     // hook goes in now, before anything can panic, and only in a build with
     // a DSN; until the choice is read (in `setup`) and is on, it reports
     // nothing and only hands over to the hook that was there before.
-    crate::crash_reports::install_panic_hook(app_state.crash_reports.clone());
+    crate::crash_reports::install_panic_hook(workspace.crash_reports.clone());
     // Pending from the first moment, before any command can ask: the
     // keychain reads that settle it start in `setup` below and can take
     // as long as the user does (#497).
-    app_state.agent_settings.begin_startup_reads();
+    workspace.agent_settings.begin_startup_reads();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(app_state.clone())
+        .manage(workspace.clone())
         .manage(RecorderState(std::sync::Mutex::new(None)))
         .setup(move |app| {
             // Where a long tool's progress goes (#169 §1). Registered
@@ -166,7 +166,7 @@ pub fn run() {
                 (app.path().app_local_data_dir(), "<app data>"),
             ] {
                 if let Ok(dir) = dir {
-                    app_state.crash_reports.redact_path(&dir, replacement);
+                    workspace.crash_reports.redact_path(&dir, replacement);
                 }
             }
 
@@ -195,19 +195,19 @@ pub fn run() {
             // fall back to the app data dir so the store is still
             // usable on sandboxed / non-HOME builds.
             let memory_path = resolve_global_memory_path(app);
-            app_state.install_memory_store(memory_path);
+            workspace.install_memory_store(memory_path);
 
             // Install the skill library. Same fallback logic as
             // memory — produces an empty library when the directory
             // doesn't exist yet, so first-run is clean.
             let skills_dir = resolve_global_skills_dir(app);
-            app_state.install_skill_library(skills_dir);
+            workspace.install_skill_library(skills_dir);
 
             // Install the agent-profile library. Restores the active
             // profile selection from the on-disk sidecar so the
             // user's last choice survives restart.
             let agents_dir = resolve_global_agent_profiles_dir(app);
-            app_state.install_agent_profile_library(agents_dir);
+            workspace.install_agent_profile_library(agents_dir);
 
             // Where the provider settings file lives (the active provider
             // and each provider's model, address and effort), registered
@@ -221,19 +221,19 @@ pub fn run() {
             // an approval gate, and the first message of the launch has to
             // find it as the person left it (#569). A missing or corrupt
             // file means off and never stops the app starting.
-            app_state.install_settings(resolve_global_settings_path(app));
+            workspace.install_settings(resolve_global_settings_path(app));
 
             // The ChatGPT session (#474): `registration.json` is read here,
             // the keychain is not (the startup thread below does, after the
             // other reads), and every change of its status is sent to the
             // window on `chatgpt://status`.
             let status_host = crate::host::TauriHost::new(app.handle().clone());
-            app_state.chatgpt.set_notifier(move |status| {
+            workspace.chatgpt.set_notifier(move |status| {
                 app_core::host::emit(&status_host, events::CHATGPT_STATUS, status);
             });
             match app.path().app_config_dir() {
                 Ok(dir) => {
-                    app_state.install_chatgpt(&dir);
+                    workspace.install_chatgpt(&dir);
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "no config folder: ChatGPT sign-in is unavailable");
@@ -257,9 +257,9 @@ pub fn run() {
             // The servers start after the reads, in this one thread: whether
             // the keychain refused decides which of them may be started.
             let mcp_path = resolve_global_mcp_path(app);
-            app_state.install_mcp(mcp_path);
+            workspace.install_mcp(mcp_path);
             {
-                let state_for_startup = app_state.clone();
+                let state_for_startup = workspace.clone();
                 std::thread::spawn(move || {
                     {
                         // Ends the wait however this block ends.
@@ -291,7 +291,7 @@ pub fn run() {
                     );
                 } else {
                     match crate::open_project::open_default_project(
-                        &app_state,
+                        &workspace,
                         &project_dir,
                         |dir| crate::commands::allow_assets_in_dir(app.handle(), dir),
                     ) {
@@ -302,7 +302,7 @@ pub fn run() {
                             // needed. After them, not alongside: the
                             // store is in place by now, and the key may
                             // not be.
-                            let state_for_rebuild = app_state.clone();
+                            let state_for_rebuild = workspace.clone();
                             tauri::async_runtime::spawn(async move {
                                 if let Err(e) =
                                     crate::agent_settings::build_after_startup(&state_for_rebuild)
@@ -334,7 +334,7 @@ pub fn run() {
             // orphans went as the store opened; past the cap, the oldest
             // audio only undo history holds goes too, once a replay has
             // rebuilt it. Its own thread, because verifying takes replays.
-            crate::reclaimer::spawn(app_state.clone());
+            crate::reclaimer::spawn(workspace.clone());
 
             // Native menu: File > Open Audio… / Quit. Frontend listens
             // for `menu://open-file` and runs the dialog open + load

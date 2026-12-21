@@ -170,7 +170,7 @@ fn app_core_calls_no_ai_keychain_function() {
         "app-core reaches the OS keychain directly through ai::keychain:\n  {}\n\
          Go through the `SecretStore` the state holds instead (`AgentSettings::keychain()`, \
          `crates/app-core/src/secrets.rs`); the OS keychain is `OsKeychain` in \
-         apps/desktop/src-tauri/src/keychain.rs, handed over with `AppState::with_secrets`. \
+         apps/desktop/src-tauri/src/keychain.rs, handed over with `Workspace::with_secrets`. \
          Types and constants of ai::keychain (`Persistence`, `KeychainError`) are fine.",
         violations.join("\n  ")
     );
