@@ -201,7 +201,11 @@ jobs:
             ml_runtime_check: ""
             args: --bundles msi,nsis --config src-tauri/tauri.ml-runtime.windows.conf.json
           - name: linux-x86_64
-            runner: ubuntu-22.04
+            # The .deb and AppImage link against the build machine's glibc,
+            # so building on 24.04 (glibc 2.39) makes 2.39 the users'
+            # minimum: Ubuntu 24.04, Debian 13 or newer (#1199, owner's
+            # choice B, 2026-12-21).
+            runner: ubuntu-24.04
             rust_targets: x86_64-unknown-linux-gnu
             ml_runtime: linux-x64
             mcp_target: x86_64-unknown-linux-gnu
@@ -319,16 +323,17 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Linux Tauri builds need GTK/WebKit/AppIndicator system libs, and the
-      # AppImage bundle `libfuse2` and `patchelf` (installed with recommends, as
-      # before); the other matrix legs skip this. It matters more here than in
-      # CI: a release job that dies in apt has published nothing, and the tag is
-      # already cut. scripts/ci/install-linux-build-deps.sh says why it moves apt
-      # off the Azure mirror and downloads under a timeout but installs without
-      # one; apt_retry_budget.rs checks this cap against its numbers.
+      # AppImage bundle `libfuse2t64` (Ubuntu 24.04's name for libfuse2) and
+      # `patchelf` (installed with recommends, as before); the other matrix legs
+      # skip this. It matters more here than in CI: a release job that dies in
+      # apt has published nothing, and the tag is already cut.
+      # scripts/ci/install-linux-build-deps.sh says why it moves apt off the
+      # Azure mirror and downloads under a timeout but installs without one;
+      # apt_retry_budget.rs checks this cap against its numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-22.04'
+        if: matrix.platform.runner == 'ubuntu-24.04'
         timeout-minutes: 18
-        run: bash scripts/ci/install-linux-build-deps.sh --recommends libfuse2 patchelf
+        run: bash scripts/ci/install-linux-build-deps.sh --recommends libfuse2t64 patchelf
 
       # The runtime the overlay bundles, checked against ml-runtime.json.
       # See release-dev.yml.
