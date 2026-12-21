@@ -22,6 +22,7 @@ use app_core::state::Workspace;
 
 pub mod auth;
 pub mod cmd;
+/// `GET /api/events`: the workspace's events as SSE, with a replay ring.
 pub mod events;
 pub mod host;
 pub mod routes;
