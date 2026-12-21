@@ -204,7 +204,7 @@ pub fn identify(dir: &Path) -> io::Result<Identity> {
 /// to the 64-bit index, which is unique there, and only on the errors that
 /// say so ([`lacks_file_id_info`]): on NTFS the two calls give different keys
 /// for one folder, so a transient failure that fell back would give a folder
-/// two identities, and so two stores. Both calls are `windows-sys` 0.61.2's,
+/// two identities, and so two stores. Both calls are `windows-sys` 0.101.0's,
 /// already in the lock.
 #[cfg(windows)]
 pub fn identify(dir: &Path) -> io::Result<Identity> {

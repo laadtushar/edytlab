@@ -1,0 +1,7 @@
+1
+00:00:00,100 --> 00:00:02,620
+Watch Claude Code trim this podcast intro
+
+2
+00:00:02,720 --> 00:00:04,000
+without opening the app.

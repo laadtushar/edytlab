@@ -1,0 +1,610 @@
+[
+ {
+  "kind": "music",
+  "out": "music/pulse-60-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 7500,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "filtered groove, kick and bass only, low-pass opening"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main A]",
+     "duration_ms": 22500,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "full groove, plucked motif enters"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main B]",
+     "duration_ms": 22500,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "full groove, motif varies, light percussion"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Outro]",
+     "duration_ms": 9375,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "returns to the filtered intro groove, kick and bass only, continuous, no ending, no fade"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ },
+ {
+  "kind": "music",
+  "out": "music/pulse-30-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 3750,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "filtered groove opening"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main]",
+     "duration_ms": 22500,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "full groove with plucked motif"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Ending]",
+     "duration_ms": 3750,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "clean final downbeat and short tail, a definite ending"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ },
+ {
+  "kind": "music",
+  "out": "music/pulse-15-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 3750,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "kick enters immediately on the first beat"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main]",
+     "duration_ms": 7500,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "full groove with plucked motif"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Ending]",
+     "duration_ms": 3750,
+     "positive_styles": [
+      "128 BPM",
+      "F major",
+      "minimal melodic electronic",
+      "tight four-on-the-floor kick",
+      "round warm sub bass",
+      "glassy plucked synth motif",
+      "clean modern production",
+      "sparse midrange that leaves space for a voiceover",
+      "confident and precise",
+      "clean final downbeat and short tail, a definite ending"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ },
+ {
+  "kind": "music",
+  "out": "music/studio-60-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 10000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "electric piano and bass only, drums brushed lightly"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main A]",
+     "duration_ms": 20000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "full groove"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main B]",
+     "duration_ms": 20000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "full groove, piano voicing varies"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Outro]",
+     "duration_ms": 12500,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "returns to the intro texture, electric piano and bass, continuous, no ending, no fade"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ },
+ {
+  "kind": "music",
+  "out": "music/studio-30-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 5000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "electric piano opening"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main]",
+     "duration_ms": 20000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "full groove"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Ending]",
+     "duration_ms": 5000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "resolving final chord and short tail, a definite ending"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ },
+ {
+  "kind": "music",
+  "out": "music/studio-15-take1.mp3",
+  "plan": {
+   "chunks": [
+    {
+     "text": "[Intro]",
+     "duration_ms": 5000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "groove starts on the first beat"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Main]",
+     "duration_ms": 5000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "full groove"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    },
+    {
+     "text": "[Ending]",
+     "duration_ms": 5000,
+     "positive_styles": [
+      "96 BPM",
+      "D minor",
+      "warm organic electronic",
+      "soft brushed drum groove",
+      "electric piano chords",
+      "round upright-style bass",
+      "gentle tape saturation",
+      "sparse midrange that leaves space for a voiceover",
+      "calm, focused, unhurried",
+      "resolving final chord and short tail, a definite ending"
+     ],
+     "negative_styles": [
+      "vocals",
+      "vocal chops",
+      "spoken word",
+      "EDM drop",
+      "distorted bass",
+      "cheesy",
+      "corporate ukulele"
+     ],
+     "context_adherence": "high",
+     "conditioning_ref": null,
+     "condition_strength": null
+    }
+   ]
+  }
+ }
+]

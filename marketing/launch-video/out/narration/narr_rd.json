@@ -1,0 +1,65 @@
+[
+ {
+  "t": 0.5,
+  "file": "../out/narration/oss_intro.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "An open-source audio editor, driven by plain English."
+ },
+ {
+  "t": 4.8,
+  "file": "../out/narration/type.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Type the edit in plain English."
+ },
+ {
+  "t": 9.1,
+  "file": "../out/narration/tool.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "The agent calls a real tool."
+ },
+ {
+  "t": 12.3,
+  "file": "../out/narration/changed.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Then it tells you what it changed."
+ },
+ {
+  "t": 16.2,
+  "file": "../out/narration/blend3.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Describe the blend: fades and a low-pass. Three edits, from one request."
+ },
+ {
+  "t": 32.8,
+  "file": "../out/narration/master.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Then master it, and export."
+ },
+ {
+  "t": 36.3,
+  "file": "../out/narration/also.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "It can also hold the low end until the drop, or build a mini-mix."
+ },
+ {
+  "t": 42.0,
+  "file": "../out/narration/local.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "The tools run on your machine. Only the chat goes to the provider you choose."
+ },
+ {
+  "t": 49.1,
+  "file": "../out/narration/name_github.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Edit Lab. Free and open source, on GitHub."
+ }
+]

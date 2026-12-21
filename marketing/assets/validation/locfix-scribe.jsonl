@@ -1,0 +1,11 @@
+{"file": "gen/tts/loc-fix/de-l01-a-take1.mp3", "http": "200", "lang": "deu", "text": "Ein einziger Satz, ein DJ-Übergang."}
+{"file": "gen/tts/loc-fix/de-l01-a-take2.mp3", "http": "200", "lang": "deu", "text": "Ein einziger Satz, ein DJ-Übergang."}
+{"file": "gen/tts/loc-fix/de-l01-b-take1.mp3", "http": "200", "lang": "deu", "text": "Ein Satz, ein DJ-Übergang."}
+{"file": "gen/tts/loc-fix/de-l01-b-take2.mp3", "http": "200", "lang": "deu", "text": "Ein Satz, ein DJ-Übergang."}
+{"file": "gen/tts/loc-fix/fr-l03-a-take1.mp3", "http": "200", "lang": "fra", "text": "Edilab cale le tempo, aligne les temps et montre chaque étape."}
+{"file": "gen/tts/loc-fix/fr-l03-a-take2.mp3", "http": "200", "lang": "fra", "text": "Edilab cale le tempo, aligne les temps et montre chaque étape."}
+{"file": "gen/tts/loc-fix/fr-l03-b-take1.mp3", "http": "200", "lang": "fra", "text": "Edit Lab cale le tempo, aligne les temps et montre chaque étape."}
+{"file": "gen/tts/loc-fix/fr-l03-b-take2.mp3", "http": "200", "lang": "fra", "text": "Edit Lab cale le tempo, aligne les temps et montre chaque étape."}
+{"file": "gen/tts/bt12-lufs/BT12-take1.mp3", "http": "200", "lang": "eng", "text": "Done. Exported. Minus 14 LUFS.", "model": "scribe_v3", "kept": true}
+{"file": "gen/tts/bt12-lufs/BT12-take2.mp3", "http": "200", "lang": "eng", "text": "Done. Exported -14LUFS.", "model": "scribe_v3", "kept": false}
+{"file": "final/narration/demo-narration/dj-beatmatched-transition/BT12.mp3", "http": "200", "lang": "eng", "text": "Done. Exported. Minus 14 LUFS.", "model": "scribe_v3", "kept": true}

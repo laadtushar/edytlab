@@ -249,10 +249,10 @@
       "onscreen": "Done: midnight-into-neon.wav, 0:50",
       "max_seconds": 3.9,
       "max_words": 9,
-      "narration": "Done: exported, {-14|minus fourteen} {LUFS|loofs}.",
-      "narration_spoken": "Done: exported, minus fourteen loofs.",
+      "narration": "Done: exported, {-14|minus fourteen} {LUFS|L U F S}.",
+      "narration_spoken": "Done: exported, minus fourteen L U F S.",
       "narration_display": "Done: exported, -14 LUFS.",
-      "words": 5,
+      "words": 8,
       "source": {
         "demo": "dj-beatmatched-transition",
         "code": "BT",

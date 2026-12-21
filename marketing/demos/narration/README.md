@@ -1,5 +1,12 @@
-# Narration for the DJ demos: none is current
+# Narration for the DJ demos
 
-The voice-over for the three DJ demos on the website was made for the earlier recordings and moved, with its script, voice tracks, timing and checks, to [`../../archive/demos-narration/2026-10-26-old-recordings/`](../../archive/README.md) when the demos were re-recorded on 2026-10-26: the lines said things the new takes do not (a tempo and key to ask for, BPM numbers, a 1:21 export), and the narrated mp4s showed the replaced footage. The earlier beatmatch narration is in `../../archive/demos-narration/2026-10-24-f-major-line/`.
+**Current (2026-12-20): narrated copies for social use.** Each of the three DJ demos has a narrated twin, `marketing/reels/demo-dj-{beatmatched-transition,extended-club-intro,mini-mix}-narrated.mp4`, made on the 2026-10-26 recordings that the website plays. Voice: Roger (`CwhRBWXzGAHq8TQ4Fs17`, premade), `eleven_v4`, one take per line through the ElevenLabs MCP connector on the Starter plan (commercial licence; 434 characters). The lines are in [`../../reels/audio/demos/lines.json`](../../reels/audio/demos/lines.json) and the clips in `../../reels/audio/demos/<demo>/<cue>.mp3`. Each mix was built with `../../reels/add-narration.sh ../../website/public/demos/<demo>.mp4 ../../reels/demo-<demo>-cues.json ../../reels/audio/demos/<demo> ../../reels/demo-<demo>-narrated.mp4`.
 
-To narrate the new recordings: write lines from `../../reels/tools/spec.py` (`LINES`, one per caption moment, no numbers or readings) and `../../reels/demo-*-cues.json` (the timing windows), obey the "Evergreen media rules" in [`../README.md`](../README.md), generate on a paid ElevenLabs plan (the free plan's licence does not allow commercial use), and mix with `../../reels/add-narration.sh`. The website's demos carry no voice.
+- Every line fits its cue's `max_seconds`, and on a Listen cue it ends before `voice_end` so the music after that point plays alone.
+- No line names a number reading, version, model or provider, and none is in the first person. The old "Done: exported, minus fourteen LUFS" line became "Done. One finished file."
+- Loudness -14.2 LUFS integrated on all three; true peak -1.2, -1.3 and -1.4 dBTP. Durations match the plain demos.
+- Nobody has listened to them yet. Disclose the AI voice where a platform asks.
+
+**The website's demos stay plain.** `website/public/demos/` carries no voice, and the site never copies a `*-narrated*` file (`docs/agents/website.md`).
+
+**History.** The voice-over for the earlier recordings, with its script, voice tracks, timing and checks, is in [`../../archive/demos-narration/2026-10-26-old-recordings/`](../../archive/README.md): its lines said things the new takes do not (a tempo and key to ask for, BPM numbers, a 1:21 export), and it is ElevenLabs free-plan audio, not for posting. The earlier beatmatch narration is in `../../archive/demos-narration/2026-10-24-f-major-line/`.

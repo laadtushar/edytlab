@@ -12,6 +12,7 @@ on:
       - marketing/promo-v0.7.0/**
       - marketing/reels/**
       - marketing/social-kit/**
+      - marketing/studio/scripts/*.py
       # The shared site files the reels, launch video and promo read their look
       # from (marketing/reels/tools/brand.py, promo-v0.7.0/remotion/scripts/tokens.ts).
       - website/app/globals.css
@@ -23,6 +24,7 @@ on:
       - marketing/promo-v0.7.0/**
       - marketing/reels/**
       - marketing/social-kit/**
+      - marketing/studio/scripts/*.py
       # The shared site files the reels, launch video and promo read their look
       # from (marketing/reels/tools/brand.py, promo-v0.7.0/remotion/scripts/tokens.ts).
       - website/app/globals.css
@@ -78,6 +80,9 @@ jobs:
       - name: Promo Remotion path contracts
         if: runner.os == 'Linux'
         run: python -m unittest discover -s marketing/promo-v0.7.0/remotion/tools -p "test_*.py"
+      - name: Studio script lint
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s marketing/studio/scripts -p "test_*.py"
       - name: Install Node for marketing path contracts
         if: runner.os == 'Linux'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

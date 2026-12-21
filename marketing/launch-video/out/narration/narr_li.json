@@ -1,0 +1,72 @@
+[
+ {
+  "t": 0.4,
+  "file": "../out/narration/L01.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "An audio editor you talk to."
+ },
+ {
+  "t": 3.7,
+  "file": "../out/narration/chores.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Prepping one blend is a pile of small chores. Or, just describe it."
+ },
+ {
+  "t": 10.3,
+  "file": "../out/narration/type.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Type the edit in plain English."
+ },
+ {
+  "t": 15.0,
+  "file": "../out/narration/tool.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "The agent calls a real tool."
+ },
+ {
+  "t": 18.2,
+  "file": "../out/narration/changed.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Then it tells you what it changed."
+ },
+ {
+  "t": 22.1,
+  "file": "../out/narration/blend3.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Describe the blend: fades and a low-pass. Three edits, from one request."
+ },
+ {
+  "t": 38.7,
+  "file": "../out/narration/master.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Then master it, and export."
+ },
+ {
+  "t": 42.1,
+  "file": "../out/narration/also.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "It can also hold the low end until the drop, or build a mini-mix."
+ },
+ {
+  "t": 47.9,
+  "file": "../out/narration/local.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "The tools run on your machine. Only the chat goes to the provider you choose."
+ },
+ {
+  "t": 55.0,
+  "file": "../out/narration/name_end.mp3",
+  "gain_db": 0,
+  "tempo": 1.0,
+  "text": "Edit Lab. Free and open source."
+ }
+]
