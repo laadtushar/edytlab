@@ -195,7 +195,9 @@ pub async fn invoke(
     if let Err(text) =
         crate::projects::check_tab_project(state.registry.data(), &user, &headers, open.as_deref())
     {
-        return error_body(StatusCode::CONFLICT, text).into_response();
+        // `reload` lets the page offer a reload without matching the text.
+        let body = json!({ "error": text, "reload": true });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();

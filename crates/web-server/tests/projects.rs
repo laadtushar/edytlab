@@ -219,7 +219,10 @@ async fn a_tab_whose_project_is_no_longer_open_is_refused() {
     assert_eq!(status, StatusCode::OK, "another tab opens B");
     let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(body.to_string().contains("reload"), "{body}");
+    assert_eq!(
+        body["reload"], true,
+        "the page keys its Reload on this: {body}"
+    );
 }
 
 #[tokio::test]

@@ -239,6 +239,17 @@ interface RecentProject {
 
 Removes the row. Does not touch the project.
 
+### `createProject(name: string) → RecentProject`
+
+The hosted server only (`edytlab-server` with a data root, ADR 0013 §4,
+#1187); the desktop has no such command and picks a folder instead. Makes
+an empty project named `name` (trimmed, 1 to 120 characters, no control
+characters) and answers its row, with the project's opaque id as `path`.
+That id is what `openProject` and `saveProjectAs` take in the browser, and
+`listRecentProjects` there lists the user's projects with their ids, newest
+first. Errors: 400 for a bad name, 507 when the user's storage is full, 501
+on a server without a data root.
+
 ---
 
 ### `batchLoad(paths: string[]) → BatchLoadResult`
