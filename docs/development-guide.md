@@ -448,7 +448,7 @@ src/
 ├── approval.rs     # The approval gate shared by a plan and a held first edit (Plan first)
 ├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `crates/app-core/src/chatgpt.rs`, shipped in v0.9.0)
 ├── context_window.rs  # "The model's context is too small" error (#395)
-├── keychain.rs     # Secrets: one OS-keychain item (`secrets`) via keyring; settings: a JSON file (ADR 0009)
+├── keychain/       # mod.rs: the store-neutral types (`Persistence`, `KeychainError`); os.rs: secrets in one OS-keychain item (`secrets`) via keyring, settings in a JSON file (ADR 0009), behind the default `os-keychain` feature, which `edytlab-server` leaves off
 ├── models.rs       # Model catalogue + 10-min TTL cache
 ├── oauth/          # Generic OAuth 2.0 / OpenID Connect client: PKCE, loopback listener, OIDC checks, token endpoint (#474)
 ├── plan_gate.rs    # The plan gate: one oneshot per card, one answer, a timeout (ADR 0002)
@@ -906,7 +906,7 @@ The real-keychain tests in `crates/ai/tests/keychain_secret_service.rs` are `#[i
 dbus-run-session -- sh -c 'echo -n dev | XDG_DATA_HOME="$(mktemp -d)" gnome-keyring-daemon --unlock --components=secrets; cargo test -p ai --test keychain_secret_service -- --ignored'
 ```
 
-What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain.rs` and `keychain_layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
+What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain/os.rs` and `keychain/layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
 
 ### `cannot find crate for X`
 
