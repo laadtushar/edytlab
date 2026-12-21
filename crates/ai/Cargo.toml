@@ -51,7 +51,7 @@ subtle = "2.6"
 
 [target.'cfg(windows)'.dependencies]
 # SO_EXCLUSIVEADDRUSE on the OAuth loopback listener (src/oauth/loopback.rs).
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+windows-sys = { version = "0.101", features = ["Win32_Networking_WinSock"] }
 
 [dev-dependencies]
 # The tests open stores the raw way; see `Store::open`. A dev-dependency, so a plain build of this crate has no such open.
