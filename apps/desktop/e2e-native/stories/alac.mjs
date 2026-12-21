@@ -30,9 +30,9 @@ async function drag(a, b) {
   await sleep(350);
   const steps = 40;
   for (let i = 1; i <= steps; i++) {
-    const p = i / steps;
-    const e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
-    x("mousemove", String(Math.round(a.x + (b.x - a.x) * e)), String(Math.round(a.y + (b.y - a.y) * e)));
+    const progress = i / steps;
+    const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+    x("mousemove", String(Math.round(a.x + (b.x - a.x) * eased)), String(Math.round(a.y + (b.y - a.y) * eased)));
     await sleep(25);
   }
   await sleep(500);
@@ -60,8 +60,8 @@ const alac = [
       assert(codec === "alac", `the fixture is Apple Lossless (${codec})`);
 
       const { region, scale } = await stageWindow(ctx);
-      const o = await origin(ctx);
-      const S = (cssX, cssY) => ({ x: Math.round(o.x + cssX * scale), y: Math.round(o.y + cssY * scale) });
+      const topLeft = await origin(ctx);
+      const toScreen = (cssX, cssY) => ({ x: Math.round(topLeft.x + cssX * scale), y: Math.round(topLeft.y + cssY * scale) });
 
       // The file manager, over the right of the window, as on a desktop.
       const conf = "/home/dj/.config/pcmanfm/default";
@@ -74,7 +74,7 @@ const alac = [
       try {
         let win = "";
         await d.until(
-          async () => {
+          () => {
             try {
               win = x("search", "--onlyvisible", "--name", "^Music$").split("\n").filter(Boolean)[0] ?? "";
             } catch {
@@ -84,7 +84,7 @@ const alac = [
           },
           { timeout: 20000, label: `the file manager window (${fmErr.slice(0, 200)})` },
         );
-        const fmAt = S(Number(process.env.FM_X ?? 980), Number(process.env.FM_Y ?? 120));
+        const fmAt = toScreen(Number(process.env.FM_X ?? 980), Number(process.env.FM_Y ?? 120));
         x("windowsize", win, String(Math.round(560 * scale)), String(Math.round(400 * scale)));
         x("windowmove", win, String(fmAt.x), String(fmAt.y));
         x("windowactivate", win);
@@ -115,7 +115,7 @@ const alac = [
         await sleep(2800);
         ctx.caption("Then you moved to Linux.");
         await sleep(1800);
-        await drag(icon, S(420, 520));
+        await drag(icon, toScreen(420, 520));
         await d.until(async () => (await d.count("[data-testid='timeline-lane']")) >= 1, { timeout: 30000, label: "the dropped file's lane" });
         await waitForWaveform(ctx);
         const tracks = await d.invoke("list_tracks").catch(() => null);
@@ -132,7 +132,7 @@ const alac = [
           timeout: 60000,
           label: "the preview mix",
         });
-        await d.until(async () => d.exec(() => !document.querySelector("[data-testid='play-pause-button']")?.disabled), { timeout: 30000, label: "Play to enable" });
+        await d.until(() => d.exec(() => !document.querySelector("[data-testid='play-pause-button']")?.disabled), { timeout: 30000, label: "Play to enable" });
         const err = await d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].map((m) => m.error?.code ?? 0));
         ctx.note(`mix player errors before Play: ${JSON.stringify(err)}`);
         ctx.pace(LISTEN);
