@@ -155,7 +155,7 @@ impl MlMeter for Allowance {
         self.charges.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-    fn refund(&self, _job: MlJob, audio: Duration) {
+    fn refund(&self, _job: MlJob, audio: Duration, _at: std::time::SystemTime) {
         let mut used = self.used.lock().unwrap();
         *used = used.saturating_sub(audio);
     }

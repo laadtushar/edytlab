@@ -231,10 +231,10 @@ impl Refusal {
             ),
             Self::Overran { limit } => format!(
                 "{what} was stopped after {}, about twice as long as this audio should take on \
-                 this server, so that it did not keep everyone else waiting. Nothing was changed \
-                 and the user was not charged for it. Tell the user the server is too slow for it \
-                 right now and a shorter section may work; do not call {tool} again unless they \
-                 ask.",
+                 this server, so that it did not keep everyone else waiting. Nothing was changed. \
+                 It counts against the user's daily allowance, because it held the server for \
+                 that long. Tell the user the server is too slow for it right now and a shorter \
+                 section may work; do not call {tool} again unless they ask.",
                 minutes(limit.as_secs_f64()),
             ),
             Self::OverAllowance {
@@ -281,11 +281,35 @@ pub struct OverAllowance {
 /// One user's daily allowance of audio for heavy jobs, kept by the server
 /// (outside the workspace, so an evicted workspace or a restart does not
 /// reset it). `charge` takes all of `audio` or nothing.
+///
+/// A job is charged in full when it is admitted. What is given back when it
+/// does not finish follows [`refund_for`]: all of it if the model never
+/// started, otherwise the share of the job's expected run time it did not
+/// use, so a job cancelled or failed near its end costs what it held the
+/// server's one place for.
 pub trait MlMeter: Send + Sync {
     /// Charge `audio` of `job`, or refuse with nothing charged.
     fn charge(&self, job: MlJob, audio: Duration) -> Result<(), OverAllowance>;
-    /// Give back a charge for a job that did not finish.
-    fn refund(&self, job: MlJob, audio: Duration);
+    /// Give back `audio` of a charge made at `charged_at`. A meter that
+    /// counts by day gives nothing back once that day is over.
+    fn refund(&self, job: MlJob, audio: Duration, charged_at: std::time::SystemTime);
+}
+
+/// What a job that did not finish gets back of its `audio` charge: all of
+/// it when the model never `ran`, otherwise the share of `expected` run
+/// time it did not use, kept in whole seconds of audio. A job that ran its
+/// expected time or longer (an overrun among them) gets nothing back.
+pub fn refund_for(audio: Duration, ran: Option<Duration>, expected: Duration) -> Duration {
+    let Some(ran) = ran else {
+        return audio;
+    };
+    let used = if expected.is_zero() {
+        1.0
+    } else {
+        (ran.as_secs_f64() / expected.as_secs_f64()).min(1.0)
+    };
+    let kept = Duration::from_secs((audio.as_secs_f64() * used).round() as u64).min(audio);
+    audio.saturating_sub(kept)
 }
 
 thread_local! {
@@ -317,6 +341,11 @@ struct Charge {
     meter: Arc<dyn MlMeter>,
     job: MlJob,
     audio: Duration,
+    charged_at: std::time::SystemTime,
+    /// The job's estimated run time ([`MlJob::estimate`]).
+    expected: Duration,
+    /// When the model was let start: set once the permit is handed out.
+    started: Option<Instant>,
 }
 
 /// `sec` as whole minutes, or seconds under two minutes.
@@ -452,7 +481,14 @@ impl MlGate {
         }
         let charge = match meter {
             Some(meter) => match meter.charge(job, audio) {
-                Ok(()) => Some(Charge { meter, job, audio }),
+                Ok(()) => Some(Charge {
+                    meter,
+                    job,
+                    audio,
+                    charged_at: std::time::SystemTime::now(),
+                    expected: job.estimate(audio_sec),
+                    started: None,
+                }),
                 Err(over) => {
                     return Err(Refusal::OverAllowance {
                         audio,
@@ -540,6 +576,11 @@ impl MlGate {
                 ),
             }
         }
+        // From here the model runs: a job that stops short pays for the
+        // time it held the place (`refund_for`).
+        if let Some(charge) = permit.charge.as_mut() {
+            charge.started = Some(Instant::now());
+        }
         Ok(permit)
     }
 
@@ -619,7 +660,14 @@ impl MlPermit {
 impl Drop for MlPermit {
     fn drop(&mut self) {
         if let Some(charge) = self.charge.take() {
-            charge.meter.refund(charge.job, charge.audio);
+            let back = refund_for(
+                charge.audio,
+                charge.started.map(|at| at.elapsed()),
+                charge.expected,
+            );
+            if !back.is_zero() {
+                charge.meter.refund(charge.job, back, charge.charged_at);
+            }
         }
         if let Some(gate) = self.gate.take() {
             gate.release();
@@ -1075,7 +1123,7 @@ mod tests {
             *used += audio;
             Ok(())
         }
-        fn refund(&self, _job: MlJob, audio: Duration) {
+        fn refund(&self, _job: MlJob, audio: Duration, _at: std::time::SystemTime) {
             let mut used = self.used.lock().unwrap();
             *used = used.saturating_sub(audio);
         }
@@ -1190,6 +1238,69 @@ mod tests {
         }
         .answer(MlJob::Stems);
         assert!(text.contains("stopped after 20 minutes"), "{text}");
-        assert!(text.contains("not charged"), "{text}");
+        assert!(text.contains("counts against"), "{text}");
+    }
+
+    #[test]
+    fn a_refund_is_what_the_job_did_not_use_of_its_expected_time() {
+        let audio = Duration::from_secs(600);
+        let expected = Duration::from_secs(400);
+        assert_eq!(refund_for(audio, None, expected), audio, "never started");
+        assert_eq!(
+            refund_for(audio, Some(Duration::ZERO), expected),
+            audio,
+            "stopped at once"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(100)), expected),
+            Duration::from_secs(450),
+            "a quarter used"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(396)), expected),
+            Duration::from_secs(6),
+            "cancelled near the end"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(800)), expected),
+            Duration::ZERO,
+            "overran"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_millis(1)), Duration::ZERO),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn running_then_cancelling_uses_up_the_allowance_until_it_is_refused() {
+        // Transcription of 2 s of audio is expected to take about 0.12 s.
+        let gate = gate(ServerLimits::default());
+        let day = Arc::new(Allowance {
+            allowance: Duration::from_secs(6),
+            used: std::sync::Mutex::new(Duration::ZERO),
+        });
+        let mut runs = 0;
+        loop {
+            match gate.acquire_charging(MlJob::Transcribe, 2.0, meter(&day), &never, &quiet) {
+                Ok(permit) => {
+                    runs += 1;
+                    // The model runs past its expected time, then the user
+                    // cancels: the permit drops without a commit.
+                    std::thread::sleep(Duration::from_millis(150));
+                    drop(permit);
+                }
+                Err(refusal) => {
+                    assert!(
+                        matches!(refusal, Refusal::OverAllowance { .. }),
+                        "{refusal:?}"
+                    );
+                    break;
+                }
+            }
+            assert!(runs <= 3, "a run-then-cancel loop is never refused");
+        }
+        assert_eq!(runs, 3);
+        assert_eq!(day.used(), Duration::from_secs(6));
     }
 }
