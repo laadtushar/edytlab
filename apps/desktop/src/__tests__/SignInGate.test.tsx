@@ -247,7 +247,7 @@ describe("SignInGate", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete my account" }));
     expect(await screen.findByText(/We sent a new sign-in link\s+to me@example.com/)).toBeTruthy();
     expect(auth.sent).toEqual([["me@example.com", "https://app.example/"]]);
-    expect(storage.getItem(DELETE_AFTER_SIGN_IN)).toBe(String(clock));
+    expect(JSON.parse(storage.getItem(DELETE_AFTER_SIGN_IN) ?? "")).toEqual({ email: "me@example.com", at: clock });
 
     // The person comes back through the link, within the 10 minutes, in a new page.
     view.unmount();
@@ -262,11 +262,22 @@ describe("SignInGate", () => {
   it("does not reopen the delete box for a link older than 10 minutes", async () => {
     const { auth, token } = fakeAuth();
     const storage = memoryStorage();
-    storage.setItem(DELETE_AFTER_SIGN_IN, "1000");
+    storage.setItem(DELETE_AFTER_SIGN_IN, JSON.stringify({ email: "person@example.com", at: 1000 }));
     gate(auth, fakeServer(), { storage, now: () => 1000 + 11 * 60 * 1000 });
     token("t1");
     await screen.findByText("the app");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not reopen the delete box for someone else signing in on the same browser", async () => {
+    const { auth, token } = fakeAuth();
+    const storage = memoryStorage();
+    storage.setItem(DELETE_AFTER_SIGN_IN, JSON.stringify({ email: "first@example.com", at: 1000 }));
+    gate(auth, fakeServer(), { storage, now: () => 2000 });
+    token("t1", "second@example.com");
+    await screen.findByText("the app");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(storage.getItem(DELETE_AFTER_SIGN_IN)).toBeNull();
   });
 
   it("names a delete the server refuses and deletes nothing", async () => {

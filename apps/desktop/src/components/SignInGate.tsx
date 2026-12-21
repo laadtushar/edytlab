@@ -39,7 +39,11 @@ type Phase =
 /** Notices the gate shows as a banner; the others change the phase instead. */
 type BannerNotice = Exclude<ServerNotice, { kind: "signedOut" } | { kind: "accountCheck" }>;
 
-/** Where a delete waiting on a fresh sign-in is remembered, as the time it was asked for. */
+/**
+ * Where a delete waiting on a fresh sign-in is remembered: `{email, at}`, the
+ * account it is for and when it was asked. Only that account reopens the box,
+ * so on a shared browser the next person to sign in is not asked.
+ */
 export const DELETE_AFTER_SIGN_IN = "edytlab-delete-after-sign-in";
 /** The server's window for deleting after an emailed-link sign-in. */
 const DELETE_WINDOW_MS = 10 * 60 * 1000;
@@ -85,12 +89,19 @@ export function SignInGate({
   const accountEmail = useRef<string | null>(null);
   const link = redirectTo ?? window.location.origin + window.location.pathname;
 
-  /** Whether a delete asked for before a fresh sign-in is still inside the server's window. */
+  /** Whether this account asked to delete before a fresh sign-in, still inside the server's window. */
   const takePendingDelete = useCallback((): boolean => {
     if (!storage) return false;
-    const asked = Number(safely(() => storage.getItem(DELETE_AFTER_SIGN_IN), null));
+    const saved = safely(() => storage.getItem(DELETE_AFTER_SIGN_IN), null);
     safely(() => storage.removeItem(DELETE_AFTER_SIGN_IN), undefined);
-    return Number.isFinite(asked) && asked > 0 && now() - asked < DELETE_WINDOW_MS;
+    const pending = safely(() => JSON.parse(saved ?? "null") as { email?: unknown; at?: unknown } | null, null);
+    const email = accountEmail.current;
+    return (
+      email !== null &&
+      pending?.email === email &&
+      typeof pending.at === "number" &&
+      now() - pending.at < DELETE_WINDOW_MS
+    );
   }, [storage, now]);
 
   /** Ask the server whether the account is in; waitlisted people wait on their own screen. */
@@ -185,8 +196,11 @@ export function SignInGate({
 
   /** Remember the delete, then send a fresh link to the account's address (or sign out to get one). */
   async function freshSignInForDelete(): Promise<string> {
-    safely(() => storage?.setItem(DELETE_AFTER_SIGN_IN, String(now())), undefined);
     const address = accountEmail.current;
+    if (address) {
+      const pending = JSON.stringify({ email: address, at: now() });
+      safely(() => storage?.setItem(DELETE_AFTER_SIGN_IN, pending), undefined);
+    }
     if (!address || !auth || typeof auth === "string") {
       await startOver();
       return "";
