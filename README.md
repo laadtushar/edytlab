@@ -15,7 +15,7 @@ Local-first, multi-provider, pure-Rust DSP. Builds for macOS (universal), Window
 
 ## Install
 
-Download the installer for your system from the [latest release](https://github.com/laadtushar/edytlab/releases/latest): a universal `.dmg` for macOS, an `.msi` or NSIS `.exe` for Windows, a `.deb` or AppImage for Linux. The installers are **unsigned** ([#386](https://github.com/laadtushar/edytlab/issues/386)), so macOS and Windows warn on first launch; the site's [getting-started guide](https://edytlab.com/docs/getting-started) walks through it. Then add a provider key (or sign in with a ChatGPT plan, or point it at Ollama) in Settings and drop in a WAV, MP3, FLAC, Ogg Vorbis, Opus or AIFF file, or an M4A on macOS and Windows. To build it yourself, see [Quick start](#quick-start).
+Download the installer for your system from the [latest release](https://github.com/laadtushar/edytlab/releases/latest): a universal `.dmg` for macOS, an `.msi` or NSIS `.exe` for Windows, a `.deb` or AppImage for Linux. The installers are **unsigned** ([#386](https://github.com/laadtushar/edytlab/issues/386)), so macOS and Windows warn on first launch; the site's [getting-started guide](https://edytlab.com/docs/getting-started) walks through it. Then add a provider key (or sign in with a ChatGPT plan, or point it at Ollama) in Settings and drop in a WAV, MP3, FLAC, Ogg Vorbis, Opus, AIFF or Apple Lossless (ALAC) M4A file, or an AAC M4A on macOS and Windows. To build it yourself, see [Quick start](#quick-start).
 
 ## Website and docs
 

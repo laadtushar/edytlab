@@ -1,6 +1,8 @@
 /**
- * Which files the picker offers (#764). M4A/AAC is opened by the operating
- * system's decoder, so it is offered on macOS and Windows and nowhere else.
+ * Which files the picker offers (#764, #1120). M4A is offered on every
+ * platform: ALAC (Apple Lossless) in it is decoded in the app everywhere, and
+ * AAC in it by the operating system's decoder on macOS and Windows; on Linux
+ * an AAC file is refused with a message naming AAC and Linux.
  * `crates/audio-decoder/tests/supported_extensions.rs` holds these lists equal
  * to the decoder's own.
  */
@@ -11,7 +13,6 @@ import {
   BASE_EXTENSIONS,
   importExtensions,
   importFormatNames,
-  osDecodesM4a,
 } from "../lib/importFormats";
 
 afterEach(() => {
@@ -23,27 +24,21 @@ const MAC = { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Ma
 const WINDOWS = { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140" };
 
 describe("importExtensions", () => {
-  it("offers the base list on Linux, where there is no system AAC decoder", () => {
-    vi.stubGlobal("navigator", LINUX);
-    expect(osDecodesM4a()).toBe(false);
-    expect(importExtensions()).toEqual(BASE_EXTENSIONS);
-    expect(importFormatNames()).not.toContain("m4a");
-  });
-
   it.each([
+    ["Linux", LINUX],
     ["macOS", MAC],
     ["Windows", WINDOWS],
-  ])("adds m4a on %s", (_name, nav) => {
+  ])("offers m4a on %s", (_name, nav) => {
     vi.stubGlobal("navigator", nav);
-    expect(osDecodesM4a()).toBe(true);
     expect(importExtensions()).toEqual([...BASE_EXTENSIONS, "m4a"]);
     expect(importFormatNames()).toContain("m4a");
   });
 
-  it("never offers a bare .aac file: only M4A is routed to the system decoder", () => {
+  it("never offers a bare .aac file: only M4A is routed by codec", () => {
     for (const nav of [LINUX, MAC, WINDOWS]) {
       vi.stubGlobal("navigator", nav);
       expect(importExtensions()).not.toContain("aac");
+      expect(importFormatNames()).not.toContain("aac");
     }
   });
 });
