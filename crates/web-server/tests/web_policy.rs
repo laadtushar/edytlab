@@ -10,13 +10,15 @@ use serde_json::json;
 use web_server::policy::{policy, Policy, NOT_CLEARED, OFF, SERVED};
 use web_server::routes::router;
 
-/// A command whose body has moved into the registry must be on one of the
-/// lists, so a family that moves cannot reach the web unclassified.
+/// A command whose body has moved into the registry, whatever kind of body
+/// it has (an async one such as a chat turn included), must be on one of
+/// the lists, so a family that moves cannot reach the web unclassified.
+/// Widened from blocking bodies only with the owner's approval.
 #[test]
 fn every_moved_command_is_classified() {
     let unclassified: Vec<&str> = registry::commands()
         .iter()
-        .filter(|c| matches!(c.body, Body::Blocking(_)))
+        .filter(|c| !matches!(c.body, Body::NotMoved))
         .map(|c| c.name)
         .filter(|n| !SERVED.contains(n) && !OFF.iter().any(|(o, _)| o == n))
         .collect();
