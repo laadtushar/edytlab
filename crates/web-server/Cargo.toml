@@ -12,7 +12,8 @@ workspace = true
 # ADR 0013: serves the app core's commands to browser clients over HTTP.
 # Section 9 row 3: the router, sign-in on every private route, the command
 # route and its error mapping, the 5 s job rule and a loopback-only dev mode.
-# Events (row 4), files (row 5) and tenancy (row 8) come in their own changes.
+# Row 4: the event stream (SSE) with its replay ring. Files (row 5) and
+# tenancy (row 8) come in their own changes.
 [lib]
 name = "web_server"
 path = "src/lib.rs"
@@ -25,6 +26,8 @@ path = "src/main.rs"
 app-core = { path = "../app-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive"] }
+# `stream::unfold` and `StreamExt` for the SSE body; already in the tree.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
 tracing = "0.1"

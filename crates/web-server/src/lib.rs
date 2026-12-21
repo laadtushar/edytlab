@@ -7,8 +7,11 @@
 //! ([`cmd`]). A command that has not answered in [`JOB_AFTER`] is answered
 //! `202 {"job": id}` and finishes as a `job://done` event.
 //!
-//! Not here yet: the event stream (row 4), the file route and uploads
-//! (row 5), and more than one workspace (row 8). Until row 8 the process
+//! `GET /api/events` streams the workspace's events, with a ring that
+//! replays what a reconnecting browser missed ([`events`], row 4).
+//!
+//! Not here yet: the file route and uploads (row 5), and more than one
+//! workspace (row 8). Until row 8 the process
 //! serves one [`Workspace`], owned by one user, which is §1's v1 limit of one
 //! workspace per process.
 
@@ -19,6 +22,7 @@ use app_core::state::Workspace;
 
 pub mod auth;
 pub mod cmd;
+pub mod events;
 pub mod host;
 pub mod routes;
 
