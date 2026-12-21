@@ -13,7 +13,8 @@
 // A recording with sound (RECORD_AUDIO) keeps both streams' wall-clock
 // timestamps; they are lined up here. Measured with a pointer move and a
 // tone sent at the same instant, PulseAudio's capture still runs about
-// 0.65 s ahead of x11grab's frames, so the sound is held back by AV_SKEW.
+// 0.75 s ahead of x11grab's frames (two v0.10.0 takes, 2026-12-21, with the
+// pulse input opened first), so the sound is held back by AV_SKEW.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ const OUT = outDir();
 const DEST = process.env.DEST;
 // The pace of a recording without pace marks, and before the first one.
 const SPEED = Number(process.env.SPEED ?? 1.25);
-const AV_SKEW = Number(process.env.AV_SKEW ?? 0.65);
+const AV_SKEW = Number(process.env.AV_SKEW ?? 0.75);
 // The app window on the 1440x900 virtual display (openbox decorations
 // included in the grab are cropped away).
 const CROP = process.env.CROP ?? "1280:776:80:82";
