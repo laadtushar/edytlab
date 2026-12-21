@@ -152,6 +152,10 @@ pub async fn invoke(
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
+    // Projects are ids on the web; these few run here, not in the registry.
+    if let Some(answer) = crate::projects::server_command(&state, &user, &name, &args).await {
+        return answer;
+    }
     // An unknown or not-yet-moved name answers before the rate is charged:
     // the answer costs a table lookup, and the app's boot still asks for
     // commands this server does not serve, which must not eat a reload's
@@ -186,6 +190,13 @@ pub async fn invoke(
             return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
         }
     };
+    // A tab whose project is no longer the open one would act on another.
+    let open = app_core::open_project::project_dir(lease.workspace()).ok();
+    if let Err(text) =
+        crate::projects::check_tab_project(state.registry.data(), &user, &headers, open.as_deref())
+    {
+        return error_body(StatusCode::CONFLICT, text).into_response();
+    }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
     }

@@ -27,6 +27,9 @@ axum = { version = "0.8", default-features = false, features = ["http1", "http2"
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
+chrono = "0.4"
+# The open scan reads clip paths and the store's folder names.
+session = { path = "../session" }
 thiserror = "2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
@@ -36,7 +39,6 @@ uuid = { version = "1", features = ["v4"] }
 app-core = { path = "../app-core", features = ["test-support"] }
 # The golden tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
-chrono = "0.4"
 http-body-util = "0.1"
 tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.

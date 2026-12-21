@@ -26,6 +26,8 @@ pub mod cmd;
 pub mod host;
 /// Per-user rate limits and work in flight.
 pub mod limits;
+/// Projects as ids under each user's folder (#1187).
+pub mod projects;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
