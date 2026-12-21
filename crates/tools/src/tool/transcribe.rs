@@ -527,6 +527,7 @@ impl Strip {
             "kind": "transcribe",
             "index": 0,
             "total": 1,
+            "queued": ahead,
             "file": format!(
                 "{} (waiting for {ahead} other job{} to finish)",
                 self.file,

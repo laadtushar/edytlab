@@ -277,6 +277,13 @@ impl fmt::Debug for MlGate {
     }
 }
 
+/// The queue as it stands: jobs holding a place and jobs waiting for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueState {
+    pub running: usize,
+    pub waiting: usize,
+}
+
 /// How often a waiter wakes to read its Cancel switch and the clock.
 const POLL: Duration = Duration::from_millis(200);
 
@@ -297,6 +304,15 @@ impl MlGate {
     /// The limits it was made with.
     pub fn limits(&self) -> ServerLimits {
         self.0.limits
+    }
+
+    /// The queue as it stands now.
+    pub fn state(&self) -> QueueState {
+        let queue = self.lock();
+        QueueState {
+            running: queue.running,
+            waiting: queue.waiting.len(),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Queue> {
@@ -439,6 +455,12 @@ static SERVER: OnceLock<MlGate> = OnceLock::new();
 /// Returns `false` if it was configured already, and keeps the first.
 pub fn configure_server(limits: ServerLimits) -> bool {
     SERVER.set(MlGate::new(limits, available_bytes)).is_ok()
+}
+
+/// The server's queue as it stands, for a status report; `None` where no
+/// server configured limits (the desktop).
+pub fn queue_state() -> Option<QueueState> {
+    SERVER.get().map(MlGate::state)
 }
 
 /// Whether the models are provided by whoever runs this process (a server)
@@ -585,6 +607,7 @@ mod tests {
         })
         .unwrap();
         assert!(permit.0.is_none());
+        assert_eq!(queue_state(), None);
         assert!(stems_possible());
     }
 
@@ -636,6 +659,13 @@ mod tests {
         assert!(
             rx.recv_timeout(Duration::from_millis(500)).is_err(),
             "the second job started while the first held the place"
+        );
+        assert_eq!(
+            gate.state(),
+            QueueState {
+                running: 1,
+                waiting: 1
+            }
         );
         drop(first);
         rx.recv_timeout(Duration::from_secs(5))

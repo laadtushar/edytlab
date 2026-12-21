@@ -367,13 +367,23 @@ impl ProgressStrip {
         }));
     }
 
-    /// Say that the run waits for its turn on a server, behind `ahead` jobs.
+    /// Say that the run waits for its turn on a server, behind `ahead` jobs:
+    /// in words after the file's name, and as the number `queued` for a page
+    /// that shows the position itself.
     pub fn waiting(&self, ahead: usize) {
-        let detail = format!(
-            "waiting for {ahead} other job{} to finish",
-            if ahead == 1 { "" } else { "s" }
-        );
-        self.step(0, 1, Some(&detail));
+        self.started.set(true);
+        self.total.set(1);
+        crate::progress::report(json!({
+            "kind": self.kind,
+            "index": 0,
+            "total": 1,
+            "queued": ahead,
+            "file": format!(
+                "{} (waiting for {ahead} other job{} to finish)",
+                self.file,
+                if ahead == 1 { "" } else { "s" }
+            ),
+        }));
     }
 
     /// Say whether the run ended because the user pressed Cancel.
