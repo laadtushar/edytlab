@@ -115,10 +115,12 @@ struct Args {
     #[arg(long, default_value_t = DEFAULT_DISK_HIGH_WATER,
           value_parser = clap::value_parser!(u8).range(1..=100))]
     disk_high_water: u8,
-    /// A reverse proxy in front appends the client's address to
-    /// `X-Forwarded-For`; the per-address sign-in limit reads it there.
-    #[arg(long)]
-    behind_proxy: bool,
+    /// Reverse proxies in front of the server that each append the address
+    /// they saw to `X-Forwarded-For` (1 for nginx or Caddy, 2 for Cloudflare
+    /// then nginx); the per-address sign-in limit reads the client from
+    /// there. Firewall the port so only the proxy reaches it.
+    #[arg(long, default_value_t = 0)]
+    proxy_hops: usize,
 }
 
 /// Configure where the models come from and how heavy jobs run, or say why
@@ -276,7 +278,7 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
-    state.behind_proxy = args.behind_proxy;
+    state.proxy_hops = args.proxy_hops;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     if let Some(dir) = staging {
         state.uploads_dir = dir;

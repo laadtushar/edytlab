@@ -140,7 +140,7 @@ async fn sign_in_is_limited_per_client_address() {
     let server = MockServer::start().await;
     let mut state = hosted(root.path(), &server);
     state.sign_in_limits = Arc::new(web_server::limits::RateLimits::new(2, 1));
-    state.behind_proxy = true;
+    state.proxy_hops = 1;
     let app = router(state);
     let attempt = |ip: &'static str| {
         Request::post("/auth/session")

@@ -74,9 +74,10 @@ pub struct AppState {
     pub sessions: auth::Sessions,
     /// Sign-in attempts per client address (#1194).
     pub sign_in_limits: Arc<limits::RateLimits>,
-    /// Whether a reverse proxy in front appends the client's address to
-    /// `X-Forwarded-For`, so the per-address limit reads it from there.
-    pub behind_proxy: bool,
+    /// Reverse proxies in front that each append to `X-Forwarded-For`, so
+    /// the per-address limit reads the client from there; 0 uses the
+    /// connecting address ([`admission::client_key`]).
+    pub proxy_hops: usize,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
     /// binary's `--dev-user`, which binds loopback only, sets it.
     pub dev_user: Option<String>,
@@ -117,7 +118,7 @@ impl AppState {
                 admission::SIGN_IN_BURST,
                 admission::SIGN_IN_PER_MINUTE,
             )),
-            behind_proxy: false,
+            proxy_hops: 0,
             dev_user: None,
             supabase: None,
             origin: None,

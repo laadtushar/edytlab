@@ -24,7 +24,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -47,6 +47,11 @@ pub const SIGN_IN_BURST: u32 = 20;
 
 /// Sign-in attempts a minute one client address's allowance refills by.
 pub const SIGN_IN_PER_MINUTE: u32 = 20;
+
+/// Users the waitlist holds at most. Past it a new user is still refused
+/// (403, waitlisted) but not given a place, so the file cannot grow without
+/// bound from accounts made at Supabase.
+pub const MAX_WAITLIST: usize = 10_000;
 
 /// The text a write refused for the server's disk answers with (507).
 pub const DISK_FULL: &str =
@@ -247,8 +252,15 @@ impl Admission {
             return Ok(Standing::Active);
         }
         if queued.is_none() {
-            book.waitlist.push((user.to_owned(), unix_now()));
-            write_waitlist(&data.waitlist_file(), &book.waitlist);
+            if book.waitlist.len() >= MAX_WAITLIST {
+                tracing::warn!("the waitlist is full; a new user was turned away");
+                return Ok(Standing::Waitlisted {
+                    position: ahead + 1,
+                });
+            }
+            let entry = (user.to_owned(), unix_now());
+            append_waitlist(&data.waitlist_file(), &entry);
+            book.waitlist.push(entry);
             tracing::info!(
                 waiting = book.waitlist.len(),
                 "a new user joined the waitlist"
@@ -260,8 +272,8 @@ impl Admission {
     }
 
     /// Whether commands that write may run: the data volume is under the
-    /// high-water mark. A volume that cannot be measured counts as under it
-    /// (and is logged), so a failed `statvfs` does not stop every user.
+    /// high-water mark. A volume that cannot be measured counts as past it
+    /// (logged as an error): writes stop rather than risk filling the disk.
     pub fn disk_ok(&self) -> bool {
         !self.disk_is_past_mark()
     }
@@ -283,8 +295,8 @@ impl Admission {
         let past = match self.disk.usage(data.root()) {
             Ok(usage) => usage.is_past(self.settings.disk_high_water),
             Err(e) => {
-                tracing::warn!(error = %e, "could not measure the data volume");
-                false
+                tracing::error!(error = %e, "could not measure the data volume; writes are paused");
+                true
             }
         };
         if past {
@@ -298,23 +310,37 @@ impl Admission {
     }
 }
 
-/// The key a sign-in attempt is rate-limited under: the connecting address,
-/// or, behind a reverse proxy that appends the client's address to
-/// `X-Forwarded-For` (Caddy and nginx do), that header's last entry. Only
-/// trust the header behind such a proxy: anyone can send it.
-pub fn client_key(headers: &HeaderMap, peer: Option<SocketAddr>, behind_proxy: bool) -> String {
-    let forwarded = behind_proxy
+/// The key a sign-in attempt is rate-limited under: the client's address,
+/// with an IPv6 address cut to its /64 (one host usually holds a whole
+/// /64). With `proxy_hops` reverse proxies in front, each appending the
+/// address it saw to `X-Forwarded-For` (Caddy, nginx and Cloudflare do), the
+/// client is the entry `proxy_hops` from the end: 1 for nginx alone, 2 for
+/// Cloudflare then nginx. Entries before it are whatever the client sent. A
+/// header too short for the hops falls back to the connecting address. Set
+/// hops only when the proxy alone can reach the port (firewall it): a client
+/// that reaches the port directly can write any address there.
+pub fn client_key(headers: &HeaderMap, peer: Option<SocketAddr>, proxy_hops: usize) -> String {
+    let forwarded = (proxy_hops > 0)
         .then(|| {
-            headers
+            let hops: Vec<&str> = headers
                 .get_all("x-forwarded-for")
                 .iter()
                 .filter_map(|v| v.to_str().ok())
                 .flat_map(|v| v.split(','))
-                .last()
-                .and_then(|ip| ip.trim().parse::<IpAddr>().ok())
+                .map(str::trim)
+                .collect();
+            let at = hops.len().checked_sub(proxy_hops)?;
+            hops.get(at)?.parse::<IpAddr>().ok()
         })
         .flatten();
     match forwarded.or(peer.map(|p| p.ip())) {
+        Some(IpAddr::V6(ip)) => match ip.to_ipv4_mapped() {
+            Some(v4) => format!("ip:{v4}"),
+            None => {
+                let net = u128::from(ip) & !(u128::from(u64::MAX));
+                format!("ip:{}/64", Ipv6Addr::from(net))
+            }
+        },
         Some(ip) => format!("ip:{ip}"),
         None => "ip:unknown".to_owned(),
     }
@@ -346,6 +372,19 @@ fn write_waitlist(path: &Path, waitlist: &[(String, u64)]) {
     if let Err(e) = write_atomic(path, text.as_bytes()) {
         // The places held in memory still order this run; a restart would
         // lose only the newest.
+        tracing::error!(error = %e, "could not save the waitlist");
+    }
+}
+
+/// Adds one line to the waitlist; a join never rewrites the file.
+fn append_waitlist(path: &Path, (user, at): &(String, u64)) {
+    use std::io::Write as _;
+    let appended = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut f| writeln!(f, "{user} {at}"));
+    if let Err(e) = appended {
         tracing::error!(error = %e, "could not save the waitlist");
     }
 }
@@ -574,17 +613,84 @@ mod tests {
     }
 
     #[test]
-    fn the_client_key_trusts_forwarded_for_only_behind_a_proxy() {
+    fn the_client_key_trusts_forwarded_for_only_for_the_proxy_hops() {
         let peer: SocketAddr = "10.0.0.1:5000".parse().expect("addr");
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("1.1.1.1, 203.0.113.7"),
+            HeaderValue::from_static("6.6.6.6, 203.0.113.7, 198.51.100.9"),
         );
-        assert_eq!(client_key(&headers, Some(peer), false), "ip:10.0.0.1");
-        assert_eq!(client_key(&headers, Some(peer), true), "ip:203.0.113.7");
+        assert_eq!(client_key(&headers, Some(peer), 0), "ip:10.0.0.1");
+        assert_eq!(client_key(&headers, Some(peer), 1), "ip:198.51.100.9");
+        assert_eq!(
+            client_key(&headers, Some(peer), 2),
+            "ip:203.0.113.7",
+            "Cloudflare then nginx: the client is two from the end"
+        );
+        assert_eq!(
+            client_key(&headers, Some(peer), 4),
+            "ip:10.0.0.1",
+            "too short"
+        );
         headers.insert("x-forwarded-for", HeaderValue::from_static("junk"));
-        assert_eq!(client_key(&headers, Some(peer), true), "ip:10.0.0.1");
-        assert_eq!(client_key(&HeaderMap::new(), None, false), "ip:unknown");
+        assert_eq!(client_key(&headers, Some(peer), 1), "ip:10.0.0.1");
+        assert_eq!(client_key(&HeaderMap::new(), None, 0), "ip:unknown");
+    }
+
+    #[test]
+    fn ipv6_clients_share_a_bucket_per_64() {
+        let a: SocketAddr = "[2001:db8:1:2:aaaa::1]:1".parse().expect("addr");
+        let b: SocketAddr = "[2001:db8:1:2:ffff::9]:1".parse().expect("addr");
+        let other: SocketAddr = "[2001:db8:1:3::1]:1".parse().expect("addr");
+        let mapped: SocketAddr = "[::ffff:203.0.113.7]:1".parse().expect("addr");
+        let none = HeaderMap::new();
+        assert_eq!(client_key(&none, Some(a), 0), "ip:2001:db8:1:2::/64");
+        assert_eq!(client_key(&none, Some(a), 0), client_key(&none, Some(b), 0));
+        assert_ne!(
+            client_key(&none, Some(a), 0),
+            client_key(&none, Some(other), 0)
+        );
+        assert_eq!(client_key(&none, Some(mapped), 0), "ip:203.0.113.7");
+    }
+
+    /// A volume that cannot be measured.
+    struct BrokenDisk;
+
+    impl Disk for BrokenDisk {
+        fn usage(&self, _: &Path) -> io::Result<DiskUsage> {
+            Err(io::Error::other("statvfs failed"))
+        }
+    }
+
+    #[test]
+    fn a_volume_that_cannot_be_measured_stops_writes_and_new_accounts() {
+        let rig = Rig::new();
+        let adm = Admission::load_with(
+            rig.data(),
+            AdmissionSettings::default(),
+            Arc::new(BrokenDisk),
+            rig.clock.clone(),
+        )
+        .expect("load");
+        assert!(!adm.disk_ok());
+        assert_eq!(adm.admit("ann"), Err(Refusal::Waitlisted));
+    }
+
+    #[test]
+    fn a_full_waitlist_turns_new_users_away_without_growing() {
+        let rig = Rig::new();
+        let data = rig.data();
+        let lines: String = (0..MAX_WAITLIST).map(|i| format!("w{i} 1\n")).collect();
+        std::fs::write(data.waitlist_file(), lines).expect("write");
+        let adm = rig.admission(0);
+        assert_eq!(
+            adm.standing("late"),
+            Ok(Standing::Waitlisted {
+                position: MAX_WAITLIST + 1
+            })
+        );
+        let saved = std::fs::read_to_string(data.waitlist_file()).expect("read");
+        assert_eq!(saved.lines().count(), MAX_WAITLIST, "not stored");
+        assert_eq!(adm.standing("w0"), Ok(Standing::Waitlisted { position: 1 }));
     }
 }
