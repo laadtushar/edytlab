@@ -1,0 +1,182 @@
+{
+ "beatmatched-transition": [
+  {
+   "cue": "B01",
+   "text": "Beatmatch two tracks. Just ask.",
+   "atempo": 1.1
+  },
+  {
+   "cue": "B02",
+   "text": "First, it checks what you're working with.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B03",
+   "text": "It beatmatches the two tracks.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B04",
+   "text": "Then it lines up the overlap.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B05",
+   "text": "The blend: a crossfade, with a low-pass on the outgoing track.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B07",
+   "text": "Then it masters the mix for streaming.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B09",
+   "text": "Done. One finished WAV.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "B10",
+   "text": "Edit Lab. Free and open source.",
+   "atempo": 1.06
+  }
+ ],
+ "extended-club-intro": [
+  {
+   "cue": "E01",
+   "text": "Extend an intro. Just ask.",
+   "atempo": 1.07
+  },
+  {
+   "cue": "E02",
+   "text": "It reads the tempo and the bar length.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "E03",
+   "text": "It extends the intro,",
+   "atempo": 1.0
+  },
+  {
+   "cue": "E04",
+   "text": "then adds a filter that opens into the drop.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "E05",
+   "text": "A fade in, and it exports.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "E07",
+   "text": "Done. A sixteen-bar intro.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "E08",
+   "text": "Edit Lab. Free and open source.",
+   "atempo": 1.06
+  }
+ ],
+ "highlights": [
+  {
+   "cue": "R01",
+   "text": "Describe it. Hear it.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R02",
+   "text": "It beatmatches the two tracks.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R03",
+   "text": "The blend: a crossfade, with a low-pass on the outgoing track.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R05",
+   "text": "Next: extend an intro,",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R06",
+   "text": "and add a filter that opens into the drop.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R08",
+   "text": "A mini-mix: every track at one tempo.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R09",
+   "text": "Sequenced with four-bar overlaps.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "R11",
+   "text": "Edit Lab. Free and open source.",
+   "atempo": 1.06
+  }
+ ],
+ "mini-mix": [
+  {
+   "cue": "M01",
+   "text": "Build a mini-mix. Just ask.",
+   "atempo": 1.04
+  },
+  {
+   "cue": "M02",
+   "text": "Every track matched to one tempo.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "M03",
+   "text": "Sequenced with four-bar overlaps.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "M04",
+   "text": "Loudness matched, and the master limited.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "M07",
+   "text": "Then it exports the mix.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "M08",
+   "text": "Done. One continuous mix.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "M09",
+   "text": "Edit Lab. Free and open source.",
+   "atempo": 1.06
+  }
+ ],
+ "teaser": [
+  {
+   "cue": "T01",
+   "text": "Ask for the blend.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "T02",
+   "text": "It beatmatches.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "T03",
+   "text": "Then crossfades.",
+   "atempo": 1.0
+  },
+  {
+   "cue": "T05",
+   "text": "Edit Lab. Free and open source.",
+   "atempo": 1.13
+  }
+ ]
+}
