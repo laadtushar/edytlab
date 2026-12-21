@@ -192,7 +192,7 @@ export const videos: readonly SiteVideo[] = [
     blurb: "Ask for a blend and hear the result, in fifteen seconds.",
     disclosure: "Cut from the full recordings, with the app's own sound. Waits sped up.",
     caption:
-      "Fifteen seconds: 15, the beatmatch, the crossfade with a low-pass on the outgoing track, and a few seconds of the transition you can hear.",
+      "Fifteen seconds: a request for a blend, the beatmatch, the crossfade with a low-pass on the outgoing track, and a few seconds of the transition you can hear.",
     description:
       "A fifteen-second vertical video of the edytlab desktop app: a request for a blend, the beatmatch, the crossfade and a few seconds of the result.",
     seconds: 15,
