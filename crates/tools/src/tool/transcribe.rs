@@ -743,13 +743,19 @@ impl Tool for TranscribeTool {
                 audio,
                 language.as_deref(),
                 &|index, total| strip.window(index, total),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
                 Ok(spoken) => {
                     // Finished: the user's allowance keeps the charge.
                     permit.commit();
                     Ok(spoken)
+                }
+                Err(SpeechError::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(SpeechError::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no transcript".to_string()))
                 }
                 Err(e) => {
                     strip.cancelled.set(e == SpeechError::Cancelled);

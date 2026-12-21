@@ -496,13 +496,19 @@ impl DiarizeTool {
                 &mono,
                 bounds,
                 &|stage, done, total| strip.step(done, total, Some(stage_doing(stage))),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
                 Ok(heard) => {
                     // Finished: the user's allowance keeps the charge.
                     permit.commit();
                     Ok(heard)
+                }
+                Err(DiarizeFailure::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(DiarizeFailure::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no diarization".to_string()))
                 }
                 Err(e) => {
                     strip.set_cancelled(e == DiarizeFailure::Cancelled);

@@ -478,7 +478,8 @@ impl SeparateStemsTool {
                     decoded,
                     &dest,
                     &Control {
-                        cancel: &|| crate::progress::cancelled(),
+                        // Cancel, or a job run far past its estimate (a server's).
+                        cancel: &|| crate::progress::cancelled() || permit.overran(),
                         progress: &|done, total| strip.step(done, total, None),
                     },
                 );
@@ -488,6 +489,10 @@ impl SeparateStemsTool {
                         permit.commit();
                         let removed = ml_demucs::prune(&root, self.cache_cap, &dest);
                         (done.paths, false, done.clipped, removed)
+                    }
+                    Err(StemFailure::Cancelled) if permit.overran() => {
+                        let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                        return Err(answer(&StemFailure::Refused(overrun)));
                     }
                     Err(e) => {
                         strip.set_cancelled(e == StemFailure::Cancelled);

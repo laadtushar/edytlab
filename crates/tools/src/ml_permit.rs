@@ -186,6 +186,9 @@ pub enum Refusal {
     LowMemory { needed: u64, available: u64 },
     /// The user pressed Cancel while the job waited.
     Cancelled,
+    /// The job ran for [`OVERRUN_FACTOR`] times the server's `max_job` and was
+    /// stopped ([`MlPermit::overran`]).
+    Overran { limit: Duration },
     /// The audio is more than is left of the user's allowance for today.
     OverAllowance {
         audio: Duration,
@@ -226,6 +229,14 @@ impl Refusal {
                 "{what} was cancelled by the user while it waited for its turn on the server. \
                  Nothing was changed. Do not run it again unless they ask."
             ),
+            Self::Overran { limit } => format!(
+                "{what} was stopped after {}, about twice as long as this audio should take on \
+                 this server, so that it did not keep everyone else waiting. Nothing was changed \
+                 and the user was not charged for it. Tell the user the server is too slow for it \
+                 right now and a shorter section may work; do not call {tool} again unless they \
+                 ask.",
+                minutes(limit.as_secs_f64()),
+            ),
             Self::OverAllowance {
                 audio,
                 used,
@@ -250,6 +261,7 @@ impl fmt::Display for Refusal {
             Self::Busy { .. } => f.write_str("the server was busy"),
             Self::LowMemory { .. } => f.write_str("the server is short of memory"),
             Self::Cancelled => f.write_str("cancelled while waiting"),
+            Self::Overran { .. } => f.write_str("stopped for running too long"),
             Self::OverAllowance { .. } => f.write_str("over the daily allowance"),
         }
     }
@@ -364,6 +376,12 @@ pub struct QueueState {
     pub waiting: usize,
 }
 
+/// How many times its `max_job` a job may run before it is stopped. The
+/// estimate comes from the slower of two runs on one runner type, and runs
+/// of the same runner differed by 2 to 3 times, so twice the limit leaves
+/// the estimate's own room and then stops a job that has gone wrong.
+pub const OVERRUN_FACTOR: u32 = 2;
+
 /// How often a waiter wakes to read its Cancel switch and the clock.
 const POLL: Duration = Duration::from_millis(200);
 
@@ -446,7 +464,11 @@ impl MlGate {
             None => None,
         };
         // From here on, dropping `pending` refunds the charge.
-        let pending = MlPermit { gate: None, charge };
+        let pending = MlPermit {
+            gate: None,
+            charge,
+            deadline: None,
+        };
 
         let started = Instant::now();
         let mut queue = self.lock();
@@ -502,6 +524,8 @@ impl MlGate {
         // is free now is what it will have.
         let mut permit = pending;
         permit.gate = Some(self.clone());
+        let limit = limits.max_job.saturating_mul(OVERRUN_FACTOR);
+        permit.deadline = Instant::now().checked_add(limit).map(|at| (at, limit));
         if let Some(floor) = limits.memory_floor {
             let needed = floor.of(job);
             match (self.0.available)() {
@@ -534,6 +558,9 @@ impl MlGate {
 pub struct MlPermit {
     gate: Option<MlGate>,
     charge: Option<Charge>,
+    /// When the job has run for twice its server's `max_job` and is stopped,
+    /// and that time.
+    deadline: Option<(Instant, Duration)>,
 }
 
 impl fmt::Debug for MlPermit {
@@ -562,8 +589,25 @@ impl MlPermit {
             None => Ok(Self {
                 gate: None,
                 charge: None,
+                deadline: None,
             }),
         }
+    }
+
+    /// Whether the job has run for [`OVERRUN_FACTOR`] times its server's
+    /// `max_job`. The tool reads it with its Cancel switch and stops, so a
+    /// job that runs far slower than estimated (a busy or slower machine)
+    /// cannot hold the one place for everyone; the answer is then
+    /// [`Refusal::Overran`]. Never on the desktop.
+    pub fn overran(&self) -> bool {
+        self.overrun().is_some()
+    }
+
+    /// [`Refusal::Overran`] once [`Self::overran`], for the tool's answer.
+    pub fn overrun(&self) -> Option<Refusal> {
+        self.deadline
+            .filter(|(at, _)| Instant::now() >= *at)
+            .map(|(_, limit)| Refusal::Overran { limit })
     }
 
     /// The job finished: keep the user's charge for it.
@@ -743,6 +787,7 @@ mod tests {
         })
         .unwrap();
         assert!(permit.gate.is_none() && permit.charge.is_none());
+        assert!(!permit.overran(), "the desktop never stops a job");
         assert_eq!(queue_state(), None);
         assert!(stems_possible());
     }
@@ -947,6 +992,9 @@ mod tests {
                 available: GIB,
             },
             Refusal::Cancelled,
+            Refusal::Overran {
+                limit: Duration::from_secs(1_200),
+            },
             Refusal::OverAllowance {
                 audio: Duration::from_secs(1_200),
                 used: Duration::from_secs(1_500),
@@ -1121,5 +1169,27 @@ mod tests {
             assert!(Arc::ptr_eq(&current_meter().unwrap(), &outer));
         });
         assert!(current_meter().is_none());
+    }
+
+    #[test]
+    fn a_job_that_runs_twice_its_limit_is_told_to_stop() {
+        let gate = gate(ServerLimits {
+            max_job: Duration::from_millis(60),
+            ..ServerLimits::default()
+        });
+        let permit = gate
+            .acquire(MlJob::Transcribe, 0.0, &never, &quiet)
+            .unwrap();
+        assert!(!permit.overran(), "not at once");
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(!permit.overran(), "past the limit, inside twice it");
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(permit.overran(), "past twice the limit");
+        let text = Refusal::Overran {
+            limit: Duration::from_secs(1_200),
+        }
+        .answer(MlJob::Stems);
+        assert!(text.contains("stopped after 20 minutes"), "{text}");
+        assert!(text.contains("not charged"), "{text}");
     }
 }
