@@ -1266,6 +1266,25 @@ function isAbort(err: unknown): boolean {
  */
 const CROSSFADE_MS = 60;
 
+/**
+ * How many times a mix player reloads its element after a media error
+ * before the failure is shown (#1138).
+ *
+ * WebKitGTK under CPU load sometimes hands the demuxer bytes from the
+ * wrong offset of the blob WaveSurfer fetched, and the element ends on
+ * `MEDIA_ERR_SRC_NOT_SUPPORTED` for a file that is byte-for-byte fine.
+ * `media.load()` on the same element usually recovers it. A file that
+ * really cannot be decoded fails every time, so the bound is what turns
+ * a retry into an error the user sees.
+ */
+const MIX_MEDIA_RETRIES = 3;
+
+/** A media element's error as one line: its code, and its message if any. */
+function describeMediaError(error: MediaError): string {
+  const message = error.message ? `: ${error.message}` : "";
+  return `media error ${error.code}${message}`;
+}
+
 interface Crossfade {
   /** Jump to the end: the incoming side at full level, the other stopped. */
   finish: () => void;
@@ -1477,6 +1496,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
      * silent or on its way out.
      */
     const mixPlayersRef = useRef<WaveSurfer[]>([]);
+    /** The players' own `<audio>` elements, by side: what a retry reloads. */
+    const mixMediaRef = useRef<HTMLAudioElement[]>([]);
     const activeMixRef = useRef(0);
     const activeMix = useCallback(
       (): WaveSurfer | null => mixPlayersRef.current[activeMixRef.current] ?? null,
@@ -1496,6 +1517,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       const host = mixHostRef.current;
       if (!host) return;
       const unsubscribe: (() => void)[] = [];
+      const elements: HTMLAudioElement[] = [];
       const players = [0, 1].map((side) => {
         // An element of our own, in the page, rather than one WaveSurfer
         // keeps detached: the same audio either way, and something a
@@ -1503,6 +1525,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         const media = document.createElement("audio");
         media.dataset.mixSide = String(side);
         host.appendChild(media);
+        elements.push(media);
         const ws = WaveSurfer.create({
           container: host,
           media,
@@ -1554,11 +1577,13 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         return ws;
       });
       mixPlayersRef.current = players;
+      mixMediaRef.current = elements;
       activeMixRef.current = 0;
 
       return () => {
         for (const u of unsubscribe) u();
         mixPlayersRef.current = [];
+        mixMediaRef.current = [];
       };
     }, []);
 
@@ -1603,6 +1628,38 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
           },
         );
       };
+
+      // A media error never settles `load()` (#1138). WaveSurfer awaits
+      // the element's `loadedmetadata` after setting its source, and an
+      // element that fails fires `error` instead, so neither branch below
+      // runs: nothing is said, and Play waits on a load that never lands.
+      // The lanes met the same thing (see the comment above
+      // `ws.on("error", fail)` in the lane effect); WaveSurfer's `error`
+      // event, which forwards the element's, is the only signal.
+      //
+      // Only an error the element itself holds is handled here. A fetch
+      // that fails rejects `load()` and emits `error` too, and the `catch`
+      // below owns that case, the missing-file render (#607) included.
+      //
+      // The element is reloaded first: on WebKitGTK a fresh preview's blob
+      // source can fail on a file that is fine, and `media.load()` on the
+      // same element usually recovers it. The source is unchanged, so the
+      // `loadedmetadata` that WaveSurfer is still waiting for comes from
+      // the reload and the load goes on as if nothing had happened. A
+      // failure that outlasts the retries is shown.
+      const toMedia = mixMediaRef.current[toIndex];
+      let retries = 0;
+      const onMediaError = () => {
+        const error = toMedia?.error;
+        if (superseded || !toMedia || !error) return;
+        if (retries < MIX_MEDIA_RETRIES) {
+          retries += 1;
+          toMedia.load();
+          return;
+        }
+        failed(describeMediaError(error));
+      };
+      to.on("error", onMediaError);
 
       try {
         void to
@@ -1651,6 +1708,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
 
       return () => {
         superseded = true;
+        to.un("error", onMediaError);
         // A switch that arrives mid-fade finishes this one at once, so
         // the next starts from one player playing at full level.
         fade?.finish();
