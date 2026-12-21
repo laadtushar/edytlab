@@ -63,8 +63,11 @@ pub struct AppState {
     /// size it bounds what the upload may decode to
     /// ([`files::decoded_limit`]).
     pub max_upload_bytes: u64,
-    /// One upload imports at a time; another is answered `429` meanwhile.
+    /// One upload decodes and imports at a time in the process; another
+    /// waits its turn once its body is staged.
     pub upload_slot: Arc<tokio::sync::Semaphore>,
+    /// [`files::UPLOAD_IDLE`], shorter in tests.
+    pub upload_idle: Duration,
 }
 
 impl AppState {
@@ -82,6 +85,7 @@ impl AppState {
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            upload_idle: files::UPLOAD_IDLE,
         }
     }
 }

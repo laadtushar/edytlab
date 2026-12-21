@@ -13,6 +13,7 @@
 //!   an attachment.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path as UrlPath, Query, Request, State};
@@ -293,20 +294,18 @@ pub async fn upload(
     let Some(project) = open_project_dir(&state) else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
-    // One import at a time: a decode can hold up to the decoded limit below
-    // in memory, so parallel uploads must not multiply it.
-    let Ok(_slot) = state.upload_slot.clone().try_acquire_owned() else {
-        return error_body(
-            StatusCode::TOO_MANY_REQUESTS,
-            "another upload is being imported; send this one when it finishes",
-        )
-        .into_response();
-    };
     let limit = state.max_upload_bytes;
     let too_big = || {
         error_body(
             StatusCode::PAYLOAD_TOO_LARGE,
             &format!("an upload is at most {} MiB", limit / (1024 * 1024)),
+        )
+        .into_response()
+    };
+    let too_slow = || {
+        error_body(
+            StatusCode::REQUEST_TIMEOUT,
+            "the upload stalled or arrived too slowly; send it again",
         )
         .into_response()
     };
@@ -341,14 +340,25 @@ pub async fn upload(
                 .map_err(|_| internal("could not stage the upload"))?;
             let mut stream = req.into_body().into_data_stream();
             let mut count: u64 = 0;
+            let started = tokio::time::Instant::now();
             use futures_util::StreamExt as _;
-            while let Some(chunk) = stream.next().await {
+            // A body that stalls, or trickles slower than MIN_UPLOAD_RATE, is
+            // dropped, so a connection cannot hold a staging folder open
+            // for ever.
+            loop {
+                let next = tokio::time::timeout(state.upload_idle, stream.next())
+                    .await
+                    .map_err(|_| too_slow())?;
+                let Some(chunk) = next else { break };
                 let chunk = chunk.map_err(|_| {
                     error_body(StatusCode::BAD_REQUEST, "the upload was cut off").into_response()
                 })?;
                 count += chunk.len() as u64;
                 if count > limit {
                     return Err(too_big());
+                }
+                if below_min_rate(started.elapsed(), count) {
+                    return Err(too_slow());
                 }
                 file.write_all(&chunk)
                     .await
@@ -361,6 +371,17 @@ pub async fn upload(
         };
         let staged = staged.clone();
         let max_samples = decoded_limit(sent, limit);
+        // One import at a time in the process: a decode can hold up to
+        // `max_samples` in memory, so parallel uploads must not multiply it.
+        // The slot is taken only now, after the body is on disk, so a slow
+        // sender holds nobody else up; waiters are served in order, and a
+        // decode's own time is bounded by `max_samples`.
+        let _slot = state
+            .upload_slot
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| internal("the import stopped"))?;
         tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
             .await
             .map_err(|_| internal("the import stopped"))?
@@ -372,6 +393,27 @@ pub async fn upload(
         Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
         Err(refused) => refused,
     }
+}
+
+/// How long an upload may go without sending a byte.
+pub const UPLOAD_IDLE: Duration = Duration::from_secs(30);
+
+/// The slowest an upload may arrive, on average, once [`RATE_GRACE`] has
+/// passed: 32 KiB/s, a quarter of a poor mobile link, so a 512 MiB upload
+/// has over four hours.
+pub const MIN_UPLOAD_RATE: u64 = 32 * 1024;
+
+/// How long an upload may run before [`MIN_UPLOAD_RATE`] applies.
+pub const RATE_GRACE: Duration = Duration::from_secs(30);
+
+/// Whether `count` bytes in `elapsed` is slower than [`MIN_UPLOAD_RATE`]
+/// after [`RATE_GRACE`].
+pub fn below_min_rate(elapsed: Duration, count: u64) -> bool {
+    let Some(after) = elapsed.checked_sub(RATE_GRACE) else {
+        return false;
+    };
+    let owed = after.as_secs().saturating_mul(MIN_UPLOAD_RATE);
+    count < owed
 }
 
 fn internal(text: &str) -> Response {

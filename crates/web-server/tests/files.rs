@@ -5,6 +5,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Request, Response, StatusCode};
@@ -370,17 +371,57 @@ fn the_decoded_limit_is_the_smaller_bound() {
 
 /// While one upload imports, another is answered 429.
 #[tokio::test]
-async fn one_upload_imports_at_a_time() {
+async fn one_upload_imports_at_a_time_and_the_next_waits_its_turn() {
     let (_dir, app, cookie, state) = app().await;
     let held = state.upload_slot.clone().try_acquire_owned().unwrap();
-    let res = send(
-        &app,
-        put("/api/uploads/x.wav", &cookie),
-        Body::from(wav_bytes(48_000, 1)),
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move {
+            send(
+                &app,
+                put("/api/uploads/x.wav", &cookie),
+                Body::from(wav_bytes(48_000, 1)),
+            )
+            .await
+            .status()
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "imported while the slot was held");
     drop(held);
+    assert_eq!(waiting.await.unwrap(), StatusCode::CREATED);
+}
+
+/// A body that stalls is dropped, and while it trickles the import slot is
+/// free: another user's upload is not held up (the security review's
+/// slow-sender finding).
+#[tokio::test]
+async fn a_stalled_upload_holds_up_no_one_and_is_dropped() {
+    let (_dir, _, cookie, mut state) = app().await;
+    state.upload_idle = Duration::from_secs(2);
+    let app = router(state.clone());
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(1);
+    let stalled = tokio::spawn({
+        let app = app.clone();
+        let cookie = cookie.clone();
+        async move {
+            let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+                rx.recv().await.map(|chunk| (chunk, rx))
+            }));
+            send(
+                &app,
+                put("/api/uploads/slow.wav", &cookie).header(header::CONTENT_LENGTH, "1000000"),
+                body,
+            )
+            .await
+            .status()
+        }
+    });
+    tx.send(Ok(axum::body::Bytes::from_static(b"RIFF")))
+        .await
+        .unwrap();
+    // The stalled upload is inside its handler, holding what it holds.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let res = send(
         &app,
         put("/api/uploads/x.wav", &cookie),
@@ -388,6 +429,25 @@ async fn one_upload_imports_at_a_time() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::CREATED);
+    assert!(
+        !stalled.is_finished(),
+        "the other upload waited for the stall"
+    );
+    assert_eq!(stalled.await.unwrap(), StatusCode::REQUEST_TIMEOUT);
+    drop(tx);
+    let staged: Vec<_> = std::fs::read_dir(state.uploads_dir.join(support::OWNER))
+        .map(|d| d.collect())
+        .unwrap_or_default();
+    assert!(staged.is_empty(), "{staged:?}");
+}
+
+#[test]
+fn a_trickle_below_the_minimum_rate_is_too_slow() {
+    use web_server::files::{below_min_rate, MIN_UPLOAD_RATE, RATE_GRACE};
+    assert!(!below_min_rate(RATE_GRACE, 0));
+    let later = RATE_GRACE + Duration::from_secs(10);
+    assert!(below_min_rate(later, 10 * MIN_UPLOAD_RATE - 1));
+    assert!(!below_min_rate(later, 10 * MIN_UPLOAD_RATE));
 }
 
 #[tokio::test]
