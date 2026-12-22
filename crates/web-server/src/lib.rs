@@ -52,6 +52,8 @@ pub mod secrets;
 pub mod security;
 /// Supabase Auth access tokens, verified locally.
 pub mod supabase;
+/// The built web app: `index.html` and its hashed assets (#1192).
+pub mod web;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -96,6 +98,9 @@ pub struct AppState {
     pub upload_idle: Duration,
     /// The security headers every response carries.
     pub security: security::Headers,
+    /// The browser build to serve at `/` and `/assets/` ([`web`]); none
+    /// means both answer 404.
+    pub web_root: Option<PathBuf>,
 }
 
 impl AppState {
@@ -115,6 +120,7 @@ impl AppState {
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             upload_idle: files::UPLOAD_IDLE,
             security: security::Headers::default(),
+            web_root: None,
         }
     }
 }
