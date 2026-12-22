@@ -6451,8 +6451,8 @@ Used by:
   * coreaudio-rs 0.14.2 - declared: MIT OR Apache-2.0 - https://github.com/RustAudio/coreaudio-rs.git
   * either 1.15.0 - declared: MIT OR Apache-2.0 - https://github.com/rayon-rs/either
   * rawpointer 0.2.1 - declared: MIT OR Apache-2.0 - https://github.com/bluss/rawpointer/
-  * serde_with 3.19.0 - declared: MIT OR Apache-2.0 - https://github.com/jonasbb/serde_with/
-  * serde_with_macros 3.19.0 - declared: MIT OR Apache-2.0 - https://github.com/jonasbb/serde_with/
+  * serde_with 3.21.0 - declared: MIT OR Apache-2.0 - https://github.com/jonasbb/serde_with/
+  * serde_with_macros 3.21.0 - declared: MIT OR Apache-2.0 - https://github.com/jonasbb/serde_with/
 
 Copyright (c) 2015
 
