@@ -133,6 +133,14 @@ pub const UPLOADED: &str = ".audiograph/derived";
 /// the served commands: every path must be a file the page uploaded into
 /// the open project (ADR 0013 §5, "staged upload paths only"), so a request
 /// cannot load another user's audio, the data root or any other server file.
+///
+/// The check holds only while the server is the single writer of every
+/// store folder (ADR 0013 §7.4): a clip keeps the store path it loaded
+/// from, and render, playback, export and `/api/file` reopen it by name
+/// later, so a second writer that could swap a file there for a link would
+/// win after the load however this check opened it. That is why it checks
+/// paths and does not hold the file open: the guard is that no one else
+/// can write the store, and no command or tool makes a link in it.
 pub fn check_args(
     name: &str,
     args: &serde_json::Value,
