@@ -119,6 +119,16 @@ const FILE_NAME_ARGS: &[FileNameArg] = &[
         arg: "name",
         args: |n| json!({ "name": n }),
     },
+    FileNameArg {
+        command: "write_memory",
+        arg: "scope",
+        args: |n| json!({ "scope": n, "contents": "x" }),
+    },
+    FileNameArg {
+        command: "read_memory",
+        arg: "scope",
+        args: |n| json!({ "scope": n }),
+    },
 ];
 
 /// The commands ADR 0013 §7 names as building a file name from `name`; each

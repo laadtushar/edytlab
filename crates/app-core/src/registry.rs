@@ -26,7 +26,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks, transcript};
+use crate::commands::{
+    agent, history, markers, mcp_servers, memory, skill_library, tracks, transcript,
+};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -315,8 +317,8 @@ static COMMANDS: &[Command] = &[
     not_moved!(chatgpt_forget_registration),
     not_moved!(chatgpt_take_pending_message),
     not_moved!(open_chatgpt_usage),
-    not_moved!(read_memory),
-    not_moved!(write_memory),
+    blocking!(read_memory = memory(scope: String)),
+    blocking!(write_memory = memory(scope: String, contents: String)),
     not_moved!(list_templates),
     not_moved!(apply_template),
     not_moved!(start_recording),
