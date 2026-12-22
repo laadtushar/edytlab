@@ -141,4 +141,34 @@ mod tests {
             .expect("list_templates without bundled files");
         assert_eq!(none, json!([]));
     }
+
+    /// Every bundled template names no audio: a project made from one must
+    /// pass the open-time clip scan, which allows only files inside the
+    /// project's own store. A template with audio needs a design first
+    /// (copy into the store on apply, or an allowance), not a quiet change.
+    #[test]
+    fn bundled_templates_have_no_clips() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/desktop/src-tauri/resources/templates");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let v = super::read_template(&path).unwrap();
+            let state: session::SessionState = serde_json::from_value(v["state"].clone())
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            for track in &state.tracks {
+                assert!(
+                    track.clips.is_empty(),
+                    "{}: track {} has clips",
+                    path.display(),
+                    track.name
+                );
+            }
+            seen += 1;
+        }
+        assert!(seen > 0, "no templates found in {}", dir.display());
+    }
 }
