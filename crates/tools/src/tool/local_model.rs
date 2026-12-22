@@ -32,6 +32,7 @@ use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::audio_budget::{self, Held};
 use crate::ml_permit;
 use std::sync::{Arc, Mutex};
 
@@ -137,20 +138,26 @@ const CHANNELS_IF_UNKNOWN: usize = 8;
 /// [`decode_input`] for `job`. On a server the decode stops past the longest
 /// audio the server takes for the job ([`ml_permit::server_max_audio`]), so a
 /// far longer file costs no more than that limit's decode and is answered as
-/// [`ml_permit::Refusal::LongerThan`]; on the desktop it is [`decode_input`].
-pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f64), String> {
+/// [`ml_permit::Refusal::LongerThan`], and it takes its memory from the
+/// server's audio budget ([`audio_budget`]): keep the returned [`Held`] for
+/// as long as the samples, through the wait for a turn and the run (#1188).
+/// On the desktop it is [`decode_input`] with a hold on nothing.
+pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f64, Held), String> {
     let Some(max) = ml_permit::server_max_audio(job) else {
-        return decode_input(path);
+        return decode_input(path).map(|(d, sec)| (d, sec, Held::free()));
     };
     let max_samples = sample_limit(path, max);
-    match audio_decoder::decode_file_within(path, max_samples) {
-        Ok(decoded) => {
+    match audio_budget::decode(path, max_samples, None) {
+        Ok((decoded, held)) => {
             let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
             let duration_sec = frames as f64 / f64::from(decoded.sample_rate.max(1));
-            Ok((decoded, duration_sec))
+            Ok((decoded, duration_sec, held))
         }
         Err(audio_decoder::DecodeError::TooLong { .. }) => {
             Err(ml_permit::Refusal::LongerThan { max_audio: max }.answer(job))
+        }
+        Err(audio_decoder::DecodeError::NoRoom) => {
+            Err(audio_budget::busy_answer(job.what(), job.tool()))
         }
         Err(e) => Err(format!("decode failed: {e}")),
     }

@@ -1,0 +1,77 @@
+//! The shared audio budget (#1188) as an upload meets it. Its own test
+//! binary, because the budget is set once per process.
+
+mod support;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use tower::ServiceExt;
+use web_server::router;
+
+/// 0.1 s of 48 kHz stereo: a 19 KiB file that decodes to 38 KiB.
+fn wav_bytes() -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    let samples: Vec<f32> = (0..4_800 * 2)
+        .map(|i| (i as f32 * 0.01).sin() * 0.5)
+        .collect();
+    audio_engine::write_wav(&samples, 48_000, 2, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+#[tokio::test]
+async fn an_upload_the_budget_has_no_room_for_is_refused_and_gives_everything_back() {
+    // Smaller than the file itself: no decode fits.
+    assert!(tools::audio_budget::configure(16 * 1024));
+    let budget = tools::audio_budget::configured().unwrap();
+
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::put("/api/uploads/take.wav")
+                .header(header::COOKIE, &cookie)
+                .body(Body::from(wav_bytes()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        res.headers()[header::RETRY_AFTER],
+        web_server::files::NO_ROOM_RETRY_AFTER.to_string().as_str()
+    );
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains("short of memory"), "{text}");
+
+    assert_eq!(budget.used(), 0, "the refused decode holds nothing");
+    assert_eq!(
+        state.upload_slot.available_permits(),
+        1,
+        "the import slot is back"
+    );
+    let staged = state.uploads_dir.join(support::OWNER);
+    assert!(
+        std::fs::read_dir(&staged).map_or(true, |mut d| d.next().is_none()),
+        "staging is cleared"
+    );
+    assert!(
+        !dir.path().join(".audiograph").join("derived").exists()
+            || std::fs::read_dir(dir.path().join(".audiograph").join("derived"))
+                .unwrap()
+                .next()
+                .is_none(),
+        "nothing was added to the project"
+    );
+}

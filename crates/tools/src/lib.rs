@@ -23,6 +23,9 @@
 //! implementations can assume their inputs already conform to the
 //! advertised schema.
 
+/// One memory budget for the decoded audio a server holds: uploads and model
+/// jobs (#1188); no budget on the desktop.
+pub mod audio_budget;
 /// The path resolver a server runs before dispatch: reads confined to the
 /// project and import roots, writes to `exports/` and export roots (ADR 0010
 /// §3). `edytlab-mcp` uses it; the web server will (ADR 0013 §7).

@@ -658,8 +658,10 @@ fn import(
     let cut_short = allowance.is_some_and(|left| left < budget);
     let budget = allowance.map_or(budget, |left| budget.min(left));
     let deadline = std::time::Instant::now() + budget;
-    let decoded =
-        audio_decoder::decode_file_until(staged, max_samples, deadline).map_err(|e| match e {
+    // The decode takes its memory from the process's audio budget, shared
+    // with model jobs (#1188); `_held` keeps it until the import is written.
+    let (decoded, _held) = tools::audio_budget::decode(staged, max_samples, Some(deadline))
+        .map_err(|e| match e {
             audio_decoder::DecodeError::TooLong { .. } => Refused::Answer(
                 error_body(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -679,6 +681,7 @@ fn import(
                 )
                 .into_response(),
             ),
+            audio_decoder::DecodeError::NoRoom => Refused::Answer(no_room()),
             e => refuse(format!("not audio this app reads: {e}")),
         })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
@@ -691,6 +694,27 @@ fn import(
     }
     tools::tool::load::import_into_project(project, staged, &decoded)
         .map_err(|e| Refused::Answer(internal(&format!("could not import the upload: {e}"))))
+}
+
+/// How long a refused upload is told to wait before it tries again when the
+/// audio budget was full: about how long the largest upload takes to import.
+pub const NO_ROOM_RETRY_AFTER: u64 = 60;
+
+/// The answer to an upload the audio budget had no room for (#1188): 503
+/// with `Retry-After`, because the room comes back as other imports and
+/// audio jobs end.
+fn no_room() -> Response {
+    let mut res = error_body(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the server is short of memory for audio right now, because other uploads and audio \
+         jobs are using it; nothing was added, try again in a minute",
+    )
+    .into_response();
+    res.headers_mut().insert(
+        axum::http::header::RETRY_AFTER,
+        axum::http::HeaderValue::from(NO_ROOM_RETRY_AFTER),
+    );
+    res
 }
 
 /// Why [`import`] did not import.

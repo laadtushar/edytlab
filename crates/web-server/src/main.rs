@@ -159,6 +159,12 @@ struct Args {
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+    /// The memory, in MiB, that decoded audio may hold at once across every
+    /// upload and model job (#1188); past it they are refused as busy. By
+    /// default the machine's memory less the 4 GiB stem separation needs and
+    /// 2 GiB for the rest of the process, and never under 2 GiB.
+    #[arg(long)]
+    audio_memory_mib: Option<u64>,
     /// A file holding the Supabase project's secret key (`sb_secret_...`),
     /// which account deletion needs to delete the user at Supabase. A file,
     /// so the key is not in the process list or shell history. It must be
@@ -236,6 +242,32 @@ fn configure_dirs(args: &Args) -> Result<(), String> {
 
 /// Configure where the models come from and how heavy jobs run, or say why
 /// the server cannot start.
+/// Sets the process's audio budget (#1188) from `--audio-memory-mib`, or
+/// from the machine's memory.
+fn configure_audio_budget(args: &Args) {
+    use tools::audio_budget;
+    let limit = match args.audio_memory_mib {
+        Some(mib) => mib.saturating_mul(1024 * 1024),
+        None => match tools::ml_permit::total_bytes() {
+            Some(total) => {
+                audio_budget::default_limit(total, tools::ml_permit::MemoryFloor::MEASURED.stems)
+            }
+            None => {
+                eprintln!(
+                    "edytlab-server: the machine's memory cannot be read, so decoded audio has \
+                     no shared budget; pass --audio-memory-mib to set one"
+                );
+                return;
+            }
+        },
+    };
+    audio_budget::configure(limit);
+    eprintln!(
+        "edytlab-server: decoded audio may hold {} MiB at once",
+        limit / (1024 * 1024)
+    );
+}
+
 fn configure_ml(args: &Args) -> Result<(), String> {
     if let Some(dir) = &args.models_dir {
         if !dir.is_dir() {
@@ -259,6 +291,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
         ..tools::ml_permit::ServerLimits::default()
     };
     tools::ml_permit::configure_server(limits);
+    configure_audio_budget(args);
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
