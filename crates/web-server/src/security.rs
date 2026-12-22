@@ -55,6 +55,27 @@ impl Headers {
         Ok(Self { csp })
     }
 
+    /// [`Self::new`] for a server that signs users in through Supabase at
+    /// `sign_in` (its project URL): the page's sign-in calls go to that
+    /// origin, so it joins `connect` when the operator left it out, which
+    /// would otherwise leave every sign-in blocked by the browser.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], naming the flag the bad origin came from:
+    /// `--connect-src`, or `--supabase-url` for the sign-in origin.
+    pub fn with_sign_in(connect: &[String], sign_in: Option<&str>) -> Result<Self, String> {
+        csp(connect).map_err(|e| format!("--connect-src: {e}"))?;
+        let mut connect = connect.to_vec();
+        if let Some(origin) = sign_in.map(|url| url.trim_end_matches('/')) {
+            if !connect.iter().any(|c| c.trim_end_matches('/') == origin) {
+                connect.push(origin.to_owned());
+                csp(&connect).map_err(|e| format!("--supabase-url: {e}"))?;
+            }
+        }
+        Self::new(&connect)
+    }
+
     /// The Content-Security-Policy this server sends.
     pub fn csp(&self) -> &str {
         self.csp.to_str().unwrap_or_default()
@@ -155,5 +176,51 @@ mod tests {
             assert!(!is_origin(bad), "{bad}");
             assert!(Headers::new(&[bad.to_string()]).is_err(), "{bad}");
         }
+    }
+
+    fn connect_src(headers: &Headers) -> String {
+        headers
+            .csp()
+            .split("; ")
+            .find(|d| d.starts_with("connect-src"))
+            .expect("connect-src")
+            .to_owned()
+    }
+
+    #[test]
+    fn the_sign_in_origin_joins_connect_src_once() {
+        let url = "https://abcd.supabase.co/";
+        let alone = Headers::with_sign_in(&[], Some(url)).unwrap();
+        assert_eq!(
+            connect_src(&alone),
+            "connect-src 'self' https://abcd.supabase.co"
+        );
+        let given = Headers::with_sign_in(&["https://abcd.supabase.co".into()], Some(url)).unwrap();
+        assert_eq!(connect_src(&given), connect_src(&alone), "not twice");
+        let other = Headers::with_sign_in(&["https://o.example".into()], Some(url)).unwrap();
+        assert_eq!(
+            connect_src(&other),
+            "connect-src 'self' https://o.example https://abcd.supabase.co"
+        );
+        let none = Headers::with_sign_in(&[], None).unwrap();
+        assert_eq!(connect_src(&none), "connect-src 'self'");
+    }
+
+    #[test]
+    fn a_bad_origin_is_blamed_on_the_flag_it_came_from() {
+        for url in [
+            "https://abcd.supabase.co/.",
+            "https://ab\tcd.supabase.co",
+            "http://[::1]",
+        ] {
+            let err = Headers::with_sign_in(&[], Some(url)).unwrap_err();
+            assert!(err.starts_with("--supabase-url: "), "{url}: {err}");
+        }
+        let err = Headers::with_sign_in(
+            &["https://a.co/path".into()],
+            Some("https://abcd.supabase.co"),
+        )
+        .unwrap_err();
+        assert!(err.starts_with("--connect-src: "), "{err}");
     }
 }
