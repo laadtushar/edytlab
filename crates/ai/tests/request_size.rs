@@ -215,7 +215,9 @@ const ANTHROPIC_SYSTEM_MAX_BYTES: usize = 1_400; // measured 1,203
 // #766's `edit_at_markers` (marker-driven edits, item 2) adds 852 B on top (79,829 B to 80,681 B).
 // #765's sliding stretch (`end_factor`, `end_semitones` and `range` on `time_stretch` and
 // `pitch_shift`, with their descriptions cut to pay for part of it) adds 120 B on top (80,681 B to 80,801 B).
-const FULL_TOOLS_MAX_BYTES: usize = 80_801; // measured; main ratchet 80,715 + 86 B
+// #1201's optional `name` on `load` (a recorded take is stored under the hash of
+// its bytes, so the window names its track) adds 80 B on top (80,801 B to 80,881 B).
+const FULL_TOOLS_MAX_BYTES: usize = 80_881; // measured; main ratchet 80,801 + 80 B
 
 // ---------------------------------------------------------------------
 // Fixture
@@ -826,7 +828,8 @@ const RESPONSES_SYSTEM_MAX_BYTES: usize = 1_360; // measured 1,141
 // #765's paulstretch sync-lock wording adds the same 92 B (83,332 B to 83,424 B).
 // #766's `edit_at_markers` adds 883 B here (83,424 B to 84,307 B).
 // #765's sliding stretch adds the same 120 B (84,307 B to 84,427 B).
-const RESPONSES_FULL_TOOLS_MAX_BYTES: usize = 84_427; // measured; main ratchet 84,341 + 86 B
+// #1201's optional `name` on `load` adds the same 80 B (84,427 B to 84,507 B).
+const RESPONSES_FULL_TOOLS_MAX_BYTES: usize = 84_507; // measured; main ratchet 84,427 + 80 B
 
 #[tokio::test]
 async fn chatgpt_first_request_reports_the_full_responses_size() {

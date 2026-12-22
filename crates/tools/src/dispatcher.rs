@@ -651,6 +651,9 @@ impl ToolDispatcher {
     /// no registry needed.
     pub fn run(prepared: &Prepared, args: Value, ctx: &mut ToolContext) -> Result<ToolResult> {
         let name = prepared.name.as_str();
+        // Before the tool runs, so the op recorded below holds the flag the
+        // cut used and a replay snaps the same way with no message (#1204).
+        let args = snap_from_message(name, args, ctx.user_message);
 
         // Provenance is recorded here rather than in each tool, and that
         // is the whole reason it is feasible: this is the one place every
@@ -780,6 +783,37 @@ impl ToolDispatcher {
 /// never used. `tool_provenance.rs` checks that every tool reading the
 /// message is listed.
 pub const READS_RANGE_FROM_MESSAGE: &[&str] = &["copy_region", "fade", "paulstretch", "reverse"];
+
+/// Tools that cut at a point and take `snap_to_zero_crossing` (#771).
+///
+/// With the timeline's snap toggle on, the app puts [`SNAP_MARKER`] on the
+/// chat message, and a call to one of these that does not say otherwise
+/// snaps (#1204). The app's own snap picks the selection's edges on an
+/// 8 kHz copy of one channel, and the edges reach the model as text, so it
+/// is only where the highlight is drawn; the cut is snapped here, on the
+/// source samples of every channel. A call that sets the flag itself, to
+/// either value, keeps it.
+pub const SNAPS_FROM_MESSAGE: &[&str] = &["cut_range", "split_clip", "trim"];
+
+/// What the app puts on a chat message while the timeline's snap toggle is
+/// on (`Chat.tsx`). Matched exactly, with no case folding: the app writes it
+/// and nothing else does.
+pub const SNAP_MARKER: &str = "[snap cuts to zero crossings]";
+
+/// `args` with `snap_to_zero_crossing: true` when `name` is one of
+/// [`SNAPS_FROM_MESSAGE`], `message` carries [`SNAP_MARKER`] and the call
+/// does not set the flag. Anything else comes back unchanged.
+pub(crate) fn snap_from_message(name: &str, mut args: Value, message: &str) -> Value {
+    if !SNAPS_FROM_MESSAGE.contains(&name) || !message.contains(SNAP_MARKER) {
+        return args;
+    }
+    if let Some(obj) = args.as_object_mut() {
+        if obj.get("snap_to_zero_crossing").is_none_or(Value::is_null) {
+            obj.insert("snap_to_zero_crossing".into(), Value::Bool(true));
+        }
+    }
+    args
+}
 
 pub const READS_OUTSIDE_THE_SESSION: &[&str] =
     &["load", "paste_region", "transcribe", "separate_stems"];

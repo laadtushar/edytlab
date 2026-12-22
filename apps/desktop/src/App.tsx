@@ -20,7 +20,7 @@ import { transport } from "./lib/transport";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
-import { scheduledTake, startTake, stopTake } from "./lib/recording";
+import { nextRecordingName, scheduledTake, startTake, stopTake } from "./lib/recording";
 import { appliedText, isUncalibratedMessage, punchOutcome } from "./lib/punch";
 
 import { ABCompareBar } from "./components/ABCompareBar";
@@ -554,7 +554,16 @@ function AppSession() {
   // is no mix (`edition`, above).
 
   /** `batch_load` as one turn in the session's line, its head adopted inside the turn. */
-  const loadInOrder = useCallback((paths: string[]) => edit("batchLoad", [paths]), [edit]);
+  const loadInOrder = useCallback(
+    (paths: string[], names?: string[]) => edit("batchLoad", [paths, names]),
+    [edit],
+  );
+
+  /** `loadInOrder` for a recorded take, named "Recording N" (#1201). */
+  const loadTake = useCallback(
+    (paths: string[]) => loadInOrder(paths, paths.map(() => nextRecordingName(tracksRef.current))),
+    [loadInOrder],
+  );
 
   /**
    * Load whatever arrived — from the picker, the menu or a drop — one
@@ -1224,10 +1233,10 @@ function AppSession() {
 
   const handleStopRecording = useCallback(async () => {
     setRenderError(null);
-    const outcome = await stopTake(
-      () => stopRecording(`recording_${Date.now()}.wav`),
-      loadInOrder,
-    );
+    // The backend chooses where the take goes: into the open project
+    // (#1201). A bare name here used to land in the process's working
+    // directory, read-only for an app opened from the Finder.
+    const outcome = await stopTake(stopRecording, loadTake);
 
     // The button flips back whatever happened — the recorder has
     // stopped either way. What changed is that a lost take no longer
@@ -1238,7 +1247,7 @@ function AppSession() {
     // Adopting it again here would be outside any turn, and could put the
     // head back to a node a later edit has left.
     if (outcome.kind !== "loaded") setRenderError(outcome.message);
-  }, [loadInOrder]);
+  }, [loadTake]);
 
   /**
    * Arm an unattended take (#225 §4).
@@ -1257,10 +1266,7 @@ function AppSession() {
       setRenderError(null);
       setIsRecording(true);
       setTimerArmed(true);
-      void scheduledTake(
-        () => timerRecord(`recording_${Date.now()}.wav`, schedule),
-        loadInOrder,
-      ).then((outcome) => {
+      void scheduledTake(() => timerRecord(schedule), loadTake).then((outcome) => {
         setIsRecording(false);
         setTimerArmed(false);
         // Its head is adopted by `loadInOrder`, in its turn.
@@ -1270,7 +1276,7 @@ function AppSession() {
         }
       });
     },
-    [loadInOrder],
+    [loadTake],
   );
 
   /**
@@ -1714,6 +1720,7 @@ function AppSession() {
             rendering={rendering}
             onRequestRenderPreview={handleRenderPreview}
             selection={selection}
+            snapToZero={snapToZero}
             onClearSelection={() => {
               setSelection(null);
               void setSelectionContext(null).catch(() => undefined);

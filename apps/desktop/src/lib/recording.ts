@@ -13,6 +13,20 @@
  * what the user is told.
  */
 
+/**
+ * The name for the next recorded track: "Recording N", one past the highest
+ * N already in the session (#1201). The take's file is named by its bytes,
+ * which is no name for a track.
+ */
+export function nextRecordingName(tracks: readonly { name: string }[]): string {
+  let highest = 0;
+  for (const t of tracks) {
+    const m = /^Recording (\d+)$/.exec(t.name);
+    if (m) highest = Math.max(highest, Number(m[1]));
+  }
+  return `Recording ${highest + 1}`;
+}
+
 /** What happened when the user pressed Record. */
 export type StartOutcome =
   | { kind: "recording" }
@@ -79,6 +93,15 @@ export async function stopTake(
  * back cancelled, which is an outcome rather than a failure: the user
  * pressed Cancel, and no take was meant to exist.
  */
+/** What `timer_record` answers. */
+export interface TimerRecordResult {
+  cancelled: boolean;
+  /** The take, when one was recorded (a cancel mid-take included). */
+  path?: string | null;
+  /** Why a take cancelled mid-way could not be written. */
+  error?: string | null;
+}
+
 export type TimerOutcome =
   | { kind: "loaded"; path: string; nodeId: string | null }
   | { kind: "cancelled" }
@@ -93,10 +116,10 @@ export type TimerOutcome =
  * calling it lost. Only `failed` means there is no audio.
  */
 export async function scheduledTake(
-  record: () => Promise<{ path?: string; cancelled: boolean }>,
+  record: () => Promise<TimerRecordResult>,
   load: (paths: string[]) => Promise<{ last_node_id: string | null }>,
 ): Promise<TimerOutcome> {
-  let result: { path?: string; cancelled: boolean };
+  let result: TimerRecordResult;
   try {
     result = await record();
   } catch (e) {
@@ -105,8 +128,19 @@ export async function scheduledTake(
     return { kind: "failed", message: `Scheduled recording failed: ${String(e)}` };
   }
 
-  if (result.cancelled) return { kind: "cancelled" };
-  if (!result.path) {
+  if (result.cancelled) {
+    // Cancelled during the countdown: nothing was recorded. Cancelled
+    // mid-take: what was already played is in the project (#1201), and it
+    // is added like any take rather than left where nobody would find it.
+    // A write that failed then is a lost take, and says so.
+    if (result.error) {
+      return {
+        kind: "failed",
+        message: `Scheduled recording cancelled, and what was recorded could not be saved: ${result.error}`,
+      };
+    }
+    if (!result.path) return { kind: "cancelled" };
+  } else if (!result.path) {
     return {
       kind: "failed",
       message: "Scheduled recording finished but reported no file.",

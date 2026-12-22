@@ -21,6 +21,8 @@
 pub mod history;
 /// The label lane: markers and regions.
 pub mod markers;
+/// The MCP servers the user has configured.
+pub mod mcp_servers;
 /// The Skills editor and the capabilities menu.
 pub mod skill_library;
 /// The mixer and the timeline: tracks, clips and their automation.

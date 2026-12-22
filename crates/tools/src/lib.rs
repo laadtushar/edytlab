@@ -29,6 +29,7 @@
 pub mod confine;
 pub mod destination;
 pub mod dispatcher;
+pub mod ml_permit;
 pub mod peaks;
 pub mod preview_cache;
 pub mod progress;
@@ -48,7 +49,7 @@ pub mod util;
 
 pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,
-    READS_RANGE_FROM_MESSAGE,
+    READS_RANGE_FROM_MESSAGE, SNAPS_FROM_MESSAGE, SNAP_MARKER,
 };
 pub use peaks::{lane_peaks, LanePeaks};
 pub use preview_cache::{Hit as PreviewHit, PreviewCache};
