@@ -303,6 +303,15 @@ const REACHABLE: &[&str] = &[
     // `/sys/fs/cgroup` for free memory, and on the desktop it does nothing.
     // Owner-approved on a card, 2026-12-21.
     "ml_permit",
+    // #1188: the memory budget decoded audio and edit results draw on, and
+    // the result-size check every tool that grows audio calls before it
+    // allocates. Read for these entries: they import only `std`,
+    // `audio_decoder` and each other, open no store, build no dispatcher,
+    // spawn nothing and report no progress; they count bytes under a mutex
+    // and, with no server configured, do nothing but check the 24 h ceiling.
+    // PENDING the owner's card.
+    "audio_budget",
+    "output_size",
     "schema",
     "provenance",
     "dispatcher",
