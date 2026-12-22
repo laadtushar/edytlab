@@ -15,14 +15,26 @@ name: Re-run unacquired jobs
 # the newest commit (the PR's head, or main's head). Superseded runs are
 # cancelled with a different annotation and are left alone. It reads runs and
 # re-runs jobs; it runs no repository code, so it checks out nothing.
+#
+# It starts when a CI run completes. The schedule alone never fired: in the
+# seven hours after this workflow landed on 22 Dec it made no scheduled run,
+# and this repository's weekly crons have run 9 to 20 hours late, so PR 1260's
+# macOS leg waited two hours for a person. The schedule stays as a backstop
+# for a completion event that is lost.
+#
+# A CI run can belong to a fork's pull request. The job's `if:` takes only
+# this repository's runs (`head_repository`), and nothing of the triggering
+# run is checked out or executed: its id is passed to the API as data.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   schedule:
     # Every 20 minutes, off the hour (GitHub delays top-of-hour schedules).
     - cron: "7,27,47 * * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: rerun-unacquired
@@ -31,6 +43,13 @@ concurrency:
 jobs:
   rerun:
     name: re-run jobs GitHub never started
+    # A completed CI run only when it is this repository's, on its first
+    # attempt, and did not pass; the schedule and a dispatch scan instead.
+    if: >-
+      ${{ github.event_name != 'workflow_run'
+      || (github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.run_attempt == 1
+      && github.event.workflow_run.conclusion != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -42,20 +61,31 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          TRIGGER_RUN: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           # GitHub has given up on a job as late as 196 minutes after it
           # queued (a main run on 21 Dec), so look back twice that.
           since=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
           main_head=$(gh api "repos/${REPO}/commits/main" --jq .sha)
-          # A busy six hours can pass 100 runs, so page until a page is short.
-          for page in 1 2 3 4 5; do
-            page_json=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${since}&per_page=100&page=${page}")
-            jq -r '.workflow_runs[]
-                   | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
-                   | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv' <<<"$page_json"
-            [ "$(jq '.workflow_runs | length' <<<"$page_json")" -eq 100 ] || break
-          done |
+          list_runs() {
+            if [ -n "$TRIGGER_RUN" ]; then
+              # The CI run that just completed, through the same filter.
+              gh api "repos/${REPO}/actions/runs/${TRIGGER_RUN}" --jq '[.] | .[]
+                | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
+                | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv'
+              return
+            fi
+            # A busy six hours can pass 100 runs, so page until a page is short.
+            for page in 1 2 3 4 5; do
+              page_json=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${since}&per_page=100&page=${page}")
+              jq -r '.workflow_runs[]
+                     | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
+                     | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv' <<<"$page_json"
+              [ "$(jq '.workflow_runs | length' <<<"$page_json")" -eq 100 ] || break
+            done
+          }
+          list_runs |
           while IFS=$'\t' read -r run event sha pr; do
             # One failed lookup skips that run, not the rest of the scan.
             # Only the newest commit of its PR or of main is worth a runner.
