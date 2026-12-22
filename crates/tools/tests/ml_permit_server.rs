@@ -18,7 +18,11 @@ use audio_decoder::DecodedAudio;
 use ml_demucs::{Control, Separated};
 use serde_json::json;
 use tools::ml_permit::{self, MlJob, MlMeter, OverAllowance, ServerLimits};
+use tools::tool::diarize::{DiarizeFailure, DiarizeTool, Heard, SpeakerModel, Stage};
 use tools::tool::separate_stems::{ModelRef, SeparateStemsTool, StemFailure, StemModel};
+use tools::tool::transcribe::{
+    Audio, ModelRef as SpeechModel, ModelSource, SpeechError, SpeechToText, Spoken, TranscribeTool,
+};
 
 #[path = "support/harness.rs"]
 mod harness;
@@ -103,8 +107,100 @@ fn audio_past_the_servers_limit_is_refused_before_the_model_runs() {
     let text = p.err("separate_stems", json!({ "path": path }));
     assert_eq!(fake.runs.load(Ordering::SeqCst), 0, "the model never ran");
     assert!(text.contains("takes up to 15 seconds of audio"), "{text}");
-    assert!(text.contains("20 seconds"), "{text}");
+    // The decode stopped at the limit (#1217), so the length is not known.
+    assert!(text.contains("this audio is longer"), "{text}");
     assert!(text.contains("shorter section"), "{text}");
+}
+
+/// A WAV of `seconds` of a quiet saw at [`RATE`] in `dir`.
+fn wav(dir: &Path, seconds: f32) -> String {
+    let path = dir.join("long.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(&path, spec).unwrap();
+    for n in 0..(seconds * RATE as f32) as usize {
+        w.write_sample(((n % 40) as i16 - 20) * 500).unwrap();
+    }
+    w.finalize().unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// A speech model that must never run.
+struct NoSpeech;
+
+impl SpeechToText for NoSpeech {
+    fn locate(&self) -> Result<SpeechModel, SpeechError> {
+        Ok(SpeechModel {
+            folder: "/models/fake".into(),
+            fingerprint: "fake".to_string(),
+            source: ModelSource::Downloaded,
+            model_id: "fake".to_string(),
+            model_version: "1".to_string(),
+        })
+    }
+    fn transcribe(
+        &self,
+        _model: &SpeechModel,
+        _audio: Audio<'_>,
+        _language: Option<&str>,
+        _on_window: &dyn Fn(usize, usize),
+        _cancel: &dyn Fn() -> bool,
+    ) -> Result<Spoken, SpeechError> {
+        panic!("the speech model ran on audio past the server's limit")
+    }
+}
+
+/// A speaker model that must never run.
+struct NoSpeakers;
+
+impl SpeakerModel for NoSpeakers {
+    fn locate(&self) -> Result<ModelRef, DiarizeFailure> {
+        Ok(model())
+    }
+    fn diarize(
+        &self,
+        _model: &ModelRef,
+        _audio: &[f32],
+        _bounds: (Option<usize>, Option<usize>, Option<usize>),
+        _on_progress: &dyn Fn(Stage, usize, usize),
+        _cancel: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Heard, DiarizeFailure> {
+        panic!("the speaker model ran on audio past the server's limit")
+    }
+}
+
+// At this binary's 10 s a job: transcription takes up to 163 s of audio and
+// diarization 45 s. Each file is twice that.
+
+#[test]
+fn transcription_past_the_servers_limit_is_turned_down_while_decoding() {
+    server();
+    let mut p = TurnSession::with_tool(
+        "transcribe",
+        Box::new(TranscribeTool::with(Arc::new(NoSpeech))),
+    );
+    let path = wav(p.dir.path(), 330.0);
+    // Transcription writes into the open session, so it needs one.
+    p.load(Path::new(&path));
+    let text = p.err("transcribe", json!({ "path": path }));
+    assert!(text.contains("takes up to 2 minutes"), "{text}");
+    assert!(text.contains("this audio is longer"), "{text}");
+    assert!(text.contains("Nothing was changed"), "{text}");
+}
+
+#[test]
+fn diarization_past_the_servers_limit_is_turned_down_while_decoding() {
+    server();
+    let mut p =
+        TurnSession::with_tool("diarize", Box::new(DiarizeTool::with(Arc::new(NoSpeakers))));
+    let path = wav(p.dir.path(), 90.0);
+    let text = p.err("diarize", json!({ "path": path }));
+    assert!(text.contains("takes up to 45 seconds"), "{text}");
+    assert!(text.contains("this audio is longer"), "{text}");
 }
 
 #[test]

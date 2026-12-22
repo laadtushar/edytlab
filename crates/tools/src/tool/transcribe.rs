@@ -706,9 +706,10 @@ impl Tool for TranscribeTool {
         };
 
         // 3. The audio.
-        let decoded = match audio_decoder::decode_file(&source.path) {
-            Ok(d) => d,
-            Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
+        // On a server, no more than the longest audio it takes is decoded.
+        let decoded = match super::local_model::decode_for(MlJob::Transcribe, &source.path) {
+            Ok((d, _)) => d,
+            Err(answer) => return Ok(ToolResult::Error(answer)),
         };
         let audio = Audio {
             samples: &decoded.samples,

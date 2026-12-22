@@ -31,6 +31,8 @@
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+use crate::ml_permit;
 use std::sync::{Arc, Mutex};
 
 use audio_decoder::DecodedAudio;
@@ -126,6 +128,47 @@ pub fn decode_input(path: &Path) -> Result<(DecodedAudio, f64), String> {
     let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
     let duration_sec = frames as f64 / f64::from(decoded.sample_rate.max(1));
     Ok((decoded, duration_sec))
+}
+
+/// The channel count assumed when a file's header does not say: the most
+/// the app's decoders produce, so the bound is never tighter than the audio.
+const CHANNELS_IF_UNKNOWN: usize = 8;
+
+/// [`decode_input`] for `job`. On a server the decode stops past the longest
+/// audio the server takes for the job ([`ml_permit::server_max_audio`]), so a
+/// far longer file costs no more than that limit's decode and is answered as
+/// [`ml_permit::Refusal::LongerThan`]; on the desktop it is [`decode_input`].
+pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f64), String> {
+    let Some(max) = ml_permit::server_max_audio(job) else {
+        return decode_input(path);
+    };
+    let Some(max_samples) = sample_limit(path, max) else {
+        // The header cannot be read: the decode says why.
+        return decode_input(path);
+    };
+    match audio_decoder::decode_file_within(path, max_samples) {
+        Ok(decoded) => {
+            let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
+            let duration_sec = frames as f64 / f64::from(decoded.sample_rate.max(1));
+            Ok((decoded, duration_sec))
+        }
+        Err(audio_decoder::DecodeError::TooLong { .. }) => {
+            Err(ml_permit::Refusal::LongerThan { max_audio: max }.answer(job))
+        }
+        Err(e) => Err(format!("decode failed: {e}")),
+    }
+}
+
+/// The samples `max` of `path`'s audio decodes to, from its header: one
+/// frame of slack so audio of exactly `max` passes.
+fn sample_limit(path: &Path, max: std::time::Duration) -> Option<usize> {
+    let layout = audio_decoder::probe_layout(path).ok()?;
+    let channels = layout
+        .channels
+        .map(usize::from)
+        .unwrap_or(CHANNELS_IF_UNKNOWN);
+    let frames = (max.as_secs_f64() * f64::from(layout.sample_rate)).ceil() as usize + 1;
+    Some(frames.saturating_mul(channels))
 }
 
 /// The cache key of a result: the audio (samples, rate and channels), the

@@ -66,7 +66,7 @@ use serde_json::{json, Value};
 
 use crate::ml_permit::{models_are_the_operators, MlJob, MlPermit, Refusal};
 use crate::tool::local_model::{
-    self, cache_key, decode_input, into_result, resolve_audio_source, round2, LoadedSlot,
+    self, cache_key, decode_for, into_result, resolve_audio_source, round2, LoadedSlot,
     ModelLookup, ProgressStrip,
 };
 use crate::tool::util::parse_args_message;
@@ -435,7 +435,7 @@ impl SeparateStemsTool {
         let model = self.model.locate().map_err(|e| answer(&e))?;
 
         // 3. The audio.
-        let (decoded, duration_sec) = decode_input(&source.path)?;
+        let (decoded, duration_sec) = decode_for(MlJob::Stems, &source.path)?;
         let (rate, channels) = (
             decoded.sample_rate,
             if decoded.channels == 1 { 1 } else { 2 },

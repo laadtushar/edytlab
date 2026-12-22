@@ -192,6 +192,10 @@ pub enum Refusal {
         audio: Duration,
         max_audio: Duration,
     },
+    /// The audio is longer than this server takes for the job, found while
+    /// decoding it (the decode stops at the limit, so its length is not
+    /// known).
+    LongerThan { max_audio: Duration },
     /// Other jobs held every place for the whole wait.
     Busy { waited: Duration },
     /// Less memory is free than the job needs.
@@ -227,6 +231,12 @@ impl Refusal {
                  instead; do not call {tool} on the whole audio again.",
                 minutes(max_audio.as_secs_f64()),
                 minutes(audio.as_secs_f64()),
+            ),
+            Self::LongerThan { max_audio } => format!(
+                "{what} on this server takes up to {} of audio at a time, and this audio is \
+                 longer. Nothing was changed. Tell the user, and offer to run it on a shorter \
+                 section instead; do not call {tool} on the whole audio again.",
+                minutes(max_audio.as_secs_f64()),
             ),
             Self::Busy { waited } => format!(
                 "{what} did not start: this server runs one audio job at a time, and other jobs \
@@ -288,6 +298,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLong { .. } => f.write_str("the audio is too long for this server"),
+            Self::LongerThan { .. } => f.write_str("the audio is too long for this server"),
             Self::Busy { .. } => f.write_str("the server was busy"),
             Self::LowMemory { .. } => f.write_str("the server is short of memory"),
             Self::TooSmall { .. } => f.write_str("the server is too small for it"),
@@ -780,6 +791,16 @@ pub fn configure_server(limits: ServerLimits) -> bool {
     SERVER
         .set(MlGate::with_total(limits, available_bytes, total_bytes))
         .is_ok()
+}
+
+/// The longest audio this server takes for `job`, or `None` where no server
+/// configured limits (the desktop). A tool decodes no more than this
+/// ([`crate::tool::local_model::decode_for`]), so a far longer file is
+/// turned down without being decoded whole.
+pub fn server_max_audio(job: MlJob) -> Option<Duration> {
+    SERVER
+        .get()
+        .map(|gate| job.max_audio(gate.limits().max_job))
 }
 
 /// The server's queue as it stands, for a status report; `None` where no
