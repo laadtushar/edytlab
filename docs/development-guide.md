@@ -759,7 +759,7 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no debug info; fewer bytes to link and to cache). To run the suite as CI does on your machine: `cargo install cargo-nextest --locked`, then `cargo nextest run --workspace --profile ci` and `cargo test --workspace --doc`.
 
-**`frontend (test)` job** (Ubuntu only): `pnpm install --frozen-lockfile`, `pnpm --filter @edytlab/desktop test`, `test:slow-scheduler`, then `pnpm --filter @edytlab/desktop build` (`tsc -b` + `vite build`).
+**`frontend (test)` job** (Ubuntu only): `pnpm install --frozen-lockfile`, `pnpm --filter @edytlab/desktop test`, `test:slow-scheduler`, then `pnpm --filter @edytlab/desktop build` (`tsc -b` + `vite build`), then the script tests no other job runs: `node --test` over `apps/desktop/e2e-native/*.test.mjs` and the Python unittest files `scripts/test_installer_ml_runtime.py` and `scripts/word-timing-eval/test_prepare.py` (#1211).
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
