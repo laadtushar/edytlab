@@ -296,9 +296,31 @@ describe("SignInGate", () => {
     expect(screen.getByText("the app")).toBeTruthy();
   });
 
-  it("names missing settings instead of a form", async () => {
-    gate("This build has no sign-in configured (VITE_SUPABASE_URL).", fakeServer());
+  it("names missing settings when the server has no session for this browser", async () => {
+    const server = fakeServer();
+    server.account = vi.fn(async () => {
+      throw "sign in first";
+    });
+    gate("This build has no sign-in configured (VITE_SUPABASE_URL).", server);
     expect((await screen.findByRole("alert")).textContent).toContain("VITE_SUPABASE_URL");
+    expect(screen.queryByText("the app")).toBeNull();
+  });
+
+  it("lets a build without sign-in in when the server already has a session (a dev server)", async () => {
+    gate("This build has no sign-in configured (VITE_SUPABASE_URL).", fakeServer());
+    expect(await screen.findByText("the app")).toBeTruthy();
+  });
+
+  it("trades a token Supabase reports twice only once, and checks the account once", async () => {
+    const { auth, token } = fakeAuth();
+    const server = fakeServer();
+    gate(auth, server);
+    token("t1");
+    token("t1");
+    await screen.findByText("the app");
+    token("t2");
+    await waitFor(() => expect(server.tokens).toEqual(["t1", "t2"]));
+    expect(server.account).toHaveBeenCalledTimes(2);
   });
 });
 

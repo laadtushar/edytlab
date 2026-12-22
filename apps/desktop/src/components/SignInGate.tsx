@@ -125,15 +125,33 @@ export function SignInGate({
 
   useEffect(() => {
     if (auth === null) return;
-    if (typeof auth === "string") {
-      setPhase({ kind: "failed", message: auth });
-      return;
-    }
     let live = true;
     const isLive = () => live;
+    if (typeof auth === "string") {
+      // No Supabase here, but the server may already hold a session for this
+      // browser (a `--dev-user` server for local work): let them in if so.
+      server.account().then(
+        (account) => {
+          if (!live) return;
+          setPhase(
+            account.status === "waitlisted"
+              ? { kind: "waitlisted", position: account.position }
+              : { kind: "signedIn" },
+          );
+        },
+        () => live && setPhase({ kind: "failed", message: auth }),
+      );
+      return () => {
+        live = false;
+      };
+    }
+    /** Supabase reports one session more than once (initial, signed in): trade each token once. */
+    let traded: string | null = null;
     const stop = auth.watch(
       (token, address) => {
         accountEmail.current = address;
+        if (token === traded) return;
+        traded = token;
         server.start(token).then(
           () => checkAccount(isLive),
           (error: unknown) =>
@@ -147,6 +165,7 @@ export function SignInGate({
       () => {
         if (!live) return;
         accountEmail.current = null;
+        traded = null;
         // A sign-out elsewhere (another tab) ends the server's session too.
         server.end().catch(() => {});
         setPhase((p) =>
