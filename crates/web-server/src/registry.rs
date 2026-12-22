@@ -455,6 +455,10 @@ impl WorkspaceRegistry {
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
         let ws = Workspace::new();
         let Some(data) = &self.data else {
+            // Only a registry with no data root, which the binary never makes
+            // (it refuses to start without `--data-root`): tests that open a
+            // temporary project anywhere. Its agent is not confined (§7).
+            tracing::warn!("a workspace with no data root: the agent's tools are not confined");
             return Ok(ws);
         };
         let cfg = match data.make_user_dirs(user) {
@@ -474,6 +478,18 @@ impl WorkspaceRegistry {
                 // As on the desktop: the user's own skills still load.
                 tracing::warn!(error = %e, "bundled skills did not sync");
             }
+        }
+        // §7: the agent's tools, and the command bodies that run tools or
+        // rebuild history, reach only this user's projects (`u/<id>/p/<name>`)
+        // and, for a read, their uploads; never `cfg/` (#1191). A workspace
+        // that cannot be confined is not handed out.
+        let user_dir = data.user_dir(user);
+        let confined = std::fs::create_dir_all(user_dir.join(tools::confine::PROJECTS_DIR))
+            .map_err(|e| e.to_string())
+            .and_then(|()| ws.confine_tools(&user_dir, &["uploads"]));
+        if let Err(e) = confined {
+            tracing::error!(error = %e, "could not confine a user's workspace");
+            return Err(Refusal::NoFolder);
         }
         ws.install_config_dir(cfg);
         Ok(ws)
