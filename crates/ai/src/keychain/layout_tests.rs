@@ -1,4 +1,4 @@
-//! The two homes of `keychain.rs` (#734), against a fake keychain that counts
+//! The two homes of `keychain/os.rs` (#734), against a fake keychain that counts
 //! every call and a settings folder of its own. No OS keychain is involved.
 
 use std::collections::{BTreeMap, BTreeSet};
