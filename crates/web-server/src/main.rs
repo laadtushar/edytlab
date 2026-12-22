@@ -80,6 +80,24 @@ async fn main() -> ExitCode {
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
     };
+    if let (Some(root), Some(dir)) = (&args.data_root, &args.project) {
+        // The agent's tools reach only `<data-root>/u/<user>/p/<name>` (#1191), so a
+        // project anywhere else would open and then refuse every file.
+        let projects = DataRoot::new(root)
+            .user_dir(&user)
+            .join(tools::confine::PROJECTS_DIR);
+        let inside = match (dir.canonicalize(), projects.canonicalize()) {
+            (Ok(dir), Ok(projects)) => dir.parent() == Some(projects.as_path()),
+            _ => false,
+        };
+        if !inside {
+            return refuse(&format!(
+                "--project must be a folder in {} when --data-root is set, not {}",
+                projects.display(),
+                dir.display()
+            ));
+        }
+    }
     let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
