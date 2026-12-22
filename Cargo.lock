@@ -7029,6 +7029,7 @@ name = "web-server"
 version = "0.10.1"
 dependencies = [
  "app-core",
+ "audio-engine",
  "axum",
  "chrono",
  "clap",

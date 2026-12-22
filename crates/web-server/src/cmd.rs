@@ -13,6 +13,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_core::error::CommandError;
 use app_core::host::Host;
 use app_core::registry::{self, CallError};
 use axum::body::Bytes;
@@ -23,7 +24,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::auth::User;
-use crate::policy::{policy, Policy};
+use crate::policy::{check_args, policy, Policy};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
 use crate::AppState;
@@ -57,6 +58,8 @@ pub fn status_of(err: &CallError) -> StatusCode {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
         CallError::BadArgs(_) => StatusCode::BAD_REQUEST,
+        // An import that cannot start was asked for nothing to load.
+        CallError::Failed(CommandError::ImportFailed(_)) => StatusCode::BAD_REQUEST,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -165,6 +168,15 @@ pub async fn invoke(
             return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
         }
     };
+    let project = lease
+        .workspace()
+        .project_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Err(why) = check_args(&name, &args, project.as_deref()) {
+        return error_body(StatusCode::BAD_REQUEST, &why).into_response();
+    }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
     }

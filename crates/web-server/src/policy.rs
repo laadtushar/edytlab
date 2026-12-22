@@ -65,9 +65,12 @@ pub const SERVED: &[&str] = &[
     "set_clip_envelope",
     "move_clip",
     "remove_clip",
+    // import: only files already uploaded into the open project; see
+    // [`check_args`].
+    "batch_load",
 ];
 
-/// The §8 commands the web refuses, each with its reason. The six that take
+/// The §8 commands the web refuses, each with its reason. The commands that take
 /// a path and the two with a base URL are restricted rather than off in §8;
 /// they stay here until their argument checks are built.
 pub const OFF: &[(&str, &str)] = &[
@@ -100,7 +103,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("save_project_as", PATHS),
     ("forget_recent_project", PATHS),
     ("list_recent_projects", PATHS),
-    ("batch_load", PATHS),
     ("render_range", PATHS),
     ("save_provider_settings", BASE_URL),
     ("test_api_key_for", BASE_URL),
@@ -120,6 +122,50 @@ pub fn policy(name: &str) -> Policy {
     } else {
         Policy::Off(NOT_CLEARED)
     }
+}
+
+/// Where an upload lands, under the open project: the audio store's
+/// folder of imported files (`tools::tool::load::import_into_project`).
+pub const UPLOADED: &str = ".audiograph/derived";
+
+/// Why the web refuses a served command's arguments (`400` with this text),
+/// checked before the registry runs it. Only `batch_load` takes paths among
+/// the served commands: every path must be a file the page uploaded into
+/// the open project (ADR 0013 §5, "staged upload paths only"), so a request
+/// cannot load another user's audio, the data root or any other server file.
+pub fn check_args(
+    name: &str,
+    args: &serde_json::Value,
+    project: Option<&std::path::Path>,
+) -> Result<(), String> {
+    if name != "batch_load" {
+        return Ok(());
+    }
+    let Some(project) = project else {
+        return Err("open a project first".into());
+    };
+    let Some(paths) = args.get("paths").and_then(|p| p.as_array()) else {
+        return Err("`paths` must be a list of uploaded files".into());
+    };
+    // Resolved once, so links and `..` in a path are judged by where they
+    // really lead, and the store's own spelling cannot differ from theirs.
+    let store = project
+        .join(UPLOADED)
+        .canonicalize()
+        .map_err(|_| "nothing has been uploaded to this project".to_owned())?;
+    for path in paths {
+        let not_uploaded = || format!("{path} is not a file uploaded to this project");
+        let path = path.as_str().ok_or_else(not_uploaded)?;
+        let given = std::path::Path::new(path);
+        if !given.is_absolute() {
+            return Err(not_uploaded());
+        }
+        let real = given.canonicalize().map_err(|_| not_uploaded())?;
+        if real.parent() != Some(store.as_path()) || !real.is_file() {
+            return Err(not_uploaded());
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
