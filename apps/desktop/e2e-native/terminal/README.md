@@ -15,7 +15,7 @@ second half, the project opened in the window, is the story `10-mcp-open` (`../s
 ## Running it
 
 Needs an X display (`DISPLAY`, default `:99`, 1920x1080) with a window manager, `xdotool`, `ffmpeg`, `xterm`, Claude
-Code and the release's `edytlab-mcp` on `PATH` (or in `TOOL_PATH`, which `term.sh` gives the filmed shell), and a `$DEMO_USER` account. `FIXTURE` is a wav, e.g. the `voice()`
+Code and the release's `edytlab-mcp` on `PATH` (or in `TOOL_PATH`, which `term.sh` gives the filmed shell), and a disposable `$DEMO_USER` account: `reset.sh` deletes its Claude Code home (`~/.claude`, `~/.claude.json`) and stops its xterm and edytlab-mcp processes on every take. `FIXTURE` is a wav, e.g. the `voice()`
 fixture from `../fixtures.mjs`.
 
 - Dummy run, $0: `node fake-anthropic.mjs &` then

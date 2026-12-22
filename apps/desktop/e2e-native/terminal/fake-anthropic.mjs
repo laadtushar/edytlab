@@ -55,4 +55,4 @@ createServer((req, res) => {
     const results = (j.messages ?? []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === "tool_result").length;
     reply(res, turns[Math.min(results, turns.length - 1)], j.model, j.stream);
   });
-}).listen(port, () => console.log("fake anthropic on", port));
+}).listen(port, "127.0.0.1", () => console.log("fake anthropic on", port));

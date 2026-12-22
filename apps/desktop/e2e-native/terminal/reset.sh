@@ -4,6 +4,7 @@
 # The generated home is enough for `claude -p`. The interactive session (take.sh STYLE=chat) shows first-run screens
 # this file does not pass: onboard once by hand and point CLAUDE_HOME_TEMPLATE at a copy of that home
 # (claude.json and dotclaude/).
+# $DEMO_USER must be a disposable account: its Claude Code home is deleted on every take.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 U=${DEMO_USER:-dj}; H=/home/$U; P=$H/Music/vocal-demo
