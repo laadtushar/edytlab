@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use app_core::host::Host;
 use app_core::state::Workspace;
 
+use crate::admission::Admission;
 use tools::ml_permit::MlMeter;
 
 use crate::ml_meter::UserMeter;
@@ -113,10 +114,25 @@ impl DataRoot {
         Self(root.into())
     }
 
+    /// The data root itself.
+    pub fn root(&self) -> &Path {
+        &self.0
+    }
+
+    /// The folder holding every user's folder: one per account.
+    pub fn users_dir(&self) -> PathBuf {
+        self.0.join("u")
+    }
+
     /// The folder of `user`: their config, projects and staged uploads. User
     /// ids are opaque and come from sign-in, never from a request's body.
     pub fn user_dir(&self, user: &str) -> PathBuf {
-        self.0.join("u").join(user)
+        self.users_dir().join(user)
+    }
+
+    /// The waitlist: one `<id> <unix-seconds>` line per waiting user.
+    pub fn waitlist_file(&self) -> PathBuf {
+        self.0.join("waitlist")
     }
 
     /// `user`'s config folder, which stands in for `~/.edytlab`.
@@ -198,6 +214,10 @@ pub enum Refusal {
     /// The user's config folder could not be made (500).
     #[error("could not prepare your folder")]
     NoFolder,
+    /// The server is at its account cap, or its disk at the high-water
+    /// mark, and the user has no account yet: they wait (403).
+    #[error("you are on the waitlist; we will let you in as soon as there is room")]
+    Waitlisted,
 }
 
 /// One live workspace: §1's `AppState` plus what a server adds.
@@ -358,6 +378,7 @@ pub struct WorkspaceRegistry {
     limits: Limits,
     data: Option<DataRoot>,
     bundled_skills: Option<PathBuf>,
+    admission: Arc<Admission>,
     usage: Option<Arc<UsageLedger>>,
     secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
@@ -377,10 +398,23 @@ impl WorkspaceRegistry {
             limits,
             data,
             bundled_skills: None,
+            admission: Arc::new(Admission::open()),
             usage: None,
             secrets: None,
             clock,
         }
+    }
+
+    /// Admits new accounts through `admission` (the account cap and the
+    /// disk mark) instead of letting everyone in.
+    pub fn with_admission(mut self, admission: Arc<Admission>) -> Self {
+        self.admission = admission;
+        self
+    }
+
+    /// Who may have an account, and whether the disk takes writes.
+    pub fn admission(&self) -> &Arc<Admission> {
+        &self.admission
     }
 
     /// Syncs the skills in `dir` (the app's bundled ones) into each user's
@@ -653,8 +687,11 @@ impl WorkspaceRegistry {
     }
 
     /// A new workspace for `user`: with a data root, on their own config
-    /// folder with the bundled skills synced into it.
+    /// folder with the bundled skills synced into it. A user with no
+    /// account yet is admitted first, or refused while the server is full
+    /// ([`Refusal::Waitlisted`]).
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
+        self.admission.admit(user)?;
         // What the web does not offer. Stems, on a machine too small for them
         // ever to run, so the agent is not told about a tool that only says
         // no; and any provider address but the provider's own, so no user can

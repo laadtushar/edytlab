@@ -534,10 +534,44 @@ pub async fn stop_recording(state: State<'_, RecorderState>) -> CmdResult<serde_
 }
 
 /// [`ActiveTake::finish`] on the blocking pool.
+///
+/// The take is out of the recorder slot by now, but its staging file is
+/// still being finalized, hashed and renamed, which on a long take and a
+/// slow disk can go quiet for longer than [`QUIET_TAKE_AGE`]. Its name is
+/// held in [`FINISHING`] until then, so it is never offered as interrupted
+/// (and discarded) while it is being put in place.
+///
+/// [`QUIET_TAKE_AGE`]: session::audio_store::QUIET_TAKE_AGE
 async fn finish_off_thread(take: ActiveTake) -> Result<SavedTake, String> {
+    let _finishing = take.staging_file_name().map(Finishing::hold);
     tauri::async_runtime::spawn_blocking(move || take.finish())
         .await
         .map_err(|e| format!("the take could not be finished: {e}"))?
+}
+
+/// The staging files of the takes being finished now (#1240).
+static FINISHING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A name held in [`FINISHING`] while it lives.
+struct Finishing(String);
+
+impl Finishing {
+    fn hold(name: String) -> Self {
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(name.clone());
+        Self(name)
+    }
+}
+
+impl Drop for Finishing {
+    fn drop(&mut self) {
+        let mut held = FINISHING.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(at) = held.iter().position(|n| *n == self.0) {
+            held.swap_remove(at);
+        }
+    }
 }
 
 /// A take being recorded, and where it is going.
@@ -563,6 +597,18 @@ impl ActiveTake {
             recorder: Some(recorder),
             dest: Some(dest),
         })
+    }
+
+    /// The name of the take's staging file in the project, while it is
+    /// being written there: the interrupted take that must not be offered.
+    fn staging_file_name(&self) -> Option<String> {
+        match self.dest.as_ref()? {
+            TakeDest::Project(staged) => staged
+                .path()
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned()),
+            TakeDest::Temp(_) => None,
+        }
     }
 
     /// Stop the recorder, let it finalize the file, and put the file in
@@ -602,17 +648,18 @@ impl Drop for ActiveTake {
 ///
 /// With a project open the take goes into its audio store's `clipboard/`
 /// folder, as a punch-in's take does (`store_clipboard_blob`): it is written
-/// into a staging file there ([`AudioStore::stage_named_by_content`]) and,
+/// into a take's staging file there ([`AudioStore::stage_take`]) and,
 /// once whole, renamed into place under the name of its bytes, so a
 /// half-written take is never under a trusted name. `load` then uses it where
 /// it is (a file the store owns is not copied), Save As carries it to the
-/// copy, and no sweep deletes it; the staging file stays young while the take
-/// runs, because the writer flushes it every second. With no project open
+/// copy, and no sweep deletes it. If the app stops mid-take (a crash, a
+/// kill), the staging file stays and is offered back when the project next
+/// opens ([`interrupted_takes`], #1240). With no project open
 /// (the default project could not be made) it goes to an absolute path in the
 /// system's temporary folder, so the write still works and the error from the
 /// import names a real file.
 ///
-/// [`AudioStore::stage_named_by_content`]: session::audio_store::AudioStore::stage_named_by_content
+/// [`AudioStore::stage_take`]: session::audio_store::AudioStore::stage_take
 enum TakeDest {
     Project(session::audio_store::StagedPut),
     Temp(std::path::PathBuf),
@@ -635,10 +682,10 @@ impl TakeDest {
         project: Option<&std::path::Path>,
         temp_dir: &std::path::Path,
     ) -> Result<Self, String> {
-        use session::audio_store::{AudioFolder, AudioStore};
+        use session::audio_store::AudioStore;
         match project {
             Some(dir) => AudioStore::new(dir)
-                .stage_named_by_content(AudioFolder::Clipboard)
+                .stage_take()
                 .map(Self::Project)
                 .map_err(|e| format!("could not start the take in the project: {e}")),
             None => {
@@ -698,6 +745,142 @@ impl TakeDest {
             )),
             (Err(e), Err(put)) => Err(format!("the take could not be written ({e}), and {put}")),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Takes a crash interrupted (#1240).
+// ---------------------------------------------------------------------------
+
+/// The takes the open project holds that a recording left behind when the
+/// app stopped mid-take (a crash, a kill, a power cut), oldest first: each
+/// one's `file` (what [`resolve_interrupted_take`] takes), `duration_sec`,
+/// `sample_rate`, `channels` and `stopped_at_ms` (when it was last written,
+/// milliseconds since the Unix epoch). Empty with no project open. The take
+/// being recorded now is never one of them.
+///
+/// Asked as a project opens; nothing removes such a take until the person
+/// has been offered it and chosen to discard it.
+#[tauri::command]
+pub fn interrupted_takes(
+    state: State<'_, RecorderState>,
+    workspace: State<'_, Workspace>,
+) -> CmdResult<serde_json::Value> {
+    let project = match crate::open_project::project_dir(&workspace) {
+        Ok(dir) => dir,
+        Err(CommandError::NoSession) => return Ok(serde_json::json!([])),
+        Err(e) => return Err(e.to_string()),
+    };
+    let recording = recording_files(&state.0);
+    Ok(interrupted_takes_in(
+        &project,
+        &recording,
+        std::time::SystemTime::now(),
+    ))
+}
+
+/// The staging files of the takes being recorded or finished now.
+fn recording_files(slot: &std::sync::Mutex<Option<ActiveTake>>) -> Vec<String> {
+    let mut names: Vec<String> = lock_recorder_slot(slot)
+        .as_ref()
+        .and_then(ActiveTake::staging_file_name)
+        .into_iter()
+        .collect();
+    names.extend(
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .cloned(),
+    );
+    names
+}
+
+/// [`interrupted_takes`]' answer for the project at `project`, leaving out
+/// `recording`.
+fn interrupted_takes_in(
+    project: &std::path::Path,
+    recording: &[String],
+    now: std::time::SystemTime,
+) -> serde_json::Value {
+    let takes: Vec<serde_json::Value> = session::audio_store::AudioStore::new(project)
+        .interrupted_takes(now)
+        .into_iter()
+        .filter(|t| !recording.contains(&t.file))
+        .map(|t| {
+            let stopped_at_ms = t
+                .modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            serde_json::json!({
+                "file": t.file,
+                "duration_sec": t.duration_sec(),
+                "sample_rate": t.sample_rate,
+                "channels": t.channels,
+                "stopped_at_ms": stopped_at_ms,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(takes)
+}
+
+/// What the person chose for an interrupted take `file` (a name
+/// [`interrupted_takes`] gave): `action` `"add"` puts it in place in the
+/// project, as a finished take is put, and answers its `path` for the
+/// window to load; `"discard"` deletes it and answers `discarded: true`.
+///
+/// Refused for the take being recorded now, for a name that is not an
+/// interrupted take of the open project, and, for a discard, while an edit
+/// or a copy holds the project's audio (the store hands out no deleter
+/// then): the take stays and is offered again.
+#[tauri::command]
+pub async fn resolve_interrupted_take(
+    file: String,
+    action: String,
+    state: State<'_, RecorderState>,
+    workspace: State<'_, Workspace>,
+) -> CmdResult<serde_json::Value> {
+    if recording_files(&state.0).contains(&file) {
+        return Err("that take is still being recorded".into());
+    }
+    blocking(&workspace, move |ws| {
+        let project = crate::open_project::project_dir(ws).map_err(|e| e.to_string())?;
+        let store = ws.store_handle();
+        resolve_interrupted_take_in(&project, store.as_deref(), &file, &action)
+    })
+    .await
+}
+
+/// [`resolve_interrupted_take`] for the project at `project`, whose store
+/// (for a discard) is `store`.
+fn resolve_interrupted_take_in(
+    project: &std::path::Path,
+    store: Option<&std::sync::Mutex<session::Store>>,
+    file: &str,
+    action: &str,
+) -> Result<serde_json::Value, String> {
+    match action {
+        "add" => {
+            let (_, path) = session::audio_store::AudioStore::new(project).recover_take(file)?;
+            Ok(serde_json::json!({ "path": path.to_string_lossy() }))
+        }
+        "discard" => {
+            let store = store.ok_or("no project is open")?;
+            let store = store
+                .lock()
+                .map_err(|_| "the project's store is unusable".to_string())?;
+            let Some(deleter) = store.audio_deleter() else {
+                return Err("the project is busy; the take is kept, try again in a moment".into());
+            };
+            if deleter.discard_take(file) {
+                Ok(serde_json::json!({ "discarded": true }))
+            } else {
+                Err(format!("could not discard the interrupted take {file:?}"))
+            }
+        }
+        other => Err(format!(
+            "unknown action {other:?}: expected \"add\" or \"discard\""
+        )),
     }
 }
 
@@ -833,6 +1016,98 @@ mod save_take_tests {
             files_in(temp.path()).is_empty(),
             "nothing went to the temp folder"
         );
+    }
+
+    /// A take the app was killed in the middle of (#1240): its staging file
+    /// is written and never finished nor removed.
+    fn crashed_take(state: &Workspace) -> String {
+        let dest = TakeDest::for_workspace(state).unwrap();
+        record(&dest);
+        let file = dest
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        // Quiet for a minute: no recorder is writing it.
+        std::fs::File::options()
+            .write(true)
+            .open(dest.path())
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+        std::mem::forget(dest);
+        file
+    }
+
+    fn later() -> std::time::SystemTime {
+        std::time::SystemTime::now() + std::time::Duration::from_secs(60)
+    }
+
+    /// A take a crash cut off is offered when asked (not while it is the take
+    /// being recorded), and adding it puts it in the project under the name
+    /// of its bytes, where `load` uses it in place (#1240).
+    #[test]
+    fn a_take_a_crash_cut_off_is_offered_and_added() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+        let dir = crate::open_project::project_dir(&state).unwrap();
+        let file = crashed_take(&state);
+        assert!(file.starts_with(".take-"), "{file}");
+
+        let offered = interrupted_takes_in(&dir, &[], later());
+        assert_eq!(offered.as_array().unwrap().len(), 1, "{offered}");
+        assert_eq!(offered[0]["file"], file.as_str());
+        assert_eq!(offered[0]["duration_sec"], 0.1);
+        assert_eq!(offered[0]["sample_rate"], 48_000);
+        assert_eq!(offered[0]["channels"], 1);
+        assert!(offered[0]["stopped_at_ms"].as_u64().unwrap() > 0);
+        assert_eq!(
+            interrupted_takes_in(&dir, std::slice::from_ref(&file), later()),
+            serde_json::json!([]),
+            "the take being recorded is not offered"
+        );
+
+        let added = resolve_interrupted_take_in(&dir, None, &file, "add").unwrap();
+        let path = std::path::PathBuf::from(added["path"].as_str().unwrap());
+        assert_eq!(
+            path.parent().unwrap().canonicalize().unwrap(),
+            clipboard_of(&dir).canonicalize().unwrap()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), wav_bytes(4_800));
+        assert_eq!(
+            interrupted_takes_in(&dir, &[], later()),
+            serde_json::json!([])
+        );
+    }
+
+    /// Discarding deletes the take; an unknown action, or a discard with no
+    /// project's store, leaves it to be offered again.
+    #[test]
+    fn a_discarded_take_is_deleted_and_anything_else_keeps_it() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+        let dir = crate::open_project::project_dir(&state).unwrap();
+        let file = crashed_take(&state);
+        let store = state.store_handle();
+
+        let why = resolve_interrupted_take_in(&dir, store.as_deref(), &file, "keep").unwrap_err();
+        assert!(why.contains("unknown action"), "{why}");
+        assert!(resolve_interrupted_take_in(&dir, None, &file, "discard").is_err());
+        assert_eq!(
+            interrupted_takes_in(&dir, &[], later())
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let answer = resolve_interrupted_take_in(&dir, store.as_deref(), &file, "discard").unwrap();
+        assert_eq!(answer, serde_json::json!({ "discarded": true }));
+        assert!(!clipboard_of(&dir).join(&file).exists());
+        assert!(resolve_interrupted_take_in(&dir, store.as_deref(), &file, "discard").is_err());
     }
 
     /// Through the command's own entry: the workspace's open project.

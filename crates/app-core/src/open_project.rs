@@ -269,6 +269,7 @@ pub fn open_project_with(
             path: path_str.clone(),
             name: meta.name,
             last_opened_at: Some(now),
+            missing: false,
         },
     );
 

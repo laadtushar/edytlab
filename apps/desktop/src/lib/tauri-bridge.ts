@@ -24,6 +24,7 @@ type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
 import type { TimerRecordResult } from "./recording";
+import type { InterruptedTake } from "./interruptedTakes";
 
 export type { SavedTrail };
 
@@ -1290,6 +1291,12 @@ export interface RecentProject {
   path: string;
   name: string;
   last_opened_at?: string | null;
+  /**
+   * The folder could not be reached when the list was read (deleted, moved,
+   * or on a drive that is not plugged in). The row stays so the project is
+   * not lost while the drive is away (#1205).
+   */
+  missing?: boolean;
 }
 
 export const getProjectMeta = (): Promise<ProjectMeta> =>
@@ -1343,7 +1350,7 @@ export const getHeadTrail = (): Promise<SavedTrail> =>
 export const saveHeadTrail = (trail: SavedTrail): Promise<void> =>
   invoke<void>("save_head_trail", { trail });
 
-/** Most recent first; folders that have gone are pruned on read. */
+/** Most recent first; a folder that cannot be reached comes back flagged `missing` (#1205). */
 export const listRecentProjects = (): Promise<RecentProject[]> =>
   invoke<RecentProject[]>("list_recent_projects");
 
@@ -1448,6 +1455,27 @@ export const startRecording = (): Promise<string> =>
  */
 export const stopRecording = (): Promise<RecordingResult> =>
   invoke<RecordingResult>("stop_recording");
+
+/**
+ * The takes a crash cut off in the open project, oldest first (#1240).
+ * Empty with no project open.
+ */
+export const interruptedTakes = (): Promise<InterruptedTake[]> =>
+  invoke<InterruptedTake[]>("interrupted_takes");
+
+/**
+ * What the person chose for an interrupted take: `"add"` puts it in place in
+ * the project and answers its `path`, ready for `batchLoad`; `"discard"`
+ * deletes it.
+ */
+export function resolveInterruptedTake(file: string, action: "add"): Promise<{ path: string }>;
+export function resolveInterruptedTake(file: string, action: "discard"): Promise<{ discarded: true }>;
+export function resolveInterruptedTake(
+  file: string,
+  action: "add" | "discard",
+): Promise<{ path: string } | { discarded: true }> {
+  return invoke("resolve_interrupted_take", { file, action });
+}
 
 // -----------------------------------------------------------------------------
 // Recording latency (#203)

@@ -138,14 +138,18 @@ pub async fn save_project_as<R: Runtime>(
 }
 
 /// Projects this machine has opened; see [`project::list_recent_projects`].
+// It checks every project's folder, which can block for seconds on a dead
+// network mount: on the blocking pool, not the main thread (#1205).
 #[tauri::command]
-pub fn list_recent_projects<R: Runtime>(
+pub async fn list_recent_projects<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, Workspace>,
 ) -> CmdResult<Vec<crate::project::RecentProject>> {
     let host = TauriHost::new(app);
-    let state = state.inner();
-    Ok(project::list_recent_projects(state, &host)?)
+    blocking(&state, move |state| {
+        Ok(project::list_recent_projects(state, &host)?)
+    })
+    .await
 }
 
 /// Remove a project from the list; see [`project::forget_recent_project`].

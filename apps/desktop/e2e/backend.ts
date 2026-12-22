@@ -652,6 +652,11 @@ function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
     save_head_trail: ok(null),
     list_recent_projects: ok([]),
     list_templates: ok(bundledTemplates()),
+    // Asked at every launch and every project open (#1240).
+    // `interrupted_takes` (`commands/recording.rs`) lists the open project's
+    // `clipboard/.take-*.wav.part` files that hold audio and went unwritten
+    // for ten seconds; a fresh project has no `clipboard/` folder, so `[]`.
+    interrupted_takes: ok([]),
   };
 }
 
