@@ -182,7 +182,9 @@ fn download_github_plugin(repo: &str) -> Result<(std::path::PathBuf, tempfile::T
             "invalid GitHub repo `{repo}`; org and repo must be alphanumeric/-/_/."
         ));
     }
-    let url = format!("https://github.com/{repo}/archive/refs/heads/main.zip");
+    // `HEAD` is the repo's default branch, whatever it is called, so a
+    // plugin whose default branch is `master` installs too (#1202).
+    let url = format!("https://github.com/{repo}/archive/HEAD.zip");
     let client = reqwest::blocking::Client::builder()
         .timeout(PLUGIN_DOWNLOAD_TIMEOUT)
         .build()
@@ -226,7 +228,7 @@ fn download_github_plugin(repo: &str) -> Result<(std::path::PathBuf, tempfile::T
 
     unpack_plugin_archive(&bytes, &extract_dir)?;
 
-    // GitHub zip extracts to a single top-level dir: <repo-name>-main/
+    // GitHub zip extracts to a single top-level dir, <repo-name>-<ref>/
     let plugin_dir = std::fs::read_dir(&extract_dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
@@ -240,7 +242,7 @@ fn download_github_plugin(repo: &str) -> Result<(std::path::PathBuf, tempfile::T
 /// Install a plugin from a GitHub repo (`github:org/repo`) or a local
 /// directory (`local:/abs/path`).
 ///
-/// For GitHub sources the command downloads the `main` branch zip,
+/// For GitHub sources the command downloads the default branch's zip,
 /// extracts it to a temp directory, then delegates to
 /// `skills::plugin::PluginManifest` to copy skill and agent files into
 /// the user's `~/.edytlab/` directories.
@@ -251,11 +253,26 @@ fn download_github_plugin(repo: &str) -> Result<(std::path::PathBuf, tempfile::T
 /// Returns a JSON summary: counts of installed skills and agents, the
 /// server ids that were registered, and any that were skipped because
 /// the id was already taken.
+///
+/// The download (up to a minute), the unpacking and the copies run on the
+/// blocking pool: a plain `fn` command runs on the main thread, which would
+/// freeze the window, "installing" state included, until they finish (#1202).
 #[tauri::command]
-pub fn install_plugin(
+pub async fn install_plugin(
     source: String,
     app: tauri::AppHandle,
     state: State<'_, Workspace>,
+) -> CmdResult<serde_json::Value> {
+    super::blocking(&state, move |state| {
+        install_plugin_body(source, &app, state)
+    })
+    .await
+}
+
+fn install_plugin_body(
+    source: String,
+    app: &tauri::AppHandle,
+    state: &Workspace,
 ) -> CmdResult<serde_json::Value> {
     // `_tmp` is bound rather than dropped so the extracted tree outlives
     // the install; every return below cleans it up automatically.
@@ -288,9 +305,9 @@ pub fn install_plugin(
 
     let manifest = skills::plugin::PluginManifest::load(&manifest_path)?;
 
-    let skills_installed = manifest.install_skills(&plugin_dir, &edytlab_skills_dir(&app)?)?;
-    let agents_installed = manifest.install_agents(&plugin_dir, &edytlab_agents_dir(&app)?)?;
-    let mcp = register_plugin_mcp_servers(&state, &manifest.mcp_servers)?;
+    let skills_installed = manifest.install_skills(&plugin_dir, &edytlab_skills_dir(app)?)?;
+    let agents_installed = manifest.install_agents(&plugin_dir, &edytlab_agents_dir(app)?)?;
+    let mcp = register_plugin_mcp_servers(state, &manifest.mcp_servers)?;
 
     let mut summary = format!(
         "Installed plugin '{}' v{}: {} skill(s), {} agent(s)",

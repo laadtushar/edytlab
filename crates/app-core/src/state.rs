@@ -162,6 +162,8 @@ pub struct Workspace {
     /// file with Plan first ([`Workspace::install_settings`]); written with
     /// [`Workspace::save_crash_reports`].
     pub crash_reports: Arc<crate::crash_reports::CrashReporter>,
+    /// The lanes' outlines already read (#1207), emptied as a project opens.
+    pub lane_peaks: Arc<crate::lane_peaks::PeaksCache>,
 }
 
 impl Workspace {
@@ -214,6 +216,7 @@ impl Workspace {
             mcp: Arc::new(McpRegistry::new()),
             chatgpt: crate::chatgpt::ChatGptHandle::default(),
             crash_reports: Arc::new(crate::crash_reports::CrashReporter::default()),
+            lane_peaks: Arc::new(crate::lane_peaks::PeaksCache::default()),
         }
     }
 

@@ -180,6 +180,13 @@ describe("the open project", () => {
     await transport.invoke("open_project", { path: "p1" });
     expect(transport.fileUrl("/x.wav")).toBe("/api/file?project=p1&p=%2Fx.wav");
   });
+
+  it("streams media from the same file URL, which answers Range (#1220)", async () => {
+    const { transport } = setup();
+    await expect(transport.mediaUrl("/data/u/1/p/a b.wav")).resolves.toBe(
+      transport.fileUrl("/data/u/1/p/a b.wav"),
+    );
+  });
 });
 
 describe("listen", () => {

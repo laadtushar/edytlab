@@ -153,7 +153,7 @@ fn a_moved_command_takes_the_same_arguments_on_both_sides() {
     let sources = command_sources();
     let mut moved = 0;
     for c in registry::commands() {
-        if !matches!(c.body, Body::Blocking(_)) {
+        if matches!(c.body, Body::NotMoved) {
             continue;
         }
         moved += 1;

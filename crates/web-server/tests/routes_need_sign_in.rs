@@ -59,6 +59,8 @@ fn only_the_health_check_sign_in_and_the_page_are_public() {
         .filter(|r| r.public)
         .map(|r| (r.method, r.path))
         .collect();
+    // `/auth/session` (Supabase sign-in) added with the owner's OK
+    // (decision card, 2026-12-21).
     assert_eq!(
         public,
         [
@@ -66,6 +68,7 @@ fn only_the_health_check_sign_in_and_the_page_are_public() {
             ("POST", "/auth/dev-login"),
             ("GET", "/"),
             ("GET", "/assets/{*file}"),
+            ("POST", "/auth/session"),
         ]
     );
 }
