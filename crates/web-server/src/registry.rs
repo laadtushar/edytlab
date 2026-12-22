@@ -491,17 +491,21 @@ impl WorkspaceRegistry {
                 return Err(Refusal::NoFolder);
             }
         };
-        let ws = offered(match &self.secrets {
+        let ws = match &self.secrets {
             Some(secrets) => {
-                let ws = Workspace::with_secrets(Arc::new(secrets.for_user(user, cfg.clone())));
+                // Offered before anything is read, so no agent is ever built
+                // from a stored address.
+                let ws = offered(Workspace::with_secrets(Arc::new(
+                    secrets.for_user(user, cfg.clone()),
+                )));
                 // What the desktop reads at launch: the active provider, its
                 // key and each provider's model. A file that does not open
                 // is kept as the read error `has_api_key` reports.
                 app_core::agent_settings::load_at_startup(&ws);
                 ws
             }
-            None => Workspace::new(),
-        });
+            None => offered(Workspace::new()),
+        };
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,

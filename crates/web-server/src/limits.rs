@@ -10,6 +10,9 @@
 //!   inside a turn on the server, so the turn rule covers them. Uploads
 //!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
 //!   once, so one user cannot stage many 512 MiB bodies together.
+//! - **Key tests**: [`KEY_TESTS_PER_DAY`] tests of an API key a day
+//!   (`test_api_key`, `test_api_key_for`), so the server is no free checker
+//!   for keys taken from someone else; past it a test is answered 429.
 //!
 //! Values are settings. The per-IP limit before sign-in is not needed yet:
 //! the only public routes are the health check and the loopback-only dev
@@ -34,6 +37,19 @@ pub const DEFAULT_PER_MINUTE: u32 = 240;
 
 /// The text a request over the rate answers with.
 pub const TOO_MANY: &str = "too many requests; slow down and try again";
+
+/// Tests of an API key one user may run in a day: a person checking their
+/// own key a few times fits; a list of someone else's keys does not.
+pub const KEY_TESTS_PER_DAY: u32 = 30;
+
+/// The commands that send a key to a provider to test it.
+const KEY_TESTS: &[&str] = &["test_api_key", "test_api_key_for"];
+
+/// The length of the key-test window, which starts at a user's first test.
+const KEY_TEST_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The text a key test past [`KEY_TESTS_PER_DAY`] answers with.
+pub const TOO_MANY_KEY_TESTS: &str = "too many key tests today; try again tomorrow";
 
 /// Work a user may have only a few of in flight ([`Exclusive::cap`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,6 +99,8 @@ pub enum Limited {
     Rate,
     /// The same kind of work is already running (409).
     Busy(Exclusive),
+    /// Past [`KEY_TESTS_PER_DAY`] (429).
+    KeyTests,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -99,6 +117,8 @@ pub struct RateLimits {
     pub per_minute: u32,
     buckets: Mutex<HashMap<String, Bucket>>,
     running: Running,
+    /// Each user's key tests: when their window began, and how many so far.
+    key_tests: Mutex<HashMap<String, (std::time::Instant, u32)>>,
     clock: Arc<dyn Clock>,
 }
 
@@ -125,6 +145,7 @@ impl RateLimits {
             per_minute,
             buckets: Mutex::new(HashMap::new()),
             running: Arc::new(Mutex::new(HashMap::new())),
+            key_tests: Mutex::new(HashMap::new()),
             clock,
         }
     }
@@ -134,6 +155,9 @@ impl RateLimits {
     /// as long as the command runs.
     pub fn admit(&self, user: &str, command: &str) -> Result<Slot, Limited> {
         self.take_token(user)?;
+        if KEY_TESTS.contains(&command) {
+            self.count_key_test(user)?;
+        }
         let Some(kind) = Exclusive::of(command) else {
             return Ok(Slot(None));
         };
@@ -166,6 +190,31 @@ impl RateLimits {
         }
         bucket.tokens -= 1.0;
         Ok(())
+    }
+
+    fn count_key_test(&self, user: &str) -> Result<(), Limited> {
+        let now = self.clock.now();
+        let mut tests = lock(&self.key_tests);
+        let (began, count) = tests.entry(user.to_owned()).or_insert((now, 0));
+        if now.saturating_duration_since(*began) >= KEY_TEST_WINDOW {
+            (*began, *count) = (now, 0);
+        }
+        if *count >= KEY_TESTS_PER_DAY {
+            return Err(Limited::KeyTests);
+        }
+        *count += 1;
+        Ok(())
+    }
+
+    /// How long until `user` may test a key again; zero if now.
+    pub fn key_tests_retry_after(&self, user: &str) -> Duration {
+        let tests = lock(&self.key_tests);
+        match tests.get(user) {
+            Some((began, count)) if *count >= KEY_TESTS_PER_DAY => {
+                KEY_TEST_WINDOW.saturating_sub(self.clock.now().saturating_duration_since(*began))
+            }
+            _ => Duration::ZERO,
+        }
     }
 
     /// How long until `user` may send one more request; zero if now.
@@ -241,6 +290,35 @@ mod tests {
         assert!(
             limits.admit("dana", "get_graph").is_ok(),
             "one token a second"
+        );
+    }
+
+    #[test]
+    fn key_tests_stop_at_the_daily_cap_and_come_back_a_day_later() {
+        let clock = Arc::new(Fake::default());
+        let limits = RateLimits::with_clock(1000, 1000, clock.clone());
+        for n in 0..KEY_TESTS_PER_DAY {
+            let command = if n % 2 == 0 {
+                "test_api_key_for"
+            } else {
+                "test_api_key"
+            };
+            drop(limits.admit("dana", command).expect("under the cap"));
+        }
+        assert_eq!(
+            limits.admit("dana", "test_api_key_for").err(),
+            Some(Limited::KeyTests)
+        );
+        assert_eq!(limits.key_tests_retry_after("dana"), KEY_TEST_WINDOW);
+        assert!(
+            limits.admit("dana", "has_api_key").is_ok(),
+            "other commands go on"
+        );
+        assert!(limits.admit("eve", "test_api_key_for").is_ok(), "per user");
+        clock.advance(KEY_TEST_WINDOW);
+        assert!(
+            limits.admit("dana", "test_api_key_for").is_ok(),
+            "a new day"
         );
     }
 
