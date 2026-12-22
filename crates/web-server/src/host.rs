@@ -11,15 +11,25 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use app_core::host::{Host, HostError};
+use app_core::host::{Host, HostDirs, HostError};
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use crate::cmd::JOB_DONE;
 use crate::events::EventHub;
+
+/// The program's folders, the same for every user: set once at launch from
+/// `--resources-dir` and `--models-dir` (see [`set_dirs`]).
+static DIRS: OnceLock<HostDirs> = OnceLock::new();
+
+/// Sets the folders every [`ServerHost`] reports from [`Host::dirs`]. Called
+/// once, at launch; a later call is ignored and returns `false`.
+pub fn set_dirs(dirs: HostDirs) -> bool {
+    DIRS.set(dirs).is_ok()
+}
 
 /// A command answered 202 and still running.
 struct Job {
@@ -118,6 +128,12 @@ impl Host for ServerHost {
     /// link instead.
     fn open_url(&self, _url: &str) -> Result<(), HostError> {
         Err(HostError::Unsupported)
+    }
+
+    /// The operator's folders, shared by every user and read-only to them.
+    /// Without `--resources-dir` there are no templates or notices.
+    fn dirs(&self) -> HostDirs {
+        DIRS.get().cloned().unwrap_or_default()
     }
 }
 

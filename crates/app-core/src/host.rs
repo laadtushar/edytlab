@@ -10,10 +10,11 @@
 //! [`crate::state::Workspace::with_secrets`] when it builds the state (the
 //! desktop builds it before its window, and so before any host exists); a
 //! `secrets` method joins this trait when something builds the state from a
-//! host. Data directories, path policy and capabilities join it in their own
-//! changes.
+//! host. [`Host::dirs`] names the folders the program keeps for every user
+//! (its bundled files, its downloaded models); a user's own folders are the
+//! workspace's. Path policy and capabilities join it in their own changes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -28,6 +29,19 @@ pub enum HostError {
     /// argument, so a URL never ends up in an error.
     #[error("{0}")]
     Failed(&'static str),
+}
+
+/// The folders a program keeps for every user it serves: read-only to the
+/// commands, and the same for everyone. A user's own folders (projects,
+/// settings, skills) are the workspace's, never these.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostDirs {
+    /// The files the program ships with (the project templates, the
+    /// third-party notices): the desktop's resource directory, or the folder
+    /// a server is started with. `None` when it has none.
+    pub resources: Option<PathBuf>,
+    /// Where downloaded ML models are kept. `None` when it has none.
+    pub models: Option<PathBuf>,
 }
 
 /// The program the core runs in.
@@ -45,6 +59,9 @@ pub trait Host: Send + Sync {
 
     /// Opens `url` in the user's browser.
     fn open_url(&self, url: &str) -> Result<(), HostError>;
+
+    /// The folders this program keeps for every user: see [`HostDirs`].
+    fn dirs(&self) -> HostDirs;
 }
 
 /// Serialises `payload` and sends it through [`Host::emit`]. A payload that
@@ -82,7 +99,7 @@ pub mod test_support {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
-    use super::{Host, HostError};
+    use super::{Host, HostDirs, HostError};
 
     /// One thing a [`CollectingHost`] was asked to do.
     #[derive(Debug, Clone, PartialEq)]
@@ -97,13 +114,23 @@ pub mod test_support {
         OpenUrl(String),
     }
 
-    /// Records every call in order; `open_url` answers `Unsupported`.
+    /// Records every call in order; `open_url` answers `Unsupported`, and
+    /// `dirs` the folders it was made with (none by default).
     #[derive(Default)]
     pub struct CollectingHost {
         calls: Mutex<Vec<Call>>,
+        dirs: HostDirs,
     }
 
     impl CollectingHost {
+        /// A host whose [`Host::dirs`] answers `dirs`.
+        pub fn with_dirs(dirs: HostDirs) -> Self {
+            Self {
+                calls: Mutex::default(),
+                dirs,
+            }
+        }
+
         /// Every call so far, in order.
         pub fn calls(&self) -> Vec<Call> {
             self.calls.lock().expect("host log").clone()
@@ -138,6 +165,9 @@ pub mod test_support {
         fn open_url(&self, url: &str) -> Result<(), HostError> {
             self.push(Call::OpenUrl(url.to_string()));
             Err(HostError::Unsupported)
+        }
+        fn dirs(&self) -> HostDirs {
+            self.dirs.clone()
         }
     }
 }
