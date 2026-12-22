@@ -68,6 +68,10 @@ import { StemModelRow } from "./StemModelRow";
 import { ProjectEditor } from "./ProjectEditor";
 import { SkillsEditor } from "./SkillsEditor";
 import { IDENTIFIER_INPUT } from "../lib/identifierInput";
+import { transportKind } from "../lib/transport";
+
+/** The browser build, which offers less than the desktop (ADR 0013 §8, #1190). */
+const onWeb = transportKind === "http";
 
 /** Settings panel tabs. The blocking onboarding flow is locked to
  *  "account"; the panel mode lets the user switch. Phases 1-5 ship
@@ -185,6 +189,19 @@ const PROVIDERS: ReadonlyArray<{
     needsKey: false,
   },
 ];
+
+/**
+ * Providers the browser build does not offer (ADR 0013 §8, #1190): the
+ * ChatGPT sign-in listens on a loopback port and opens a system browser,
+ * and Ollama is a server on the user's own machine, which the hosted
+ * server cannot reach. The server refuses both too.
+ */
+const WEB_HIDDEN_PROVIDERS: ReadonlyArray<ProviderId> = ["chatgpt", "ollama"];
+
+/** The providers this build offers in the picker. */
+const SHOWN_PROVIDERS = onWeb
+  ? PROVIDERS.filter((p) => !WEB_HIDDEN_PROVIDERS.includes(p.id))
+  : PROVIDERS;
 
 const DEFAULT_PROVIDER: ProviderId = "anthropic";
 
@@ -1100,13 +1117,15 @@ export function Settings({
                 onClick={() => setTab("project")}
                 onReveal={revealTab}
               />
-              <SettingsTabButton
-                id="audio"
-                label="Audio"
-                active={tab === "audio"}
-                onClick={() => setTab("audio")}
-                onReveal={revealTab}
-              />
+              {onWeb ? null : (
+                <SettingsTabButton
+                  id="audio"
+                  label="Audio"
+                  active={tab === "audio"}
+                  onClick={() => setTab("audio")}
+                  onReveal={revealTab}
+                />
+              )}
               <SettingsTabButton
                 id="memory"
                 label="Memory"
@@ -1135,13 +1154,15 @@ export function Settings({
                 onClick={() => setTab("mcp")}
                 onReveal={revealTab}
               />
-              <SettingsTabButton
-                id="plugins"
-                label="Plugins"
-                active={tab === "plugins"}
-                onClick={() => setTab("plugins")}
-                onReveal={revealTab}
-              />
+              {onWeb ? null : (
+                <SettingsTabButton
+                  id="plugins"
+                  label="Plugins"
+                  active={tab === "plugins"}
+                  onClick={() => setTab("plugins")}
+                  onReveal={revealTab}
+                />
+              )}
             </div>
           </div>
         ) : null}
@@ -1162,14 +1183,14 @@ export function Settings({
               editors already remount per tab. */}
           <div key={tab} className="fade-in-quick">
           {tab === "project" && mode === "panel" ? <ProjectEditor /> : null}
-          {tab === "audio" && mode === "panel" ? <RecordingLatencyRow /> : null}
+          {tab === "audio" && mode === "panel" && !onWeb ? <RecordingLatencyRow /> : null}
           {tab === "memory" && mode === "panel" ? <MemoryEditor /> : null}
           {tab === "skills" && mode === "panel" ? <SkillsEditor /> : null}
           {tab === "agents" && mode === "panel" ? (
             <AgentProfilesEditor />
           ) : null}
           {tab === "mcp" && mode === "panel" ? <McpServersEditor /> : null}
-          {tab === "plugins" && mode === "panel" ? (
+          {tab === "plugins" && mode === "panel" && !onWeb ? (
             <div data-testid="plugins-panel">
               <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]">
                 Install Plugin
@@ -1254,7 +1275,7 @@ export function Settings({
               Provider
             </legend>
             <div className="grid grid-cols-3 gap-1.5">
-              {PROVIDERS.map((p) => (
+              {SHOWN_PROVIDERS.map((p) => (
                 <label
                   key={p.id}
                   className={
@@ -1638,11 +1659,24 @@ export function Settings({
               licences. */}
           {mode === "panel" ? (
             <>
-              <MlRuntimeLine />
-              <SpeechModelRow />
-              <SpeakerModelRow />
-              <StemModelRow />
-              <CrashReportsRow />
+              {onWeb ? (
+                // The models are the operator's, and there are no local
+                // crash files (ADR 0013 §8, #1190).
+                <p
+                  data-testid="models-provided-by-server"
+                  className="mb-4 text-xs leading-relaxed text-[var(--text-dim)]"
+                >
+                  Speech, speaker and stem separation models are provided by the server.
+                </p>
+              ) : (
+                <>
+                  <MlRuntimeLine />
+                  <SpeechModelRow />
+                  <SpeakerModelRow />
+                  <StemModelRow />
+                  <CrashReportsRow />
+                </>
+              )}
               <OpenSourceLicencesRow />
             </>
           ) : null}

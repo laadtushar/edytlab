@@ -692,9 +692,12 @@ impl WorkspaceRegistry {
     /// ([`Refusal::Waitlisted`]).
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
         self.admission.admit(user)?;
-        // The machine is too small for stems ever to run: not offered, so
-        // the agent is not told about a tool that only says no.
+        // What the web does not offer. Stems, on a machine too small for them
+        // ever to run, so the agent is not told about a tool that only says
+        // no; and any provider address but the provider's own, so no user can
+        // point the server's requests at its own network (§8).
         let offered = |ws: Workspace| {
+            ws.agent_settings.offer_fixed_hosts_only();
             if !tools::ml_permit::stems_possible() {
                 lock(&ws.dispatcher).unregister("separate_stems");
             }
@@ -719,17 +722,21 @@ impl WorkspaceRegistry {
                 return Err(Refusal::NoFolder);
             }
         };
-        let ws = offered(match &self.secrets {
+        let ws = match &self.secrets {
             Some(secrets) => {
-                let ws = Workspace::with_secrets(Arc::new(secrets.for_user(user, cfg.clone())));
+                // Offered before anything is read, so no agent is ever built
+                // from a stored address.
+                let ws = offered(Workspace::with_secrets(Arc::new(
+                    secrets.for_user(user, cfg.clone()),
+                )));
                 // What the desktop reads at launch: the active provider, its
                 // key and each provider's model. A file that does not open
                 // is kept as the read error `has_api_key` reports.
                 app_core::agent_settings::load_at_startup(&ws);
                 ws
             }
-            None => Workspace::new(),
-        });
+            None => offered(Workspace::new()),
+        };
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,
