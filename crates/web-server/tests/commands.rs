@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use app_core::commands::{history, markers};
 use app_core::host::Host;
-use app_core::registry::NOT_MOVED;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::policy::NOT_CLEARED;
 use web_server::router;
 
 /// The read commands served so far answer over HTTP exactly what their
@@ -91,9 +91,9 @@ async fn failures_answer_their_status_and_text() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({"error": "unknown command: no_such_command"}));
 
-    let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
+    let (status, body) = support::invoke(&app, &cookie, "download_ml_model", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, json!({"error": NOT_MOVED}));
+    assert_eq!(body, json!({"error": NOT_CLEARED}));
 
     let (status, body) =
         support::invoke(&app, &cookie, "add_marker", json!({"time": "soon"})).await;
@@ -156,7 +156,7 @@ async fn two_users_get_separate_workspaces() {
     );
     assert_eq!(registry.users(), [support::OWNER, "eve"]);
 
-    // `cancel_long_running_tool` is not served yet; it requests a cancel on
+    // `cancel_long_running_tool` is not served on the web; it requests a cancel on
     // the caller's workspace progress, as this does.
     registry
         .lease("eve")
@@ -349,13 +349,19 @@ async fn a_second_turn_is_answered_409() {
     let cookie = support::sign_in(&app).await;
     let (status, body) =
         support::invoke(&app, &cookie, "send_message", json!({"text": "again"})).await;
-    // Until the agent family moves (the registry's `not_moved!` list), the
-    // turn is not served at all and answers 501 before any limit applies;
-    // this test then checks 409 on its own once it is.
-    if matches!(
+    // While the web does not serve the turn (not moved yet, or listed off
+    // in the web policy until #1191 and #1185 are wired), it answers 501
+    // before any limit applies; this test then checks 409 on its own once
+    // the turn is served.
+    let unmoved = matches!(
         app_core::registry::find("send_message").map(|c| c.body),
         Some(app_core::registry::Body::NotMoved)
-    ) {
+    );
+    let off = matches!(
+        web_server::policy::policy("send_message"),
+        web_server::policy::Policy::Off(_)
+    );
+    if unmoved || off {
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         drop(running);
         return;

@@ -351,7 +351,8 @@ impl WorkspaceRegistry {
                 self.insert(&mut live, user, ws)?
             }
         };
-        drop(live);
+        // Held before the lock is let go, so the sweeper cannot evict it in
+        // between.
         Ok(self.hold(entry))
     }
 
@@ -361,7 +362,6 @@ impl WorkspaceRegistry {
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
         let live = lock(&self.live);
         let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
-        drop(live);
         Ok(self.hold(entry))
     }
 
@@ -380,23 +380,22 @@ impl WorkspaceRegistry {
         if let Some(entry) = live.get(user) {
             if entry.project_dir().as_deref() == Some(dir) {
                 let entry = Arc::clone(entry);
-                drop(live);
                 return Ok(Ok(self.hold(entry)));
             }
             if !entry.is_idle() {
                 return Err(Refusal::Busy);
             }
-            if let Some(old) = live.remove(user) {
-                old.close();
-            }
         }
         let ws = self.new_workspace(user)?;
         if let Err(e) = open(&ws) {
+            // The project the user had open stays open.
             return Ok(Err(e));
+        }
+        if let Some(old) = live.remove(user) {
+            old.close();
         }
         let entry = self.insert(&mut live, user, ws)?;
         app_core::host::grant_project_read(&*entry.host, dir);
-        drop(live);
         Ok(Ok(self.hold(entry)))
     }
 
@@ -487,6 +486,10 @@ impl WorkspaceRegistry {
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
         let ws = Workspace::new();
         let Some(data) = &self.data else {
+            // Only a registry with no data root, which the binary never makes
+            // (it refuses to start without `--data-root`): tests that open a
+            // temporary project anywhere. Its agent is not confined (§7).
+            tracing::warn!("a workspace with no data root: the agent's tools are not confined");
             return Ok(ws);
         };
         let cfg = match data.make_user_dirs(user) {
@@ -506,6 +509,18 @@ impl WorkspaceRegistry {
                 // As on the desktop: the user's own skills still load.
                 tracing::warn!(error = %e, "bundled skills did not sync");
             }
+        }
+        // §7: the agent's tools, and the command bodies that run tools or
+        // rebuild history, reach only this user's projects (`u/<id>/p/<name>`)
+        // and, for a read, their uploads; never `cfg/` (#1191). A workspace
+        // that cannot be confined is not handed out.
+        let user_dir = data.user_dir(user);
+        let confined = make_private_dir(&user_dir.join(tools::confine::PROJECTS_DIR))
+            .map_err(|e| e.to_string())
+            .and_then(|()| ws.confine_tools(&user_dir, &["uploads"]));
+        if let Err(e) = confined {
+            tracing::error!(error = %e, "could not confine a user's workspace");
+            return Err(Refusal::NoFolder);
         }
         ws.install_config_dir(cfg);
         Ok(ws)
@@ -716,6 +731,25 @@ mod tests {
             *lock(&ws.project_dir) = Some(dir.to_path_buf());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_failed_open_leaves_the_open_project_open() {
+        let (reg, _) = registry(1);
+        let a = tempfile::tempdir().expect("tempdir");
+        let first = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let kept = Arc::clone(&first.entry);
+        drop(first);
+        let failed = reg
+            .open("dana", Path::new("/nowhere"), |_| Err("bad path"))
+            .expect("room");
+        assert_eq!(failed.err(), Some("bad path"));
+        let again = reg.existing("dana").expect("still open");
+        assert!(Arc::ptr_eq(&again.entry, &kept));
+        assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
     }
 
     #[test]

@@ -32,12 +32,14 @@
 //! drift. If the head moved — the user edited meanwhile — nothing is
 //! written, and the caller runs the edit again on the new head.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use tempfile::NamedTempFile;
 
@@ -45,7 +47,7 @@ use chrono::Utc;
 
 use crate::diff::{self, SessionDiff};
 use crate::live::{Claim, Folder, LiveStore, Opened, Registry, Spelling};
-use crate::node::{NodeId, SessionNode};
+use crate::node::{NodeHeader, NodeId, SessionNode};
 use crate::state::SessionState;
 use crate::{Error, Result};
 
@@ -129,6 +131,63 @@ pub struct Store {
     /// Whether this store was made by [`Store::open_read_only`]: every
     /// write is refused with [`Error::ReadOnly`].
     read_only: bool,
+    /// The headers [`Store::list_node_headers`] last read, by node file,
+    /// so a refresh parses only the files that changed since (#1206).
+    headers: HeaderCache,
+}
+
+/// What [`Store::list_node_headers`] read from each node file, the file's
+/// size, modification time and (on Unix) inode, and when it was read. A
+/// file whose stamp still matches is not read again, unless it was modified
+/// within [`RACY_WINDOW`] of being read: on a filesystem with a coarse
+/// clock (FAT and exFAT keep two seconds) a second write in the same tick
+/// would leave the stamp unchanged, so such an entry is read again next
+/// time, as git does with its "racily clean" index entries. A node this
+/// store rewrites (a label, an op, a parent cut) is dropped from it at the
+/// write, so a change made through the store never waits on the clock.
+#[derive(Default)]
+struct HeaderCache(std::sync::Mutex<HashMap<PathBuf, Cached>>);
+
+struct Cached {
+    stamp: FileStamp,
+    read_at: SystemTime,
+    header: NodeHeader,
+}
+
+/// How close to its read a file's modification time makes the cached
+/// header suspect. Two seconds covers FAT's and exFAT's clock.
+const RACY_WINDOW: Duration = Duration::from_secs(2);
+
+impl Cached {
+    /// Whether this entry still stands for a file stamped `now`.
+    fn fresh(&self, now: &FileStamp) -> bool {
+        self.stamp == *now
+            && now
+                .modified
+                .and_then(|m| m.checked_add(RACY_WINDOW))
+                .is_some_and(|settled| settled < self.read_at)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    inode: u64,
+}
+
+impl FileStamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(meta);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            inode,
+        }
+    }
 }
 
 /// What a staged handle holds instead of writing it.
@@ -372,6 +431,7 @@ impl Store {
             rebinder: Arc::new(crate::relocate::Rebinder::new(project_dir)),
             claim,
             read_only,
+            headers: HeaderCache::default(),
         })
     }
 
@@ -426,6 +486,7 @@ impl Store {
             rebinder: Arc::clone(&self.rebinder),
             claim: None,
             read_only: false,
+            headers: HeaderCache::default(),
         })
     }
 
@@ -709,12 +770,14 @@ impl Store {
 
         let hex = id.to_hex();
         let shard_dir = self.shard_dir(&hex);
+        let final_path = shard_dir.join(format!("{hex}.json"));
         let json = serde_json::to_vec_pretty(&node)?;
         let mut tmp = NamedTempFile::new_in(&shard_dir)?;
         tmp.write_all(&json)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(shard_dir.join(format!("{hex}.json")))?;
+        tmp.persist(&final_path)?;
         fsync_dir(&shard_dir)?;
+        self.forget_header(&final_path);
         Ok(())
     }
 
@@ -787,9 +850,10 @@ impl Store {
     /// surfaced as errors rather than silently skipped, so a corrupt
     /// store fails loudly instead of partially.
     ///
-    /// This is an O(N) directory scan; M25's frontend graph view caps
-    /// the working set at 200 nodes so the cost is bounded. Phase 3
-    /// will likely switch to an in-memory index for larger sessions.
+    /// This reads and parses every node's full state, transcript included,
+    /// so it costs in proportion to the project's history: a caller that
+    /// needs only ids, parents and labels reads
+    /// [`Store::list_node_headers`] instead.
     ///
     /// On a staged handle the nodes it appended and that are not on disk
     /// yet are included.
@@ -807,12 +871,71 @@ impl Store {
         Ok(out)
     }
 
-    fn list_disk_nodes(&self) -> Result<Vec<SessionNode>> {
-        let nodes_dir = self.project_dir.join(STORE_DIR).join(NODES_DIR);
-        if !nodes_dir.exists() {
-            return Ok(Vec::new());
+    /// Every node's id, parent, creation time and label, without its state
+    /// (#1206): what the History graph draws.
+    ///
+    /// Each file is still read, but its `state`, `reasoning` and `op` are
+    /// skipped unparsed, so nothing of the transcript or the tracks is
+    /// built. Order is unspecified, as for [`Store::list_nodes`]; a file
+    /// that is not valid JSON, or whose header fields do not parse, fails
+    /// the call. A state that no longer parses does not.
+    ///
+    /// On a staged handle the nodes it appended and that are not on disk
+    /// yet are included.
+    pub fn list_node_headers(&self) -> Result<Vec<NodeHeader>> {
+        let mut cache = self
+            .headers
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut seen = HashMap::with_capacity(cache.len());
+        // In the order the files are listed, as `list_nodes` returns them:
+        // the graph lays out siblings in the order it is given them.
+        let mut out = Vec::with_capacity(cache.len());
+        for path in self.node_files()? {
+            let stamp = FileStamp::of(&fs::metadata(&path)?);
+            let entry = match cache.remove(&path) {
+                Some(entry) if entry.fresh(&stamp) => entry,
+                _ => Cached {
+                    stamp,
+                    read_at: SystemTime::now(),
+                    header: serde_json::from_slice(&fs::read(&path)?)?,
+                },
+            };
+            out.push(entry.header.clone());
+            seen.insert(path, entry);
         }
+        *cache = seen;
+        drop(cache);
+        if let Some(run) = self.staged.as_ref() {
+            let on_disk: std::collections::HashSet<NodeId> = out.iter().map(|n| n.id).collect();
+            out.extend(
+                run.nodes
+                    .iter()
+                    .filter(|n| !on_disk.contains(&n.id))
+                    .map(NodeHeader::from),
+            );
+        }
+        Ok(out)
+    }
+
+    fn list_disk_nodes(&self) -> Result<Vec<SessionNode>> {
         let mut out = Vec::new();
+        for path in self.node_files()? {
+            let mut node: SessionNode = serde_json::from_slice(&fs::read(&path)?)?;
+            self.rebinder.rebind(&mut node.state);
+            out.push(node);
+        }
+        Ok(out)
+    }
+
+    /// The path of every node file under `<project>/.audiograph/nodes/`.
+    fn node_files(&self) -> Result<Vec<PathBuf>> {
+        let nodes_dir = self.project_dir.join(STORE_DIR).join(NODES_DIR);
+        let mut out = Vec::new();
+        if !nodes_dir.exists() {
+            return Ok(out);
+        }
         for shard in fs::read_dir(&nodes_dir)? {
             let shard = shard?;
             if !shard.file_type()?.is_dir() {
@@ -824,10 +947,7 @@ impl Store {
                 if path.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
-                let bytes = fs::read(&path)?;
-                let mut node: SessionNode = serde_json::from_slice(&bytes)?;
-                self.rebinder.rebind(&mut node.state);
-                out.push(node);
+                out.push(path);
             }
         }
         Ok(out)
@@ -1006,8 +1126,9 @@ impl Store {
         Ok(())
     }
 
-    /// Force-overwrite atomic write — used by `set_label`. Always
-    /// rewrites the file, even if a copy already exists on disk.
+    /// Force-overwrite atomic write — used by `set_label` and `set_op`.
+    /// Always rewrites the file, even if a copy already exists on disk, and
+    /// drops it from the header cache.
     fn write_node_overwrite(&self, node: &SessionNode) -> Result<()> {
         let hex = node.id.to_hex();
         let shard_dir = self.shard_dir(&hex);
@@ -1019,7 +1140,18 @@ impl Store {
         tmp.as_file().sync_all()?;
         tmp.persist(&final_path)?;
         fsync_dir(&shard_dir)?;
+        self.forget_header(&final_path);
         Ok(())
+    }
+
+    /// Drop what [`Store::list_node_headers`] read from the node file at
+    /// `path`, after this store rewrote it.
+    fn forget_header(&self, path: &Path) {
+        self.headers
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(path);
     }
 
     fn shard_dir(&self, hex: &str) -> PathBuf {

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::State;
 
+use app_core::commands::skill_library::{quote_if_needed, split_array_items, strip_quotes};
+
 use crate::state::Workspace;
 
 use super::*;
@@ -262,7 +264,7 @@ fn validate_agent_profile_name(name: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// [`skill_path`] for agent profiles — same invariant, same reason.
+/// [`app_core::commands::skill_library::skill_path`] for agent profiles — same invariant, same reason.
 pub(super) fn agent_profile_path(dir: &Path, name: &str) -> Result<PathBuf, CommandError> {
     validate_agent_profile_name(name)?;
     Ok(dir.join(format!("{name}.md")))

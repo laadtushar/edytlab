@@ -69,7 +69,7 @@ sudo apt-get install -y \
   patchelf
 ```
 
-`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2` for that.
+`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2t64` (Ubuntu 24.04's name for `libfuse2`) for that.
 
 ### ML Model Files (Whisper/Demucs)
 
@@ -631,7 +631,7 @@ if (showShortcuts) return;  // Don't handle shortcuts when overlay is open
 
 ### Unsigned Dev Builds (automated)
 
-Dev builds are created automatically by `auto-release.yml` on every push to `main` that passes CI. No manual steps needed. The workflow:
+Dev builds are created automatically by `auto-release.yml` when a push to `main` passes CI, at most one every 4 hours (`DEV_BUILD_MIN_HOURS`): a green main run inside that window tags nothing, and the first green one after it builds the newest commit. No manual steps needed. The workflow:
 
 1. CI passes on `main`
 2. `auto-release.yml` triggers, tags `v<version>-dev.<ci_run_number>`
@@ -642,10 +642,9 @@ Dev builds are created automatically by `auto-release.yml` on every push to `mai
    the prerelease is public without a manual step. It is marked `prerelease`
    with `make_latest=false`, so it never becomes the Latest release. A draft
    is what a *failed* matrix leaves behind.
-7. A newer push supersedes a build still running: the newer auto dev build
-   cancels it, and the cancelled run deletes its own draft. Only
-   auto-release's dispatches cancel each other; a real release or a manual
-   dispatch is never cancelled.
+7. A newer auto dev build cancels an older one still running, and the
+   cancelled run deletes its own draft. Only auto-release's dispatches cancel
+   each other; a real release or a manual dispatch is never cancelled.
 
 To try the release build on a branch without releasing anything, dispatch
 `release-dev.yml` on that branch with `dry_run: true` (the `tag` input is
@@ -744,9 +743,9 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 **Trigger:** Push to `main` + all PRs.
 
-**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg and the other jobs always run in full, because several Rust tests read the site and the docs.
+**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg always runs in full, because several Rust tests read the site and the docs. `frontend (test)` and `e2e (chromium)` skip their steps the same way on a PR that touches only `marketing/`, `docs/` (except `docs/api-reference.md`, which a frontend test reads), root-level `*.md`, `docs.json` or `.mintignore`; the other jobs always run.
 
-**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 22.04 (x86_64).
+**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 24.04 (x86_64).
 
 1. Install platform build deps (Linux only: GTK, WebKit, AppIndicator, libssl, libasound2)
 2. Windows only: pick the fixed volume with the most free space, set up a Dev Drive (ReFS) mounted at `<workspace>/target` with its VHDX there (`samypr100/setup-dev-drive`), and print every volume (a later step prints them again after the tests)
@@ -764,9 +763,9 @@ The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no de
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
-**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`. It does not run `pnpm build`; run that locally for a change to `website/`.
+**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (`eslint .`) and `pnpm build` (`next build`).
 
-**Important:** CI concurrency is set to cancel in-flight PR runs but **never cancel main runs** — `auto-release.yml` waits on the `workflow_run` completion event. A main run is in a concurrency group of its own (the run id): with a shared group GitHub cancels a *pending* run when a newer one queues, even with `cancel-in-progress: false`.
+**Important:** CI concurrency cancels in-flight PR runs but **never a main run that has started** — `auto-release.yml` waits on the `workflow_run` completion event. Main runs share one group with `cancel-in-progress: false`, so one runs and one waits, and GitHub cancels a *pending* run when a newer push queues: a burst of merges runs CI on the commit already running and the newest one, and the commits in between (each tested as a PR) get no main run. `coverage.yml` does the same.
 
 ### Workflow: `audit.yml` (Audit)
 
@@ -820,7 +819,7 @@ and checks that the tests it names exist and are ignored. No secrets are needed.
 
 ### Workflow: `auto-release.yml`
 
-Fires when `ci.yml` completes successfully on `main`. Tags and dispatches `release-dev.yml`.
+Fires when `ci.yml` completes successfully on `main`. Tags and dispatches `release-dev.yml`, unless an auto dev build that is still running or succeeded started in the last `DEV_BUILD_MIN_HOURS` (4).
 
 ### Workflow: `release-signed.yml`
 

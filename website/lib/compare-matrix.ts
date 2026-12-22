@@ -11,10 +11,11 @@
  * page and not about the product. The page prints that rule above the
  * table.
  *
- * Read on 2026-10-24, the day each `checkedOn` below names. Pages were
- * fetched with `curl` and the user agent `edytlab-dev-agent`, except
- * Audionaut's home page and the AudacityMCP README, which were read
- * through a page-fetching tool with no cache. Prices are the ones the
+ * Re-read on 2026-12-21 (#1208), the day each `checkedOn` below names.
+ * Pages were fetched with `curl` and the user agent `edytlab-dev-agent`
+ * (the AudacityMCP README from raw.githubusercontent.com), except Adobe
+ * Podcast's plans page, which loads its text with JavaScript and was
+ * read through a page-fetching tool from a copy stored that day. Prices are the ones the
  * pages showed, in the currency shown; a quoted phrase is the product's
  * own wording, inside curly quotes, which the superlative guard exempts.
  * Adobe Audition is not in the matrix: it has its own page,
@@ -27,7 +28,7 @@
 
 import { siteConfig } from "./site";
 
-const READ = "2026-10-24";
+const READ = "2026-12-21";
 
 export const COLUMNS = [
   { key: "runs", label: "Where it runs" },
@@ -75,6 +76,7 @@ const AUDIONAUT = "https://audionaut.app/";
 const DESCRIPT_PRICING = "https://www.descript.com/pricing";
 const ADOBE_PODCAST = "https://podcast.adobe.com/en/plans";
 const AUPHONIC = "https://auphonic.com/";
+const CLEANVOICE = "https://cleanvoice.ai/";
 const CLEANVOICE_PRICING = "https://cleanvoice.ai/pricing/";
 const OCENAUDIO = "https://www.ocenaudio.com/features";
 
@@ -138,8 +140,8 @@ export const matrix: readonly MatrixRow[] = [
       license: absent(DESCRIPT_PRICING, "No open-source license stated"),
       price: cell("A free plan, and paid plans from $16 a month per person billed annually.", DESCRIPT_PRICING),
       agent: cell(
-        "Yes: Underlord, an AI co-editor in beta. Each prompt uses credits.",
-        "https://help.descript.com/getting-started/underlord-beta-your-ai-co-editor-in-descript",
+        "Yes: Underlord, an AI editing assistant you ask in a chat box. Its credit use depends on the model and what it does.",
+        "https://help.descript.com/getting-started/underlord-overview",
       ),
       stems: absent(DESCRIPT_PRICING),
       transcription: cell("Yes: transcription in 25 languages, and edits are made in the transcript.", DESCRIPT_PRICING),
@@ -170,7 +172,7 @@ export const matrix: readonly MatrixRow[] = [
       price: cell("Free for 2 hours of audio a month; paid recurring plans and one-time credits.", "https://auphonic.com/pricing"),
       agent: absent(AUPHONIC),
       stems: absent(AUPHONIC),
-      transcription: cell("Yes: multilingual speech-to-text, with a transcript editor.", AUPHONIC),
+      transcription: cell("Yes, for paying users: multilingual speech-to-text, with a transcript editor.", AUPHONIC),
       platforms: cell("Web, with an API, watch folders and a command-line tool.", AUPHONIC),
     },
   },
@@ -182,10 +184,10 @@ export const matrix: readonly MatrixRow[] = [
       runs: cell("Cloud: it stores your original and edited files for 7 days, then removes them.", CLEANVOICE_PRICING),
       license: absent(CLEANVOICE_PRICING, "No open-source license stated"),
       price: cell("A free trial, then pay-as-you-go credits or a monthly subscription.", CLEANVOICE_PRICING),
-      agent: absent(CLEANVOICE_PRICING),
+      agent: cell("Yes: an MCP connector, so ChatGPT, Claude or another assistant can run its cleanup. You approve the cost first.", CLEANVOICE),
       stems: absent(CLEANVOICE_PRICING),
       transcription: cell("Yes: transcription and summary.", CLEANVOICE_PRICING),
-      platforms: cell("A web app, plus an API.", CLEANVOICE_PRICING),
+      platforms: cell("A web app, plus an API and an MCP connector.", CLEANVOICE),
     },
   },
   {

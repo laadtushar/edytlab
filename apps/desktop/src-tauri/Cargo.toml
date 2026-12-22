@@ -21,13 +21,16 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync"] }
+# `net`, `io-util`, `fs`, `time`: the loopback media server the mix player streams from (commands/media.rs, #1220).
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "net", "io-util", "fs", "time"] }
 tracing = "0.1"
 # Linux: the Secret Service (persistent), with keyutils kept for the session-only fallback and the migration; see crates/ai/src/keychain.rs.
 # `crypto-rust` makes keyring's Cargo.lock entry list the async `secret-service`/`zbus` crates too (its weak `secret-service?/crypto-rust`); they are not built.
 keyring = { version = "3", default-features = false, features = ["linux-native", "sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 
 uuid = { version = "1", features = ["v4"] }
+# Decodes the file path in a media server URL (commands/media.rs).
+percent-encoding = "2"
 chrono = "0.4"
 
 ai = { path = "../../../crates/ai" }
