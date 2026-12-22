@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use app_core::commands::{history, markers};
 use app_core::host::Host;
-use app_core::registry::NOT_MOVED;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::policy::NOT_CLEARED;
 use web_server::router;
 
 /// The read commands served so far answer over HTTP exactly what their
@@ -19,7 +19,9 @@ use web_server::router;
 async fn read_commands_answer_what_the_desktop_answers() {
     let dir = support::project();
     let state = support::state_with(dir.path());
-    let (ws, host) = (state.workspace.clone(), Arc::clone(&state.host));
+    let lease = state.registry.lease(support::OWNER).expect("lease");
+    let (ws, host) = (lease.workspace().clone(), Arc::clone(lease.host()));
+    drop(lease);
     let host: &dyn Host = &*host;
     let app = router(state);
     let cookie = support::sign_in(&app).await;
@@ -91,7 +93,7 @@ async fn failures_answer_their_status_and_text() {
 
     let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, json!({"error": NOT_MOVED}));
+    assert_eq!(body, json!({"error": NOT_CLEARED}));
 
     let (status, body) =
         support::invoke(&app, &cookie, "add_marker", json!({"time": "soon"})).await;
@@ -111,8 +113,7 @@ async fn failures_answer_their_status_and_text() {
 /// With no project open, a command fails with the desktop's own text.
 #[tokio::test]
 async fn a_command_with_no_project_answers_the_desktop_text() {
-    let mut state = web_server::AppState::new(app_core::state::Workspace::new(), support::OWNER);
-    state.dev_login = true;
+    let state = support::state(web_server::registry::Limits::default());
     let app = router(state);
     let cookie = support::sign_in(&app).await;
     let (status, body) = support::invoke(&app, &cookie, "get_session_head", Value::Null).await;
@@ -123,22 +124,103 @@ async fn a_command_with_no_project_answers_the_desktop_text() {
     );
 }
 
-/// Someone signed in who does not own the workspace is refused.
+/// Two users at once (§7): each gets their own workspace, so another user
+/// never reads the owner's project, and a cancel by one does not stop the
+/// other's tool.
 #[tokio::test]
-async fn another_user_is_refused() {
+async fn two_users_get_separate_workspaces() {
     let dir = support::project();
-    let state = support::state_with(dir.path());
-    let token = state.sessions.start("eve");
+    let state = support::state(web_server::registry::Limits {
+        max_workspaces_per_process: 2,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let (dana, eve) = (
+        support::cookie_for(&state, support::OWNER),
+        support::cookie_for(&state, "eve"),
+    );
+    let registry = Arc::clone(&state.registry);
     let app = router(state);
+
+    let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = support::invoke(&app, &eve, "get_session_head", json!({})).await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "eve has no project open"
+    );
+    assert_eq!(
+        body,
+        json!({"error": app_core::error::CommandError::NoSession.to_string()})
+    );
+    assert_eq!(registry.users(), [support::OWNER, "eve"]);
+
+    // `cancel_long_running_tool` is not served yet; it requests a cancel on
+    // the caller's workspace progress, as this does.
+    registry
+        .lease("eve")
+        .expect("lease")
+        .workspace()
+        .progress
+        .request_cancel();
+    let progress = |user: &str| {
+        let lease = registry.lease(user).expect("lease");
+        lease.workspace().progress.cancelled()
+    };
+    assert!(progress("eve"));
+    assert!(
+        !progress(support::OWNER),
+        "eve's cancel does not reach dana"
+    );
+}
+
+/// Over the storage quota a command that writes is refused with 507 and one
+/// that reads still runs.
+#[tokio::test]
+async fn over_the_quota_writes_are_refused_and_reads_run() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let data = web_server::registry::DataRoot::new(root.path());
+    let project = data.user_dir(support::OWNER).join("p").join("one");
+    std::fs::create_dir_all(&project).expect("mkdir");
+    let fixture = support::project();
+    copy_dir(fixture.path(), &project);
+    let limits = web_server::registry::Limits {
+        quota_bytes: Some(1),
+        ..Default::default()
+    };
+    let mut state = web_server::AppState::new(Arc::new(web_server::WorkspaceRegistry::new(
+        limits,
+        Some(data),
+    )));
+    state.dev_user = Some(support::OWNER.into());
+    support::open(&state, support::OWNER, &project);
+    let app = router(state);
+    let cookie = support::sign_in(&app).await;
+
     let (status, body) = support::invoke(
         &app,
-        &format!("{}={token}", web_server::auth::COOKIE),
-        "get_session_head",
-        json!({}),
+        &cookie,
+        "add_marker",
+        json!({"time": 1.0, "name": "x"}),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body, json!({"error": "this workspace is not yours"}));
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(body, json!({"error": web_server::quota::OVER_QUOTA}));
+    let (status, _) = support::invoke(&app, &cookie, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    for entry in std::fs::read_dir(from).expect("read_dir").flatten() {
+        let dest = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            std::fs::create_dir_all(&dest).expect("mkdir");
+            copy_dir(&entry.path(), &dest);
+        } else {
+            std::fs::copy(entry.path(), dest).expect("copy");
+        }
+    }
 }
 
 /// Arguments come as JSON only; a form post from another site is refused.

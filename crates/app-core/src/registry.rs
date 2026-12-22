@@ -23,8 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::skill_library;
-use crate::commands::{history, markers};
+use crate::commands::{history, markers, skill_library, tracks};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -208,13 +207,13 @@ static COMMANDS: &[Command] = &[
     blocking!(list_markers = markers()),
     not_moved!(get_transcript),
     not_moved!(cut_transcript_words),
-    not_moved!(list_tracks),
-    not_moved!(set_track_gain),
-    not_moved!(set_track_pan),
-    not_moved!(set_track_muted),
-    not_moved!(rename_track),
-    not_moved!(remove_track),
-    not_moved!(duplicate_track),
+    blocking!(list_tracks = tracks()),
+    blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
+    blocking!(set_track_pan = tracks(track: usize, pan: f32)),
+    blocking!(set_track_muted = tracks(track: usize, muted: bool)),
+    blocking!(rename_track = tracks(track: usize, name: String)),
+    blocking!(remove_track = tracks(track: usize)),
+    blocking!(duplicate_track = tracks(track: usize)),
     not_moved!(get_project_meta),
     not_moved!(set_project_meta),
     not_moved!(get_view_state),
@@ -224,12 +223,12 @@ static COMMANDS: &[Command] = &[
     not_moved!(save_project_as),
     not_moved!(list_recent_projects),
     not_moved!(forget_recent_project),
-    not_moved!(set_track_soloed),
-    not_moved!(set_sync_lock),
-    not_moved!(get_sync_lock),
-    not_moved!(set_clip_envelope),
-    not_moved!(move_clip),
-    not_moved!(remove_clip),
+    blocking!(set_track_soloed = tracks(track: usize, soloed: bool)),
+    blocking!(set_sync_lock = tracks(enabled: bool)),
+    blocking!(get_sync_lock = tracks()),
+    blocking!(set_clip_envelope = tracks(track: usize, clip: usize, points: Vec<tracks::EnvelopePointSummary>)),
+    blocking!(move_clip = tracks(track: usize, clip: usize, start_sec: f64)),
+    blocking!(remove_clip = tracks(track: usize, clip: usize)),
     blocking!(set_head_to = history(node_id: String)),
     blocking!(rename_node = history(node_id: String, label: String)),
     blocking!(list_capabilities = skill_library()),

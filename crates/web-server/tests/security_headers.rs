@@ -108,6 +108,8 @@ fn the_policy_is_the_shipped_one_without_the_desktop_sources() {
 
 #[test]
 fn without_extra_origins_the_page_connects_only_to_this_server() {
-    let csp = AppState::new(app_core::state::Workspace::new(), "dana").security;
+    let registry =
+        web_server::WorkspaceRegistry::new(web_server::registry::Limits::default(), None);
+    let csp = AppState::new(std::sync::Arc::new(registry)).security;
     assert!(csp.csp().split("; ").any(|d| d == "connect-src 'self'"));
 }
