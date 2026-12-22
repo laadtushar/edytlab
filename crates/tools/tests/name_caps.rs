@@ -96,7 +96,7 @@ fn a_file_name_with_a_line_break_loads_without_it() {
 }
 
 #[test]
-fn create_bus_refuses_a_bad_name_and_trims_a_good_one() {
+fn create_bus_refuses_a_bad_name_and_keeps_a_good_one_as_given() {
     let mut s = one_track();
     let head = s.store.head().unwrap();
     assert!(s
@@ -106,18 +106,60 @@ fn create_bus_refuses_a_bad_name_and_trims_a_good_one() {
         .err("create_bus", json!({ "name": "Re\tverb" }))
         .contains("control characters"));
     assert_eq!(s.store.head().unwrap(), head);
-    s.ok("create_bus", json!({ "name": " Reverb " }));
+    assert!(s
+        .err("create_bus", json!({ "name": "   " }))
+        .contains("cannot be empty"));
+    s.ok("create_bus", json!({ "name": "Reverb" }));
     assert_eq!(s.state().bus_routing.buses[0].name, "Reverb");
 }
 
 #[test]
-fn label_holds_a_name_to_the_marker_cap() {
-    let mut s = one_track();
+fn add_track_and_mix_to_new_track_refuse_a_bad_name_and_add_no_node() {
+    let mut s = Session::with_tones(8_000, 800, &[(220.0, 0.5), (330.0, 0.5)]);
     let head = s.store.head().unwrap();
-    let long = "m".repeat(session::MAX_NAME_CHARS + 1);
     assert!(s
-        .err("label", json!({ "name": long, "time": 0.01 }))
-        .contains("a marker name is at most"));
-    assert_eq!(s.store.head().unwrap(), head);
-    s.ok("label", json!({ "name": "Chorus", "time": 0.01 }));
+        .err("add_track", json!({ "name": too_long() }))
+        .starts_with("the track name is longer"));
+    assert!(s
+        .err(
+            "mix_to_new_track",
+            json!({ "track_indices": [0, 1], "name": "a\nb" })
+        )
+        .contains("control characters"));
+    assert_eq!(s.store.head().unwrap(), head, "a refusal adds no node");
+    s.ok("add_track", json!({ "name": " Pads " }));
+    assert_eq!(s.state().tracks.last().unwrap().name, "Pads");
+}
+
+#[test]
+fn copies_of_copies_stay_within_the_cap() {
+    let mut s = one_track();
+    s.ok(
+        "rename_track",
+        json!({ "track": 0, "name": "z".repeat(MAX_NAME_CHARS) }),
+    );
+    s.ok("duplicate_track", json!({ "track": 0 }));
+    s.ok("duplicate_track", json!({ "track": 1 }));
+    let names: Vec<String> = s.state().tracks.iter().map(|t| t.name.clone()).collect();
+    for n in &names[1..] {
+        assert!(n.ends_with(" (copy)"), "{n}");
+        assert_eq!(n.chars().count(), MAX_NAME_CHARS, "{n}");
+    }
+    s.ok("rename_track", json!({ "track": 0, "name": "Bass" }));
+    s.ok("duplicate_track", json!({ "track": 0 }));
+    assert_eq!(s.state().tracks.last().unwrap().name, "Bass (copy)");
+}
+
+#[test]
+fn a_bus_named_with_spaces_is_still_found_by_that_spelling() {
+    // A recipe recorded before #1264 created " Reverb " and addressed it so.
+    let mut s = one_track();
+    s.ok("create_bus", json!({ "name": " Reverb " }));
+    s.ok(
+        "add_effect",
+        json!({ "scope": "bus", "bus": " Reverb ", "kind": "gain", "params": { "db": -3.0 } }),
+    );
+    let bus = &s.state().bus_routing.buses[0];
+    assert_eq!(bus.name, " Reverb ", "a bus name is kept as given");
+    assert_eq!(bus.effects.len(), 1);
 }

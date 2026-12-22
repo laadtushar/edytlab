@@ -383,6 +383,8 @@ fn is_unowned_store_file(project_dir: &Path, src: &Path) -> bool {
 /// The track name a file gives when the caller named none: its stem, with
 /// control characters dropped and cut to [`crate::names::MAX_NAME_CHARS`].
 /// A file is not refused for its name, which the person did not type here.
+/// The cut is by character, so a name whose 120th character falls inside a
+/// combined glyph (an accent, a joined emoji) shows that glyph broken.
 fn name_from_file(path: &Path) -> String {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let name: String = stem

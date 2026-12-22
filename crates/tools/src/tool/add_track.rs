@@ -48,7 +48,13 @@ impl Tool for AddTrackTool {
         };
 
         let new_index = state.tracks.len();
-        let name = args.name.unwrap_or_else(|| format!("track {new_index}"));
+        let name = match args.name {
+            Some(n) => match crate::names::checked_name("the track name", &n) {
+                Ok(n) => n,
+                Err(e) => return Ok(ToolResult::Error(e)),
+            },
+            None => format!("track {new_index}"),
+        };
         state.tracks.push(Track {
             id: TrackId::new(),
             name: name.clone(),
