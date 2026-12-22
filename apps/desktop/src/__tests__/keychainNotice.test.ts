@@ -66,6 +66,15 @@ describe("keychainNotice", () => {
     expect(n?.message.endsWith("until you restart your computer.")).toBe(true);
   });
 
+  it("on the web, says the server could not keep it, with no keychain or Secret Service (#1283)", () => {
+    const n = keychainNotice(null, { persistent: false, reason: "X" }, "web");
+    expect(n?.kind).toBe("session-only");
+    expect(n?.message).toContain("server");
+    expect(n?.message).not.toMatch(/keychain|Secret Service/i);
+    expect(n?.message).toContain("(X)");
+    expect(savedNotice([{ persistent: false, reason: "X" }], "web")).toEqual(n);
+  });
+
   it("puts a read error ahead of the persistence warning", () => {
     const n = keychainNotice("locked", { persistent: false, reason: "X" });
     expect(n?.kind).toBe("read-error");

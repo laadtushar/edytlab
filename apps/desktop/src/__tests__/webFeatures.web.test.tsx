@@ -7,7 +7,7 @@
  * checks the desktop still shows every one.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/transport", async (importOriginal) => ({
@@ -21,10 +21,12 @@ vi.mock("../lib/tauri-bridge", async () => {
     ...speechRow(),
     ...crashReportsRow(),
     mlRuntimeStatus: vi.fn().mockResolvedValue({ state: "missing", searched: [] }),
+    saveProviderSettings: vi.fn().mockResolvedValue({ persistent: true, reason: null }),
   };
 });
 
 import { AppHeader } from "../components/AppHeader";
+import { saveProviderSettings } from "../lib/tauri-bridge";
 import { Settings } from "../components/Settings";
 
 function renderHeader() {
@@ -49,6 +51,37 @@ describe("the browser build", () => {
     expect(screen.getByRole("radio", { name: /Anthropic/ })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Ollama/)).toBeNull();
     expect(screen.queryByLabelText(/ChatGPT/)).toBeNull();
+  });
+
+  it("offers exactly the providers the hosted server accepts", async () => {
+    render(<Settings mode="panel" onSaved={vi.fn()} onClose={vi.fn()} />);
+    await screen.findByTestId("settings-provider-picker");
+    const names = screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label") ?? r.closest("label")?.textContent ?? "");
+    for (const p of ["Anthropic", "OpenRouter", "OpenAI", "Groq", "Gemini"]) {
+      expect(names.some((n) => n.includes(p)), p).toBe(true);
+    }
+    expect(names).toHaveLength(5);
+  });
+
+  it("says the key is kept encrypted on the server, not in a keychain (#1283)", async () => {
+    render(<Settings mode="blocking" onSaved={vi.fn()} />);
+    await screen.findByTestId("settings-provider-picker");
+    expect(screen.getByText(/stored encrypted on the server/)).toBeInTheDocument();
+    expect(screen.queryByText(/keychain/i)).toBeNull();
+    expect(screen.queryByText(/ChatGPT plan/)).toBeNull();
+  });
+
+  it("has no Base URL field, and Save sends no address (#1283)", async () => {
+    render(<Settings mode="blocking" onSaved={vi.fn()} />);
+    await screen.findByTestId("settings-provider-picker");
+    expect(screen.queryByTestId("settings-base-url-input")).toBeNull();
+    expect(screen.queryByText("Base URL")).toBeNull();
+    fireEvent.change(screen.getByTestId("settings-key-input"), {
+      target: { value: "sk-test-key" },
+    });
+    fireEvent.click(screen.getByTestId("settings-save-button"));
+    await waitFor(() => expect(saveProviderSettings).toHaveBeenCalled());
+    expect(vi.mocked(saveProviderSettings).mock.calls[0][0].baseUrl).toBeUndefined();
   });
 
   it("has no Audio or Plugins tab", async () => {
