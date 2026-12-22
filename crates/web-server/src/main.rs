@@ -30,6 +30,11 @@ struct Args {
     /// session have one (`open_project` is not served yet).
     #[arg(long)]
     project: Option<PathBuf>,
+    /// An origin the page may connect to besides this server, such as the
+    /// Supabase project (`https://<ref>.supabase.co`); repeatable. It joins
+    /// the CSP's `connect-src`.
+    #[arg(long = "connect-src")]
+    connect_src: Vec<String>,
     /// Where users' folders live (`<data-root>/u/<user>/`); the storage
     /// quota counts nothing without it.
     #[arg(long)]
@@ -93,6 +98,10 @@ async fn main() -> ExitCode {
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
     let mut state = AppState::new(registry);
     state.dev_user = Some(user);
+    state.security = match web_server::security::Headers::new(&args.connect_src) {
+        Ok(headers) => headers,
+        Err(e) => return refuse(&format!("--connect-src: {e}")),
+    };
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),

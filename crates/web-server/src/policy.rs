@@ -67,6 +67,12 @@ pub const SERVED: &[&str] = &[
     "set_clip_envelope",
     "move_clip",
     "remove_clip",
+    // MCP servers: the user's own registration file, kept per user. Adding
+    // or restarting one stays off (`STDIO_MCP`); listing, reading and
+    // removing an entry start nothing.
+    "list_mcp_servers",
+    "read_mcp_server",
+    "delete_mcp_server",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
