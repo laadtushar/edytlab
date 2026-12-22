@@ -94,6 +94,10 @@ pub enum CommandError {
     /// parses ([`crate::chatgpt::plan_usage_text`]).
     #[error("{0}")]
     PlanUsage(String),
+    /// A project name or detail the window cannot keep: blank, too long or
+    /// holding a control character. The text says which.
+    #[error("{0}")]
+    InvalidProjectMeta(String),
 
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
@@ -160,6 +164,16 @@ pub enum CommandError {
     /// provider's reply to a probe).
     #[error("{0}")]
     Settings(String),
+
+    /// The program has no folder of bundled files (see
+    /// [`crate::host::HostDirs::resources`]).
+    #[error("this app has no folder of bundled files")]
+    NoResources,
+
+    /// A bundled file (a project template, the third-party notices) could
+    /// not be read or used. The text names the file, never the folder.
+    #[error("{0}")]
+    Resource(String),
 }
 
 impl From<CommandError> for String {

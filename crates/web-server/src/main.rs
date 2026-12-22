@@ -123,6 +123,12 @@ struct Args {
     /// it is not available on this server.
     #[arg(long)]
     models_dir: Option<PathBuf>,
+    /// The folder of files the program ships with: the project templates
+    /// (`templates/`) and the third-party notices, laid out as the desktop's
+    /// resource folder. Read only; never where users write. Without it,
+    /// templates and notices answer that this server has none.
+    #[arg(long)]
+    resources_dir: Option<PathBuf>,
     /// The ONNX Runtime library (`libonnxruntime.so`, version 1.23.2) the
     /// models run on. Loaded at launch, so a wrong path stops the server
     /// rather than every model call. Without it the usual places are tried
@@ -183,6 +189,21 @@ fn rewrap(args: &Args) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Hand every user's host the operator's folders, or say why the server
+/// cannot start: a folder named on the command line must exist.
+fn configure_dirs(args: &Args) -> Result<(), String> {
+    if let Some(dir) = &args.resources_dir {
+        if !dir.is_dir() {
+            return Err(format!("--resources-dir {}: not a folder", dir.display()));
+        }
+    }
+    web_server::host::set_dirs(app_core::host::HostDirs {
+        resources: args.resources_dir.clone(),
+        models: args.models_dir.clone(),
+    });
+    Ok(())
 }
 
 /// Configure where the models come from and how heavy jobs run, or say why
@@ -295,6 +316,9 @@ async fn main() -> ExitCode {
         Err(e) => return refuse(&e.to_string()),
     };
     if let Err(why) = configure_ml(&args) {
+        return refuse(&why);
+    }
+    if let Err(why) = configure_dirs(&args) {
         return refuse(&why);
     }
     let limits = Limits {

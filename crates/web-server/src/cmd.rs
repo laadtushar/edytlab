@@ -13,6 +13,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_core::error::CommandError;
 use app_core::host::Host;
 use app_core::registry::{self, CallError};
 use axum::body::Bytes;
@@ -24,7 +25,7 @@ use serde_json::{json, Value};
 
 use crate::auth::User;
 use crate::host::ServerHost;
-use crate::limits::{Exclusive, Limited, TOO_MANY};
+use crate::limits::{Exclusive, Limited, TOO_MANY, TOO_MANY_KEY_TESTS};
 use crate::policy::{policy, Policy};
 use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
@@ -55,13 +56,17 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
 }
 
 /// The status a failed call answers with (§2): 404 for an unknown name, 501
-/// for one not served here, 400 for arguments the command does not take, 500
-/// for a command that ran and failed or a result that would not encode.
+/// for one not served here, 400 for arguments the command does not take or a
+/// project name or detail it refuses, 500 for a command that ran and failed or
+/// a result that would not encode.
 pub fn status_of(err: &CallError) -> StatusCode {
     match err {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
         CallError::BadArgs(_) => StatusCode::BAD_REQUEST,
+        // A project name or detail the window cannot keep is the caller's
+        // mistake, not the server's.
+        CallError::Failed(CommandError::InvalidProjectMeta(_)) => StatusCode::BAD_REQUEST,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -126,11 +131,7 @@ where
 fn flatten(
     joined: Result<Result<Value, CallError>, tokio::task::JoinError>,
 ) -> Result<Value, CallError> {
-    joined.unwrap_or_else(|e| {
-        Err(CallError::Failed(
-            app_core::error::CommandError::TaskFailed(e.to_string()),
-        ))
-    })
+    joined.unwrap_or_else(|e| Err(CallError::Failed(CommandError::TaskFailed(e.to_string()))))
 }
 
 /// Reads the request body as a command's arguments: JSON only (a page on
@@ -344,7 +345,8 @@ fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response
 }
 
 /// The answer to a request the rate limits refused: 429 with `Retry-After`
-/// when over the rate, 409 when the same kind of work is already running.
+/// when over the rate or past the day's key tests, 409 when the same kind of
+/// work is already running.
 pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
     match limited {
         Limited::Rate => {
@@ -355,6 +357,14 @@ pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> 
             res
         }
         Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
+        Limited::KeyTests => {
+            let wait = state.limits.key_tests_retry_after(user).as_secs().max(1);
+            let mut res =
+                error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY_KEY_TESTS).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            res
+        }
     }
 }
 
@@ -363,6 +373,16 @@ mod tests {
     use app_core::host::test_support::CollectingHost;
 
     use super::*;
+
+    /// A project name the window cannot keep answers 400, like other bad
+    /// arguments; a command that ran and failed for any other reason stays 500.
+    #[test]
+    fn a_refused_project_name_is_a_bad_request() {
+        let refused = CallError::Failed(CommandError::InvalidProjectMeta("name is blank".into()));
+        assert_eq!(status_of(&refused), StatusCode::BAD_REQUEST);
+        let failed = CallError::Failed(CommandError::PlanUsage("x".into()));
+        assert_eq!(status_of(&failed), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// A command that is still running when the threshold passes is answered
     /// with a job, and its result arrives later as `job://done` with that id.
