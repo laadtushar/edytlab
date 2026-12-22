@@ -199,7 +199,9 @@ pub fn get_lane_peaks(
     })?;
     let path = tools::lane_audio_path(&project_dir, &t.clips)
         .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
-    let meta = std::fs::metadata(&path)?;
+    let meta = std::fs::metadata(&path).map_err(|e| {
+        CommandError::MissingAudio(format!("could not read {}: {e}", path.display()))
+    })?;
     let key = crate::lane_peaks::Key {
         path: path.clone(),
         len: meta.len(),
@@ -693,6 +695,78 @@ mod tests {
             .expect("a clip's lane has a file");
         assert_eq!(host.calls(), vec![Call::GrantFile(path.into())]);
         assert_eq!(tracks[0].clips[0].length_sec, 1.0);
+    }
+
+    // -----------------------------------------------------------------
+    // Lane outlines (#1207)
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn a_lane_outline_covers_the_clip_and_is_kept_for_the_next_ask() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let host = CollectingHost::default();
+        let peaks = get_lane_peaks(&state, &host, 0, 100).unwrap();
+        // One second of silence at 100 buckets a second, one channel.
+        assert_eq!(peaks.duration_sec, 1.0);
+        assert_eq!(peaks.peaks.len(), 1);
+        assert_eq!(peaks.peaks[0].len(), 100);
+        assert!(peaks.peaks[0].iter().all(|v| *v == 0.0));
+        // Reading it grants nothing: the lane loads no file.
+        assert!(host.calls().is_empty(), "{:?}", host.calls());
+
+        // The second ask is answered from the cache, keyed by the same
+        // file, and the cache is emptied when a project opens.
+        let path = list_tracks(&state, &host).unwrap()[0]
+            .audio_path
+            .clone()
+            .unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        let key = crate::lane_peaks::Key {
+            path: path.into(),
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            per_sec: 100,
+        };
+        assert!(state.lane_peaks.get(&key).is_some());
+        assert_eq!(get_lane_peaks(&state, &host, 0, 100).unwrap(), peaks);
+        open_project_for_test(&state, tmp.path()).unwrap();
+        assert!(state.lane_peaks.get(&key).is_none());
+    }
+
+    #[test]
+    fn a_lane_outline_refuses_a_rate_outside_its_bounds() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        for per_sec in [0, MAX_PEAKS_PER_SEC + 1] {
+            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec)
+                .expect_err("out of bounds");
+            assert!(
+                matches!(err, CommandError::InvalidTrackControl(_)),
+                "got: {err:?}"
+            );
+        }
+        assert!(get_lane_peaks(&state, &CollectingHost::default(), 0, MAX_PEAKS_PER_SEC).is_ok());
+    }
+
+    #[test]
+    fn a_lane_outline_of_a_missing_track_or_audio_is_an_error() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100).unwrap_err();
+        assert!(
+            matches!(err, CommandError::InvalidTrackControl(_)),
+            "got: {err:?}"
+        );
+
+        std::fs::remove_file(tmp.path().join("clip.wav")).unwrap();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+
+        let empty = tempdir().unwrap();
+        let state = state_with_tracks(empty.path(), 1);
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
     }
 
     // -----------------------------------------------------------------
