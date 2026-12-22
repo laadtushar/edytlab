@@ -282,12 +282,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "addMarker(timeSec, name)",
             returns: "NodeId",
-            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers().",
+            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers(). Refuses a name over 200 characters or with a control character such as a line break.",
           },
           {
             name: "updateMarker(id, patch)",
             returns: "NodeId",
-            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, and end <= start.",
+            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, end <= start, and a name over 200 characters or with a control character.",
           },
           {
             name: "removeMarker(id)",
