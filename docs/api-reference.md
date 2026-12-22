@@ -163,7 +163,7 @@ rather than failing: the audio and its history are not in that file.
 
 ### `setProjectMeta(name: string, notes?: string) → ProjectMeta`
 
-Rename the open project. An empty name is refused. The recents row is
+Rename the open project. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. The recents row is
 updated in step, so the list does not show the old name until the next
 open.
 
@@ -265,7 +265,9 @@ node: undo takes back one file at a time, not the whole batch.
 `names`, when given, names each new track, one entry per path (a blank entry
 keeps the file's name). The window names a recorded take "Recording N" this
 way, because the take is stored under the hash of its bytes (#1201). A `names`
-whose length differs from `paths` is refused before anything loads.
+whose length differs from `paths` is refused before anything loads, and so
+is a name that is not blank and breaks the track-name rule (trimmed, 1 to 120 characters, no control characters, #1264). A track named after its file keeps
+at most the first 120 characters of the file's name, without control characters.
 
 **Returns:**
 ```typescript
@@ -959,7 +961,9 @@ await bridge.setSelectionContext();
 ### `addMarker(timeSec: number, name: string) → NodeId`
 
 Add a named marker annotation at a specific time. Appends one node and returns
-the new head. The label's own ID is in `listMarkers()`.
+the new head. The label's own ID is in `listMarkers()`. A name longer than 200
+characters, or one with a control character such as a line break, is refused
+(#1280).
 
 ```typescript
 const newHead = await bridge.addMarker(30.5, "chorus starts");
@@ -995,6 +999,8 @@ interface Marker {
 ### `updateMarker(id: string, patch: { name?, time?, start?, end? }) → NodeId`
 
 Edit an existing marker in place. Only the fields present in `patch` change.
+A new `name` follows `addMarker`'s rule: at most 200 characters, no control
+characters (#1280).
 
 `time` moves the label to that time: a point marker sits there, and a region
 starts there and keeps its length, so dragging a region in the label lane does
@@ -1084,7 +1090,7 @@ see `isNoSession` below.
 
 ---
 
-### `getLanePeaks(track: number, perSec: number) → LanePeaks`
+### `getLanePeaks(track: number, perSec: number, startSec: number, endSec: number) → LaneWindow`
 
 The outline a timeline lane draws for track `track`: for each channel (at
 most two), the loudest absolute sample in each `1 / perSec` of a second,
@@ -1095,17 +1101,28 @@ fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
 kept in a bounded cache keyed by file, size, modification time and
 `perSec`, and the cache is emptied when a project opens.
 
+A reply covers `startSec..endSec` of the audio, and at most 200,000 buckets
+a channel from `startSec` (#1245): the whole outline of an hour of stereo
+at 1,000 a second is about 70 MB of JSON. A lane asks for the whole file
+when it fits, and otherwise for the seconds around what it shows, again
+when the view leaves them (`lib/lanePeaks.ts`). Seconds past the end of the
+audio are dropped.
+
 **Returns:**
 ```typescript
-interface LanePeaks {
-  duration_sec: number;
-  peaks: number[][];  // one array per channel, ceil(duration_sec * perSec) values in 0..1
+interface LaneWindow {
+  duration_sec: number;   // the whole audio's length
+  total_buckets: number;  // ceil(duration_sec * perSec): the whole outline's length
+  start_bucket: number;   // index of the first bucket in `peaks`
+  peaks: number[][];      // one array per channel, values in 0..1
 }
 ```
 
-**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000 or a
-track the head does not have; `MissingAudio` for a track with no audio, or a
-file that cannot be read.
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000, a
+window that is not `0 <= startSec < endSec`, or a track the head does not
+have; `MissingAudio` for a track with no audio, or a file that cannot be
+read. An error names the track, never the file's path, since on the hosted
+server it reaches the browser.
 
 ---
 
@@ -1119,7 +1136,7 @@ history yet. Matches the error's `Display` text, which is what a
 
 ### `renameTrack(track: number, name: string) → NodeId`
 
-Rename a track. Returns the new head.
+Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, no control characters (#1264); anything else rejects with `InvalidTrackControl` and writes no node.
 
 ---
 

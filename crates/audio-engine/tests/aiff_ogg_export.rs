@@ -4,7 +4,7 @@
 //! so it is held to a stated tolerance instead: the decoded signal, at the
 //! length of the input and with no lag, differs from the 16-bit input by
 //! at most `OPUS_MAX_ERROR_DB`  relative to the input's RMS, per channel.
-//! Decoding goes through `audio_decoder` (symphonia + `opus-decoder`), a
+//! Decoding goes through `audio_decoder` (symphonia + `rusty-opus`), a
 //! different implementation from the encoder's, so a file only the encoder
 //! can read fails here.
 

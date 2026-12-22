@@ -383,6 +383,21 @@ impl Tool for SplitBySpeakerTool {
         let unassigned_name = args
             .unassigned_name
             .unwrap_or_else(|| UNASSIGNED.to_string());
+        // Each becomes a track name, so each is held to the name rule
+        // before any track is built (#1264). Kept as given: a speaker is
+        // matched by its exact label.
+        for (what, name) in by_speaker
+            .iter()
+            .map(|(s, _)| ("a speaker name", s.as_str()))
+            .chain(std::iter::once((
+                "unassigned_name",
+                unassigned_name.as_str(),
+            )))
+        {
+            if let Err(e) = crate::names::checked_exact(what, name) {
+                return Ok(ToolResult::Error(e));
+            }
+        }
 
         let mut new_tracks: Vec<Track> = Vec::new();
         for (speaker, spans) in &by_speaker {

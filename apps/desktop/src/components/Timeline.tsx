@@ -58,7 +58,7 @@ import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
-import { peaksPerSec } from "../lib/lanePeaks";
+import { nextPeaksSpan, peaksPerSec, placeWindow, type PeaksSpan } from "../lib/lanePeaks";
 import { getLanePeaks } from "../lib/tauri-bridge";
 import { AutomationLane } from "./AutomationLane";
 import { TrackMenu } from "./TrackMenu";
@@ -657,6 +657,13 @@ function isAbort(err: unknown): boolean {
   // How finely to ask for the outline: a step of the zoom, so a zoom
   // gesture asks again only when it crosses one (`lanePeaks.ts`).
   const peaksStep = peaksPerSec(viewport.pxPerSec, viewport.durationSec);
+  // Which seconds of it: the whole lane when one reply holds it, otherwise
+  // the stretch around the view, kept until the view leaves it (#1245).
+  // `nextPeaksSpan` returns the span it was given while that still covers
+  // the view, so this settles on the same value however often it renders.
+  const peaksSpanRef = useRef<PeaksSpan | null>(null);
+  const peaksSpan = nextPeaksSpan(peaksSpanRef.current, viewport, peaksStep);
+  peaksSpanRef.current = peaksSpan;
 
   // Reload when audioPath changes.
   //
@@ -716,13 +723,16 @@ function isAbort(err: unknown): boolean {
     try {
       const url = transport.fileUrl(audioPath);
       if (usePeaks) {
-        getLanePeaks(peaksTrack, peaksStep)
-          .then((p) => {
+        getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end)
+          .then((w) => {
             if (!current) return;
             fromPeaksRef.current = true;
             // With peaks and a duration WaveSurfer neither fetches nor
-            // decodes; the element keeps `preload="none"` (#1138).
-            return ws.load(url, p.peaks, p.duration_sec);
+            // decodes; the element keeps `preload="none"` (#1138). The
+            // reply is laid into the whole outline's length, so the bars
+            // land on their seconds; outside it the lane is flat until
+            // the view gets there and asks.
+            return ws.load(url, placeWindow(w), w.duration_sec);
           })
           .catch(fail);
       } else {
@@ -740,7 +750,7 @@ function isAbort(err: unknown): boolean {
       current = false;
       ws.un("error", fail);
     };
-  }, [audioPath, peaksTrack, peaksStep, spectrogramEnabled]);
+  }, [audioPath, peaksTrack, peaksSpan, spectrogramEnabled]);
 
   // A lane makes no sound, so its volume is not a preview of anything
   // — but it is set to zero anyway, so that a lane which somehow gets

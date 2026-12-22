@@ -171,6 +171,11 @@ impl Tool for AuditionEffectTool {
         false
     }
 
+    // Writes a file all the same: its excerpt goes into the audition cache in the project folder.
+    fn writes_files(&self) -> bool {
+        true
+    }
+
     fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
         let args: Args = match parse_args(args) {
             Ok(a) => a,

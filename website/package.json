@@ -53,7 +53,7 @@
   "license": "MIT",
   "pnpm": {
     "overrides": {
-      "@tailwindcss/typography>postcss-selector-parser": ">=6.1.5 <7",
+      "@tailwindcss/typography>postcss-selector-parser": ">=6.1.6 <7",
       "@typescript-eslint/typescript-estree>minimatch": "^11.0.4",
       "@opentelemetry/api": "1.9.1",
       "eslint>minimatch": "^11.0.4",
