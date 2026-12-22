@@ -253,6 +253,14 @@ fn wav_bytes(rate: u32, channels: u16) -> Vec<u8> {
     std::fs::read(path).unwrap()
 }
 
+/// A well-formed WAV that holds no audio.
+fn empty_wav() -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    audio_engine::write_wav(&[], 48_000, 1, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
 fn files_in(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir)
         .map(|d| d.map(|e| e.unwrap().path()).collect())
@@ -300,6 +308,8 @@ async fn an_upload_that_is_not_sensible_audio_is_refused_before_import() {
     for (body, why) in [
         (b"not audio at all".to_vec(), "garbage"),
         (wav_bytes(4_000, 1), "4 kHz"),
+        (wav_bytes(48_000, 9), "9 channels"),
+        (empty_wav(), "no samples"),
     ] {
         let res = send(&app, put("/api/uploads/x.wav", &cookie), Body::from(body)).await;
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{why}");
@@ -489,6 +499,12 @@ async fn an_upload_needs_an_open_project() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::CONFLICT);
+    let res = send(&app, get("/api/exports/mix.wav", &cookie), Body::empty()).await;
+    assert_eq!(
+        res.status(),
+        StatusCode::CONFLICT,
+        "an export needs one too"
+    );
 }
 
 #[tokio::test]
