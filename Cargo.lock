@@ -7090,6 +7090,7 @@ dependencies = [
  "chrono",
  "clap",
  "futures-util",
+ "hound",
  "http-body-util",
  "httpdate",
  "libc",

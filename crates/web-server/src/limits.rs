@@ -149,6 +149,13 @@ impl RateLimits {
         Ok(Slot(Some((Arc::clone(&self.running), key))))
     }
 
+    /// Whether `user` has `kind` of work in flight now.
+    pub fn is_running(&self, user: &str, kind: Exclusive) -> bool {
+        lock(&self.running)
+            .get(&(user.to_owned(), kind))
+            .is_some_and(|n| *n > 0)
+    }
+
     fn take_token(&self, user: &str) -> Result<(), Limited> {
         let now = self.clock.now();
         let burst = f64::from(self.burst.max(1));

@@ -35,7 +35,11 @@ axum = { version = "0.8", default-features = false, features = ["http1", "http2"
 # users' key store's file encoding (#1185).
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+# The UTC day the usage ledger counts by; already in the tree.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 futures-util = "0.3"
+# The length of a fresh preview render, for the render budget; already in the tree.
+hound = "3.5"
 httpdate = "1"
 # The models folder and the ONNX Runtime the operator provides (never the
 # downloader: no `download` feature), and the heavy-job limits (#1188).
