@@ -29,8 +29,9 @@ use crate::state::Workspace;
 /// ChatGPT plan is refused unless it is signed in, or with a key or an address.
 /// See [`agent_settings::save`].
 ///
-/// Off on the web: `base_url` sends the server's requests to any address (ADR
-/// 0013 §8), so the registry does not list it yet.
+/// On the server only a provider at its own address is offered
+/// ([`agent_settings::AgentSettings::offer_fixed_hosts_only`]), and no
+/// refusal repeats the key.
 pub async fn save_provider_settings(
     ws: &Workspace,
     _host: &dyn Host,
@@ -40,6 +41,7 @@ pub async fn save_provider_settings(
     base_url: Option<String>,
     effort: Option<String>,
 ) -> Result<KeychainPersistenceDto, CommandError> {
+    let typed = key.clone().unwrap_or_default();
     agent_settings::save(
         ws,
         SettingsChange {
@@ -51,7 +53,7 @@ pub async fn save_provider_settings(
         },
     )
     .await
-    .map_err(CommandError::Settings)
+    .map_err(|e| CommandError::Settings(agent_settings::without_key(e, &typed)))
 }
 
 // ---------------------------------------------------------------------------
@@ -183,7 +185,7 @@ pub async fn test_api_key(
     let provider_id = ws.agent_settings.active_provider_id();
     ai::validate::test_api_key_for(&provider_id, &key)
         .await
-        .map_err(CommandError::Settings)
+        .map_err(|e| CommandError::Settings(agent_settings::without_key(e, &key)))
 }
 
 /// Mirror of [`ai::validate::ProbeReport`] for the IPC boundary. Kept
@@ -227,8 +229,10 @@ impl From<ai::validate::ProbeReport> for ProbeReportDto {
 /// two states via `tools_ok`: a model that calls tools, and one that
 /// connects but will fail on the first edit.
 ///
-/// Off on the web: `base_url` sends the server's requests to any address (ADR
-/// 0013 §8), so the registry does not list it yet.
+/// On the server only a provider at its own address is probed, never one at
+/// an address the request names
+/// ([`agent_settings::AgentSettings::check_offered`]), and neither the answer
+/// nor a refusal repeats the key: a provider's error text can quote it.
 pub async fn test_api_key_for(
     ws: &Workspace,
     _host: &dyn Host,
@@ -237,6 +241,9 @@ pub async fn test_api_key_for(
     base_url: Option<String>,
     model: Option<String>,
 ) -> Result<ProbeReportDto, CommandError> {
+    ws.agent_settings
+        .check_offered(&provider, base_url.as_deref())
+        .map_err(CommandError::Settings)?;
     // The ChatGPT plan is tested with its session, not a key or an address
     // (`key` and `base_url` are ignored), and on a provider of its own, so
     // the ladder it may step down and the levels it reads cannot change a
@@ -252,8 +259,14 @@ pub async fn test_api_key_for(
     }
     ai::validate::probe_provider_for(&provider, &key, base_url.as_deref(), model.as_deref())
         .await
-        .map(ProbeReportDto::from)
-        .map_err(CommandError::Settings)
+        .map(|report| ProbeReportDto {
+            detail: report
+                .detail
+                .clone()
+                .map(|d| agent_settings::without_key(d, &key)),
+            ..ProbeReportDto::from(report)
+        })
+        .map_err(|e| CommandError::Settings(agent_settings::without_key(e, &key)))
 }
 
 // ---------------------------------------------------------------------------
@@ -261,13 +274,13 @@ pub async fn test_api_key_for(
 // ---------------------------------------------------------------------------
 
 /// Stable list of provider ids the app supports. Surfaces directly to
-/// the frontend; mirror this in the Settings picker.
-pub async fn list_providers(
-    _ws: &Workspace,
-    _host: &dyn Host,
-) -> Result<Vec<String>, CommandError> {
+/// the frontend; mirror this in the Settings picker. On the server, only the
+/// ones it offers ([`agent_settings::AgentSettings::check_offered`]), so the
+/// picker shows no provider a save would refuse.
+pub async fn list_providers(ws: &Workspace, _host: &dyn Host) -> Result<Vec<String>, CommandError> {
     Ok(ai::SUPPORTED_PROVIDER_IDS
         .iter()
+        .filter(|id| ws.agent_settings.check_offered(id, None).is_ok())
         .map(|s| (*s).to_string())
         .collect())
 }
@@ -462,7 +475,7 @@ mod tests {
     // -----------------------------------------------------------------
 
     #[tokio::test]
-    async fn the_registry_serves_the_reads_but_not_the_two_that_take_an_address() {
+    async fn the_registry_serves_every_settings_command() {
         use std::sync::Arc;
 
         use serde_json::json;
@@ -490,11 +503,16 @@ mod tests {
             base,
             json!(ai::validate::provider_for("anthropic").base_url())
         );
+        // The two that take an address are served too: where an address is
+        // refused is the workspace's to say (`offer_fixed_hosts_only`).
         for name in ["save_provider_settings", "test_api_key_for"] {
             let err = call(name, ws.clone(), Arc::clone(&host), json!({}))
                 .await
                 .unwrap_err();
-            assert!(matches!(err, CallError::NotServed(_)), "{name} is served");
+            assert!(
+                !matches!(err, CallError::NotServed(_)),
+                "{name} is not served"
+            );
         }
     }
 }

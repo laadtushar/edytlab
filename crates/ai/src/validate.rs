@@ -267,7 +267,7 @@ async fn tool_probe(
     };
     let body = crate::wire::stream_codec_for(provider).serialize_request(provider, &req);
 
-    let client = reqwest::Client::new();
+    let client = probe_client(provider);
     let request = provider.apply_auth(
         client.post(format!("{base_url}{}", provider.endpoint_path())),
         api_key,
@@ -347,7 +347,7 @@ async fn reachability_probe(
         return Err("api key must not be empty".to_string());
     }
 
-    let client = reqwest::Client::new();
+    let client = probe_client(provider);
 
     // OpenAI-compatible providers (OpenAI, Groq, Gemini) don't expose
     // `/v1/messages`; probe their models catalogue endpoint instead. It's
@@ -429,6 +429,23 @@ pub async fn probe_provider_for(
         .unwrap_or_else(|| provider.base_url().to_string());
     probe_provider(provider.as_ref(), api_key, &base_url, model).await
 }
+
+/// The client a key test sends with. A provider that takes a key answers in
+/// well under [`KEY_TEST_TIMEOUT`], and a test held open longer would keep a
+/// server's connection busy for a request that has already failed. A keyless
+/// local daemon has no limit: its first request can wait on a model loading.
+fn probe_client(provider: &dyn LlmProvider) -> reqwest::Client {
+    let builder = reqwest::Client::builder();
+    let builder = if provider.requires_api_key() {
+        builder.timeout(KEY_TEST_TIMEOUT)
+    } else {
+        builder
+    };
+    builder.build().unwrap_or_default()
+}
+
+/// How long a test of a provider that takes a key may take.
+const KEY_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// TEST for the ChatGPT plan: one tool call, and the account's models read on
 /// the way.

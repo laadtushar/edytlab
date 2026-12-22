@@ -26,7 +26,8 @@ const MODELS: &str = "models are provided by the server";
 const PLUGINS: &str = "installing plugins is off on the web";
 const CRASH_REPORTS: &str = "crash reports are kept by the server, not written per user";
 const PATHS: &str = "this command takes a path on the server; the web uses project ids";
-const BASE_URL: &str = "provider settings with a base URL are not served on the web yet";
+const BASE_URL: &str =
+    "listing a provider's models reads its stored base URL; not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
@@ -90,9 +91,13 @@ pub const SERVED: &[&str] = &[
     // config folder. The scope is a name from a fixed list, never a path.
     "read_memory",
     "write_memory",
-    // Provider settings that carry no base URL: the user's own keys and
-    // choices, kept per user. Saving settings and testing a key against a
-    // base URL stay off (`BASE_URL`).
+    // Provider settings: the user's own keys and choices, sealed per user
+    // (#1185). Saving and testing take a provider at its own address only:
+    // the server's workspaces refuse a base URL, Ollama and the ChatGPT
+    // plan (`AgentSettings::offer_fixed_hosts_only`), and neither repeats
+    // the key. Listing a provider's models stays off (`BASE_URL`).
+    "save_provider_settings",
+    "test_api_key_for",
     "get_base_url_for",
     "default_base_url_for",
     "get_effort_for",
@@ -123,7 +128,7 @@ pub const SERVED: &[&str] = &[
 ];
 
 /// The §8 commands the web refuses, each with its reason. The commands that take
-/// a path and the two with a base URL are restricted rather than off in §8;
+/// a path and the one that reads a base URL are restricted rather than off in §8;
 /// they stay here until their argument checks are built.
 pub const OFF: &[(&str, &str)] = &[
     ("start_recording", RECORDING),
@@ -156,8 +161,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("forget_recent_project", PATHS),
     ("list_recent_projects", PATHS),
     ("render_range", PATHS),
-    ("save_provider_settings", BASE_URL),
-    ("test_api_key_for", BASE_URL),
     ("list_models_for", BASE_URL),
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
