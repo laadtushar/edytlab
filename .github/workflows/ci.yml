@@ -96,13 +96,17 @@ jobs:
           native=true
           frontend=true
           if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null; then
-            changed=$(git diff --name-only HEAD^1 HEAD)
+            # --no-renames lists a moved file's old path too: a file moved
+            # from the app into docs/ still changes the app.
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
             echo "Changed files:"; echo "$changed"
             # A file outside website/, marketing/, docs/, a root-level *.md,
             # docs.json and .mintignore is Rust, frontend, script or workflow
             # input. An empty diff counts as no work.
             # Here-strings, not pipes: `grep -q` stops at its first match,
-            # and under `pipefail` the closed pipe failed a long list's echo.
+            # which would fail a long list's echo under `pipefail` if this
+            # step ever sets `shell: bash` (GitHub's default `bash -e` has
+            # no pipefail).
             if ! grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' <<<"$changed"; then
               native=false
             fi

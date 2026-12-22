@@ -5,7 +5,8 @@
 //!
 //! The first tests (on Unix, as `ml_workflow.rs`'s script tests) run the job's own shell script, taken from the workflow,
 //! against real merge commits in a scratch repository, so the path rules are
-//! checked as GitHub would run them rather than restated here. The second
+//! checked as GitHub would run them (its default `bash -e`) rather than
+//! restated here. The second
 //! holds the wiring in place as text, as `release_gating.rs` does: a job that
 //! loses `needs: changes` or its `!cancelled()` gate, or a step that loses
 //! its condition, fails silently on GitHub.
@@ -74,22 +75,44 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// GitHub runs a `run:` step with no `shell:` key as `bash -e {0}`
+/// (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+#[cfg(unix)]
+const GITHUB_DEFAULT: &[&str] = &["-e"];
+/// What an explicit `shell: bash` runs: `bash --noprofile --norc -eo pipefail {0}`.
+#[cfg(unix)]
+const EXPLICIT_BASH: &[&str] = &["-eo", "pipefail"];
+
 #[cfg(unix)]
 /// The job's outputs for a pull request whose merge commit changes `files`.
 fn outputs_for(script: &str, files: &[&str]) -> String {
+    outputs_for_pr(script, GITHUB_DEFAULT, &[], &|d| {
+        for f in files {
+            let p = d.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "changed").unwrap();
+        }
+    })
+}
+
+#[cfg(unix)]
+/// The job's outputs, with the script run under `shell` flags, for a pull
+/// request that starts from a base holding `base` and makes `edit`'s change.
+fn outputs_for_pr(script: &str, shell: &[&str], base: &[&str], edit: &dyn Fn(&Path)) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
     std::fs::write(d.join("seed"), "seed").unwrap();
+    for f in base {
+        let p = d.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, format!("export const value = '{f}';\n").repeat(20)).unwrap();
+    }
     git(d, &["add", "."]);
     git(d, &["commit", "-qm", "base"]);
     git(d, &["checkout", "-qb", "pr"]);
-    for f in files {
-        let p = d.join(f);
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(&p, "changed").unwrap();
-    }
-    git(d, &["add", "."]);
+    edit(d);
+    git(d, &["add", "-A"]);
     git(d, &["commit", "-qm", "change", "--allow-empty"]);
     git(d, &["checkout", "-q", "main"]);
     git(d, &["merge", "-q", "--no-ff", "-m", "merge", "pr"]);
@@ -98,7 +121,8 @@ fn outputs_for(script: &str, files: &[&str]) -> String {
     let script = script.replace("${{ github.event_name }}", "pull_request");
     let out = Command::new("bash")
         .current_dir(d)
-        .args(["-euo", "pipefail", "-c", &script])
+        .args(shell)
+        .args(["-c", &script])
         .env("GITHUB_OUTPUT", &output)
         .output()
         .expect("bash runs");
@@ -141,9 +165,9 @@ fn the_native_legs_keep_their_rule() {
     assert!(native(&["apps/desktop/src/App.tsx"]));
 }
 
-/// A long list of names must not make `grep -q` close the pipe early and
-/// fail the left side: with `pipefail` (GitHub's shell for an explicit
-/// `shell: bash`) that read a 3,000-file app change as no work.
+/// A long list of names is read whole under GitHub's default shell and
+/// under an explicit `shell: bash`, whose `pipefail` would fail a pipe that
+/// `grep -q` closed early and read a large app change as no work.
 #[cfg(unix)]
 #[test]
 fn a_long_change_list_is_read_whole() {
@@ -151,10 +175,38 @@ fn a_long_change_list_is_read_whole() {
     let names: Vec<String> = (0..3000)
         .map(|i| format!("apps/desktop/src/generated/file_with_a_long_name_{i:05}.ts"))
         .collect();
-    let files: Vec<&str> = names.iter().map(String::as_str).collect();
-    let out = outputs_for(&script, &files);
-    assert!(out.contains("native=true"), "{out}");
-    assert!(out.contains("frontend=true"), "{out}");
+    for shell in [GITHUB_DEFAULT, EXPLICIT_BASH] {
+        let out = outputs_for_pr(&script, shell, &[], &|d| {
+            for f in &names {
+                let p = d.join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, "changed").unwrap();
+            }
+        });
+        assert!(out.contains("native=true"), "{shell:?}: {out}");
+        assert!(out.contains("frontend=true"), "{shell:?}: {out}");
+    }
+}
+
+/// Moving an app file into marketing/ or docs/ removes it from the app, so
+/// the old path counts: git's rename detection would list only the new one.
+#[cfg(unix)]
+#[test]
+fn a_file_moved_out_of_the_app_still_counts() {
+    let script = changes_script(&ci_yml());
+    for to in ["marketing/helper.ts", "docs/helper.ts"] {
+        let out = outputs_for_pr(
+            &script,
+            GITHUB_DEFAULT,
+            &["apps/desktop/src/helper.ts"],
+            &|d| {
+                std::fs::create_dir_all(d.join(to).parent().unwrap()).unwrap();
+                std::fs::rename(d.join("apps/desktop/src/helper.ts"), d.join(to)).unwrap();
+            },
+        );
+        assert!(out.contains("native=true"), "{to}: {out}");
+        assert!(out.contains("frontend=true"), "{to}: {out}");
+    }
 }
 
 #[test]
