@@ -57,7 +57,7 @@ export async function enterKey(page: Page): Promise<void> {
 
 /** An address no other test uses, so each test is a new person. */
 export function newEmail(tag: string): string {
-  return `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@e2e.test`;
+  return `${tag}-${Date.now()}-${randomBytes(4).toString("hex")}@e2e.test`;
 }
 
 /**

@@ -104,6 +104,9 @@ function session(email, method) {
   };
 }
 
+/** The test sites' origins: http on 127.0.0.1 or localhost, any port. */
+const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/;
+
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(body === undefined ? "" : JSON.stringify(body));
@@ -111,8 +114,13 @@ function send(res, status, body) {
 
 const server = createServer(async (req, res) => {
   // The page calls Supabase from its own origin, as it does in production.
-  res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
-  res.setHeader("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] ?? "*");
+  // Only the test sites, all on loopback, are let in.
+  const from = req.headers.origin;
+  if (typeof from === "string" && LOOPBACK_ORIGIN.test(from)) {
+    res.setHeader("Access-Control-Allow-Origin", from);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Headers", "apikey, authorization, content-type, x-client-info, x-supabase-api-version");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   if (req.method === "OPTIONS") return send(res, 204);
   const url = new URL(req.url, origin);

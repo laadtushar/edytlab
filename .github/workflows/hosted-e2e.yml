@@ -58,7 +58,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build the server and the fixture
-        run: cargo build -p web-server --bin edytlab-server --example e2e_fixture
+        run: cargo build --locked -p web-server --bin edytlab-server --example e2e_fixture
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
