@@ -46,9 +46,9 @@ pub fn get_project_meta(ws: &Workspace, _host: &dyn Host) -> Result<ProjectMeta,
     Ok(crate::project::read_meta(&dir))
 }
 
-/// The longest project name kept, in characters: the web's rule for a new
-/// project's name (`web_server::projects`), so a rename cannot exceed it.
-const MAX_NAME_CHARS: usize = 120;
+/// The longest project name kept, in characters: the same rule as a track's
+/// name and the web's for a new project's name (`web_server::projects`).
+const MAX_NAME_CHARS: usize = tools::names::MAX_NAME_CHARS;
 /// The longest artist or album kept, in characters.
 const MAX_DETAIL_CHARS: usize = 200;
 /// The longest year kept, in characters.
@@ -59,17 +59,8 @@ const MAX_NOTES_CHARS: usize = 10_000;
 /// `value` if it fits on one line of at most `max` characters with no control
 /// characters; otherwise the error the window shows, naming `field`.
 fn checked_line(field: &str, value: &str, max: usize) -> Result<String, CommandError> {
-    if value.chars().count() > max {
-        return Err(CommandError::InvalidProjectMeta(format!(
-            "the project {field} is longer than {max} characters"
-        )));
-    }
-    if value.chars().any(char::is_control) {
-        return Err(CommandError::InvalidProjectMeta(format!(
-            "the project {field} cannot hold control characters"
-        )));
-    }
-    Ok(value.to_string())
+    tools::names::checked_line(&format!("the project {field}"), value, max)
+        .map_err(CommandError::InvalidProjectMeta)
 }
 
 /// The notes, which may span lines and use tabs, if they are at most

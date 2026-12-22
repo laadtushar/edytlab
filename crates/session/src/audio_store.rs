@@ -93,6 +93,37 @@ pub fn generated_dir(project_dir: &Path) -> PathBuf {
     project_dir.join(GENERATED_DIR)
 }
 
+/// Whether `path` names a file directly inside one of `project_dir`'s three
+/// store folders (`.audiograph/derived/`, `.audiograph/clipboard/`,
+/// `generated/`) by plain components, and is not a symlink.
+///
+/// On the web no clip may name anything else (ADR 0013 §4 point 1): the
+/// project open refuses a project with such a clip, and a command that reads
+/// a clip's source checks it again before reading (#1245), since a later
+/// edit could record a path the open never saw. A link counts as outside, as
+/// it could point anywhere; a missing file does not (replays rebuild it).
+pub fn in_store(project_dir: &Path, path: &Path) -> bool {
+    let plain = path.components().all(|c| {
+        matches!(
+            c,
+            std::path::Component::Normal(_)
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    });
+    let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    let allowed = [
+        derived_dir(project_dir),
+        clipboard_dir(project_dir),
+        generated_dir(project_dir),
+    ];
+    plain
+        && !link
+        && path
+            .parent()
+            .is_some_and(|parent| allowed.iter().any(|a| a == parent))
+}
+
 /// One of the folders whose files are named by their content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioFolder {

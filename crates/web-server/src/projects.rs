@@ -45,8 +45,9 @@ pub const PROJECTS_DIR: &str = "p";
 /// ([`check_tab_project`]).
 pub const PROJECT_HEADER: &str = "x-edytlab-project";
 
-/// The longest display name `create_project` takes, in characters.
-pub const MAX_NAME_CHARS: usize = 120;
+/// The longest display name `create_project` takes, in characters: the
+/// rule every track, bus and project name follows (`tools::names`).
+pub const MAX_NAME_CHARS: usize = tools::names::MAX_NAME_CHARS;
 
 /// What a tab hears when it sends a command for a project its workspace no
 /// longer has open (another tab opened a different one, or it was evicted).
@@ -148,14 +149,7 @@ fn existing(data: &DataRoot, user: &str, id: &str) -> Result<PathBuf, ProjectErr
 }
 
 fn clean_name(name: &str) -> Result<String, ProjectError> {
-    let name = name.trim();
-    if name.is_empty()
-        || name.chars().count() > MAX_NAME_CHARS
-        || name.chars().any(char::is_control)
-    {
-        return Err(ProjectError::BadName);
-    }
-    Ok(name.to_owned())
+    tools::names::checked_name("the project name", name).map_err(|_| ProjectError::BadName)
 }
 
 fn now() -> String {
@@ -278,30 +272,12 @@ fn is_fresh(dir: &Path) -> bool {
 /// made here has none; the open refuses one that does, as a backstop to the
 /// tool-path guard.
 pub fn foreign_clips(dir: &Path, nodes: &[session::SessionNode]) -> Vec<PathBuf> {
-    use session::relocate::{clipboard_dir, derived_dir, generated_dir};
-    let allowed = [derived_dir(dir), clipboard_dir(dir), generated_dir(dir)];
     let mut out: Vec<PathBuf> = nodes
         .iter()
         .flat_map(|n| n.state.tracks.iter())
         .flat_map(|t| t.clips.iter())
         .map(|c| c.source_path.clone())
-        .filter(|p| {
-            let plain = p.components().all(|c| {
-                matches!(
-                    c,
-                    std::path::Component::Normal(_)
-                        | std::path::Component::RootDir
-                        | std::path::Component::Prefix(_)
-                )
-            });
-            // A link in a store folder could point anywhere, so it counts
-            // as outside (a missing file is not foreign: replays rebuild it).
-            let link = std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
-            !(plain
-                && !link
-                && p.parent()
-                    .is_some_and(|parent| allowed.iter().any(|a| a == parent)))
-        })
+        .filter(|p| !session::audio_store::in_store(dir, p))
         .collect();
     out.sort();
     out.dedup();

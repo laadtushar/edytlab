@@ -83,15 +83,22 @@ impl Tool for CreateBusTool {
             Ok(v) => v,
             Err(r) => return Ok(r),
         };
+        // Checked, but kept as given: a bus is addressed by its exact name
+        // (`effects::find_bus`), so trimming it here would break a recipe that
+        // created " Reverb " and then addressed it so (#1264).
+        let name = match crate::names::checked_exact("the bus name", &args.name) {
+            Ok(n) => n,
+            Err(e) => return Ok(ToolResult::Error(e)),
+        };
 
         let id = Uuid::new_v4();
         state.bus_routing.buses.push(Bus {
             id,
-            name: args.name.clone(),
+            name: name.clone(),
             effects: Vec::new(),
         });
 
-        let new_id = match append_state(ctx, state, format!("create_bus {}", args.name)) {
+        let new_id = match append_state(ctx, state, format!("create_bus {name}")) {
             Ok(id) => id,
             Err(msg) => return Ok(ToolResult::Error(msg)),
         };
@@ -101,7 +108,7 @@ impl Tool for CreateBusTool {
             "bus_id": id.to_string(),
             "summary": format!(
                 "Created bus {:?} ({}). Route tracks to it with set_send.",
-                args.name, id
+                name, id
             ),
         })))
     }

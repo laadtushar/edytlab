@@ -115,6 +115,15 @@ pub trait Tool: Send + Sync {
         true
     }
 
+    /// Whether a call may write files, so a server's storage check asks
+    /// before it runs ([`crate::write_gate`]). Every tool that mutates does;
+    /// a read-only tool that fills a cache in the project folder (a preview,
+    /// an audition, a flattened track, a model's answer) says so here, since
+    /// those bytes count against the user's quota as much as an edit's.
+    fn writes_files(&self) -> bool {
+        self.mutates()
+    }
+
     /// Whether this tool may run without the app's store lock held (#421).
     ///
     /// A long tool (a time-stretch of a 32 s stereo track takes ten
@@ -213,6 +222,8 @@ pub struct Prepared {
     /// The dispatcher's user allowance for heavy model jobs, for the same
     /// reason.
     ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
+    /// The dispatcher's storage check, for the same reason.
+    write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
 }
 
 impl Prepared {
@@ -252,6 +263,10 @@ pub struct ToolDispatcher {
     /// are charged to (#1189). `None` charges nobody: the desktop, the CLI,
     /// `edytlab-mcp`.
     ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
+    /// Asked before every tool that writes and told after it, for one user's
+    /// storage on the hosted server ([`crate::write_gate`]); `None`
+    /// everywhere else.
+    write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
 }
 
 impl ToolDispatcher {
@@ -278,6 +293,19 @@ impl ToolDispatcher {
     /// [`audio_engine::meter::scoped`].
     pub fn set_render_meter(&mut self, meter: Arc<dyn audio_engine::meter::RenderMeter>) {
         self.render_meter = Some(meter);
+    }
+
+    /// Ask `gate` before every tool this dispatcher runs that writes
+    /// ([`Tool::mutates`]), and tell it after, so a command that runs many
+    /// tools (a chat turn, `apply_recipe`) stops at the user's storage quota
+    /// rather than only being checked when it starts ([`crate::write_gate`]).
+    pub fn set_write_gate(&mut self, gate: Arc<dyn crate::write_gate::WriteGate>) {
+        self.write_gate = Some(gate);
+    }
+
+    /// The gate set by [`Self::set_write_gate`], if any.
+    pub fn write_gate(&self) -> Option<&Arc<dyn crate::write_gate::WriteGate>> {
+        self.write_gate.as_ref()
     }
 
     /// The workspace progress set by [`Self::set_progress`], if any.
@@ -671,6 +699,7 @@ impl ToolDispatcher {
             guard: self.guard.clone(),
             render_meter: self.render_meter.clone(),
             ml_meter: self.ml_meter.clone(),
+            write_gate: self.write_gate.clone(),
         })
     }
 
@@ -703,14 +732,33 @@ impl ToolDispatcher {
             }
         }
 
+        // The storage check before a tool that writes: the dispatcher's own
+        // gate, else the one in scope (a dispatcher a tool built for itself),
+        // so every call a chat turn or a recipe makes is asked, not only the
+        // command that started them. Refused before anything runs, with the
+        // reason for the model to pass on.
+        let writes = prepared.tool.writes_files();
+        let gate = prepared
+            .write_gate
+            .clone()
+            .or_else(crate::write_gate::current);
+        if writes {
+            if let Some(gate) = &gate {
+                if let Err(reason) = gate.admit(0) {
+                    return Ok(ToolResult::Error(reason));
+                }
+            }
+        }
+
         let head_before = ctx.store.head();
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        // The guard's scope the same way, the render meter (#1215) and the
-        // user's allowance (#1189): with no meter, a nested dispatcher's
-        // calls are charged to its caller's. Nesting: guard, then render
-        // meter, then progress, then ML meter, then the tool.
+        // The guard's scope the same way, the storage check, the render meter
+        // (#1215) and the user's allowance (#1189): with no meter, a nested
+        // dispatcher's calls are charged to its caller's. Nesting: guard,
+        // then write gate, then render meter, then progress, then ML meter,
+        // then the tool.
         let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
             Some(meter) => {
                 crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
@@ -725,10 +773,22 @@ impl ToolDispatcher {
                 }
             })
         };
-        let result = match &prepared.guard {
-            Some(guard) => crate::confine::scoped(guard, || invoke(ctx)),
+        let gated = |ctx: &mut ToolContext| match &prepared.write_gate {
+            Some(gate) => crate::write_gate::scoped(gate, || invoke(ctx)),
             None => invoke(ctx),
-        }?;
+        };
+        let result = match &prepared.guard {
+            Some(guard) => crate::confine::scoped(guard, || gated(ctx)),
+            None => gated(ctx),
+        };
+        // Counted whether the tool succeeded or not: a failed one may have
+        // written part of its output.
+        if writes {
+            if let Some(gate) = &gate {
+                gate.written();
+            }
+        }
+        let result = result?;
 
         // A moved head means a node was appended, and that node is the
         // one this call produced.

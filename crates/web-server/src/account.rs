@@ -142,6 +142,7 @@ pub async fn delete(
     // A half-sent upload's staging folder lives beside the users' folders
     // (`<data-root>/staging/<id>/`); it goes too.
     let staging = crate::files::plain_name(&user).map(|name| state.uploads_dir.join(name));
+    let usage = state.usage.clone();
     let removed = tokio::task::spawn_blocking(move || {
         if let Some(dir) = staging {
             match std::fs::remove_dir_all(&dir) {
@@ -152,7 +153,10 @@ pub async fn delete(
                 }
             }
         }
-        admission.finish_delete(&user)
+        let removed = admission.finish_delete(&user);
+        // The day's counts in memory go too; their file went above.
+        usage.forget(&user);
+        removed
     })
     .await;
     match removed {

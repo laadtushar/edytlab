@@ -32,6 +32,7 @@ pub mod dispatcher;
 /// One heavy model job at a time on a server, a memory floor and each user's
 /// daily allowance (#1188, #1189); free and unchecked on the desktop.
 pub mod ml_permit;
+pub mod names;
 pub mod peaks;
 pub mod preview_cache;
 pub mod progress;
@@ -48,12 +49,15 @@ pub mod shared;
 pub mod tiers;
 pub mod tool;
 pub mod util;
+/// The storage check before every tool that writes, inside one command, on
+/// the hosted server; unchecked on the desktop.
+pub mod write_gate;
 
 pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,
     READS_RANGE_FROM_MESSAGE, SNAPS_FROM_MESSAGE, SNAP_MARKER,
 };
-pub use peaks::{lane_peaks, LanePeaks};
+pub use peaks::{lane_peaks, lane_peaks_wav_only, LanePeaks, LaneWindow};
 pub use preview_cache::{Hit as PreviewHit, PreviewCache};
 pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};
@@ -65,7 +69,7 @@ pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
 /// than made module-public so the rest of `tool::util` stays internal.
 pub use tool::util::{
     clip_frames_to_seconds, clip_source_rate, flattened_track_path, flattened_track_wav,
-    head_state, lane_audio_path, seconds_to_clip_frames, track_take_format,
+    head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames, track_take_format,
 };
 
 /// Result returned by an individual tool invocation.

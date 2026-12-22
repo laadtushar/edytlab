@@ -141,7 +141,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "setProjectMeta(name, notes?)",
             returns: "ProjectMeta",
-            desc: "Rename the open project. An empty name is refused, and the recents row is updated in step.",
+            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step.",
           },
           {
             name: "getViewState()",
@@ -331,7 +331,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length, or a name over 120 characters or with a control character, is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
@@ -339,14 +339,14 @@ export const apiAreas: ApiArea[] = [
             desc: "List all tracks in the current session head. A project with no history yet rejects with NoSession, which is not a fault: the app (isNoSession) reads it as an empty list.",
           },
           {
-            name: "getLanePeaks(track, perSec)",
-            returns: "LanePeaks",
-            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec or track, and MissingAudio for a track with no readable audio.",
+            name: "getLanePeaks(track, perSec, startSec, endSec)",
+            returns: "LaneWindow",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. A reply covers startSec to endSec, at most 200,000 buckets a channel, and says where it starts and how many buckets the whole outline has; a lane asks for the whole file when it fits and otherwise for the seconds around its view. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec, window or track, and MissingAudio for a track with no readable audio; an error never names the file's path.",
           },
           {
             name: "renameTrack(track, name)",
             returns: "NodeId",
-            desc: "Rename a track. Returns the new head.",
+            desc: "Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, with no control characters; anything else rejects with InvalidTrackControl and writes no node.",
           },
           {
             name: "removeTrack(track)",
