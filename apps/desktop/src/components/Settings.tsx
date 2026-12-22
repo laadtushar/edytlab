@@ -616,7 +616,8 @@ export function Settings({
     setBaseUrlUnread(null);
     // The ChatGPT plan has no address to read or save (the backend refuses
     // both for it).
-    if (provider === "chatgpt") return;
+    // The hosted server fixes every address (#1283): nothing to read.
+    if (provider === "chatgpt" || onWeb) return;
     // Asked apart: the placeholder is only a hint, and a read of the
     // stored URL that failed must not take it down, nor the reverse. A
     // settings panel that cannot read one optional field should still
@@ -1545,8 +1546,9 @@ export function Settings({
               role="status"
               className="mb-1 text-xs text-[var(--warning)]"
             >
-              Couldn&apos;t read the saved model from the system keychain, so
-              Save leaves it as it is. ({modelUnread})
+              Couldn&apos;t read the saved model from{" "}
+              {onWeb ? "the server" : "the system keychain"}, so Save leaves it
+              as it is. ({modelUnread})
             </p>
           ) : null}
           {modelHint ? (
@@ -1633,8 +1635,9 @@ export function Settings({
                   role="status"
                   className="mb-1 text-xs text-[var(--warning)]"
                 >
-                  Couldn&apos;t read the saved level from the system keychain,
-                  so Save leaves it as it is. ({effortUnread})
+                  Couldn&apos;t read the saved level from{" "}
+                  {onWeb ? "the server" : "the system keychain"}, so Save
+                  leaves it as it is. ({effortUnread})
                 </p>
               ) : null}
               <p

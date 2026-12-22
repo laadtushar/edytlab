@@ -7,7 +7,7 @@
  * checks the desktop still shows every one.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/transport", async (importOriginal) => ({
@@ -22,11 +22,23 @@ vi.mock("../lib/tauri-bridge", async () => {
     ...crashReportsRow(),
     mlRuntimeStatus: vi.fn().mockResolvedValue({ state: "missing", searched: [] }),
     saveProviderSettings: vi.fn().mockResolvedValue({ persistent: true, reason: null }),
+    // A stored address the old screen would have read and sent back.
+    getBaseUrlFor: vi.fn().mockResolvedValue("https://gateway.example/v1"),
+    testApiKeyFor: vi.fn().mockResolvedValue({
+      toolsOk: true,
+      modelUnavailable: false,
+      model: "m",
+      detail: null,
+    }),
   };
 });
 
 import { AppHeader } from "../components/AppHeader";
-import { saveProviderSettings } from "../lib/tauri-bridge";
+import {
+  getBaseUrlFor,
+  saveProviderSettings,
+  testApiKeyFor,
+} from "../lib/tauri-bridge";
 import { Settings } from "../components/Settings";
 
 function renderHeader() {
@@ -71,17 +83,25 @@ describe("the browser build", () => {
     expect(screen.queryByText(/ChatGPT plan/)).toBeNull();
   });
 
-  it("has no Base URL field, and Save sends no address (#1283)", async () => {
+  it("has no Base URL field, reads no address, and Save and Test send none (#1283)", async () => {
     render(<Settings mode="blocking" onSaved={vi.fn()} />);
     await screen.findByTestId("settings-provider-picker");
+    // Long enough for the provider's reads to land, even with the
+    // scheduler running late: the old screen read the address with them.
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(getBaseUrlFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId("settings-base-url-input")).toBeNull();
     expect(screen.queryByText("Base URL")).toBeNull();
     fireEvent.change(screen.getByTestId("settings-key-input"), {
       target: { value: "sk-test-key" },
     });
+    fireEvent.click(screen.getByTestId("settings-test-button"));
+    await waitFor(() => expect(testApiKeyFor).toHaveBeenCalled());
+    expect(vi.mocked(testApiKeyFor).mock.calls[0][2]).toBeUndefined();
     fireEvent.click(screen.getByTestId("settings-save-button"));
     await waitFor(() => expect(saveProviderSettings).toHaveBeenCalled());
     expect(vi.mocked(saveProviderSettings).mock.calls[0][0].baseUrl).toBeUndefined();
+    expect(getBaseUrlFor).not.toHaveBeenCalled();
   });
 
   it("has no Audio or Plugins tab", async () => {
