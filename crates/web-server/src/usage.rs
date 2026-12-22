@@ -255,6 +255,13 @@ impl UsageLedger {
         Ok(budget.map(|b| (b - used - secs).max(0.0)))
     }
 
+    /// Drops `user`'s day from memory, for an account being deleted: with
+    /// their file removed ([`crate::admission::Admission::finish_delete`])
+    /// nothing of their counts is left (the owner's choice on #1262).
+    pub fn forget(&self, user: &str) {
+        lock(&self.days).remove(user);
+    }
+
     /// When today's counts start again: the next midnight UTC.
     pub fn resets_at(&self) -> DateTime<Utc> {
         let tomorrow = (self.now)().date_naive() + chrono::Days::new(1);
@@ -332,6 +339,16 @@ impl UsageLedger {
     /// not the request.
     fn save(&self, user: &str, day: &Day) {
         let Some(path) = self.file(user) else { return };
+        // A deleted account's counts are never written again: a charge that
+        // lands after its tombstone would leave a file the deletion has
+        // already swept (#1262).
+        if self
+            .data
+            .as_ref()
+            .is_some_and(|data| data.tombstone(user).exists())
+        {
+            return;
+        }
         let used: Map<String, Value> = day
             .used
             .iter()
@@ -528,6 +545,31 @@ mod tests {
             0.0,
             "yesterday's refund leaves today alone"
         );
+    }
+
+    #[test]
+    fn a_deleted_users_counts_are_forgotten_and_never_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = DataRoot::new(dir.path());
+        let clock = Fake::at(2026, 12, 21, 10);
+        let ledger = UsageLedger::with_clock(render(10.0), Some(data.clone()), clock.now());
+        ledger.charge("dana", Meter::Render, 300.0).unwrap();
+        ledger.charge("eve", Meter::Render, 60.0).unwrap();
+        // The deletion writes the tombstone first and removes the file later.
+        std::fs::create_dir_all(data.deleted_dir()).unwrap();
+        std::fs::write(data.tombstone("dana"), b"0").unwrap();
+        std::fs::remove_file(data.usage_file("dana")).unwrap();
+        // A charge that was already under way lands now.
+        ledger.record("dana", Meter::Render, 30.0);
+        assert!(!data.usage_file("dana").exists(), "no file comes back");
+        ledger.forget("dana");
+        assert_eq!(ledger.used("dana", Meter::Render), 0.0, "nothing in memory");
+        assert_eq!(
+            ledger.used("eve", Meter::Render),
+            60.0,
+            "others keep theirs"
+        );
+        assert!(data.usage_file("eve").is_file());
     }
 
     #[test]
