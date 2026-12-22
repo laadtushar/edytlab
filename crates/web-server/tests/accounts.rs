@@ -289,6 +289,10 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
     std::fs::create_dir_all(data.user_dir(ANN).join("p/x/derived")).expect("mkdir");
     std::fs::write(data.user_dir(ANN).join("cfg/secrets.json"), b"sealed").expect("write");
     std::fs::write(data.user_dir(ANN).join("p/x/derived/a.wav"), b"audio").expect("write");
+    // Today's usage counts, kept outside the user's folder (#1262).
+    std::fs::create_dir_all(data.usage_file(ANN).parent().expect("parent")).expect("mkdir");
+    std::fs::write(data.usage_file(ANN), b"{}").expect("write");
+    std::fs::write(data.usage_file(BOB), b"{}").expect("write");
 
     let (status, body) = delete(&app, &ann).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
@@ -302,6 +306,24 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
         "left: {:?}",
         files_under(&data.user_dir(ANN))
     );
+    assert!(
+        !data.usage_file(ANN).exists(),
+        "the day's usage counts go too (#1262)"
+    );
+    assert!(data.usage_file(BOB).exists(), "another user's counts stay");
+    // Nothing named for the deleted user is left under the data root, but
+    // the tombstone that keeps their old tokens refused.
+    let left: Vec<_> = files_under(root.path())
+        .into_iter()
+        .filter(|f| f.contains(ANN))
+        .collect();
+    let tombstone = data
+        .tombstone(ANN)
+        .strip_prefix(root.path())
+        .expect("under")
+        .display()
+        .to_string();
+    assert_eq!(left, vec![tombstone], "only the tombstone stays");
     assert_eq!(
         files_under(&data.users_dir())
             .iter()
