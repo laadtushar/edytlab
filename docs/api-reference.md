@@ -961,7 +961,9 @@ await bridge.setSelectionContext();
 ### `addMarker(timeSec: number, name: string) → NodeId`
 
 Add a named marker annotation at a specific time. Appends one node and returns
-the new head. The label's own ID is in `listMarkers()`.
+the new head. The label's own ID is in `listMarkers()`. A name longer than 200
+characters, or one with a control character such as a line break, is refused
+(#1280).
 
 ```typescript
 const newHead = await bridge.addMarker(30.5, "chorus starts");
@@ -997,6 +999,8 @@ interface Marker {
 ### `updateMarker(id: string, patch: { name?, time?, start?, end? }) → NodeId`
 
 Edit an existing marker in place. Only the fields present in `patch` change.
+A new `name` follows `addMarker`'s rule: at most 200 characters, no control
+characters (#1280).
 
 `time` moves the label to that time: a point marker sits there, and a region
 starts there and keeps its length, so dragging a region in the label lane does

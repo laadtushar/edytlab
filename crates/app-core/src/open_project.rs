@@ -592,6 +592,8 @@ pub fn add_marker(state: &Workspace, time: f64, name: String) -> Result<String, 
     // The rule is `session::check_marker_time`, the one the agent's
     // marker tools (#766) apply too.
     session::check_marker_time(time).map_err(CommandError::InvalidMarker)?;
+    // The name rule the agent's marker tools apply too (#1280).
+    tools::tool::markers::check_name(&name).map_err(CommandError::InvalidMarker)?;
     let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
     let mut store = lock_std(&*store_arc, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -643,6 +645,9 @@ pub fn update_marker(
         end,
     };
     edit.validate().map_err(CommandError::InvalidMarker)?;
+    if let Some(name) = &edit.name {
+        tools::tool::markers::check_name(name).map_err(CommandError::InvalidMarker)?;
+    }
     if start.is_some() != end.is_some() {
         return Err(CommandError::InvalidMarker(
             "a region needs both `start` and `end`".into(),
@@ -1382,6 +1387,45 @@ mod tests {
             .list_nodes()
             .unwrap()
             .len()
+    }
+
+    /// #1280: the window's label commands hold a name to the rule the
+    /// agent's marker tools use: one line of at most 200 characters. A
+    /// refusal writes no node.
+    #[test]
+    fn a_label_name_is_one_short_line_from_the_window_too() {
+        let (_tmp, _dir, state) = opened("p");
+        append_node(&state);
+        let id = {
+            add_marker(&state, 1.0, "intro".into()).unwrap();
+            let store = state.store_handle().unwrap();
+            let store = store.lock().unwrap();
+            let head = store.head().unwrap();
+            store.annotations_for(head).unwrap()[0].id.0.to_string()
+        };
+        let nodes = node_count(&state);
+        for bad in [
+            "x".repeat(session::MAX_NAME_CHARS + 1),
+            "two\nlines".to_string(),
+            "a\u{0}b".to_string(),
+        ] {
+            assert!(
+                matches!(
+                    add_marker(&state, 2.0, bad.clone()),
+                    Err(CommandError::InvalidMarker(_))
+                ),
+                "add {bad:?}"
+            );
+            assert!(
+                matches!(
+                    update_marker(&state, id.clone(), Some(bad.clone()), None, None, None),
+                    Err(CommandError::InvalidMarker(_))
+                ),
+                "rename {bad:?}"
+            );
+        }
+        assert_eq!(node_count(&state), nodes, "a refusal writes no node");
+        add_marker(&state, 2.0, "é".repeat(session::MAX_NAME_CHARS)).unwrap();
     }
 
     /// An edit tool appends one node and moves the head to it; a refused
