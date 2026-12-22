@@ -196,9 +196,11 @@ pub async fn invoke(
         drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
-        // not wait for. The lease goes with it, so the workspace stays busy
-        // until the count is in.
-        tokio::task::spawn_blocking(move || lease.quota().recount());
+        // not wait for. The lease is let go first: a count in flight must
+        // not answer the user's next open_project with "busy".
+        let entry = lease.handle();
+        drop(lease);
+        tokio::task::spawn_blocking(move || entry.quota().recount());
         result
     };
     match answer_or_job(work, state.job_after, host).await {
