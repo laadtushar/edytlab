@@ -400,3 +400,24 @@ async fn links_are_not_projects_and_linked_clips_are_refused() {
     let (status, _) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// The server commands pass the registry's door like every other command:
+/// a user it refuses (here: no room while another user's workspace works;
+/// on the server also a waitlisted or deleted user) is refused, listing too.
+#[tokio::test]
+async fn a_user_the_registry_refuses_cannot_list_or_create() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let registry = WorkspaceRegistry::new(Limits::default(), Some(DataRoot::new(root.path())));
+    let state = AppState::new(Arc::new(registry));
+    let busy = state.registry.lease(EVE).expect("eve's workspace, held");
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for (name, args) in [
+        ("list_recent_projects", json!({})),
+        ("create_project", json!({ "name": "x" })),
+    ] {
+        let (status, _) = call(&app, &dana, name, args, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{name}");
+    }
+    drop(busy);
+}
