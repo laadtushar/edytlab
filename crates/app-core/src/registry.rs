@@ -26,7 +26,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{agent, history, markers, mcp_servers, project, skill_library, tracks, transcript};
+use crate::commands::{
+    agent, history, markers, mcp_servers, project, skill_library, tracks, transcript,
+};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
