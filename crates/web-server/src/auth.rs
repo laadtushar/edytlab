@@ -24,8 +24,11 @@ use crate::cmd::error_body;
 use crate::supabase::Refused;
 use crate::AppState;
 
-/// The session cookie's name.
-pub const COOKIE: &str = "edytlab_session";
+/// The session cookie's name. The `__Host-` prefix makes a browser refuse
+/// the cookie unless it is `Secure`, has `Path=/` and names no `Domain`, so
+/// a sibling subdomain cannot set or shadow it
+/// (<https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes>).
+pub const COOKIE: &str = "__Host-edytlab_session";
 
 /// The signed-in user, put on a request by [`require_user`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,12 +273,12 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("a=1; edytlab_session=abc; b=2"),
+            HeaderValue::from_static("a=1; __Host-edytlab_session=abc; b=2"),
         );
         assert_eq!(session_token(&headers), Some("abc"));
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("edytlab_sessionx=abc"),
+            HeaderValue::from_static("__Host-edytlab_sessionx=abc"),
         );
         assert_eq!(session_token(&headers), None);
     }

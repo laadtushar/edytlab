@@ -65,13 +65,14 @@ fn every_tier_name_is_registered_and_no_name_has_a_double_underscore() {
 
 /// A new tool with a path argument fails here until it is classified in
 /// `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` (ADR 0010,
-/// section 3). Walks every tool any mode serves.
+/// section 3). Walks every tool any mode serves, and the web server's
+/// (`tiers::web`, which adds `transcribe`): the tables are shared.
 #[test]
 fn every_path_like_argument_of_a_served_tool_is_classified() {
     let dispatcher = ToolDispatcher::default_dispatcher();
     let pathy = ["path", "file", "dir", "folder"];
     let mut found = BTreeSet::new();
-    for name in Mode::Full.tools() {
+    for name in tools::tiers::web() {
         let schema = dispatcher.get(name).expect("registered").schema();
         let props = schema["input_schema"]["properties"]
             .as_object()

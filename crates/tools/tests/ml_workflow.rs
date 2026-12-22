@@ -312,7 +312,7 @@ fn stem_trim_checks_run_in_the_linux_stem_job_after_their_inputs_are_fetched() {
         .take_while(|line| line.is_empty() || line.starts_with("    "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(job.contains("runs-on: ubuntu-22.04"));
+    assert!(job.contains("runs-on: ubuntu-24.04"));
     for (name, test, model_required) in [
         (
             "Stem allocator cleanup lifecycle",

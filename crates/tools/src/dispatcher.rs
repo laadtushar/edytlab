@@ -206,6 +206,8 @@ pub struct Prepared {
     /// The dispatcher's workspace progress, so a call run after the lock is
     /// dropped still reports to, and is cancelled by, its own workspace.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// The dispatcher's path guard, for the same reason.
+    guard: Option<Arc<crate::confine::Guard>>,
 }
 
 impl Prepared {
@@ -234,6 +236,10 @@ pub struct ToolDispatcher {
     /// [`crate::progress`], which is what the desktop, the CLI and
     /// `edytlab-mcp` use: one user per process.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// What confines the path arguments of every call this dispatcher runs,
+    /// and of every call those run in turn ([`crate::confine::Guard`]).
+    /// `None` on the desktop, the CLI and `edytlab-mcp`.
+    guard: Option<Arc<crate::confine::Guard>>,
 }
 
 impl ToolDispatcher {
@@ -251,6 +257,21 @@ impl ToolDispatcher {
     /// The workspace progress set by [`Self::set_progress`], if any.
     pub fn progress(&self) -> Option<&Arc<crate::progress::Progress>> {
         self.progress.as_ref()
+    }
+
+    /// Confine every call this dispatcher runs with `guard` (ADR 0013 §7):
+    /// before a tool runs, each of its path arguments is resolved against
+    /// the project of the store it runs on, and a call whose path lands
+    /// outside is refused with the reason, for the model to read. A tool
+    /// that runs others through a dispatcher of its own carries the guard
+    /// to them ([`crate::confine::scoped`]).
+    pub fn set_guard(&mut self, guard: Arc<crate::confine::Guard>) {
+        self.guard = Some(guard);
+    }
+
+    /// The guard set by [`Self::set_guard`], if any.
+    pub fn guard(&self) -> Option<&Arc<crate::confine::Guard>> {
+        self.guard.as_ref()
     }
 
     /// Construct a dispatcher pre-populated with the default tool set:
@@ -621,6 +642,7 @@ impl ToolDispatcher {
             tool: Arc::clone(&entry.tool),
             name: name.to_string(),
             progress: self.progress.clone(),
+            guard: self.guard.clone(),
         })
     }
 
@@ -637,15 +659,33 @@ impl ToolDispatcher {
         // Threading it through the tools instead would mean editing every
         // tool's file and would drift the first time someone forgot — the
         // failure mode this repo already keeps guard tests for.
+        // Paths first, on the arguments the tool will run on and the op will
+        // record, so a replay reads back the resolved path. This is the one
+        // place every call passes through, the re-run of an off-lock race and
+        // a nested dispatcher's calls included: a dispatcher with no guard of
+        // its own takes the one the tool that built it runs under.
+        let mut args = args;
+        let guard = prepared.guard.clone().or_else(crate::confine::current);
+        if let Some(guard) = &guard {
+            if let Err(reason) = guard.resolve(name, &mut args, ctx.store.project_dir()) {
+                return Ok(ToolResult::Error(reason));
+            }
+        }
+
         let head_before = ctx.store.head();
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        let result = match &prepared.progress {
+        // The guard's scope the same way.
+        let invoke = |ctx: &mut ToolContext| match &prepared.progress {
             Some(progress) => {
                 crate::progress::scoped(progress, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
+        };
+        let result = match &prepared.guard {
+            Some(guard) => crate::confine::scoped(guard, || invoke(ctx)),
+            None => invoke(ctx),
         }?;
 
         // A moved head means a node was appended, and that node is the

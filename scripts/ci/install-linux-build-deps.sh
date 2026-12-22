@@ -6,7 +6,8 @@
 #
 # Run by the "Install Linux build deps" step of ci.yml, coverage.yml,
 # release-dev.yml and release-signed.yml. The release builds pass
-# `--recommends libfuse2 patchelf` (the AppImage bundle). Each step's
+# `--recommends libfuse2t64 patchelf` (the AppImage bundle;
+# libfuse2t64 is Ubuntu 24.04's name for libfuse2). Each step's
 # `timeout-minutes` has to hold this script's worst case, and
 # crates/tools/tests/apt_retry_budget.rs checks that against the numbers here.
 #

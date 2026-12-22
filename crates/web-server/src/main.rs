@@ -33,6 +33,11 @@ struct Args {
     /// session have one (`open_project` is not served yet).
     #[arg(long)]
     project: Option<PathBuf>,
+    /// An origin the page may connect to besides this server, such as the
+    /// Supabase project (`https://<ref>.supabase.co`); repeatable. It joins
+    /// the CSP's `connect-src`.
+    #[arg(long = "connect-src")]
+    connect_src: Vec<String>,
     /// Where users' folders live (`<data-root>/u/<user>/`); the storage
     /// quota counts nothing without it.
     #[arg(long)]
@@ -137,6 +142,10 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
+    state.security = match web_server::security::Headers::new(&args.connect_src) {
+        Ok(headers) => headers,
+        Err(e) => return refuse(&format!("--connect-src: {e}")),
+    };
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),
