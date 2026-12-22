@@ -97,6 +97,14 @@ fn a_run_of_writing_tools_stops_at_the_quota_and_leaves_the_project_whole() {
         size(s.dir.path()) <= gate.limit + last_write,
         "overshoot is the last call's output at most"
     );
+    // Stricter, since a tool that knows its result's size asks the gate with
+    // it before writing (`output_size::admit`): no overshoot at all.
+    assert!(
+        size(s.dir.path()) <= gate.limit,
+        "the folder stays within the limit: {} > {}",
+        size(s.dir.path()),
+        gate.limit
+    );
 
     // Refused before it ran: nothing new in history, and what is there plays.
     let head = s.head();
@@ -110,10 +118,16 @@ fn a_run_of_writing_tools_stops_at_the_quota_and_leaves_the_project_whole() {
     let asked = gate.asked.load(Ordering::SeqCst);
     ok(s.call("list_session", json!({"what": "tracks"})));
     assert_eq!(gate.asked.load(Ordering::SeqCst), asked);
+    // Told after every call that entered its tool. insert_silence knows its
+    // result's size, so it asks the gate with it (`output_size::admit`) from
+    // inside the tool: the two refused calls passed the dispatcher's check
+    // (the folder itself was still under the limit), were refused by the
+    // size check before writing anything, and are told like any call that
+    // ran, since a tool that fails may have written part of its output.
     assert_eq!(
         gate.told.load(Ordering::SeqCst),
-        done,
-        "told after every call that ran, not after refused ones"
+        done + 2,
+        "told after every call that entered its tool"
     );
 }
 
@@ -131,7 +145,9 @@ fn under_the_quota_nothing_changes() {
     }
     assert_eq!(gated.node_count(), plain.node_count());
     assert_eq!(gated.render_pcm(None), plain.render_pcm(None));
-    assert_eq!(gate.asked.load(Ordering::SeqCst), 3);
+    // Asked twice a call: by the dispatcher for any room at all, then by
+    // the tool for its result's size on disk (`output_size::admit`).
+    assert_eq!(gate.asked.load(Ordering::SeqCst), 6);
     assert_eq!(gate.told.load(Ordering::SeqCst), 3);
 }
 

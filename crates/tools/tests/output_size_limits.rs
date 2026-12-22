@@ -320,3 +320,58 @@ fn mix_to_new_track_mixes_a_track_named_twice_on_the_desktop() {
     assert!(!tools::output_size::on_server());
     s.ok("mix_to_new_track", json!({"track_indices": [0, 0]}));
 }
+
+/// A storage gate that has room for `room` bytes.
+struct Room(u64);
+impl tools::write_gate::WriteGate for Room {
+    fn admit(&self, bytes: u64) -> Result<(), String> {
+        if bytes <= self.0 {
+            Ok(())
+        } else {
+            Err("storage full".into())
+        }
+    }
+    fn written(&self) {}
+}
+
+fn files_under(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| {
+                let p = e.path();
+                if p.is_dir() {
+                    files_under(&p)
+                } else {
+                    1
+                }
+            })
+            .sum()
+    })
+}
+
+/// The gate is asked for the result's size on disk after the ceiling check
+/// and before anything is allocated or written: a result it has no room for
+/// is refused with its words, and no file or node appears.
+#[test]
+fn a_storage_gate_refuses_a_result_before_it_is_written() {
+    let mut s = one_second();
+    let files = files_under(s.dir.path());
+    // Ten seconds of 16-bit mono at 44.1 kHz is 882,000 bytes on disk.
+    let tight: std::sync::Arc<dyn tools::write_gate::WriteGate> =
+        std::sync::Arc::new(Room(800_000));
+    let msg = tools::write_gate::scoped(&tight, || {
+        refused(
+            &mut s,
+            "insert_silence",
+            json!({"track":0,"at":0.5,"duration":9.0}),
+        )
+    });
+    assert_eq!(msg, "storage full");
+    assert_eq!(files_under(s.dir.path()), files, "nothing was written");
+    let roomy: std::sync::Arc<dyn tools::write_gate::WriteGate> =
+        std::sync::Arc::new(Room(900_000));
+    tools::write_gate::scoped(&roomy, || {
+        s.ok("insert_silence", json!({"track":0,"at":0.5,"duration":9.0}));
+    });
+}

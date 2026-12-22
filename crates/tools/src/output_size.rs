@@ -219,11 +219,15 @@ pub fn too_long(result_seconds: f64, max_seconds: f64) -> String {
     )
 }
 
-/// Check `frames` as [`check`] does, then hold its `f32` size on the memory
+/// Check `frames` as [`check`] does, ask the storage gate in scope for its
+/// size on disk (`write_gate`, none on a desktop), then hold its `f32` size on the memory
 /// budget for as long as the returned [`Held`] lives (nothing on a desktop,
 /// which has no budget). Call it before allocating the result.
 pub fn admit(frames: f64, channels: usize, sample_rate: u32) -> Result<(OutputSize, Held), String> {
     let size = check(frames, channels, sample_rate)?;
+    // The admission order (docs/agents/agent-tools.md): the ceiling, then
+    // the storage the result will take on disk, then its memory.
+    crate::write_gate::admit(size.bytes_on_disk())?;
     let held = audio_budget::hold_bytes(size.bytes_f32())?;
     Ok((size, held))
 }
