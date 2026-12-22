@@ -801,6 +801,15 @@ pub fn load_files_named(
                 paths.len()
             ));
         }
+        // Every name is checked before the first file loads, so a bad one
+        // refuses the batch instead of leaving it half loaded (#1264).
+        // Blank still means "use the file's name".
+        for (i, name) in names.iter().enumerate() {
+            if !name.trim().is_empty() {
+                tools::names::checked_name("the track name", name)
+                    .map_err(|e| format!("name {} of {}: {e}", i + 1, names.len()))?;
+            }
+        }
     }
 
     let store_handle = open_store(state)?;

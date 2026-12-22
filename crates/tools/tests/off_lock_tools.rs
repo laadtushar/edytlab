@@ -312,6 +312,12 @@ const REACHABLE: &[&str] = &[
     // Owner-approved on a card, 2026-12-22.
     "audio_budget",
     "output_size",
+    // #1264: the name rule `load` and `mix_to_new_track` check a track name
+    // with. Read for this entry: it imports nothing (only `std` items in
+    // scope), opens no store, reads no file, builds no dispatcher and spawns
+    // nothing; it only measures and trims a string. Owner-approved on a card,
+    // 2026-12-22.
+    "names",
     "schema",
     "provenance",
     "dispatcher",

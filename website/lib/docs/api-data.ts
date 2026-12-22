@@ -141,7 +141,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "setProjectMeta(name, notes?)",
             returns: "ProjectMeta",
-            desc: "Rename the open project. An empty name is refused, and the recents row is updated in step.",
+            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step.",
           },
           {
             name: "getViewState()",
@@ -331,7 +331,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length, or a name over 120 characters or with a control character, is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
@@ -346,7 +346,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "renameTrack(track, name)",
             returns: "NodeId",
-            desc: "Rename a track. Returns the new head.",
+            desc: "Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, with no control characters; anything else rejects with InvalidTrackControl and writes no node.",
           },
           {
             name: "removeTrack(track)",

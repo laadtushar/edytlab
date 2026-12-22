@@ -45,8 +45,9 @@ pub const PROJECTS_DIR: &str = "p";
 /// ([`check_tab_project`]).
 pub const PROJECT_HEADER: &str = "x-edytlab-project";
 
-/// The longest display name `create_project` takes, in characters.
-pub const MAX_NAME_CHARS: usize = 120;
+/// The longest display name `create_project` takes, in characters: the
+/// rule every track, bus and project name follows (`tools::names`).
+pub const MAX_NAME_CHARS: usize = tools::names::MAX_NAME_CHARS;
 
 /// What a tab hears when it sends a command for a project its workspace no
 /// longer has open (another tab opened a different one, or it was evicted).
@@ -148,14 +149,7 @@ fn existing(data: &DataRoot, user: &str, id: &str) -> Result<PathBuf, ProjectErr
 }
 
 fn clean_name(name: &str) -> Result<String, ProjectError> {
-    let name = name.trim();
-    if name.is_empty()
-        || name.chars().count() > MAX_NAME_CHARS
-        || name.chars().any(char::is_control)
-    {
-        return Err(ProjectError::BadName);
-    }
-    Ok(name.to_owned())
+    tools::names::checked_name("the project name", name).map_err(|_| ProjectError::BadName)
 }
 
 fn now() -> String {

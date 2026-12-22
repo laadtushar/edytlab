@@ -35,6 +35,7 @@ pub mod dispatcher;
 /// One heavy model job at a time on a server, a memory floor and each user's
 /// daily allowance (#1188, #1189); free and unchecked on the desktop.
 pub mod ml_permit;
+pub mod names;
 /// How long an edit's result may be, checked before it is allocated: one
 /// ceiling for every tool that grows audio (24 h, lower on a server).
 pub mod output_size;
