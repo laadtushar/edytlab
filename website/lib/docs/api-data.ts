@@ -249,6 +249,11 @@ export const apiAreas: ApiArea[] = [
             desc: "Render a time range to a specific output file. warnings is what the file was written without (getRenderWarnings' list for the node), [] when nothing was left out. Rejects, writing nothing, when outPath is audio the project reads (a recording it plays from, in any step of its history): choose another path.",
           },
           {
+            name: "mediaServerUrl()",
+            returns: "string (URL)",
+            desc: "Desktop only, behind transport.mediaUrl: the base URL of a loopback server on 127.0.0.1 the mix player streams the mix from.",
+          },
+          {
             name: "prepareCompare(a, b)",
             returns: "{ a_path, b_path, a_warnings, b_warnings, compare_id }",
             desc: "Pre-render two nodes for A/B comparison, with what each side's render leaves out. Each side is the preview cache's entry for its node (the file renderPreview returns for it), rendered only if it is not there already, and nothing is written outside the project. Both are kept from the cache's eviction, and outside its cap, until endCompare(compare_id) or the next compare, so two sides too long to fit in the cache together can still be compared. A side bigger than the cap on its own is an error.",
