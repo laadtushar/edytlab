@@ -12,7 +12,8 @@ workspace = true
 # ADR 0013: serves the app core's commands to browser clients over HTTP.
 # Section 9 row 3: the router, sign-in on every private route, the command
 # route and its error mapping, the 5 s job rule and a loopback-only dev mode.
-# Events (row 4), files (row 5) and tenancy (row 8) come in their own changes.
+# Row 5: the file route, uploads imported into the project, export downloads.
+# Events (row 4) and tenancy (row 8) come in their own changes.
 [lib]
 name = "web_server"
 path = "src/lib.rs"
@@ -23,18 +24,31 @@ path = "src/main.rs"
 
 [dependencies]
 app-core = { path = "../app-core" }
+audio-decoder = { path = "../audio-decoder" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
+# Supabase access tokens (src/supabase.rs): ES256/RS256 checks, the key set
+# fetched over rustls. Each is already in Cargo.lock through `ai`.
+base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+httpdate = "1"
 # The models folder and the ONNX Runtime the operator provides (never the
 # downloader: no `download` feature), and the heavy-job limits (#1188).
 ml-pipeline = { path = "../ml-pipeline" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tools = { path = "../tools" }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
+session = { path = "../session" }
 thiserror = "2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
 # The agent's path guard: the projects folder a user's workspace is confined to.
 tools = { path = "../tools" }
+# `ServeFile`: `Range`, `If-Range`, 206 and 416 for the file route (ADR 0013 §2).
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
+url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
@@ -42,9 +56,14 @@ uuid = { version = "1", features = ["v4"] }
 app-core = { path = "../app-core", features = ["test-support"] }
 # The golden tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
+audio-engine = { path = "../audio-engine" }
 chrono = "0.4"
 http-body-util = "0.1"
 tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.
 memory = { path = "../memory" }
 tower = { version = "0.5", features = ["util"] }
+# The Supabase tests: a key set served by a mock project, and the RSA test key
+# that `ai`'s ID-token tests generate at run time (no private key committed).
+num-bigint = "0.5"
+wiremock = "0.6"

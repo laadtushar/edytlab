@@ -1,7 +1,9 @@
 //! `edytlab-server`: serve the app core's commands to a browser (ADR 0013).
 //!
-//! Real sign-in (Supabase Auth, §9 row 10) is not built, so the server starts
-//! only in dev mode: `--dev-user <name>` signs anyone who calls
+//! It signs users in one of two ways. `--supabase-url <project> --origin
+//! <site>` verifies Supabase Auth access tokens (§9 row 10); the server
+//! speaks plain HTTP, so a deployment puts TLS in front of it, as the
+//! session cookie is `Secure`. `--dev-user <name>` signs anyone who calls
 //! `POST /auth/dev-login` in as that user, and is refused on any address but
 //! loopback. A refusal at launch goes to stderr with exit status 2.
 //!
@@ -18,14 +20,15 @@ use std::time::Duration;
 
 use clap::Parser;
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::supabase::Supabase;
 use web_server::{router, AppState, WorkspaceRegistry};
 
 /// Serve edytlab's commands over HTTP.
 #[derive(Parser)]
 #[command(name = "edytlab-server", version)]
 struct Args {
-    /// Dev mode: the one user, signed in by `POST /auth/dev-login`. Required
-    /// until real sign-in exists.
+    /// Dev mode: the one user, signed in by `POST /auth/dev-login`. Not
+    /// with `--supabase-url`.
     #[arg(long)]
     dev_user: Option<String>,
     /// The address to listen on; loopback only in dev mode.
@@ -54,6 +57,16 @@ struct Args {
     /// Live workspaces this process holds at most.
     #[arg(long, default_value_t = 1)]
     max_workspaces: usize,
+    /// Sign-in through Supabase Auth: the project's URL, such as
+    /// `https://abcd.supabase.co`. Browsers trade its access tokens for a
+    /// session at `POST /auth/session`.
+    #[arg(long)]
+    supabase_url: Option<String>,
+    /// The site's own origin, such as `https://app.example.com`: a request
+    /// that changes something from any other origin is refused. Required
+    /// with `--supabase-url`.
+    #[arg(long)]
+    origin: Option<String>,
     /// The app's bundled skills (`apps/desktop/src-tauri/resources/skills`),
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
@@ -126,18 +139,47 @@ fn refuse(why: &str) -> ExitCode {
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
-    let Some(user) = args.dev_user.clone() else {
-        return refuse(
-            "sign-in is not built yet (ADR 0013 §9 row 10); start with --dev-user <name> on a \
-             loopback address",
-        );
+    let dev_user =
+        match (args.dev_user.clone(), &args.supabase_url) {
+            (Some(_), Some(_)) => {
+                return refuse("--dev-user and --supabase-url are two ways to sign in; pick one")
+            }
+            (None, None) => return refuse(
+                "start with --supabase-url <project> --origin <site>, or --dev-user <name> on a \
+                 loopback address",
+            ),
+            (Some(user), None) => {
+                if !args.bind.ip().is_loopback() {
+                    return refuse(&format!(
+                        "--dev-user signs anyone in, so it binds loopback only, not {}",
+                        args.bind
+                    ));
+                }
+                Some(user)
+            }
+            (None, Some(_)) => {
+                if args.origin.is_none() {
+                    return refuse(
+                        "--supabase-url needs --origin, the site's own origin, so a page on \
+                     another site cannot sign a browser in or change anything",
+                    );
+                }
+                if args.project.is_some() {
+                    return refuse("--project opens a project for --dev-user only");
+                }
+                if args.data_root.is_none() {
+                    return refuse(
+                        "--supabase-url signs in many users, so it needs --data-root for \
+                         their folders",
+                    );
+                }
+                None
+            }
+        };
+    let supabase = match args.supabase_url.as_deref().map(Supabase::new).transpose() {
+        Ok(supabase) => supabase.map(Arc::new),
+        Err(e) => return refuse(&e.to_string()),
     };
-    if !args.bind.ip().is_loopback() {
-        return refuse(&format!(
-            "--dev-user signs anyone in, so it binds loopback only, not {}",
-            args.bind
-        ));
-    }
     if let Err(why) = configure_ml(&args) {
         return refuse(&why);
     }
@@ -146,11 +188,11 @@ async fn main() -> ExitCode {
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
     };
-    if let (Some(root), Some(dir)) = (&args.data_root, &args.project) {
+    if let (Some(root), Some(dir), Some(user)) = (&args.data_root, &args.project, &dev_user) {
         // The agent's tools reach only `<data-root>/u/<user>/p/<name>` (#1191), so a
         // project anywhere else would open and then refuse every file.
         let projects = DataRoot::new(root)
-            .user_dir(&user)
+            .user_dir(user)
             .join(tools::confine::PROJECTS_DIR);
         let inside = match (dir.canonicalize(), projects.canonicalize()) {
             (Ok(dir), Ok(projects)) => dir.parent() == Some(projects.as_path()),
@@ -164,13 +206,25 @@ async fn main() -> ExitCode {
             ));
         }
     }
+    // Uploads stage beside the users' folders, private to this server, so a
+    // half-sent file is never in a folder another local user can read.
+    let staging = match &args.data_root {
+        Some(root) => {
+            let dir = root.join("staging");
+            if let Err(e) = web_server::registry::make_private_dir(&dir) {
+                return refuse(&format!("{}: {e}", dir.display()));
+            }
+            Some(dir)
+        }
+        None => None,
+    };
     let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
     }
     let registry = Arc::new(registry);
-    if let Some(dir) = args.project {
-        let opened = registry.open(&user, &dir, |ws| {
+    if let (Some(dir), Some(user)) = (args.project, &dev_user) {
+        let opened = registry.open(user, &dir, |ws| {
             app_core::open_project::open_project_with(ws, dir.clone(), |_, _| {}).map(drop)
         });
         match opened {
@@ -181,7 +235,12 @@ async fn main() -> ExitCode {
     }
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
     let mut state = AppState::new(registry);
-    state.dev_user = Some(user);
+    state.dev_user = dev_user;
+    state.supabase = supabase;
+    state.origin = args.origin;
+    if let Some(dir) = staging {
+        state.uploads_dir = dir;
+    }
     state.security = match web_server::security::Headers::new(&args.connect_src) {
         Ok(headers) => headers,
         Err(e) => return refuse(&format!("--connect-src: {e}")),

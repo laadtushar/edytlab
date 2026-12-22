@@ -403,3 +403,18 @@ mod he_aac_macos {
         check("v2-stereo-44100", "aacp", 32_000, 44_100, 2);
     }
 }
+
+/// A decode with a limit stops there: a compressed file that decodes past it
+/// is refused, and one under it decodes to the same samples as without one.
+#[test]
+fn a_limited_decode_refuses_audio_past_its_limit() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let whole = decode_file(&path).expect("decodes");
+    let n = whole.samples.len();
+    match audio_decoder::decode_file_within(&path, n - 1) {
+        Err(audio_decoder::DecodeError::TooLong { limit }) => assert_eq!(limit, n - 1),
+        other => panic!("expected TooLong, got {other:?}"),
+    }
+    let within = audio_decoder::decode_file_within(&path, n).expect("at the limit");
+    assert_eq!(within.samples, whole.samples);
+}
