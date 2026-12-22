@@ -38,7 +38,6 @@ use serde_json::json;
 use crate::admission::Standing;
 use crate::auth::{session_cookie, session_token, User};
 use crate::cmd::{error_body, refusal_status};
-use crate::registry::Refusal;
 use crate::AppState;
 
 /// How recent the email-link sign-in must be to delete the account.
@@ -47,6 +46,11 @@ pub const FRESH_SIGN_IN: Duration = Duration::from_secs(10 * 60);
 /// The text a deletion without a recent sign-in answers with (403).
 pub const SIGN_IN_AGAIN: &str =
     "to delete your account, sign in again with a new email link, then delete within 10 minutes";
+
+/// The text a deletion answers with while a command, render or job of the
+/// user's is still running (409).
+pub const STILL_RUNNING: &str =
+    "something is still running in your account; wait for it to finish, then delete your account";
 
 /// `GET /api/account`: where the user stands.
 pub async fn status(
@@ -104,7 +108,7 @@ pub async fn delete(
                 .into_response();
         }
     }
-    let busy = || error_body(StatusCode::CONFLICT, &Refusal::Busy.to_string()).into_response();
+    let busy = || error_body(StatusCode::CONFLICT, STILL_RUNNING).into_response();
     if state.limits.in_flight(&user) {
         return busy();
     }

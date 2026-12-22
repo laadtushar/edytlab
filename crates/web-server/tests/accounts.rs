@@ -19,6 +19,7 @@ use http_body_util::BodyExt;
 use oauth_support::{jwt, TestRsaKey};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::account::STILL_RUNNING;
 use web_server::admission::{Admission, AdmissionSettings, Disk, DiskUsage};
 use web_server::registry::{DataRoot, Limits, SystemClock};
 use web_server::supabase::Supabase;
@@ -449,7 +450,11 @@ async fn deletion_waits_while_the_users_work_is_running() {
     assert_eq!(account(&app, &dana).await.0, StatusCode::OK);
 
     let lease = registry.lease(support::OWNER).expect("lease");
-    assert_eq!(delete(&app, &dana).await.0, StatusCode::CONFLICT);
+    // Said for a deletion, not as the "other project" a lease refusal names.
+    assert_eq!(
+        delete(&app, &dana).await,
+        (StatusCode::CONFLICT, json!({ "error": STILL_RUNNING }))
+    );
     drop(lease);
     let upload = limits.admit(support::OWNER, "upload").expect("slot");
     assert_eq!(delete(&app, &dana).await.0, StatusCode::CONFLICT);
