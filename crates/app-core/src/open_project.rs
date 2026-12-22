@@ -592,6 +592,8 @@ pub fn add_marker(state: &Workspace, time: f64, name: String) -> Result<String, 
     // The rule is `session::check_marker_time`, the one the agent's
     // marker tools (#766) apply too.
     session::check_marker_time(time).map_err(CommandError::InvalidMarker)?;
+    // The name rule the agent's marker tools apply too (#1280).
+    tools::tool::markers::check_name(&name).map_err(CommandError::InvalidMarker)?;
     let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
     let mut store = lock_std(&*store_arc, "store")?;
     let head = store.head().ok_or(CommandError::NoSession)?;
@@ -643,6 +645,9 @@ pub fn update_marker(
         end,
     };
     edit.validate().map_err(CommandError::InvalidMarker)?;
+    if let Some(name) = &edit.name {
+        tools::tool::markers::check_name(name).map_err(CommandError::InvalidMarker)?;
+    }
     if start.is_some() != end.is_some() {
         return Err(CommandError::InvalidMarker(
             "a region needs both `start` and `end`".into(),
@@ -800,6 +805,15 @@ pub fn load_files_named(
                 names.len(),
                 paths.len()
             ));
+        }
+        // Every name is checked before the first file loads, so a bad one
+        // refuses the batch instead of leaving it half loaded (#1264).
+        // Blank still means "use the file's name".
+        for (i, name) in names.iter().enumerate() {
+            if !name.trim().is_empty() {
+                tools::names::checked_name("the track name", name)
+                    .map_err(|e| format!("name {} of {}: {e}", i + 1, names.len()))?;
+            }
         }
     }
 
@@ -1375,6 +1389,45 @@ mod tests {
             .len()
     }
 
+    /// #1280: the window's label commands hold a name to the rule the
+    /// agent's marker tools use: one line of at most 200 characters. A
+    /// refusal writes no node.
+    #[test]
+    fn a_label_name_is_one_short_line_from_the_window_too() {
+        let (_tmp, _dir, state) = opened("p");
+        append_node(&state);
+        let id = {
+            add_marker(&state, 1.0, "intro".into()).unwrap();
+            let store = state.store_handle().unwrap();
+            let store = store.lock().unwrap();
+            let head = store.head().unwrap();
+            store.annotations_for(head).unwrap()[0].id.0.to_string()
+        };
+        let nodes = node_count(&state);
+        for bad in [
+            "x".repeat(session::MAX_NAME_CHARS + 1),
+            "two\nlines".to_string(),
+            "a\u{0}b".to_string(),
+        ] {
+            assert!(
+                matches!(
+                    add_marker(&state, 2.0, bad.clone()),
+                    Err(CommandError::InvalidMarker(_))
+                ),
+                "add {bad:?}"
+            );
+            assert!(
+                matches!(
+                    update_marker(&state, id.clone(), Some(bad.clone()), None, None, None),
+                    Err(CommandError::InvalidMarker(_))
+                ),
+                "rename {bad:?}"
+            );
+        }
+        assert_eq!(node_count(&state), nodes, "a refusal writes no node");
+        add_marker(&state, 2.0, "é".repeat(session::MAX_NAME_CHARS)).unwrap();
+    }
+
     /// An edit tool appends one node and moves the head to it; a refused
     /// call changes nothing; a caller that names a stale head is told so.
     #[test]
@@ -1840,6 +1893,121 @@ mod tests {
             assert_eq!(answer["warnings"], serde_json::json!([]));
         }
         assert_eq!(std::fs::read(&original).unwrap(), before);
+    }
+
+    /// A meter with `left` seconds of rendering (#1215).
+    struct Budget(std::sync::Mutex<f64>);
+
+    impl audio_engine::meter::RenderMeter for Budget {
+        fn charge(&self, secs: f64) -> Result<(), String> {
+            let mut left = self.0.lock().unwrap();
+            if secs > *left + 1e-9 {
+                return Err("render limit reached for today".into());
+            }
+            *left -= secs;
+            Ok(())
+        }
+        fn refund(&self, secs: f64, _charged_at: std::time::SystemTime) {
+            *self.0.lock().unwrap() += secs;
+        }
+    }
+
+    fn metered(state: &Workspace, secs: f64) -> Arc<Budget> {
+        let budget = Arc::new(Budget(std::sync::Mutex::new(secs)));
+        state.set_render_meter(budget.clone());
+        budget
+    }
+
+    fn in_scope<R>(state: &Workspace, f: impl FnOnce() -> R) -> R {
+        let meter = state.render_meter();
+        audio_engine::meter::scoped(meter.as_ref(), f)
+    }
+
+    /// Compare renders a whole side each, and each is counted: with room
+    /// for one side the second is refused with the meter's sentence and its
+    /// charge given back; with room for both, both are charged (#1215).
+    #[test]
+    fn compare_renders_are_counted_and_refused_past_the_budget() {
+        let music = tempdir().unwrap();
+        let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
+        let budget = metered(&state, 1.5);
+        let err = in_scope(&state, || prepare_compare(&state, &before, &head))
+            .expect_err("the second side is past the budget");
+        assert!(err.contains("render limit reached"), "{err}");
+        assert!(
+            (*budget.0.lock().unwrap() - 0.5).abs() < 1e-6,
+            "one side charged"
+        );
+
+        let (_dir2, state2, before2, head2) = project_playing(&a_wav(music.path()));
+        let budget2 = metered(&state2, 10.0);
+        in_scope(&state2, || prepare_compare(&state2, &before2, &head2)).expect("in budget");
+        assert!(
+            (*budget2.0.lock().unwrap() - 8.0).abs() < 1e-6,
+            "both sides charged"
+        );
+    }
+
+    /// A render the agent's tool makes is counted through the workspace's
+    /// dispatcher, with no scope of the caller's (#1215).
+    #[test]
+    fn an_agent_render_is_counted_and_refused_past_the_budget() {
+        let music = tempdir().unwrap();
+        let (_dir, state, _, head) = project_playing(&a_wav(music.path()));
+        let budget = metered(&state, 0.5);
+        let store = state.store_handle().unwrap();
+        let run = |node: &str| {
+            let mut store = store.lock().unwrap();
+            let mut clipboard = None;
+            let mut ctx = tools::ToolContext {
+                store: &mut store,
+                user_message: "",
+                clipboard: &mut clipboard,
+                allowed_tools: None,
+            };
+            state.dispatcher.lock().unwrap().invoke(
+                "render_preview",
+                serde_json::json!({ "node_id": node }),
+                &mut ctx,
+            )
+        };
+        let refused = format!("{:?}", run(&head));
+        assert!(refused.contains("render limit reached"), "{refused}");
+        assert!(
+            (*budget.0.lock().unwrap() - 0.5).abs() < 1e-6,
+            "nothing charged"
+        );
+
+        *budget.0.lock().unwrap() = 5.0;
+        match run(&head).expect("in budget") {
+            tools::ToolResult::Ok(_) => {}
+            tools::ToolResult::Error(m) => panic!("{m}"),
+        }
+        assert!(
+            (*budget.0.lock().unwrap() - 4.0).abs() < 1e-6,
+            "one second charged"
+        );
+    }
+
+    /// The window's selection export is counted the same way, clamped to
+    /// the session's length.
+    #[test]
+    fn a_selection_export_is_counted_clamped_to_the_session() {
+        let music = tempdir().unwrap();
+        let (_dir, state, _, head) = project_playing(&a_wav(music.path()));
+        let budget = metered(&state, 5.0);
+        let out = music.path().join("sel.wav");
+        in_scope(&state, || {
+            render_range(
+                &state,
+                head.clone(),
+                0.0,
+                1e6,
+                out.to_string_lossy().into_owned(),
+            )
+        })
+        .expect("in budget");
+        assert!((*budget.0.lock().unwrap() - 4.0).abs() < 1e-6);
     }
 
     #[test]

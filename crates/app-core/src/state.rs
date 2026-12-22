@@ -45,6 +45,10 @@ pub struct Workspace {
     /// `tool-progress` event, in `lib.rs` setup). Cancel is
     /// `progress.request_cancel()`.
     pub progress: Arc<tools::progress::Progress>,
+    /// What counts this workspace's rendered audio, on the hosted server
+    /// (#1215): set with [`Workspace::set_render_meter`]; `None` on the
+    /// desktop, where nothing is counted.
+    pub render_meter: Arc<Mutex<Option<Arc<dyn audio_engine::meter::RenderMeter>>>>,
     /// Session store. `None` until `open_project` is called. A
     /// [`LiveStore`], which only the registry in `session` makes, so a store
     /// that is not the one live for its folder cannot be put here (#566): a
@@ -167,6 +171,23 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// Counts every render this workspace makes against `meter` (ADR 0013
+    /// §7, #1215): the commands' bodies run inside its scope, and the
+    /// dispatcher puts the agent's tools inside it too.
+    pub fn set_render_meter(&self, meter: Arc<dyn audio_engine::meter::RenderMeter>) {
+        if let Ok(mut d) = self.dispatcher.lock() {
+            d.set_render_meter(Arc::clone(&meter));
+        }
+        if let Ok(mut m) = self.render_meter.lock() {
+            *m = Some(meter);
+        }
+    }
+
+    /// The meter set by [`Self::set_render_meter`], if any.
+    pub fn render_meter(&self) -> Option<Arc<dyn audio_engine::meter::RenderMeter>> {
+        self.render_meter.lock().ok().and_then(|m| m.clone())
+    }
+
     /// Build a fresh `Workspace` with the default Phase-1 dispatcher. The agent, store, and api key start empty.
     ///
     /// It has no secret store ([`crate::secrets::Unconfigured`]): every key,
@@ -188,6 +209,7 @@ impl Workspace {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
             dispatcher: Arc::new(Mutex::new(dispatcher)),
             progress,
+            render_meter: Arc::new(Mutex::new(None)),
             store: Arc::new(Mutex::new(None)),
             project_dir: Arc::new(Mutex::new(None)),
             agent_settings: crate::agent_settings::AgentSettings::with_keychain(secrets),
@@ -682,20 +704,32 @@ impl Workspace {
 
     /// Runs `f` on this thread under the workspace's path guard, if it has
     /// one ([`Self::confine_tools`]), so a dispatcher `f` builds for itself
-    /// (`rederive`, a tool's own) is held to the same folder. A command body
-    /// behind the registry runs this way, blocking or on the blocking pool
-    /// from an async body. The dispatcher lock is taken only to read the
-    /// guard.
-    pub fn in_tool_guard<R>(&self, f: impl FnOnce() -> R) -> R {
-        let guard = self
-            .dispatcher
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .guard()
-            .cloned();
+    /// (`rederive`, a tool's own) is held to the same folder; inside its
+    /// storage check, if it has one ([`tools::write_gate`]), so a tool such a
+    /// dispatcher runs is checked against the user's quota; and inside its
+    /// render meter, if it has one ([`Self::set_render_meter`], #1215), so a
+    /// render `f` makes outside the dispatcher (a compare, a bounce) is
+    /// counted. A command body behind the registry runs this way, blocking
+    /// or on the blocking pool from an async body. The dispatcher lock is
+    /// taken only to read the guard and the gate. Nesting matches the
+    /// dispatcher's: guard, then gate, then meter.
+    pub fn in_command_scope<R>(&self, f: impl FnOnce() -> R) -> R {
+        let (guard, gate) = {
+            let d = self
+                .dispatcher
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (d.guard().cloned(), d.write_gate().cloned())
+        };
+        let meter = self.render_meter();
+        let metered = || audio_engine::meter::scoped(meter.as_ref(), f);
+        let gated = || match &gate {
+            Some(gate) => tools::write_gate::scoped(gate, metered),
+            None => metered(),
+        };
         match guard {
-            Some(guard) => tools::confine::scoped(&guard, f),
-            None => f(),
+            Some(guard) => tools::confine::scoped(&guard, gated),
+            None => gated(),
         }
     }
 

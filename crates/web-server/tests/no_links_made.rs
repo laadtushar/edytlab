@@ -8,12 +8,17 @@
 use std::path::{Path, PathBuf};
 
 /// The crates whose code runs on a request: commands, tools, the session
-/// store and the server itself.
+/// store, the server itself, the agent, ML jobs and decoders.
 const SCAN_ROOTS: &[&str] = &[
     "crates/app-core/src",
     "crates/tools/src",
     "crates/session/src",
     "crates/web-server/src",
+    // The agent loop and providers, the ML jobs and the decoders run on a
+    // request too.
+    "crates/ai/src",
+    "crates/ml-pipeline/src",
+    "crates/audio-decoder/src",
 ];
 
 /// Calls that create a symbolic or hard link.

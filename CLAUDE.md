@@ -33,7 +33,7 @@ Project-level instructions for Claude Code sessions in this repository. These pe
 
 ## Green
 
-A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success, and so do `frontend (test)` and `e2e (chromium)` when it touches only docs or marketing files; that counts. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it.
+A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success, and so do `frontend (test)` and `e2e (chromium)` when it touches only docs or marketing files; that counts. So does a `build (macos-arm64)` leg GitHub gave no machine on three attempts on one head commit (a run and two re-runs, each "not acquired by Runner", no step run; Tushar, 22 Dec 2026). A leg that got a machine and then failed, timed out or was cancelled still blocks, and a new push restarts the count. Merge such PRs one at a time and let main's macOS run, which catches a Mac-only break, finish between them. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it (not the macOS allowance: link those three jobs by hand).
 
 ## Advisory bots
 
@@ -57,7 +57,7 @@ Do these in order; each step is done only when its criterion holds.
 3. **Main is green.** Done when the `CI` run on the merge commit succeeded.
 4. **Dispatch the release.** `gh workflow run release-dev.yml --ref main -f tag=vX.Y.Z -f channel=release -f notes='…'`. Done when that run succeeded.
 5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 9 assets; the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
-6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (`website/lib/releases.ts` reads GitHub at build time; the release run starts a `Site deploy` run that rebuilds the site, so done also means that run succeeded).
+6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (the release starts a `Site deploy` rebuild; wait for it).
 7. **Then tool PRs, one at a time.** Merge main into the next, re-run `cargo test -p ai --test request_size -- --nocapture` and update its ratchets, recompute the tool counts (Staleness sweep), wait for green, merge. Done when the queue is empty.
 
 ## Repo map

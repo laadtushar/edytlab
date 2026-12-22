@@ -255,6 +255,13 @@ impl UsageLedger {
         Ok(budget.map(|b| (b - used - secs).max(0.0)))
     }
 
+    /// Drops `user`'s day from memory, for an account being deleted: with
+    /// their file removed ([`crate::admission::Admission::finish_delete`])
+    /// nothing of their counts is left (the owner's choice on #1262).
+    pub fn forget(&self, user: &str) {
+        lock(&self.days).remove(user);
+    }
+
     /// When today's counts start again: the next midnight UTC.
     pub fn resets_at(&self) -> DateTime<Utc> {
         let tomorrow = (self.now)().date_naive() + chrono::Days::new(1);
@@ -264,11 +271,11 @@ impl UsageLedger {
     /// The body a refusal answers with (429): `{"error": text, "limit":
     /// meter, "used", "left", "budget"` in seconds, `"resetsAt"` RFC 3339}`.
     /// No `Retry-After`, which is what tells it from a request-rate 429.
-    pub fn refusal_body(&self, over: &OverBudget) -> Value {
+    pub fn refusal_body(&self, user: &str, over: &OverBudget) -> Value {
         json!({
             "error": over.to_string(),
             "limit": over.meter.name(),
-            "used": over.budget - over.left,
+            "used": self.used(user, over.meter),
             "left": over.left,
             "budget": over.budget,
             "resetsAt": self.resets_at().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
@@ -332,6 +339,16 @@ impl UsageLedger {
     /// not the request.
     fn save(&self, user: &str, day: &Day) {
         let Some(path) = self.file(user) else { return };
+        // A deleted account's counts are never written again: a charge that
+        // lands after its tombstone would leave a file the deletion has
+        // already swept (#1262).
+        if self
+            .data
+            .as_ref()
+            .is_some_and(|data| data.tombstone(user).exists())
+        {
+            return;
+        }
         let used: Map<String, Value> = day
             .used
             .iter()
@@ -355,38 +372,42 @@ impl UsageLedger {
     }
 }
 
-/// The seconds a render command will render, when its arguments say so
-/// (`render_range`'s selection); `None` for one measured afterwards
-/// ([`rendered_secs`]) or that is not a render.
-pub fn render_cost_up_front(command: &str, args: &Value) -> Option<f64> {
-    if command != "render_range" {
-        return None;
-    }
-    let start = args.get("startSec")?.as_f64()?;
-    let end = args.get("endSec")?.as_f64()?;
-    Some((end - start).max(0.0))
+/// What counts a user's renders where they happen: in the audio engine,
+/// for every render the user's workspace makes (the window's commands,
+/// compare, the agent's tools), installed on each user's workspace when the
+/// registry makes it (#1215).
+pub struct UserRenderMeter {
+    usage: Arc<UsageLedger>,
+    user: String,
 }
 
-/// The seconds `render_preview` rendered: the length of the WAV it answered
-/// with, if that file was written at or after `since`; 0 for a mix served
-/// from the preview cache, which rendered nothing.
-pub fn rendered_secs(result: &Value, since: std::time::SystemTime) -> f64 {
-    let Some(path) = result.as_str() else {
-        return 0.0;
-    };
-    let fresh = std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .is_ok_and(|at| at >= since);
-    if !fresh {
-        return 0.0;
+impl UserRenderMeter {
+    /// `user`'s render meter over `usage`.
+    pub fn new(usage: Arc<UsageLedger>, user: &str) -> Self {
+        Self {
+            usage,
+            user: user.to_owned(),
+        }
     }
-    hound::WavReader::open(path)
-        .map(|wav| {
-            let spec = wav.spec();
-            f64::from(wav.duration()) / f64::from(spec.sample_rate.max(1))
-        })
-        .unwrap_or(0.0)
 }
+
+impl audio_engine::meter::RenderMeter for UserRenderMeter {
+    fn charge(&self, secs: f64) -> Result<(), String> {
+        self.usage
+            .charge(&self.user, Meter::Render, secs)
+            .map(drop)
+            .map_err(|over| over.to_string())
+    }
+
+    fn refund(&self, secs: f64, charged_at: std::time::SystemTime) {
+        self.usage
+            .refund_charged_at(&self.user, Meter::Render, secs, charged_at.into());
+    }
+}
+
+/// The words every [`OverBudget`] sentence carries, by which a command
+/// that failed on its render meter is told from one that failed otherwise.
+pub const LIMIT_REACHED: &str = "limit reached for today";
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -435,9 +456,9 @@ mod tests {
         assert_eq!(ledger.charge("dana", Meter::Render, 180.0), Ok(Some(0.0)));
         assert!(ledger.check("dana", Meter::Render).is_err());
         assert!(refused.to_string().contains("3 of 10 minutes left"));
-        let body = ledger.refusal_body(&refused);
+        let body = ledger.refusal_body("dana", &refused);
         assert_eq!(body["limit"], "render");
-        assert_eq!(body["used"], 420.0);
+        assert_eq!(body["used"], 600.0, "what is used now");
         assert_eq!(body["resetsAt"], "2026-12-22T00:00:00Z");
     }
 
@@ -476,7 +497,12 @@ mod tests {
         ledger.check("dana", Meter::Render).unwrap();
         ledger.record("dana", Meter::Render, 90.0);
         assert_eq!(ledger.left("dana", Meter::Render), Some(0.0));
-        assert!(ledger.check("dana", Meter::Render).is_err());
+        let over = ledger.check("dana", Meter::Render).unwrap_err();
+        assert_eq!(
+            ledger.refusal_body("dana", &over)["used"],
+            90.0,
+            "the real figure"
+        );
     }
 
     #[test]
@@ -500,36 +526,50 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_costs_its_length_and_a_preview_is_measured() {
-        let args = json!({"nodeId": "ab", "startSec": 12.5, "endSec": 72.5, "outPath": "x.wav"});
-        assert_eq!(render_cost_up_front("render_range", &args), Some(60.0));
+    fn the_user_meter_charges_and_refunds_the_render_meter() {
+        use audio_engine::meter::RenderMeter;
+        let clock = Fake::at(2026, 12, 21, 10);
+        let ledger = Arc::new(UsageLedger::with_clock(render(1.0), None, clock.now()));
+        let meter = UserRenderMeter::new(Arc::clone(&ledger), "dana");
+        let at = std::time::SystemTime::from(clock.now()());
+        meter.charge(45.0).unwrap();
+        let refused = meter.charge(30.0).unwrap_err();
+        assert!(refused.contains(LIMIT_REACHED), "{refused}");
+        meter.refund(45.0, at);
+        assert_eq!(ledger.used("dana", Meter::Render), 0.0);
+        meter.charge(60.0).unwrap();
+        clock.advance(Duration::days(1));
+        meter.refund(60.0, at);
         assert_eq!(
-            render_cost_up_front("render_preview", &json!({"node": "ab"})),
-            None
+            ledger.used("dana", Meter::Render),
+            0.0,
+            "yesterday's refund leaves today alone"
         );
-        assert_eq!(render_cost_up_front("get_graph", &Value::Null), None);
     }
 
     #[test]
-    fn a_fresh_preview_counts_its_length_and_a_cached_one_nothing() {
+    fn a_deleted_users_counts_are_forgotten_and_never_written_again() {
         let dir = tempfile::tempdir().unwrap();
-        let wav = dir.path().join("mix.wav");
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: 8000,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
-        for _ in 0..(8000 * 3 * 2) {
-            w.write_sample(0i16).unwrap();
-        }
-        w.finalize().unwrap();
-        let path = json!(wav.to_string_lossy());
-        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
-        assert_eq!(rendered_secs(&path, before), 3.0);
-        let after = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
-        assert_eq!(rendered_secs(&path, after), 0.0, "served from the cache");
+        let data = DataRoot::new(dir.path());
+        let clock = Fake::at(2026, 12, 21, 10);
+        let ledger = UsageLedger::with_clock(render(10.0), Some(data.clone()), clock.now());
+        ledger.charge("dana", Meter::Render, 300.0).unwrap();
+        ledger.charge("eve", Meter::Render, 60.0).unwrap();
+        // The deletion writes the tombstone first and removes the file later.
+        std::fs::create_dir_all(data.deleted_dir()).unwrap();
+        std::fs::write(data.tombstone("dana"), b"0").unwrap();
+        std::fs::remove_file(data.usage_file("dana")).unwrap();
+        // A charge that was already under way lands now.
+        ledger.record("dana", Meter::Render, 30.0);
+        assert!(!data.usage_file("dana").exists(), "no file comes back");
+        ledger.forget("dana");
+        assert_eq!(ledger.used("dana", Meter::Render), 0.0, "nothing in memory");
+        assert_eq!(
+            ledger.used("eve", Meter::Render),
+            60.0,
+            "others keep theirs"
+        );
+        assert!(data.usage_file("eve").is_file());
     }
 
     #[test]

@@ -84,7 +84,13 @@ async fn the_session_cookie_meets_the_host_prefix_rules() {
 fn the_policy_is_the_shipped_one_without_the_desktop_sources() {
     let csp = Headers::new(&["https://abc.supabase.co".into()]).unwrap();
     let csp = csp.csp();
-    for gone in ["asset:", "asset.localhost", "ipc:", "ipc.localhost"] {
+    for gone in [
+        "asset:",
+        "asset.localhost",
+        "ipc:",
+        "ipc.localhost",
+        "127.0.0.1",
+    ] {
         assert!(!csp.contains(gone), "{gone} in {csp}");
     }
     let directives: Vec<&str> = csp.split("; ").collect();
@@ -93,6 +99,8 @@ fn the_policy_is_the_shipped_one_without_the_desktop_sources() {
     assert!(directives.contains(&"script-src 'self'"));
     assert!(directives.contains(&"object-src 'none'"));
     assert!(directives.contains(&"img-src 'self' data: blob:"));
+    // Playback streams from /api/file, on the page's own origin.
+    assert!(directives.contains(&"media-src 'self' blob:"));
     // Every directive the desktop app ships is kept.
     let conf: serde_json::Value = serde_json::from_str(include_str!(
         "../../../apps/desktop/src-tauri/tauri.conf.json"

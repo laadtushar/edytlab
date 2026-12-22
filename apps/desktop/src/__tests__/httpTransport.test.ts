@@ -263,6 +263,27 @@ describe("dialogs, drops and downloads", () => {
     expect(calls[0].init.body).toBe(files[0]);
   });
 
+  // The server stores an upload under a name of its own, so the chosen
+  // name is kept for the track (#1282).
+  it("remembers each upload's chosen name for its staged path", async () => {
+    let n = 0;
+    const { transport } = setup(() => json(200, { path: `/staged/${(n += 1)}` }));
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+      this: HTMLInputElement,
+    ) {
+      Object.defineProperty(this, "files", {
+        value: [new File(["a"], "Lead vocal.wav"), new File(["b"], "drums.mp3")],
+      });
+      this.dispatchEvent(new Event("change"));
+    });
+    const paths = await transport.openDialog({ multiple: true });
+    click.mockRestore();
+    expect(paths).toEqual(["/staged/1", "/staged/2"]);
+    expect(transport.originalName("/staged/1")).toBe("Lead vocal.wav");
+    expect(transport.originalName("/staged/2")).toBe("drums.mp3");
+    expect(transport.originalName("/elsewhere/x.wav")).toBeUndefined();
+  });
+
   it("resolves null when the picker is cancelled", async () => {
     const { transport } = setup();
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
@@ -300,6 +321,7 @@ describe("dialogs, drops and downloads", () => {
     };
     expect(drop().defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(handler).toHaveBeenCalledWith(["/staged/x.wav"]));
+    expect(transport.originalName("/staged/x.wav")).toBe("x.wav");
     stop();
     drop();
     await new Promise((r) => setTimeout(r, 0));

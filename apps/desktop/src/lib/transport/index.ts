@@ -70,6 +70,13 @@ export interface Transport {
    */
   onFileDrop(handler: (paths: string[]) => void): Promise<Unlisten>;
   /**
+   * The name a file had on the person's machine, for a path `openDialog` or
+   * `onFileDrop` handed over, when that path does not carry it. The browser
+   * uploads each file to a stored name (#1282); the desktop's paths are the
+   * files themselves, so it answers `undefined` and the stem stands.
+   */
+  originalName(path: string): string | undefined;
+  /**
    * Hand a file the app just wrote to the person: nothing on the desktop,
    * where it is already on their disk; a download in the browser.
    */

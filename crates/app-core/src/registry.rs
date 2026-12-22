@@ -28,7 +28,7 @@ use serde_json::Value;
 
 use crate::commands::{
     agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, project,
-    settings, skill_library, templates, tracks, transcript,
+    render, settings, skill_library, templates, tracks, transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -142,9 +142,10 @@ pub async fn call(
 /// thread for that scope: the tools a chat turn calls go through the
 /// workspace's dispatcher, which carries the guard itself, and the work it
 /// puts on the blocking pool runs under the scope there
-/// (`commands::agent`'s `blocking`).
+/// (`commands::agent`'s `blocking`). A render the body makes is counted by
+/// the workspace's render meter the same way, if it has one (#1215).
 fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
-    ws.in_tool_guard(|| body(ws, host, args))
+    ws.in_command_scope(|| body(ws, host, args))
 }
 
 /// Reads a command's arguments; `null` is no arguments.
@@ -268,12 +269,12 @@ static COMMANDS: &[Command] = &[
     blocking!(get_session_head = history()),
     blocking!(get_node = history(id: String)),
     blocking!(get_graph = history()),
-    not_moved!(render_preview),
-    not_moved!(get_render_warnings),
-    not_moved!(render_range),
-    not_moved!(prepare_compare),
-    not_moved!(end_compare),
-    not_moved!(accept_b),
+    blocking!(render_preview = render(node: String)),
+    blocking!(get_render_warnings = render(node: String)),
+    blocking!(render_range = render(node_id: String, start_sec: f64, end_sec: f64, out_path: String)),
+    blocking!(prepare_compare = render(a: String, b: String)),
+    blocking!(end_compare = render(compare_id: u64)),
+    blocking!(accept_b = render(b: String)),
     blocking!(approve_plan = agent(steps: Option<Vec<agent::EditedStep>>)),
     blocking!(set_selection_context = agent(range: Option<tools::Range>)),
     blocking!(add_marker = markers(time: f64, name: String)),
@@ -286,7 +287,7 @@ static COMMANDS: &[Command] = &[
     blocking!(get_transcript = transcript()),
     blocking!(cut_transcript_words = transcript(track: usize, from_word: usize, to_word: usize)),
     blocking!(list_tracks = tracks()),
-    blocking!(get_lane_peaks = tracks(track: usize, per_sec: u32)),
+    blocking!(get_lane_peaks = tracks(track: usize, per_sec: u32, start_sec: f64, end_sec: f64)),
     blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
     blocking!(set_track_pan = tracks(track: usize, pan: f32)),
     blocking!(set_track_muted = tracks(track: usize, muted: bool)),

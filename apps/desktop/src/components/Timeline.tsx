@@ -58,7 +58,7 @@ import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
-import { peaksPerSec } from "../lib/lanePeaks";
+import { nextPeaksSpan, peaksPerSec, placeWindow, type PeaksSpan } from "../lib/lanePeaks";
 import { getLanePeaks } from "../lib/tauri-bridge";
 import { AutomationLane } from "./AutomationLane";
 import { TrackMenu } from "./TrackMenu";
@@ -657,6 +657,13 @@ function isAbort(err: unknown): boolean {
   // How finely to ask for the outline: a step of the zoom, so a zoom
   // gesture asks again only when it crosses one (`lanePeaks.ts`).
   const peaksStep = peaksPerSec(viewport.pxPerSec, viewport.durationSec);
+  // Which seconds of it: the whole lane when one reply holds it, otherwise
+  // the stretch around the view, kept until the view leaves it (#1245).
+  // `nextPeaksSpan` returns the span it was given while that still covers
+  // the view, so this settles on the same value however often it renders.
+  const peaksSpanRef = useRef<PeaksSpan | null>(null);
+  const peaksSpan = nextPeaksSpan(peaksSpanRef.current, viewport, peaksStep);
+  peaksSpanRef.current = peaksSpan;
 
   // Reload when audioPath changes.
   //
@@ -716,13 +723,16 @@ function isAbort(err: unknown): boolean {
     try {
       const url = transport.fileUrl(audioPath);
       if (usePeaks) {
-        getLanePeaks(peaksTrack, peaksStep)
-          .then((p) => {
+        getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end)
+          .then((w) => {
             if (!current) return;
             fromPeaksRef.current = true;
             // With peaks and a duration WaveSurfer neither fetches nor
-            // decodes; the element keeps `preload="none"` (#1138).
-            return ws.load(url, p.peaks, p.duration_sec);
+            // decodes; the element keeps `preload="none"` (#1138). The
+            // reply is laid into the whole outline's length, so the bars
+            // land on their seconds; outside it the lane is flat until
+            // the view gets there and asks.
+            return ws.load(url, placeWindow(w), w.duration_sec);
           })
           .catch(fail);
       } else {
@@ -740,7 +750,7 @@ function isAbort(err: unknown): boolean {
       current = false;
       ws.un("error", fail);
     };
-  }, [audioPath, peaksTrack, peaksStep, spectrogramEnabled]);
+  }, [audioPath, peaksTrack, peaksSpan, spectrogramEnabled]);
 
   // A lane makes no sound, so its volume is not a preview of anything
   // — but it is set to zero anyway, so that a lane which somehow gets
@@ -1523,6 +1533,20 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
      * ends the loss it was for.
      */
     const askedForMixRef = useRef<string | null>(null);
+
+    /**
+     * A seek that came while the mix was still loading (#1274).
+     *
+     * A player has no duration from the moment it holds the file until
+     * `loadedmetadata`, and a seek cannot be clamped, or land, without
+     * one. A click on a lane just after Preview used to be dropped
+     * without a sign, with every playhead left where it was. Now the
+     * playheads move at once and the seek is kept here, then applied,
+     * clamped, when the load lands. Only the last one counts, and only
+     * while a mix is loading: with no mix at all there is nothing to
+     * seek, as before.
+     */
+    const pendingSeekRef = useRef<number | null>(null);
     /** Bumped to load `mixPath` again when the render returned the same file. */
     const [mixReload, setMixReload] = useState(0);
     const onMixMissingRef = useRef(onMixMissing);
@@ -1657,6 +1681,9 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       const failed = (err: unknown) => {
         setMixError(`Could not load the mix: ${String(err)}`);
         failedMixPathRef.current = mixPath;
+        // Nothing loaded to apply it to, and the playheads go back to the
+        // transport that is there.
+        pendingSeekRef.current = null;
         // Nothing will load, so there is nothing to start when it has.
         setPendingPlay(false);
       };
@@ -1744,6 +1771,11 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
           const at = from.getCurrentTime();
           const duration = to.getDuration() || 0;
           if (at > 0 && duration > 0) to.setTime(Math.min(at, duration));
+          // A seek made while this loaded wins over where the outgoing
+          // side was: it came later, from the user.
+          const pending = pendingSeekRef.current;
+          pendingSeekRef.current = null;
+          if (pending !== null && duration > 0) to.setTime(clamp(pending, 0, duration));
 
           activeMixRef.current = toIndex;
           setTransportSec(to.getCurrentTime());
@@ -2165,10 +2197,18 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         const ws = activeMix();
         if (!ws) return;
         const d = ws.getDuration() || 0;
-        if (d <= 0) return;
+        if (d <= 0) {
+          // Still loading: keep it for when the duration is known.
+          if (!mixPath || loadedMixPath === mixPath || failedMixPathRef.current === mixPath) return;
+          const at = Math.max(0, Number.isFinite(sec) ? sec : 0);
+          pendingSeekRef.current = at;
+          setTransportSec(at);
+          return;
+        }
+        pendingSeekRef.current = null;
         ws.setTime(clamp(sec, 0, d));
       },
-      [activeMix],
+      [activeMix, mixPath, loadedMixPath],
     );
 
     useImperativeHandle(
@@ -2192,7 +2232,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
           const ws = activeMix();
           if (!ws) return;
           const d = ws.getDuration() || 0;
-          if (d <= 0) return;
+          // While the mix loads, from the seek already kept, if any.
+          if (d <= 0) return seekTo((pendingSeekRef.current ?? ws.getCurrentTime()) + delta);
           ws.setTime(clamp(ws.getCurrentTime() + delta, 0, d));
         },
         getCurrentTime: () => activeMix()?.getCurrentTime() ?? 0,
