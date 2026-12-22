@@ -345,7 +345,8 @@ impl WorkspaceRegistry {
                 self.insert(&mut live, user, ws)?
             }
         };
-        drop(live);
+        // Held before the lock is let go, so the sweeper cannot evict it in
+        // between.
         Ok(self.hold(entry))
     }
 
@@ -355,7 +356,6 @@ impl WorkspaceRegistry {
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
         let live = lock(&self.live);
         let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
-        drop(live);
         Ok(self.hold(entry))
     }
 
@@ -374,23 +374,22 @@ impl WorkspaceRegistry {
         if let Some(entry) = live.get(user) {
             if entry.project_dir().as_deref() == Some(dir) {
                 let entry = Arc::clone(entry);
-                drop(live);
                 return Ok(Ok(self.hold(entry)));
             }
             if !entry.is_idle() {
                 return Err(Refusal::Busy);
             }
-            if let Some(old) = live.remove(user) {
-                old.close();
-            }
         }
         let ws = self.new_workspace(user)?;
         if let Err(e) = open(&ws) {
+            // The project the user had open stays open.
             return Ok(Err(e));
+        }
+        if let Some(old) = live.remove(user) {
+            old.close();
         }
         let entry = self.insert(&mut live, user, ws)?;
         app_core::host::grant_project_read(&*entry.host, dir);
-        drop(live);
         Ok(Ok(self.hold(entry)))
     }
 
@@ -685,6 +684,25 @@ mod tests {
             *lock(&ws.project_dir) = Some(dir.to_path_buf());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_failed_open_leaves_the_open_project_open() {
+        let (reg, _) = registry(1);
+        let a = tempfile::tempdir().expect("tempdir");
+        let first = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let kept = Arc::clone(&first.entry);
+        drop(first);
+        let failed = reg
+            .open("dana", Path::new("/nowhere"), |_| Err("bad path"))
+            .expect("room");
+        assert_eq!(failed.err(), Some("bad path"));
+        let again = reg.existing("dana").expect("still open");
+        assert!(Arc::ptr_eq(&again.entry, &kept));
+        assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
     }
 
     #[test]

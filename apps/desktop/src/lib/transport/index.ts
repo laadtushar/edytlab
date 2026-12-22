@@ -7,12 +7,13 @@
  * audio files on disk (`fileUrl`), native dialogs and OS drag-and-drop.
  * The desktop build implements it over Tauri (`./tauri.ts`, the only
  * module allowed to import `@tauri-apps/*`; `transportImports.test.ts`
- * holds that). An HTTP transport for the hosted mode (#389,
- * `docs/saas-evaluation.md` §4(d)) will implement the same interface
- * later; it is not written yet, and `transport` below is always the
- * Tauri one.
+ * holds that). The browser build for the hosted mode (#389, ADR 0013)
+ * implements it over HTTP (`./http.ts`, the only module allowed to call
+ * `fetch` or open an `EventSource`). Which one a build uses is chosen when
+ * it is built, by `VITE_EDYTLAB_TRANSPORT` (below); the desktop is Tauri.
  */
 
+import { httpTransport } from "./http";
 import { tauriTransport } from "./tauri";
 
 /** Stops a subscription. */
@@ -60,7 +61,28 @@ export interface Transport {
    * Resolves to a no-op unlisten where there is no native webview.
    */
   onFileDrop(handler: (paths: string[]) => void): Promise<Unlisten>;
+  /**
+   * Hand a file the app just wrote to the person: nothing on the desktop,
+   * where it is already on their disk; a download in the browser.
+   */
+  reveal(path: string): Promise<void>;
 }
 
+export type TransportKind = "tauri" | "http";
+
+/**
+ * Which transport this build uses: `VITE_EDYTLAB_TRANSPORT=http` at build
+ * time for the browser, unset (every desktop build) for Tauri. Vite
+ * replaces the variable with its value when it builds, so a typo would
+ * otherwise ship a desktop transport to the browser without a word.
+ */
+export function transportKindOf(value: string | undefined): TransportKind {
+  if (value === undefined || value === "" || value === "tauri") return "tauri";
+  if (value === "http") return "http";
+  throw new Error(`VITE_EDYTLAB_TRANSPORT must be "tauri" or "http", not "${value}"`);
+}
+
+export const transportKind: TransportKind = transportKindOf(import.meta.env.VITE_EDYTLAB_TRANSPORT);
+
 /** The transport this build uses. */
-export const transport: Transport = tauriTransport;
+export const transport: Transport = transportKind === "http" ? httpTransport : tauriTransport;
