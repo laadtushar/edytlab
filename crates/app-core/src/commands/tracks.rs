@@ -166,6 +166,55 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
     Ok(tracks)
 }
 
+/// Most buckets a second [`get_lane_peaks`] answers: one per two pixels at
+/// the timeline's closest zoom (2000 px/s).
+pub const MAX_PEAKS_PER_SEC: u32 = 1000;
+
+/// The outline track `track`'s lane draws, `per_sec` buckets a second
+/// (#1207).
+///
+/// The lane used to fetch its whole file into the webview and decode it
+/// there, which took four one-hour tracks past 11 GB in Chromium. This reads
+/// the same file `list_tracks` hands the lane (`tools::lane_audio_path`),
+/// named by the track's index rather than by a path the caller sends, so it
+/// reads nothing the project does not hold. A track with no clips is an
+/// error, as its lane draws nothing.
+pub fn get_lane_peaks(
+    ws: &Workspace,
+    _host: &dyn Host,
+    track: usize,
+    per_sec: u32,
+) -> Result<tools::LanePeaks, CommandError> {
+    if !(1..=MAX_PEAKS_PER_SEC).contains(&per_sec) {
+        return Err(CommandError::InvalidTrackControl(format!(
+            "per_sec must be between 1 and {MAX_PEAKS_PER_SEC}; got {per_sec}"
+        )));
+    }
+    let (node, project_dir) = open_project::head_node_and_dir(ws)?;
+    let t = node.state.tracks.get(track).ok_or_else(|| {
+        CommandError::InvalidTrackControl(format!(
+            "track {track} does not exist; the session has {}",
+            node.state.tracks.len()
+        ))
+    })?;
+    let path = tools::lane_audio_path(&project_dir, &t.clips)
+        .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
+    let meta = std::fs::metadata(&path)?;
+    let key = crate::lane_peaks::Key {
+        path: path.clone(),
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        per_sec,
+    };
+    if let Some(hit) = ws.lane_peaks.get(&key) {
+        return Ok((*hit).clone());
+    }
+    let peaks =
+        std::sync::Arc::new(tools::lane_peaks(&path, per_sec).map_err(CommandError::MissingAudio)?);
+    ws.lane_peaks.put(key, peaks.clone());
+    Ok((*peaks).clone())
+}
+
 // ---------------------------------------------------------------------------
 // Mixer controls (#94)
 // ---------------------------------------------------------------------------

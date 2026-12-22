@@ -26,6 +26,21 @@ pub async fn list_tracks<R: Runtime>(
     blocking(&state, move |state| Ok(tracks::list_tracks(state, &host)?)).await
 }
 
+/// The outline of track `track`'s lane, `per_sec` buckets a second (#1207). Decoding is blocking work, so it runs on the blocking pool. See [`app_core::commands::tracks::get_lane_peaks`].
+#[tauri::command]
+pub async fn get_lane_peaks<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
+    track: usize,
+    per_sec: u32,
+) -> CmdResult<tools::LanePeaks> {
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(tracks::get_lane_peaks(state, &host, track, per_sec)?)
+    })
+    .await
+}
+
 /// Set a track's gain in dB; the new head. See [`app_core::commands::tracks::set_track_gain`].
 #[tauri::command]
 pub async fn set_track_gain<R: Runtime>(

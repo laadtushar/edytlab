@@ -129,6 +129,7 @@ pub fn set_open_project(state: &Workspace, store: LiveStore, dir: PathBuf) {
             .lock()
             .expect("project_dir mutex poisoned") = Some(dir);
     }
+    state.lane_peaks.clear();
     state.release_window_mix();
 }
 
