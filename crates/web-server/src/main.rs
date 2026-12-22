@@ -8,10 +8,12 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
-use app_core::state::Workspace;
 use clap::Parser;
-use web_server::{router, AppState};
+use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::{router, AppState, WorkspaceRegistry};
 
 /// Serve edytlab's commands over HTTP.
 #[derive(Parser)]
@@ -28,6 +30,24 @@ struct Args {
     /// session have one (`open_project` is not served yet).
     #[arg(long)]
     project: Option<PathBuf>,
+    /// Where users' folders live (`<data-root>/u/<user>/`); the storage
+    /// quota counts nothing without it.
+    #[arg(long)]
+    data_root: Option<PathBuf>,
+    /// Bytes one user's folder may hold before commands that write are
+    /// refused.
+    #[arg(long, default_value_t = DEFAULT_QUOTA_BYTES)]
+    quota_bytes: u64,
+    /// Minutes a workspace may sit unused before it is evicted.
+    #[arg(long, default_value_t = IDLE_TTL.as_secs() / 60)]
+    idle_minutes: u64,
+    /// Live workspaces this process holds at most.
+    #[arg(long, default_value_t = 1)]
+    max_workspaces: usize,
+    /// The app's bundled skills (`apps/desktop/src-tauri/resources/skills`),
+    /// synced into each user's folder when their workspace is made.
+    #[arg(long)]
+    bundled_skills: Option<PathBuf>,
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -50,16 +70,29 @@ async fn main() -> ExitCode {
             args.bind
         ));
     }
-    let mut state = AppState::new(Workspace::new(), user);
-    state.dev_login = true;
-    if let Some(dir) = args.project {
-        if let Err(e) =
-            app_core::open_project::open_project_with(&state.workspace, dir.clone(), |_, _| {})
-        {
-            return refuse(&format!("{}: {e}", dir.display()));
-        }
-        app_core::host::grant_project_read(&*state.host, &dir);
+    let limits = Limits {
+        idle_ttl: Duration::from_secs(args.idle_minutes.saturating_mul(60)),
+        max_workspaces_per_process: args.max_workspaces,
+        quota_bytes: Some(args.quota_bytes),
+    };
+    let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
+    if let Some(dir) = args.bundled_skills {
+        registry = registry.with_bundled_skills(dir);
     }
+    let registry = Arc::new(registry);
+    if let Some(dir) = args.project {
+        let opened = registry.open(&user, &dir, |ws| {
+            app_core::open_project::open_project_with(ws, dir.clone(), |_, _| {}).map(drop)
+        });
+        match opened {
+            Ok(Ok(_lease)) => {}
+            Ok(Err(e)) => return refuse(&format!("{}: {e}", dir.display())),
+            Err(e) => return refuse(&format!("{}: {e}", dir.display())),
+        }
+    }
+    let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
+    let mut state = AppState::new(registry);
+    state.dev_user = Some(user);
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),

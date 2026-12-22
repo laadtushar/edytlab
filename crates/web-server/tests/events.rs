@@ -81,11 +81,17 @@ async fn frames(body: &mut Body, n: usize) -> Vec<Frame> {
     out
 }
 
+/// [`support::OWNER`]'s workspace host.
+fn host(state: &web_server::AppState) -> Arc<web_server::ServerHost> {
+    let lease = state.registry.lease(support::OWNER).expect("open");
+    Arc::clone(lease.host())
+}
+
 /// Waits until the server has the stream registered, so an event sent next
 /// reaches it live.
 async fn until_subscribed(state: &web_server::AppState, n: usize) {
     for _ in 0..200 {
-        if state.host.events().subscribers() >= n {
+        if host(state).events().subscribers() >= n {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -99,16 +105,16 @@ async fn until_subscribed(state: &web_server::AppState, n: usize) {
 async fn a_commands_events_reach_the_stream_as_the_desktop_sees_them() {
     // The desktop path: the command body against a collecting host.
     let desktop_dir = support::project();
-    let desktop = support::state_with(desktop_dir.path());
-    let collecting = Arc::new(CollectingHost::default());
-    markers::add_marker(&desktop.workspace, collecting.as_ref(), 1.5, "verse".into()).expect("add");
-    markers::add_marker(
-        &desktop.workspace,
-        collecting.as_ref(),
-        3.0,
-        "chorus".into(),
+    let desktop = app_core::state::Workspace::new();
+    app_core::open_project::open_project_with(
+        &desktop,
+        desktop_dir.path().to_path_buf(),
+        |_, _| {},
     )
-    .expect("add");
+    .expect("open");
+    let collecting = Arc::new(CollectingHost::default());
+    markers::add_marker(&desktop, collecting.as_ref(), 1.5, "verse".into()).expect("add");
+    markers::add_marker(&desktop, collecting.as_ref(), 3.0, "chorus".into()).expect("add");
 
     // The server path.
     let dir = support::project();
@@ -187,7 +193,7 @@ async fn a_reconnect_replays_what_it_missed() {
     );
     assert_ne!(replayed[0].id, seen[0].id);
     assert_ne!(replayed[0].id, replayed[1].id);
-    assert_eq!(replayed[1].id, state.host.events().latest_id());
+    assert_eq!(replayed[1].id, host(&state).events().latest_id());
 }
 
 /// A browser whose last id the ring cannot answer (another process's, so its
@@ -211,20 +217,21 @@ async fn a_late_browser_gets_a_resync() {
     assert_eq!(
         got,
         vec![Frame {
-            id: state.host.events().latest_id(),
+            id: host(&state).events().latest_id(),
             event: RESYNC.to_owned(),
             data: Value::Null,
         }]
     );
 }
 
-/// Someone signed in who does not own the workspace cannot listen to it.
+/// Someone else signed in reaches only their own workspace: with none open,
+/// the stream is refused, and never shows the owner's events.
 #[tokio::test]
 async fn another_user_cannot_listen() {
     let dir = support::project();
     let state = support::state_with(dir.path());
-    let token = state.sessions.start("eve");
+    let cookie = support::cookie_for(&state, "eve");
     let app = router(state);
-    let res = open(&app, &format!("{}={token}", web_server::auth::COOKIE), None).await;
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = open(&app, &cookie, None).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }

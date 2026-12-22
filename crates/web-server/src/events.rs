@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
@@ -28,7 +28,7 @@ use futures_util::stream::{self, Stream, StreamExt};
 use tokio::sync::broadcast;
 
 use crate::auth::User;
-use crate::cmd::error_body;
+use crate::cmd::{error_body, refusal_status};
 use crate::AppState;
 
 /// How many events the ring keeps for a reconnecting browser (§2).
@@ -270,22 +270,30 @@ pub fn events<G: Send + 'static>(
     stream::iter(first).chain(live).map(Ok)
 }
 
-/// The events route. Only the workspace's owner may listen (§2).
+/// The events route: the caller's own workspace's events. The registry only
+/// ever hands a user their own workspace, so a user with none open gets 404
+/// (§2: "a subscriber must own the workspace").
 pub async fn stream_events(
     State(state): State<AppState>,
     Extension(User(user)): Extension<User>,
     headers: HeaderMap,
 ) -> Response {
-    if user != state.owner {
-        return error_body(StatusCode::FORBIDDEN, "this workspace is not yours").into_response();
-    }
+    let sub = match state.registry.subscribe(&user) {
+        Ok(sub) => sub,
+        Err(refusal) => {
+            return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
+        }
+    };
     let last_id = headers
         .get("last-event-id")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|v| !v.is_empty());
-    let (catchup, rx) = state.host.events().subscribe(last_id);
-    Sse::new(events(Arc::clone(&state.host), (), catchup, rx))
+    let host = Arc::clone(sub.host());
+    let (catchup, rx) = host.events().subscribe(last_id);
+    // The subscriber rides in the stream, so the workspace counts as watched
+    // until the browser goes away.
+    Sse::new(events(host, sub, catchup, rx))
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
         .into_response()
 }
