@@ -15,7 +15,7 @@ second half, the project opened in the window, is the story `10-mcp-open` (`../s
 ## Running it
 
 Needs an X display (`DISPLAY`, default `:99`, 1920x1080) with a window manager, `xdotool`, `ffmpeg`, `xterm`, Claude
-Code and the release's `edytlab-mcp` on `PATH`, and a `$DEMO_USER` account. `FIXTURE` is a wav, e.g. the `voice()`
+Code and the release's `edytlab-mcp` on `PATH` (or in `TOOL_PATH`, which `term.sh` gives the filmed shell), and a `$DEMO_USER` account. `FIXTURE` is a wav, e.g. the `voice()`
 fixture from `../fixtures.mjs`.
 
 - Dummy run, $0: `node fake-anthropic.mjs &` then
@@ -25,7 +25,7 @@ fixture from `../fixtures.mjs`.
   `usage` (`~$DEMO_USER/.claude/projects/*/*.jsonl`) and write it in the video's `takes.md`.
 
 Then close the terminal (the server holds the project's lock while Claude Code runs it) and film the window:
-`MCP_PROJECT=/home/$DEMO_USER/Music/vocal-demo ./run-suite.sh 10-mcp-open` with the recording settings in
+`MCP_PROJECT=/home/${DEMO_USER:-dj}/Music/vocal-demo ./run-suite.sh 10-mcp-open` with the recording settings in
 `docs/agents/website.md`.
 
 ## Gotchas
