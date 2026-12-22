@@ -36,8 +36,11 @@ fn crates(listing: &str) -> Vec<String> {
 
 #[test]
 fn no_keychain_no_tauri_no_rmcp() {
-    // Every target, so a macOS- or Windows-only path in counts too.
-    let all = crates(&tree(&["-e", "normal", "--target", "all"]));
+    // The host target only: `--offline` with `--target all` needs every
+    // platform's crates already downloaded, and a CI leg fetches only its own
+    // (Windows had no `addr2line`). CI runs this on Linux, macOS and Windows,
+    // so each platform's tree is still read on its own leg.
+    let all = crates(&tree(&["-e", "normal"]));
     for banned in ["keyring", "tauri", "rmcp"] {
         assert!(!all.iter().any(|c| c == banned), "{banned} is in the tree");
     }
