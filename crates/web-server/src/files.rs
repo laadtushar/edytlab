@@ -311,7 +311,7 @@ pub async fn upload(
 ) -> Response {
     // Charged to the user's rate, and one of the few uploads a user may have
     // in flight at once; held until the import is in.
-    let _slot = match state.limits.admit(&user, "upload") {
+    let user_slot = match state.limits.admit(&user, "upload") {
         Ok(slot) => slot,
         Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
     };
@@ -365,7 +365,7 @@ pub async fn upload(
     // The upload holds the space it may take until the import is counted, so
     // two uploads at once cannot each pass a check the pair would fail. With
     // no Content-Length, it holds the most an upload may be.
-    let _held = match entry.quota().reserve(declared.unwrap_or(limit)) {
+    let held = match entry.quota().reserve(declared.unwrap_or(limit)) {
         Ok(held) => held,
         Err(_) => return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response(),
     };
@@ -380,8 +380,10 @@ pub async fn upload(
         .join(user_dir)
         .join(uuid::Uuid::new_v4().simple().to_string());
     let staged = staging.join(&name);
-    let outcome = async {
-        tokio::fs::create_dir_all(&staging)
+    // Removed however the upload ends, a dropped connection included.
+    let staging = Staging(Some(staging));
+    let arrived = async {
+        tokio::fs::create_dir_all(staging.path())
             .await
             .map_err(|_| internal("could not stage the upload"))?;
         // The staged file is closed at the end of this block, before the
@@ -421,37 +423,93 @@ pub async fn upload(
                 .map_err(|_| internal("could not stage the upload"))?;
             count
         };
-        let staged = staged.clone();
-        let max_samples = decoded_limit(sent, limit);
-        // One import at a time in the process: a decode can hold up to
-        // `max_samples` in memory, so parallel uploads must not multiply it.
-        // The slot is taken only now, after the body is on disk, so a slow
-        // sender holds nobody else up; waiters are served in order, and a
-        // decode's own time is bounded by `max_samples`.
-        let _slot = state
-            .upload_slot
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| internal("the import stopped"))?;
-        tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
-            .await
-            .map_err(|_| internal("the import stopped"))?
+        Ok(sent)
     }
     .await;
-    // Best effort: a leftover staging folder holds nothing a clip names.
-    let _ = tokio::fs::remove_dir_all(&staging).await;
-    // The workspace may idle again: the import is in.
-    drop(lease);
-    if outcome.is_ok() {
-        // Counted before the reservation is given back, so the new file is
-        // never in neither figure.
-        let counted = std::sync::Arc::clone(&entry);
-        let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+    let sent = match arrived {
+        Ok(sent) => sent,
+        Err(refused) => {
+            staging.remove().await;
+            return refused;
+        }
+    };
+    let max_samples = decoded_limit(sent, limit);
+    // One import at a time in the process: a decode can hold up to
+    // `max_samples` in memory, so parallel uploads must not multiply it.
+    // The slot is taken only now, after the body is on disk, so a slow
+    // sender holds nobody else up; waiters are served in order, and a
+    // decode's own time is bounded by `max_samples`. A client that goes while
+    // it waits gives its place up, as nothing has started.
+    let Ok(import_slot) = state.upload_slot.clone().acquire_owned().await else {
+        staging.remove().await;
+        return internal("the import stopped");
+    };
+    // From here the import runs to its end in a task of its own, which owns
+    // everything the upload holds. A client that disconnects drops only this
+    // handler: the user's upload slot, the import slot, the workspace lease
+    // (so the sweeper cannot evict it, nor a project or account delete go
+    // ahead) and the space reserved are let go when the import really ends,
+    // not while it is still writing into the project (#1250).
+    let finished = tokio::spawn(async move {
+        let outcome = tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
+            .await
+            .unwrap_or_else(|_| Err(internal("the import stopped")));
+        // Best effort: a leftover staging folder holds nothing a clip names.
+        staging.remove().await;
+        // The workspace may idle again: the import is in.
+        drop(lease);
+        if outcome.is_ok() {
+            // Counted before the reservation is given back, so the new file
+            // is never in neither figure.
+            let counted = std::sync::Arc::clone(&entry);
+            let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+        }
+        drop(held);
+        drop(import_slot);
+        drop(user_slot);
+        outcome
+    });
+    match finished.await {
+        Ok(Ok(path)) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
+        Ok(Err(refused)) => refused,
+        Err(_) => internal("the import stopped"),
     }
-    match outcome {
-        Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
-        Err(refused) => refused,
+}
+
+/// An upload's staging folder, removed when the upload ends: by
+/// [`Staging::remove`], awaited before the answer, or on drop if the
+/// connection goes first.
+struct Staging(Option<PathBuf>);
+
+impl Staging {
+    fn path(&self) -> &Path {
+        self.0
+            .as_deref()
+            .expect("a staging folder until it is removed")
+    }
+
+    async fn remove(mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = tokio::fs::remove_dir_all(dir).await;
+        }
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let Some(dir) = self.0.take() else { return };
+        // Off the async workers where there are any: a folder of one file,
+        // but still disk work.
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn_blocking(move || {
+                    let _ = std::fs::remove_dir_all(dir);
+                });
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
     }
 }
 
