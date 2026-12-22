@@ -34,6 +34,7 @@ serde_json = "1"
 session = { path = "../session" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
+# The agent's path guard: the projects folder a user's workspace is confined to.
 tools = { path = "../tools" }
 # `ServeFile`: `Range`, `If-Range`, 206 and 416 for the file route (ADR 0013 §2).
 tower = { version = "0.5", features = ["util"] }

@@ -22,9 +22,9 @@ pub fn get_node(ws: &Workspace, _host: &dyn Host, id: String) -> Result<SessionN
 /// One node entry in the [`GraphSummary`] returned by [`get_graph`].
 ///
 /// Stripped down from the full [`SessionNode`] so the frontend graph
-/// view doesn't pull a complete `SessionState` per node — for a
-/// 200-node session we only need ids, parent links, and display
-/// metadata. Field names are hand-aligned with the TypeScript
+/// view doesn't pull a complete `SessionState` per node: it needs only
+/// ids, parent links and display metadata, which the store reads
+/// without parsing any state ([`session::NodeHeader`], #1206). Field names are hand-aligned with the TypeScript
 /// `GraphNode` interface in `apps/desktop/src/lib/tauri-bridge.ts`.
 #[derive(Debug, Clone, Serialize)]
 pub struct GraphNode {

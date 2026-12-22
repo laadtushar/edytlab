@@ -58,6 +58,8 @@ import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
+import { peaksPerSec } from "../lib/lanePeaks";
+import { getLanePeaks } from "../lib/tauri-bridge";
 import { AutomationLane } from "./AutomationLane";
 import { TrackMenu } from "./TrackMenu";
 import { ClipStrip } from "./ClipStrip";
@@ -393,6 +395,14 @@ interface LaneProps {
    */
   viewport: Viewport;
   /**
+   * The session's index of the track this lane draws, when it draws one
+   * (#1207). The lane then draws the outline the backend reads from the
+   * file (`get_lane_peaks`) instead of fetching and decoding the whole
+   * file here. Left out for the single lane drawn before any track is
+   * listed, which decodes as before.
+   */
+  peaksTrack?: number;
+  /**
    * Snap selection edges to the nearest zero crossing before committing
    * them. Off by default, because off is the behaviour that existed.
    */
@@ -449,6 +459,7 @@ function TrackLane({
   onDurationChange,
   onLoadErrorChange,
   viewport,
+  peaksTrack,
   snapToZero,
   verticalZoom,
   playheadSec,
@@ -463,6 +474,10 @@ function TrackLane({
   const spectrogramHostRef = useRef<HTMLDivElement>(null);
   const waveformWrapperRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
+  // Whether what WaveSurfer holds is the backend's outline rather than
+  // decoded audio (#1207). The outline is magnitudes per bucket, so a zero
+  // crossing searched in it means nothing.
+  const fromPeaksRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   // Which fader's slider is held down, for the readout's colour. Two
@@ -639,6 +654,10 @@ function isAbort(err: unknown): boolean {
     onLoadErrorChange?.(loadError);
   }, [loadError, onLoadErrorChange]);
 
+  // How finely to ask for the outline: a step of the zoom, so a zoom
+  // gesture asks again only when it crosses one (`lanePeaks.ts`).
+  const peaksStep = peaksPerSec(viewport.pxPerSec, viewport.durationSec);
+
   // Reload when audioPath changes.
   //
   // The rejection has to be tied to the load that produced it. Nothing
@@ -691,13 +710,29 @@ function isAbort(err: unknown): boolean {
     };
 
     ws.on("error", fail);
+    // The spectrogram reads decoded audio, so while it is on the lane
+    // decodes as it always did; otherwise it draws the backend's outline.
+    const usePeaks = peaksTrack !== undefined && !spectrogramEnabled;
     try {
       const url = transport.fileUrl(audioPath);
-      // WaveSurfer waits for the element's `loadedmetadata` before it
-      // decodes, unless it is given a duration, and an element that never
-      // loads never sends one. This figure only releases that wait: the
-      // lane's duration is read from the decoded audio.
-      ws.load(url, undefined, LANE_DURATION_HINT).catch(fail);
+      if (usePeaks) {
+        getLanePeaks(peaksTrack, peaksStep)
+          .then((p) => {
+            if (!current) return;
+            fromPeaksRef.current = true;
+            // With peaks and a duration WaveSurfer neither fetches nor
+            // decodes; the element keeps `preload="none"` (#1138).
+            return ws.load(url, p.peaks, p.duration_sec);
+          })
+          .catch(fail);
+      } else {
+        fromPeaksRef.current = false;
+        // WaveSurfer waits for the element's `loadedmetadata` before it
+        // decodes, unless it is given a duration, and an element that never
+        // loads never sends one. This figure only releases that wait: the
+        // lane's duration is read from the decoded audio.
+        ws.load(url, undefined, LANE_DURATION_HINT).catch(fail);
+      }
     } catch (err) {
       fail(err);
     }
@@ -705,7 +740,7 @@ function isAbort(err: unknown): boolean {
       current = false;
       ws.un("error", fail);
     };
-  }, [audioPath]);
+  }, [audioPath, peaksTrack, peaksStep, spectrogramEnabled]);
 
   // A lane makes no sound, so its volume is not a preview of anything
   // — but it is set to zero anyway, so that a lane which somehow gets
@@ -843,6 +878,9 @@ function isAbort(err: unknown): boolean {
       const ws = wsRef.current;
       if (!ws) return range;
       if (!(duration > 0) || range.end > duration + 1e-6) return range;
+      // Drawn from the outline: there are no samples here to snap on. The
+      // cut is snapped anyway, on the source, by the backend (#1204).
+      if (fromPeaksRef.current) return range;
 
       const decoded = ws.getDecodedData?.();
       if (!decoded) return range;
@@ -2477,6 +2515,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
                   snapToZero={snapToZero}
                   verticalZoom={verticalZoom}
                   trackIndex={trackIndex(idx)}
+                  peaksTrack={track.index}
                   onRenameTrack={onRenameTrack}
                   onDuplicateTrack={onDuplicateTrack}
                   onRemoveTrack={onRemoveTrack}

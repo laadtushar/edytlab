@@ -80,6 +80,24 @@ async fn main() -> ExitCode {
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
     };
+    if let (Some(root), Some(dir)) = (&args.data_root, &args.project) {
+        // The agent's tools reach only `<data-root>/u/<user>/p/<name>` (#1191), so a
+        // project anywhere else would open and then refuse every file.
+        let projects = DataRoot::new(root)
+            .user_dir(&user)
+            .join(tools::confine::PROJECTS_DIR);
+        let inside = match (dir.canonicalize(), projects.canonicalize()) {
+            (Ok(dir), Ok(projects)) => dir.parent() == Some(projects.as_path()),
+            _ => false,
+        };
+        if !inside {
+            return refuse(&format!(
+                "--project must be a folder in {} when --data-root is set, not {}",
+                projects.display(),
+                dir.display()
+            ));
+        }
+    }
     // Uploads stage beside the users' folders, private to this server, so a
     // half-sent file is never in a folder another local user can read.
     let staging = match &args.data_root {
