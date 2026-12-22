@@ -10,7 +10,9 @@
  * Two checks hold that to the files:
  *
  * - no `.mp4` the site serves (`public/videos/`, `public/demos/`) is
- *   byte-identical to an `.mp4` in an archived scripted folder;
+ *   byte-identical to an `.mp4` in an archived scripted folder. The
+ *   archive is not in git (#939), so its digests are read from
+ *   `marketing/media.json`;
  * - the recordings it serves are filmed live: the DJ demos
  *   (`public/demos/`), and the launch video and reels cut from them, come
  *   from `apps/desktop/e2e-native/stories/demos.mjs`, which registers its
@@ -32,7 +34,7 @@ import { describe, expect, it } from "vitest";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SITE_DIRS = ["website/public/videos", "website/public/demos"];
-const ARCHIVE = join(REPO, "marketing/archive");
+const MEDIA = join(REPO, "marketing/media.json");
 const DEMOS_STORY = join(REPO, "apps/desktop/e2e-native/stories/demos.mjs");
 
 function mp4sIn(dir: string): string[] {
@@ -46,45 +48,29 @@ function mp4sIn(dir: string): string[] {
   return out;
 }
 
-/** Every `.mp4` under an archive folder whose name contains "scripted". */
-function scriptedArchive(dir: string, inside = false): string[] {
-  if (!existsSync(dir)) return [];
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (!statSync(path).isDirectory()) {
-      if (inside && name.toLowerCase().endsWith(".mp4")) out.push(path);
-      continue;
-    }
-    out.push(...scriptedArchive(path, inside || /scripted/i.test(name)));
-  }
-  return out;
+/** The SHA-256 of every archived `.mp4` in a folder whose name contains "scripted". */
+function scriptedArchive(): string[] {
+  const { files } = JSON.parse(readFileSync(MEDIA, "utf8")) as { files: { path: string; sha256: string }[] };
+  return files
+    .filter((f) => f.path.startsWith("marketing/archive/") && f.path.toLowerCase().endsWith(".mp4"))
+    .filter((f) => f.path.split("/").slice(0, -1).some((dir) => /scripted/i.test(dir)))
+    .map((f) => f.sha256);
 }
 
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 describe("the site serves no scripted video", () => {
-  const scripted = scriptedArchive(ARCHIVE);
+  const scripted = new Set(scriptedArchive());
   const served = SITE_DIRS.flatMap((d) => mp4sIn(join(REPO, d)));
 
   it("finds the archived scripted set and the served videos", () => {
-    expect(scripted.length).toBeGreaterThan(0);
+    expect(scripted.size).toBeGreaterThan(0);
     expect(served.length).toBeGreaterThan(0);
   });
 
   it("serves no file that is byte-identical to an archived scripted one", () => {
-    const bySize = new Map<number, string[]>();
-    for (const p of scripted) {
-      const size = statSync(p).size;
-      bySize.set(size, [...(bySize.get(size) ?? []), p]);
-    }
     for (const p of served) {
-      const same = bySize.get(statSync(p).size);
-      if (!same) continue;
-      const mine = sha(p);
-      for (const other of same) {
-        expect(mine, `${p} is the archived scripted ${other}`).not.toBe(sha(other));
-      }
+      expect(scripted.has(sha(p)), `${p} is an archived scripted video`).toBe(false);
     }
   });
 });
