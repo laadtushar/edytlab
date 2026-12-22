@@ -89,6 +89,12 @@ pub enum CommandError {
     #[error("{0}")]
     EditFailed(String),
 
+    /// A turn on the ChatGPT plan failed in a way the window tells apart
+    /// (usage limit, session ended); the text is in the form the window
+    /// parses ([`crate::chatgpt::plan_usage_text`]).
+    #[error("{0}")]
+    PlanUsage(String),
+
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
 

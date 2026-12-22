@@ -628,3 +628,48 @@ async fn an_upload_keeps_its_workspace_busy_until_the_import_is_in() {
     let _ = upload.await.unwrap();
     assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
 }
+
+/// A user has at most two uploads in flight: a third is refused with 409
+/// before its body is read, and once one ends the next is let in.
+#[tokio::test]
+async fn a_third_upload_at_once_is_refused_until_one_ends() {
+    let (_dir, app, cookie, _state) = app().await;
+    let mut held = Vec::new();
+    for i in 0..2 {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+        let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|chunk| (chunk, rx))
+        }));
+        let req = put(&format!("/api/uploads/slow{i}.wav"), &cookie)
+            .header(header::CONTENT_LENGTH, "1000000");
+        let upload = tokio::spawn({
+            let app = app.clone();
+            async move { send(&app, req, body).await.status() }
+        });
+        tx.send(Ok(b"RIFF".to_vec())).await.unwrap();
+        held.push((tx, upload));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let res = send(
+        &app,
+        put("/api/uploads/third.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    // Cutting one off ends it and frees its place.
+    let (tx, upload) = held.pop().unwrap();
+    drop(tx);
+    assert_ne!(upload.await.unwrap(), StatusCode::CREATED);
+    let res = send(
+        &app,
+        put("/api/uploads/third.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    for (tx, upload) in held {
+        drop(tx);
+        let _ = upload.await;
+    }
+}

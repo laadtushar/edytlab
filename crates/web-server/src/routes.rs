@@ -11,7 +11,7 @@ use axum::middleware;
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::Router;
 
-use crate::{auth, cmd, files, security, AppState};
+use crate::{auth, cmd, events, files, security, AppState};
 
 /// One route: method, path (axum syntax) and whether it needs no session.
 #[derive(Debug, Clone, Copy)]
@@ -38,7 +38,22 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "POST",
+        path: "/auth/session",
+        public: true,
+    },
+    Route {
+        method: "POST",
+        path: "/api/sign-out",
+        public: false,
+    },
+    Route {
+        method: "POST",
         path: "/api/cmd/{name}",
+        public: false,
+    },
+    Route {
+        method: "GET",
+        path: "/api/events",
         public: false,
     },
     Route {
@@ -73,7 +88,10 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
     match route.path {
         "/healthz" => on(filter, healthz),
         "/auth/dev-login" => on(filter, auth::dev_login),
+        "/auth/session" => on(filter, auth::supabase_session),
+        "/api/sign-out" => on(filter, auth::sign_out),
         "/api/cmd/{name}" => on(filter, cmd::invoke),
+        "/api/events" => on(filter, events::stream_events),
         "/api/file" => on(filter, files::file),
         "/api/uploads/{name}" => on(filter, files::upload),
         "/api/exports/{name}" => on(filter, files::export),

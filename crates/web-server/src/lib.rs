@@ -10,9 +10,15 @@
 //! Row 5 adds [`files`]: `GET /api/file`, `PUT /api/uploads/{name}` and
 //! `GET /api/exports/{name}`. Row 8 adds tenancy: each signed-in user gets
 //! their own workspace from the [`WorkspaceRegistry`], which evicts idle ones
-//! and enforces the storage quota ([`quota`]).
+//! and enforces the storage quota ([`quota`]), and limits each user's request
+//! rate and work in flight ([`limits`]).
 //!
-//! Not here yet: the event stream (row 4).
+//! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
+//! the browser's Supabase access token ([`supabase`]) and starts a session
+//! whose user id is the token's `sub`.
+//!
+//! `GET /api/events` streams the workspace's events, with a ring that
+//! replays what a reconnecting browser missed ([`events`], row 4).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,10 +28,14 @@ use std::time::Duration;
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// `GET /api/events`: the workspace's events as SSE, with a replay ring.
+pub mod events;
 /// The file route, uploads and export downloads (ADR 0013 §2, §7).
 pub mod files;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Per-user rate limits and work in flight.
+pub mod limits;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
 /// The per-user storage quota.
@@ -36,6 +46,8 @@ pub mod registry;
 pub mod routes;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// Supabase Auth access tokens, verified locally.
+pub mod supabase;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -50,11 +62,16 @@ pub const JOB_AFTER: Duration = Duration::from_secs(5);
 pub struct AppState {
     /// Every live workspace; a request finds its user's there.
     pub registry: Arc<WorkspaceRegistry>,
+    /// Each user's request rate and one-at-a-time work (§7).
+    pub limits: Arc<limits::RateLimits>,
     /// The signed-in sessions.
     pub sessions: auth::Sessions,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
     /// binary's `--dev-user`, which binds loopback only, sets it.
     pub dev_user: Option<String>,
+    /// The Supabase project `POST /auth/session` verifies tokens against;
+    /// without one that route answers 404.
+    pub supabase: Option<Arc<supabase::Supabase>>,
     /// The origin a request that changes something must come from, when it
     /// sends an `Origin` header (§2).
     pub origin: Option<String>,
@@ -78,13 +95,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// A state over `registry`, with no sign-in route, no origin pinned and
+    /// A state over `registry`, with the default rate limits, no sign-in route, no origin pinned and
     /// the 5 s job rule.
     pub fn new(registry: Arc<WorkspaceRegistry>) -> Self {
         Self {
             registry,
+            limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
             dev_user: None,
+            supabase: None,
             origin: None,
             job_after: JOB_AFTER,
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),

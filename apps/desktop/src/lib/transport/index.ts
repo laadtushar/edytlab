@@ -48,6 +48,14 @@ export interface Transport {
   listen<T>(event: string, handler: (event: TransportEvent<T>) => void): Promise<Unlisten>;
   /** A URL the page can load for an audio file at `path` on the backend's disk. */
   fileUrl(path: string): string;
+  /**
+   * A URL a media element can stream the audio file at `path` from, with
+   * byte ranges, without the page ever holding the whole file (#1220). The
+   * desktop answers with its loopback media server, because WebKitGTK cannot
+   * stream from `asset:`; the browser answers with `fileUrl`, which already
+   * streams.
+   */
+  mediaUrl(path: string): Promise<string>;
   /** True when a native shell (native dialogs, drag-drop) is present. */
   isNative(): boolean;
   /** File or directory picker. `null` when cancelled; an array when `multiple`. */
