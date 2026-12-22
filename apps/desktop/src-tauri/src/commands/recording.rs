@@ -70,7 +70,7 @@ fn start_recording_with(
 #[tauri::command]
 pub async fn timer_record(
     state: State<'_, RecorderState>,
-    output_path: String,
+    workspace: State<'_, Workspace>,
     start_after_sec: Option<f64>,
     duration_sec: Option<f64>,
 ) -> CmdResult<serde_json::Value> {
@@ -104,15 +104,26 @@ pub async fn timer_record(
         // still counting down or already capturing. Stopping during the
         // countdown simply never starts.
         if tools::progress::cancelled() {
+            // A take already under way is kept, in the project like any
+            // other, and its path is answered: Cancel ends the schedule, and
+            // what a performer already played is not thrown away by it.
             let rec = lock_recorder_slot(&state.0).take();
-            if let Some(rec) = rec {
-                let path = std::path::PathBuf::from(&output_path);
-                let _ = rec.stop_and_save(&path);
-            }
+            let kept = rec
+                .map(|rec| save_take(&workspace, |to| rec.stop_and_save(to)))
+                .transpose();
             tools::progress::report(serde_json::json!({
                 "kind": "timer_record", "done": true, "cancelled": true,
             }));
-            return Ok(serde_json::json!({ "cancelled": true, "recorded": recording }));
+            let (path, error) = match kept {
+                Ok(saved) => (saved.map(|s| s.path.to_string_lossy().into_owned()), None),
+                Err(e) => (None, Some(e)),
+            };
+            return Ok(serde_json::json!({
+                "cancelled": true,
+                "recorded": recording,
+                "path": path,
+                "error": error,
+            }));
         }
 
         let elapsed = armed_at.elapsed().as_secs_f64();
@@ -140,17 +151,16 @@ pub async fn timer_record(
     let rec = lock_recorder_slot(&state.0)
         .take()
         .ok_or_else(|| "the recording vanished before it could be saved".to_string())?;
-    let path = std::path::PathBuf::from(&output_path);
-    let (saved, sr, ch) = rec.stop_and_save(&path).map_err(|e| e.to_string())?;
+    let saved = save_take(&workspace, |to| rec.stop_and_save(to))?;
 
     tools::progress::report(serde_json::json!({
         "kind": "timer_record", "done": true, "cancelled": false,
     }));
 
     Ok(serde_json::json!({
-        "path": saved.to_string_lossy(),
-        "sample_rate": sr,
-        "channels": ch,
+        "path": saved.path.to_string_lossy(),
+        "sample_rate": saved.sample_rate,
+        "channels": saved.channels,
         "cancelled": false,
     }))
 }
@@ -490,21 +500,263 @@ pub fn cancel_punch_record() -> CmdResult<()> {
     Ok(())
 }
 
+/// Stop the take and write it into the open project (#1201).
+///
+/// The backend chooses where: the caller used to name the file, and the
+/// window named a bare `recording_<ms>.wav`, which landed in the process's
+/// working directory (`/`, read-only, for an app opened from the Finder; the
+/// install folder on Windows), so the take was lost or left outside the
+/// project. [`save_take`] says where it goes now.
 #[tauri::command]
 pub fn stop_recording(
     state: State<'_, RecorderState>,
-    output_path: String,
+    workspace: State<'_, Workspace>,
 ) -> CmdResult<serde_json::Value> {
     let rec = lock_recorder_slot(&state.0)
         .take()
         .ok_or_else(|| "no active recording".to_string())?;
-    let path = std::path::PathBuf::from(&output_path);
-    let (saved_path, sr, ch) = rec.stop_and_save(&path).map_err(|e| e.to_string())?;
+    let saved = save_take(&workspace, |to| rec.stop_and_save(to))?;
     Ok(serde_json::json!({
-        "path": saved_path.to_string_lossy(),
-        "sample_rate": sr,
-        "channels": ch
+        "path": saved.path.to_string_lossy(),
+        "sample_rate": saved.sample_rate,
+        "channels": saved.channels
     }))
+}
+
+/// A take on disk: where, and its format.
+#[derive(Debug)]
+struct SavedTake {
+    path: std::path::PathBuf,
+    sample_rate: u32,
+    channels: u16,
+}
+
+/// Write a take where the project keeps its audio, never where the process
+/// happens to run (#1201).
+///
+/// With a project open the take goes into its audio store's `clipboard/`
+/// folder, as a punch-in's take does (`store_clipboard_blob`), through
+/// [`AudioStore::put_named_by_content`]: written to a staging file there and
+/// renamed into place under the name of its bytes, so a half-written take is
+/// never under a trusted name. `load` then uses it where it is (a file the
+/// store owns is not copied), Save As carries it to the copy, and no sweep
+/// deletes it. With no project open (the default project could not be
+/// made) it goes to an absolute path in the system's temporary folder, so
+/// the write still works and the error from the import names a real file.
+///
+/// `write` writes the WAV at the path it is handed and answers the rate and
+/// channel count, the recorder's `stop_and_save` in the commands; a test
+/// passes its own.
+///
+/// [`AudioStore::put_named_by_content`]: session::audio_store::AudioStore::put_named_by_content
+fn save_take(
+    workspace: &Workspace,
+    write: impl FnOnce(&std::path::Path) -> Result<(u32, u16), recorder::RecorderError>,
+) -> Result<SavedTake, String> {
+    let project = match crate::open_project::project_dir(workspace) {
+        Ok(dir) => Some(dir),
+        Err(CommandError::NoSession) => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    save_take_in(project.as_deref(), &std::env::temp_dir(), write)
+}
+
+/// [`save_take`] with the project and the temporary folder passed in.
+fn save_take_in(
+    project: Option<&std::path::Path>,
+    temp_dir: &std::path::Path,
+    write: impl FnOnce(&std::path::Path) -> Result<(u32, u16), recorder::RecorderError>,
+) -> Result<SavedTake, String> {
+    use session::audio_store::{AudioFolder, AudioStore};
+
+    let mut format = None;
+    let path = match project {
+        Some(dir) => {
+            let store = AudioStore::new(dir);
+            let (_, path) = store
+                .put_named_by_content(AudioFolder::Clipboard, |tmp| {
+                    format = Some(write(tmp).map_err(|e| e.to_string())?);
+                    Ok(())
+                })
+                .map_err(|e| format!("could not save the take in the project: {e}"))?;
+            path
+        }
+        None => {
+            let millis = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            let path = temp_dir.join(format!("edytlab-take-{millis}.wav"));
+            format = Some(write(&path).map_err(|e| e.to_string())?);
+            path
+        }
+    };
+    let (sample_rate, channels) = format.ok_or_else(|| "the take was not written".to_string())?;
+    Ok(SavedTake {
+        path,
+        sample_rate,
+        channels,
+    })
+}
+
+#[cfg(test)]
+mod save_take_tests {
+    //! Where a take is written (#1201). The recorder's own write needs a
+    //! microphone; these hand `save_take` a writer that writes a short WAV,
+    //! which is all it sees of the recorder.
+
+    use super::*;
+    use crate::commands::open_project_for_test;
+    use std::path::Path;
+
+    /// Writes 4,800 frames of mono 48 kHz 16-bit silence, by hand so the
+    /// test needs no audio dependency, and answers its format as
+    /// `stop_and_save` would.
+    fn write_take(to: &Path) -> Result<(u32, u16), recorder::RecorderError> {
+        std::fs::write(to, wav_bytes(4_800))?;
+        Ok((48_000, 1))
+    }
+
+    fn wav_bytes(frames: u32) -> Vec<u8> {
+        let data_len = frames * 2;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data_len).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        b.extend_from_slice(&1u16.to_le_bytes()); // mono
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data_len.to_le_bytes());
+        b.resize(b.len() + data_len as usize, 0);
+        b
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    fn clipboard_of(project: &Path) -> std::path::PathBuf {
+        project.join(".audiograph").join("clipboard")
+    }
+
+    /// The bug: a bare name was written wherever the process ran. With a
+    /// project open the take is in the project's store, at an absolute path,
+    /// whole, with no staging file left beside it.
+    #[test]
+    fn a_take_is_written_into_the_open_projects_store() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+
+        let saved = save_take_in(Some(project.path()), temp.path(), write_take).unwrap();
+
+        assert!(saved.path.is_absolute(), "{:?}", saved.path);
+        assert_eq!(saved.path.parent().unwrap(), clipboard_of(project.path()));
+        assert_eq!((saved.sample_rate, saved.channels), (48_000, 1));
+        assert_eq!(
+            std::fs::read(&saved.path).unwrap(),
+            wav_bytes(4_800),
+            "the whole take is there"
+        );
+        assert_eq!(
+            files_in(&clipboard_of(project.path())),
+            vec![saved
+                .path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()],
+            "nothing else is left in the folder (no staging file)"
+        );
+        assert!(
+            files_in(temp.path()).is_empty(),
+            "nothing went to the temp folder"
+        );
+    }
+
+    /// Through the command's own entry: the workspace's open project.
+    #[test]
+    fn save_take_uses_the_workspace_project() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+
+        let saved = save_take(&state, write_take).unwrap();
+
+        let clipboard = clipboard_of(project.path()).canonicalize().unwrap();
+        assert_eq!(
+            saved.path.parent().unwrap().canonicalize().unwrap(),
+            clipboard
+        );
+    }
+
+    /// With no project open the take still lands at an absolute path, in the
+    /// system's temporary folder, never in the working directory.
+    #[test]
+    fn with_no_project_the_take_goes_to_the_temp_folder() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let saved = save_take_in(None, temp.path(), write_take).unwrap();
+
+        assert!(saved.path.is_absolute());
+        assert_eq!(saved.path.parent().unwrap(), temp.path());
+        assert!(saved.path.is_file());
+    }
+
+    /// The window loads what this answers. The take is used where it is,
+    /// in the project, and not copied anywhere else: the clip names it.
+    #[test]
+    fn the_loaded_take_is_the_file_in_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+
+        let saved = save_take(&state, write_take).unwrap();
+        let out =
+            crate::open_project::load_files(&state, &[saved.path.to_string_lossy().into_owned()])
+                .unwrap();
+        assert_eq!(out.tracks_loaded, 1, "{:?}", out.failures);
+
+        let handle = state.store_handle().unwrap();
+        let nodes = handle.lock().unwrap().list_nodes().unwrap();
+        let sources: Vec<_> = nodes
+            .iter()
+            .flat_map(|n| n.state.tracks.iter())
+            .flat_map(|t| t.clips.iter())
+            .map(|c| c.source_path.canonicalize().unwrap())
+            .collect();
+        assert_eq!(sources, vec![saved.path.canonicalize().unwrap()]);
+    }
+
+    /// A write that fails leaves nothing under a name in the project, and
+    /// says why.
+    #[test]
+    fn a_failed_write_leaves_nothing_and_says_why() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+
+        let err = save_take_in(Some(project.path()), temp.path(), |_| {
+            Err(recorder::RecorderError::Stream("device went away".into()))
+        })
+        .unwrap_err();
+
+        assert!(err.contains("device went away"), "{err}");
+        let left: Vec<String> = files_in(&clipboard_of(project.path()))
+            .into_iter()
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        assert!(left.is_empty(), "nothing under a name: {left:?}");
+    }
 }
 
 #[cfg(test)]
