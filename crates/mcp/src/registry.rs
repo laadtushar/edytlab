@@ -388,4 +388,23 @@ mod tests {
         let err = registry.start("remote", &cfg, |_| None).unwrap_err();
         assert!(!err.contains("must start with"), "{err}");
     }
+
+    /// #1222: a stdio command saved with spaces around it is launched by
+    /// its trimmed name. The program does not exist, so the start fails,
+    /// but the failure names the trimmed command, not " name ".
+    #[test]
+    fn a_stdio_command_with_spaces_around_it_is_launched_trimmed() {
+        let registry = McpRegistry::new();
+        let cfg = McpServerConfig::Stdio {
+            command: "  no-such-mcp-server-1222 ".into(),
+            args: vec![],
+            env: HashMap::default(),
+            enabled: true,
+        };
+        let err = registry.start("local", &cfg, |_| None).unwrap_err();
+        assert!(
+            err.contains("io error on no-such-mcp-server-1222:"),
+            "{err}"
+        );
+    }
 }
