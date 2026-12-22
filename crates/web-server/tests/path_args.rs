@@ -161,6 +161,16 @@ const ROUTE_INPUTS: &[(&str, &str, Input)] = &[
     ("GET", "/api/file", Input::FilePath { query: "p" }),
     ("PUT", "/api/uploads/{name}", Input::FileName),
     ("GET", "/api/exports/{name}", Input::FileName),
+    (
+        "POST",
+        "/auth/session",
+        Input::NotAPath("a Supabase access token, verified, never used as a path"),
+    ),
+    (
+        "POST",
+        "/api/sign-out",
+        Input::NotAPath("the session cookie only"),
+    ),
 ];
 
 /// Argument and field names that mean a path.
