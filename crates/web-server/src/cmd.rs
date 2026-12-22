@@ -13,6 +13,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_core::error::CommandError;
 use app_core::host::Host;
 use app_core::registry::{self, CallError};
 use axum::body::Bytes;
@@ -55,13 +56,17 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
 }
 
 /// The status a failed call answers with (§2): 404 for an unknown name, 501
-/// for one not served here, 400 for arguments the command does not take, 500
-/// for a command that ran and failed or a result that would not encode.
+/// for one not served here, 400 for arguments the command does not take or a
+/// project name or detail it refuses, 500 for a command that ran and failed or
+/// a result that would not encode.
 pub fn status_of(err: &CallError) -> StatusCode {
     match err {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
         CallError::BadArgs(_) => StatusCode::BAD_REQUEST,
+        // A project name or detail the window cannot keep is the caller's
+        // mistake, not the server's.
+        CallError::Failed(CommandError::InvalidProjectMeta(_)) => StatusCode::BAD_REQUEST,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -126,11 +131,7 @@ where
 fn flatten(
     joined: Result<Result<Value, CallError>, tokio::task::JoinError>,
 ) -> Result<Value, CallError> {
-    joined.unwrap_or_else(|e| {
-        Err(CallError::Failed(
-            app_core::error::CommandError::TaskFailed(e.to_string()),
-        ))
-    })
+    joined.unwrap_or_else(|e| Err(CallError::Failed(CommandError::TaskFailed(e.to_string()))))
 }
 
 /// Reads the request body as a command's arguments: JSON only (a page on
@@ -381,6 +382,16 @@ mod tests {
     use app_core::host::test_support::CollectingHost;
 
     use super::*;
+
+    /// A project name the window cannot keep answers 400, like other bad
+    /// arguments; a command that ran and failed for any other reason stays 500.
+    #[test]
+    fn a_refused_project_name_is_a_bad_request() {
+        let refused = CallError::Failed(CommandError::InvalidProjectMeta("name is blank".into()));
+        assert_eq!(status_of(&refused), StatusCode::BAD_REQUEST);
+        let failed = CallError::Failed(CommandError::PlanUsage("x".into()));
+        assert_eq!(status_of(&failed), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// A command that is still running when the threshold passes is answered
     /// with a job, and its result arrives later as `job://done` with that id.

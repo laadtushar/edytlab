@@ -31,6 +31,8 @@ pub mod markers;
 pub mod mcp_servers;
 /// The user's memory files.
 pub mod memory;
+/// Opening, saving and describing the project, and the recent list.
+pub mod project;
 /// Provider settings, API keys, and the provider and model the agent runs on.
 pub mod settings;
 /// The Skills editor and the capabilities menu.
