@@ -28,8 +28,9 @@ workspace = true
 # decoders need a patent licence from Via LA, so an M4A with AAC still goes to
 # the operating system and symphonia's `isomp4` never gets an AAC decoder. symphonia 0.5.5 and 0.6.1 have no Opus codec, so
 # `src/opus.rs` registers one next to symphonia's: it reads the Ogg Opus packets
-# symphonia's demuxer yields and decodes them with `opus-decoder` (pure Rust, no
-# unsafe, MIT OR Apache-2.0, RFC 8251 conformant).
+# symphonia's demuxer yields and decodes them with `rusty-opus` (pure Rust,
+# BSD-3-Clause, bit-exact on the RFC 8251 vectors; `opus-decoder` until #1285,
+# which decoded at about twice real time).
 # M4A/AAC is decoded by the operating system instead (`src/os_aac/`, below).
 symphonia = { version = "0.6.1", default-features = false, features = [
     "adpcm",
@@ -51,7 +52,8 @@ symphonia = { version = "0.6.1", default-features = false, features = [
 # graph operates on WAV sources exclusively.
 hound = "3.5"
 thiserror = "2"
-opus-decoder = "0.1.1"
+# The Opus decoder (#1285), the crate audio-engine writes Opus with.
+rusty-opus = "1"
 
 # M4A/AAC through the operating system's own decoder (#764), so the AAC patent
 # licence is Apple's or Microsoft's and no AAC decoder is built into the app.

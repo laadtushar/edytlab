@@ -2082,7 +2082,7 @@ the copyright.
 
 Licences in use
 ---------------
-465 x MIT License (MIT)
+464 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
@@ -11127,8 +11127,6 @@ Used by:
       (no licence file in the crate; copyright: see the repository above)
   * objc2 0.6.4 - declared: MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: Mads Marquart)
-  * opus-decoder 0.1.1 - declared: MIT OR Apache-2.0 - https://github.com/TadeuszWolfGang/Rusopus
-      (no licence file in the crate; copyright: see the repository above)
   * siphasher 1.0.3 - declared: MIT OR Apache-2.0 - https://github.com/jedisct1/rust-siphash
       (no licence file in the crate; copyright: Frank Denis)
   * uuid-simd 0.8.0 - declared: MIT - https://github.com/Nugine/simd
