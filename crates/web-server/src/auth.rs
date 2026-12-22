@@ -20,7 +20,13 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+use std::net::SocketAddr;
+
+use axum::extract::ConnectInfo;
+
+use crate::admission::client_key;
 use crate::cmd::error_body;
+use crate::limits::TOO_MANY;
 use crate::supabase::Refused;
 use crate::AppState;
 
@@ -183,6 +189,20 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
     let Some(supabase) = &state.supabase else {
         return error_body(StatusCode::NOT_FOUND, "no such route").into_response();
     };
+    // Limited per client address before any work, so a flood of tokens
+    // costs a map lookup (#1194).
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0);
+    let client = client_key(req.headers(), peer, state.proxy_hops);
+    if state.sign_in_limits.admit(&client, "sign_in").is_err() {
+        let wait = state.sign_in_limits.retry_after(&client).as_secs().max(1);
+        let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
+        res.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(wait));
+        return res;
+    }
     // A sign-in from another site would sign the browser in as someone else.
     if !same_origin(&state, req.method(), req.headers()) {
         return error_body(StatusCode::FORBIDDEN, "cross-origin request refused").into_response();

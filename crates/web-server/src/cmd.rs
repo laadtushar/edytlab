@@ -23,9 +23,10 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 
+use crate::admission::DISK_FULL;
 use crate::auth::User;
 use crate::host::ServerHost;
-use crate::limits::{Exclusive, Limited, TOO_MANY};
+use crate::limits::{Exclusive, Limited, TOO_MANY, TOO_MANY_KEY_TESTS};
 use crate::policy::{check_args, policy, Policy};
 use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
@@ -44,7 +45,7 @@ pub fn error_body(status: StatusCode, text: &str) -> (StatusCode, Json<Value>) {
 
 /// The status a workspace refusal answers with (§1): 409 while the user's
 /// other project works, 503 when the process is full, 404 when there is no
-/// workspace to attach to.
+/// workspace to attach to, 403 for a user on the waitlist.
 pub fn refusal_status(refusal: &Refusal) -> StatusCode {
     match refusal {
         Refusal::Busy => StatusCode::CONFLICT,
@@ -52,6 +53,7 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
         Refusal::NotOpen => StatusCode::NOT_FOUND,
         Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
         Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
+        Refusal::Waitlisted => StatusCode::FORBIDDEN,
     }
 }
 
@@ -186,6 +188,12 @@ pub async fn invoke(
         Err(refused) => return refused.into_response(),
     };
     if is_server_command(&name) {
+        // Answered before any lease, so the user's standing is checked here:
+        // a waitlisted user gets the 403 every command gives them (#1194),
+        // not their workspace's state.
+        if let Err(refused) = state.registry.admission().admit(&user) {
+            return error_body(refusal_status(&refused), &refused.to_string()).into_response();
+        }
         return match state.limits.admit(&user, &name) {
             Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
             Err(limited) => limited_answer(&state, &user, limited),
@@ -239,6 +247,9 @@ pub async fn invoke(
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
+    }
+    if !allowed_over_quota(&name) && !state.registry.admission().disk_ok() {
+        return error_body(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
     }
     let mut run = if Exclusive::of(&name) == Some(Exclusive::Render) {
         match RenderRun::begin(&state.usage, &state.renders, &user, &name, &args) {
@@ -368,7 +379,8 @@ impl RenderRun {
 }
 
 /// The answer to a request the rate limits refused: 429 with `Retry-After`
-/// when over the rate, 409 when the same kind of work is already running.
+/// when over the rate or past the day's key tests, 409 when the same kind of
+/// work is already running.
 pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
     match limited {
         Limited::Rate => {
@@ -379,6 +391,14 @@ pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> 
             res
         }
         Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
+        Limited::KeyTests => {
+            let wait = state.limits.key_tests_retry_after(user).as_secs().max(1);
+            let mut res =
+                error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY_KEY_TESTS).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            res
+        }
     }
 }
 

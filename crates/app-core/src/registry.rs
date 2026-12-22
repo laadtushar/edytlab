@@ -223,7 +223,15 @@ static COMMANDS: &[Command] = &[
     blocking!(batch_load = import(paths: Vec<String>, names: Option<Vec<String>>)),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
-    not_moved!(save_provider_settings),
+    async_body!(
+        save_provider_settings = settings(
+            provider: String,
+            key: Option<String>,
+            model: Option<String>,
+            base_url: Option<String>,
+            effort: Option<String>
+        )
+    ),
     async_body!(get_base_url_for = settings(provider: String)),
     async_body!(default_base_url_for = settings(provider: String)),
     async_body!(get_effort_for = settings(provider: String)),
@@ -245,7 +253,14 @@ static COMMANDS: &[Command] = &[
     async_body!(clear_api_key_for = settings(provider: String)),
     async_body!(test_api_key = settings(key: String)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
-    not_moved!(test_api_key_for),
+    async_body!(
+        test_api_key_for = settings(
+            provider: String,
+            key: String,
+            base_url: Option<String>,
+            model: Option<String>
+        )
+    ),
     async_body!(list_providers = settings()),
     async_body!(list_models_for = settings(provider: String, api_key: Option<String>)),
     async_body!(get_active_provider = settings()),
@@ -333,6 +348,8 @@ static COMMANDS: &[Command] = &[
     not_moved!(cancel_punch_record),
     not_moved!(timer_record),
     not_moved!(stop_recording),
+    not_moved!(interrupted_takes),
+    not_moved!(resolve_interrupted_take),
     not_moved!(install_bundled_skills),
     not_moved!(install_plugin),
 ];
@@ -432,11 +449,11 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_body_has_not_moved_is_not_served() {
         assert!(matches!(
-            find("save_provider_settings").map(|c| c.body),
+            find("get_crash_reports").map(|c| c.body),
             Some(Body::NotMoved)
         ));
         let err = call(
-            "save_provider_settings",
+            "get_crash_reports",
             Workspace::new(),
             Arc::new(CollectingHost::default()),
             json!({}),

@@ -226,6 +226,88 @@ describe("where a take is written (#1201)", () => {
   });
 });
 
+describe("a take a crash cut off (#1240)", () => {
+  const cut = {
+    file: ".take-abc.wav.part",
+    duration_sec: 12,
+    sample_rate: 48000,
+    channels: 1,
+    stopped_at_ms: Date.UTC(2026, 11, 22, 7, 40),
+  };
+
+  it("is offered as the project opens, and added as a recording", async () => {
+    const path = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => ({ path }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    expect(offer).toHaveTextContent("12s");
+    fireEvent.click(within(offer).getByRole("button", { name: "Add to project" }));
+
+    await waitFor(() => expect(backend.count("batch_load")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "resolve_interrupted_take")?.args).toEqual({
+      file: cut.file,
+      action: "add",
+    });
+    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({
+      paths: [path],
+      names: ["Recording 1"],
+    });
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+  });
+
+  it("is deleted only once the person confirms the discard", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => ({ discarded: true }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(backend.count("resolve_interrupted_take")).toBe(0);
+    expect(screen.getByTestId("interrupted-take")).toBeInTheDocument();
+
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(backend.count("resolve_interrupted_take")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "resolve_interrupted_take")?.args).toEqual({
+      file: cut.file,
+      action: "discard",
+    });
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+    confirm.mockRestore();
+  });
+
+  it("is left on disk when the offer is put off", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(
+      within(offer).getByRole("button", { name: "Decide next time the project opens" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+    expect(backend.count("resolve_interrupted_take")).toBe(0);
+  });
+
+  it("stays offered, and says why, when it could not be put in place", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => {
+      throw "disk full";
+    });
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(within(offer).getByRole("button", { name: "Add to project" }));
+    expect(await banner()).toHaveTextContent("disk full");
+    expect(screen.getByTestId("interrupted-take")).toBeInTheDocument();
+    expect(backend.count("batch_load")).toBe(0);
+  });
+});
+
 describe("a take that could not be kept", () => {
   it("says so when the recording could not be saved", async () => {
     backend.answers.set("start_recording", () => "recording");

@@ -95,8 +95,9 @@ fn auto_release_documents_that_the_branch_filter_is_not_a_boundary() {
 
 /// Any other consumer of `workflow_run` inherits the same trust
 /// problem: the triggering run may belong to a fork. Today they are
-/// `auto-release.yml` and `coverage-report.yml`, each with a test that holds
-/// its gate, and this fails if another appears without being considered.
+/// `auto-release.yml`, `coverage-report.yml` and `rerun-unacquired.yml`, each
+/// with a test that holds its gate, and this fails if another appears without
+/// being considered.
 #[test]
 fn every_workflow_run_consumer_is_known() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
@@ -124,6 +125,7 @@ fn every_workflow_run_consumer_is_known() {
         vec![
             "auto-release.yml".to_string(),
             "coverage-report.yml".to_string(),
+            "rerun-unacquired.yml".to_string(),
         ],
         "a new `workflow_run` consumer appeared. The triggering run can \
          belong to a fork, so it must gate on `workflow_run.event` and \
@@ -158,6 +160,44 @@ fn a_gate_in_a_comment_is_not_code() {
             "name: 'a # in quotes'",
         ]
     );
+}
+
+/// `rerun-unacquired.yml` holds `actions: write` and starts on every CI
+/// run's completion, a fork's included. It must take only this repository's
+/// runs, start from no permissions, and never check out or run anything: the
+/// triggering run reaches it only as an id passed to the API.
+#[test]
+fn rerun_unacquired_acts_only_on_this_repos_runs() {
+    let lines = code_lines(&read_workflow("rerun-unacquired.yml"));
+    let code = normalised(&lines.join("\n"));
+
+    for gate in [
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+        "github.event.workflow_run.run_attempt == 1",
+    ] {
+        assert!(
+            code.contains(gate),
+            "rerun-unacquired.yml no longer gates on `{gate}`; without it a \
+             fork's run, or a run it already re-ran, reaches a job that can \
+             re-run this repository's workflows"
+        );
+    }
+    assert!(
+        lines.iter().any(|l| l == "permissions: {}"),
+        "rerun-unacquired.yml no longer drops every permission at the top level"
+    );
+    for forbidden in [
+        "actions/checkout",
+        "head_branch",
+        "head_commit",
+        "head_sha }}",
+    ] {
+        assert!(
+            !code.contains(forbidden),
+            "rerun-unacquired.yml uses `{forbidden}`: it must not check out or \
+             read the triggering run's code or refs"
+        );
+    }
 }
 
 /// `coverage-report.yml` runs with `id-token: write` on the completion of a

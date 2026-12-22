@@ -88,18 +88,34 @@ export function RecentProjects({
         <div
           key={p.path}
           data-testid="recent-project-row"
-          className="
+          data-missing={p.missing ? "true" : undefined}
+          className={`
             group ring-hover flex items-center gap-3 rounded-lg
             border border-transparent px-3 py-2 text-left
             transition hover:border-[var(--accent-border)] hover:bg-[var(--surface-elev)]
-          "
+            ${p.missing ? "opacity-60" : ""}
+          `}
         >
+          {/*
+            A folder that cannot be reached is not opened: opening a path
+            creates a project there, which on an unplugged drive's mount
+            point would make a stray empty one (#1205).
+          */}
           <button
             type="button"
             data-testid={`recent-open-${p.path}`}
             onClick={() => onOpen(p.path)}
-            title={onWeb ? p.name : p.path}
-            className="flex min-w-0 flex-1 flex-col items-start text-left"
+            disabled={p.missing}
+            title={
+              p.missing
+                ? onWeb
+                  ? "Folder not found"
+                  : `Folder not found: ${p.path}`
+                : onWeb
+                  ? p.name
+                  : p.path
+            }
+            className="flex min-w-0 flex-1 flex-col items-start text-left disabled:cursor-not-allowed"
           >
             <span className="w-full truncate text-sm text-[var(--text)]">
               {p.name}
@@ -111,7 +127,7 @@ export function RecentProjects({
             )}
           </button>
           <span className="shrink-0 font-mono text-[10px] text-[var(--text-faint)]">
-            {relativeTime(p.last_opened_at)}
+            {p.missing ? "folder not found" : relativeTime(p.last_opened_at)}
           </span>
           {/*
             Removing a row is not removing a project, so it is quiet:
@@ -122,11 +138,12 @@ export function RecentProjects({
             data-testid={`recent-forget-${p.path}`}
             aria-label={`Remove ${p.name} from recent projects`}
             onClick={() => onForget(p.path)}
-            className="
+            className={`
               shrink-0 rounded px-1.5 py-0.5 text-[11px] leading-none
-              text-[var(--text-faint)] opacity-0 transition
+              text-[var(--text-faint)] transition
               hover:text-[var(--text-dim)] focus:opacity-100 group-hover:opacity-100
-            "
+              ${p.missing ? "opacity-100" : "opacity-0"}
+            `}
           >
             ✕
           </button>}

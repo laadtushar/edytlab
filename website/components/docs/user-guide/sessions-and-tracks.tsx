@@ -87,6 +87,17 @@ export function SessionsAndTracks() {
         clock button next to it records on a timer, unattended.
       </p>
       <p>
+        A take is saved into the project while you record, so it survives a
+        crash. If edytlab stops in the middle of a take (it crashes, the
+        computer loses power), the next time that project opens a notice
+        offers the take back, with how long it is and when it stopped:{" "}
+        <strong>Add to project</strong> puts it on a new track,{" "}
+        <strong>Discard</strong> deletes it after asking, and closing the
+        notice keeps it for the next time the project opens. It is never
+        deleted without your say. The moment just before the stop may
+        be missing.
+      </p>
+      <p>
         <strong>Punch</strong> replaces one region of a track with a new
         take, so a misread line is fixed without re-recording the rest.
         Select the region on the timeline, press Punch, choose the track and

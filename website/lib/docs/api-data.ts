@@ -166,7 +166,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listRecentProjects()",
             returns: "RecentProject[]",
-            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. Folders that have gone are pruned on read and the pruning is written back.",
+            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. A folder that cannot be reached is kept and flagged missing, so a drive plugged back in finds its projects again.",
           },
           {
             name: "forgetRecentProject(path)",
@@ -410,7 +410,7 @@ export const apiAreas: ApiArea[] = [
   {
     slug: "recording",
     title: "Recording",
-    summary: "Record from the microphone, on a timer, and punch in over a region; the latency that places a take.",
+    summary: "Record from the microphone, by hand or on a timer, and get back a take a crash cut off.",
     sections: [
       {
         kind: "commands",
@@ -427,10 +427,33 @@ export const apiAreas: ApiArea[] = [
             desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
+            name: "interruptedTakes()",
+            returns: "InterruptedTake[]",
+            desc: "The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded or finished now, is left out.",
+          },
+          {
+            name: "resolveInterruptedTake(file, action)",
+            returns: "{ path } | { discarded }",
+            desc: "What the person chose for an interrupted take, file being a name interruptedTakes gave. \"add\" puts it in place in the project, as stopRecording puts a finished take, and resolves with its absolute path for batchLoad([path]); \"discard\" deletes it. Rejects for the take being recorded now, a name that is not an interrupted take of the open project, a file that cannot be read or put in place (it stays and is offered again), and a discard while an edit or a copy holds the project's audio.",
+          },
+          {
             name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
             desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "punch-in",
+    title: "Punch-in and Latency",
+    summary: "Punch in over a region of a track, and the recording latency that places the take.",
+    sections: [
+      {
+        kind: "commands",
+        title: "Punch-in and Latency",
+        items: [
           {
             name: "getRecordingLatency()",
             returns: "RecordingLatency",

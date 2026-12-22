@@ -24,11 +24,20 @@
 //!
 //! `GET /api/events` streams the workspace's events, with a ring that
 //! replays what a reconnecting browser missed ([`events`], row 4).
+//!
+//! Open sign-up's limits (#1194): new accounts
+//! are admitted up to a cap, then wait; writes stop server-wide past a disk
+//! high-water mark; sign-in is limited per client address ([`admission`]);
+//! `GET /api/account` says where a user stands ([`account`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// `GET /api/account`: where the user stands.
+pub mod account;
+/// The account cap and waitlist, the disk high-water mark.
+pub mod admission;
 /// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
@@ -85,6 +94,12 @@ pub struct AppState {
     pub limits: Arc<limits::RateLimits>,
     /// The signed-in sessions.
     pub sessions: auth::Sessions,
+    /// Sign-in attempts per client address (#1194).
+    pub sign_in_limits: Arc<limits::RateLimits>,
+    /// Reverse proxies in front that each append to `X-Forwarded-For`, so
+    /// the per-address limit reads the client from there; 0 uses the
+    /// connecting address ([`admission::client_key`]).
+    pub proxy_hops: usize,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
     /// binary's `--dev-user`, which binds loopback only, sets it.
     pub dev_user: Option<String>,
@@ -128,6 +143,11 @@ impl AppState {
             registry,
             limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
+            sign_in_limits: Arc::new(limits::RateLimits::new(
+                admission::SIGN_IN_BURST,
+                admission::SIGN_IN_PER_MINUTE,
+            )),
+            proxy_hops: 0,
             dev_user: None,
             supabase: None,
             origin: None,

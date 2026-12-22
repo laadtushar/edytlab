@@ -1,7 +1,7 @@
 //! Opening, saving and describing the project: `open_project`, its metadata,
 //! view state, head trail, Save As and the recent list.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::error::{edytlab_home, CommandError};
 use crate::host::{grant_project_read, Host};
@@ -154,6 +154,7 @@ pub fn set_project_meta(
             path: dir.to_string_lossy().to_string(),
             name: meta.name.clone(),
             last_opened_at: meta.last_opened_at.clone(),
+            missing: false,
         },
     );
     Ok(meta)
@@ -256,21 +257,18 @@ pub fn save_project_as(
 
 /// Projects this workspace has opened, most recent first.
 ///
-/// Entries whose folder is gone are dropped on read: a recents list
-/// full of dead rows is worse than a short one.
+/// An entry whose folder cannot be reached now is kept and flagged
+/// `missing`, not dropped: a drive or share that is away for a while would
+/// otherwise lose its projects for good (#1205). The user removes a row that
+/// is really gone with `forget_recent_project`. Checking each folder can
+/// block on a dead network mount, so callers run this off the main thread.
 pub fn list_recent_projects(
     ws: &Workspace,
     _host: &dyn Host,
 ) -> Result<Vec<RecentProject>, CommandError> {
-    let dir = recents_dir(ws);
-    let all = crate::project::read_recents(&dir);
-    let (live, dead): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| Path::new(&r.path).is_dir());
-    // Rewrite so the pruning sticks rather than repeating every time the
-    // list is shown.
-    for gone in &dead {
-        let _ = crate::project::forget_recent(&dir, &gone.path);
-    }
-    Ok(live)
+    Ok(crate::project::mark_missing(crate::project::read_recents(
+        &recents_dir(ws),
+    )))
 }
 
 /// Remove a project from the list without touching the project itself.
