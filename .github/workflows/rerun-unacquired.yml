@@ -44,24 +44,35 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          since=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
+          # GitHub has given up on a job as late as 196 minutes after it
+          # queued (a main run on 21 Dec), so look back twice that.
+          since=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
           main_head=$(gh api "repos/${REPO}/commits/main" --jq .sha)
-          gh api "repos/${REPO}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${since}&per_page=100" \
-            --jq '.workflow_runs[]
-                  | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
-                  | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv' |
+          # A busy six hours can pass 100 runs, so page until a page is short.
+          for page in 1 2 3 4 5; do
+            page_json=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${since}&per_page=100&page=${page}")
+            jq -r '.workflow_runs[]
+                   | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
+                   | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv' <<<"$page_json"
+            [ "$(jq '.workflow_runs | length' <<<"$page_json")" -eq 100 ] || break
+          done |
           while IFS=$'\t' read -r run event sha pr; do
+            # One failed lookup skips that run, not the rest of the scan.
             # Only the newest commit of its PR or of main is worth a runner.
             if [ "$event" = "pull_request" ]; then
               [ -n "$pr" ] || continue
-              head=$(gh api "repos/${REPO}/pulls/${pr}" --jq 'select(.state == "open") | .head.sha')
+              head=$(gh api "repos/${REPO}/pulls/${pr}" --jq 'select(.state == "open") | .head.sha') || {
+                echo "::warning::could not read PR #${pr}; skipping run ${run}"; continue; }
             else
               head=$main_head
             fi
             [ "$head" = "$sha" ] || continue
+            # A job's id is also its check run's id.
+            jobs=$(gh api "repos/${REPO}/actions/runs/${run}/jobs?per_page=50" \
+                --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | select((.runner_name // "") == "") | .id') || {
+              echo "::warning::could not list jobs of run ${run}; skipping it"; continue; }
             unacquired=0
-            for job in $(gh api "repos/${REPO}/actions/runs/${run}/jobs?per_page=50" \
-                --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | select((.runner_name // "") == "") | .id'); do
+            for job in $jobs; do
               if gh api "repos/${REPO}/check-runs/${job}/annotations" --jq '.[].message' |
                   grep -qF 'was not acquired by Runner'; then
                 unacquired=1
@@ -69,7 +80,10 @@ jobs:
             done
             if [ "$unacquired" = 1 ]; then
               echo "Re-running run ${run} (${event} ${sha})"
-              gh api -X POST "repos/${REPO}/actions/runs/${run}/rerun-failed-jobs" --silent
-              echo "- Re-ran [run ${run}](https://github.com/${REPO}/actions/runs/${run}) for \`${sha:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
+              if gh api -X POST "repos/${REPO}/actions/runs/${run}/rerun-failed-jobs" --silent; then
+                echo "- Re-ran [run ${run}](https://github.com/${REPO}/actions/runs/${run}) for \`${sha:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::re-run of run ${run} was refused"
+              fi
             fi
           done
