@@ -21,6 +21,10 @@ path = "src/lib.rs"
 name = "edytlab-server"
 path = "src/main.rs"
 
+[target.'cfg(unix)'.dependencies]
+# `umask`: every file and folder the server makes is its user's alone.
+libc = "0.2"
+
 [dependencies]
 app-core = { path = "../app-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
@@ -32,6 +36,8 @@ thiserror = "2"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
+# The server's log: every `tracing` line from the lib to stderr (#1192 follow-up).
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

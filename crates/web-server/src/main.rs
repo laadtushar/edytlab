@@ -66,6 +66,11 @@ fn refuse(why: &str) -> ExitCode {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    private_files();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing::Level::INFO)
+        .init();
     let args = Args::parse();
     let Some(user) = args.dev_user else {
         return refuse(
@@ -126,5 +131,19 @@ async fn main() -> ExitCode {
             eprintln!("edytlab-server: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Everything the server creates is readable and writable by its own user
+/// only: users' folders, projects, uploads and exports alike. Set before
+/// anything opens a file, and in the process itself because a distroless
+/// container has no shell or init to set it (ADR 0013 §7.4, a single
+/// writer). Folders the server makes private on purpose stay so either way.
+fn private_files() {
+    #[cfg(unix)]
+    // SAFETY: `umask` only sets the process's file creation mask and cannot
+    // fail; no other thread is creating files yet.
+    unsafe {
+        libc::umask(0o077);
     }
 }
