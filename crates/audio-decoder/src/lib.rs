@@ -240,6 +240,24 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedAudio> {
 /// asked for the rate it decodes at, which is the file decoded. Clips never
 /// name an M4A source, because `load` makes a WAV of it.)
 pub fn probe_sample_rate(path: &Path) -> Result<u32> {
+    probe_layout(path).map(|layout| layout.sample_rate)
+}
+
+/// What a file's header says about its audio, before any of it is decoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub sample_rate: u32,
+    /// `None` where the header does not say (some formats learn it from the
+    /// first packet).
+    pub channels: Option<u16>,
+}
+
+/// The sample rate and, where the header says, the channel count of a file,
+/// read as [`probe_sample_rate`] reads the rate: headers only, no packets
+/// (an M4A on macOS or Windows, decoded by the system, is the exception).
+/// For a caller that turns a length in seconds into a sample limit for
+/// [`decode_file_within`].
+pub fn probe_layout(path: &Path) -> Result<Layout> {
     // The file is opened once for symphonia: its first bytes decide the
     // decoder and name the format on failure, then go back in front of the
     // rest, so a path that can be read only once (a pipe) is read once. An
@@ -251,7 +269,10 @@ pub fn probe_sample_rate(path: &Path) -> Result<u32> {
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut head)?;
     if let Some(decoded) = os_aac::decode_file_if_m4a(path, &head) {
-        return decoded.map(|d| d.sample_rate);
+        return decoded.map(|d| Layout {
+            sample_rate: d.sample_rate,
+            channels: Some(d.channels),
+        });
     }
     // symphonia's isomp4 reads the header of a file whose codec the app does
     // not decode (AAC is refused above; this is anything else), so say what a
@@ -272,7 +293,7 @@ pub fn probe_sample_rate(path: &Path) -> Result<u32> {
     })
 }
 
-fn probe_sample_rate_inner(path: &Path, source: Box<dyn MediaSource>) -> Result<u32> {
+fn probe_sample_rate_inner(path: &Path, source: Box<dyn MediaSource>) -> Result<Layout> {
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -287,9 +308,17 @@ fn probe_sample_rate_inner(path: &Path, source: Box<dyn MediaSource>) -> Result<
         )
         .map_err(map_probe_err)?;
 
-    first_audio_track(format.as_ref())
-        .and_then(|(_, params)| params.sample_rate)
-        .ok_or(DecodeError::NoAudioTrack)
+    let (_, params) = first_audio_track(format.as_ref()).ok_or(DecodeError::NoAudioTrack)?;
+    let sample_rate = params.sample_rate.ok_or(DecodeError::NoAudioTrack)?;
+    let channels = params
+        .channels
+        .as_ref()
+        .and_then(|c| u16::try_from(c.count()).ok())
+        .filter(|n| *n > 0);
+    Ok(Layout {
+        sample_rate,
+        channels,
+    })
 }
 
 fn decode_with_hint(bytes: Vec<u8>, hint: Hint, max_samples: usize) -> Result<DecodedAudio> {

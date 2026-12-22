@@ -19,7 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
+use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::Supabase;
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -57,6 +59,12 @@ struct Args {
     /// Live workspaces this process holds at most.
     #[arg(long, default_value_t = 1)]
     max_workspaces: usize,
+    /// Requests one user may send at once before the rate applies.
+    #[arg(long, default_value_t = DEFAULT_BURST)]
+    rate_burst: u32,
+    /// Requests a minute one user's allowance refills by.
+    #[arg(long, default_value_t = DEFAULT_PER_MINUTE)]
+    rate_per_minute: u32,
     /// Sign-in through Supabase Auth: the project's URL, such as
     /// `https://abcd.supabase.co`. Browsers trade its access tokens for a
     /// session at `POST /auth/session`.
@@ -75,6 +83,16 @@ struct Args {
     /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
     #[arg(long)]
     web_root: Option<PathBuf>,
+    /// The key file that seals users' API keys (#1185): outside the data
+    /// volume, owner-only, one `<key-id> <base64 of 32 bytes>` per line, the
+    /// first one used for new wraps. Without it, dev mode keeps keys in
+    /// clear in each user's `cfg/secrets.dev.json`.
+    #[arg(long)]
+    secrets_key_file: Option<PathBuf>,
+    /// Rewrap every user's data key with the key file's first key, then
+    /// exit: the step between adding a new key and removing the old one.
+    #[arg(long, requires_all = ["secrets_key_file", "data_root"])]
+    rewrap_secrets: bool,
     /// The folder holding the models the tools may use, laid out as the
     /// desktop keeps them (`<models>/whisper-base/...`, each file checked
     /// against its pinned SHA-256). Without it every model tool answers that
@@ -95,11 +113,52 @@ struct Args {
     /// audio is refused (stems on 15 minutes of audio at the default).
     #[arg(long, default_value_t = 10)]
     ml_max_job_minutes: u64,
+    /// Model jobs that may wait for their turn at once; one more is refused
+    /// at once with "the server is busy".
+    #[arg(long, default_value_t = tools::ml_permit::DEFAULT_MAX_WAITING)]
+    ml_max_waiting: usize,
     /// Start model jobs whatever memory is free (a developer's machine). By
     /// default stem separation needs 4 GiB free, transcription 1 GiB and
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+}
+
+/// `--rewrap-secrets`: reports each user rewrapped or not opened, and exits
+/// 1 if any was not.
+fn rewrap(args: &Args) -> ExitCode {
+    let (Some(file), Some(root)) = (&args.secrets_key_file, &args.data_root) else {
+        return refuse("--rewrap-secrets needs --secrets-key-file and --data-root");
+    };
+    let keys = match MasterKeys::load(file, Some(root)) {
+        Ok(keys) => keys,
+        Err(e) => return refuse(&e.to_string()),
+    };
+    let report = match web_server::secrets::rewrap_all(&keys, root) {
+        Ok(report) => report,
+        Err(e) => return refuse(&format!("{}: {e}", root.display())),
+    };
+    for user in &report.rewrapped {
+        eprintln!(
+            "edytlab-server: rewrapped {user} with key {}",
+            keys.primary_id()
+        );
+    }
+    for (user, why) in &report.failed {
+        eprintln!("edytlab-server: {user}: {why}");
+    }
+    eprintln!(
+        "edytlab-server: {} rewrapped, {} already on key {}, {} not opened",
+        report.rewrapped.len(),
+        report.current,
+        keys.primary_id(),
+        report.failed.len()
+    );
+    if report.failed.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Configure where the models come from and how heavy jobs run, or say why
@@ -118,6 +177,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     let limits = tools::ml_permit::ServerLimits {
         max_wait: Duration::from_secs(args.ml_max_wait_minutes.saturating_mul(60)),
         max_job: Duration::from_secs(args.ml_max_job_minutes.saturating_mul(60)),
+        max_waiting: args.ml_max_waiting,
         memory_floor: if args.no_ml_memory_floor {
             None
         } else {
@@ -129,7 +189,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
-             so it is off"
+             so it is off and not offered"
         );
     }
     Ok(())
@@ -148,6 +208,22 @@ async fn main() -> ExitCode {
         .with_max_level(tracing::Level::INFO)
         .init();
     let args = Args::parse();
+    if args.rewrap_secrets {
+        return rewrap(&args);
+    }
+    let backend = match web_server::secrets::backend_for(
+        args.dev_user.is_some(),
+        args.secrets_key_file.as_deref(),
+        args.data_root.as_deref(),
+    ) {
+        Ok(backend) => backend,
+        Err(why) => return refuse(&why),
+    };
+    if matches!(backend, Some(SecretsBackend::DevPlain)) {
+        eprintln!(
+            "edytlab-server: no --secrets-key-file, so users' API keys are kept in clear (dev mode only)"
+        );
+    }
     let dev_user =
         match (args.dev_user.clone(), &args.supabase_url) {
             (Some(_), Some(_)) => {
@@ -231,6 +307,9 @@ async fn main() -> ExitCode {
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
     }
+    if let Some(backend) = backend {
+        registry = registry.with_secrets(Arc::new(Secrets::new(backend)));
+    }
     let registry = Arc::new(registry);
     if let (Some(dir), Some(user)) = (args.project, &dev_user) {
         let opened = registry.open(user, &dir, |ws| {
@@ -247,6 +326,7 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
+    state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }

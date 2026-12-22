@@ -655,7 +655,7 @@ OpenAI uses a different request/response format. `OpenAIProvider` translates bid
 ### Keychain Integration
 
 ```rust
-// crates/ai/src/keychain.rs — the keychain item lives under the service "app.edytlab.desktop", account "secrets"
+// crates/ai/src/keychain/os.rs — the keychain item lives under the service "app.edytlab.desktop", account "secrets"
 pub fn load_api_key(provider_id: &str) -> Option<String>        // logs an unreadable keychain, reads as None
 pub fn try_load_api_key(provider_id: &str) -> Result<Option<String>, KeychainError>
 pub fn save_api_key(provider_id: &str, key: &str) -> Result<Persistence, keyring::Error>   // where the save landed

@@ -175,6 +175,11 @@ const ROUTE_INPUTS: &[(&str, &str, Input)] = &[
         "/api/sign-out",
         Input::NotAPath("the session cookie only"),
     ),
+    (
+        "GET",
+        "/api/events",
+        Input::NotAPath("reads only the Last-Event-ID header, a number"),
+    ),
 ];
 
 /// Argument and field names that mean a path.

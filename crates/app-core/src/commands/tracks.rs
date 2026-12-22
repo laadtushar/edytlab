@@ -67,7 +67,11 @@ pub struct EnvelopePointSummary {
 /// Invoke `tool` with `args` and return the new session head, failing with
 /// the text the window shows: [`open_project::run_track_tool`] with its error
 /// kept as a [`CommandError`].
-fn edit(ws: &Workspace, tool: &str, args: serde_json::Value) -> Result<String, CommandError> {
+pub(crate) fn edit(
+    ws: &Workspace,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<String, CommandError> {
     open_project::run_track_tool_at(ws, tool, args, None).map_err(|e| match e {
         ApplyError::Failed(message) => CommandError::EditFailed(message),
         // Only a caller that names a head can be told this; none here does.
@@ -637,12 +641,14 @@ mod tests {
 
         for bad in [1.5f32, -1.5, f32::NAN, f32::INFINITY] {
             let err = set_track_pan(&state, &CollectingHost::default(), 0, bad)
-                .expect_err("pan {bad} should be refused");
+                .err()
+                .unwrap_or_else(|| panic!("pan {bad} should be refused"));
             assert!(err.to_string().contains("pan must be"), "got: {err}");
         }
         for bad in [100.0f32, -1000.0, f32::NAN] {
             let err = set_track_gain(&state, &CollectingHost::default(), 0, bad)
-                .expect_err("gain {bad} should be refused");
+                .err()
+                .unwrap_or_else(|| panic!("gain {bad} should be refused"));
             assert!(err.to_string().contains("gain must be"), "got: {err}");
         }
         assert_eq!(node_count(&state), before, "a refused call wrote a node");
