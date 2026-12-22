@@ -217,7 +217,7 @@ pub fn admit(frames: f64, channels: usize, sample_rate: u32) -> Result<(OutputSi
 /// Seconds as "1 h 2 min", "3 min 4 s" or "5.0 s"; very long values in days.
 fn duration(seconds: f64) -> String {
     if !seconds.is_finite() || seconds >= 1.0e9 {
-        return "far longer than a day".into();
+        return "more than 30 years".into();
     }
     let total = seconds.round() as u64;
     if seconds < 60.0 {
@@ -310,6 +310,6 @@ mod tests {
         assert_eq!(duration(5.0), "5.0 s");
         assert_eq!(duration(3_725.0), "1 h 2 min");
         assert_eq!(duration(1.0e6), "11 days");
-        assert_eq!(duration(f64::INFINITY), "far longer than a day");
+        assert_eq!(duration(f64::INFINITY), "more than 30 years");
     }
 }
