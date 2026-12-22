@@ -186,6 +186,12 @@ pub async fn invoke(
         Err(refused) => return refused.into_response(),
     };
     if is_server_command(&name) {
+        // Answered before any lease, so the user's standing is checked here:
+        // a waitlisted user gets the 403 every command gives them (#1194),
+        // not their workspace's state.
+        if let Err(refused) = state.registry.admission().admit(&user) {
+            return error_body(refusal_status(&refused), &refused.to_string()).into_response();
+        }
         return match state.limits.admit(&user, &name) {
             Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
             Err(limited) => limited_answer(&state, &user, limited),

@@ -89,7 +89,12 @@ async fn past_the_cap_a_new_user_waits_and_every_command_is_refused() {
             json!({"status": "waitlisted", "position": 1})
         )
     );
-    for name in ["get_session_head", "add_marker", "list_recent_projects"] {
+    for name in [
+        "get_session_head",
+        "add_marker",
+        "list_recent_projects",
+        "workspace_status",
+    ] {
         let (status, body) = support::invoke(&app, &bob, name, json!({})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {body}");
     }
