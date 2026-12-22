@@ -3,7 +3,9 @@ import "./layers.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { BrowserSignIn } from "./components/SignInGate";
 import { forwardWebviewErrors } from "./lib/crashReports";
+import { transportKind } from "./lib/transport";
 // The typefaces ship in the bundle (#333): a local-first editor should
 // not need the network, or a third party, to draw its own name. Imported
 // here rather than from styles.css, where an `@import` lands behind
@@ -18,6 +20,13 @@ forwardWebviewErrors();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {/* The browser build signs in first (ADR 0013 §9 row 10); the desktop has no sign-in. */}
+    {transportKind === "http" ? (
+      <BrowserSignIn>
+        <App />
+      </BrowserSignIn>
+    ) : (
+      <App />
+    )}
   </React.StrictMode>,
 );

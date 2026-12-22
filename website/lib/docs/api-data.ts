@@ -249,6 +249,11 @@ export const apiAreas: ApiArea[] = [
             desc: "Render a time range to a specific output file. warnings is what the file was written without (getRenderWarnings' list for the node), [] when nothing was left out. Rejects, writing nothing, when outPath is audio the project reads (a recording it plays from, in any step of its history): choose another path.",
           },
           {
+            name: "mediaServerUrl()",
+            returns: "string (URL)",
+            desc: "Desktop only, behind transport.mediaUrl: the base URL of a loopback server on 127.0.0.1 the mix player streams the mix from.",
+          },
+          {
             name: "prepareCompare(a, b)",
             returns: "{ a_path, b_path, a_warnings, b_warnings, compare_id }",
             desc: "Pre-render two nodes for A/B comparison, with what each side's render leaves out. Each side is the preview cache's entry for its node (the file renderPreview returns for it), rendered only if it is not there already, and nothing is written outside the project. Both are kept from the cache's eviction, and outside its cap, until endCompare(compare_id) or the next compare, so two sides too long to fit in the cache together can still be compared. A side bigger than the cap on its own is an error.",
@@ -324,14 +329,19 @@ export const apiAreas: ApiArea[] = [
         title: "Tracks",
         items: [
           {
-            name: "batchLoad(paths)",
+            name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
             returns: "TrackSummary[]",
             desc: "List all tracks in the current session head. A project with no history yet rejects with NoSession, which is not a fault: the app (isNoSession) reads it as an empty list.",
+          },
+          {
+            name: "getLanePeaks(track, perSec)",
+            returns: "LanePeaks",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec or track, and MissingAudio for a track with no readable audio.",
           },
           {
             name: "renameTrack(track, name)",
@@ -409,17 +419,17 @@ export const apiAreas: ApiArea[] = [
           {
             name: "startRecording()",
             returns: "string",
-            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
+            desc: "Begin capturing from the default input device. The take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
           },
           {
-            name: "stopRecording(outputPath)",
+            name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take to a WAV file at outputPath. Resolves with { path, sample_rate, channels }. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
-            name: "timerRecord(outputPath, schedule)",
+            name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early, and path may then be absent. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
           {
             name: "getRecordingLatency()",

@@ -1,0 +1,4186 @@
+{
+ "repo": "laadtushar/edytlab",
+ "release": "media-archive",
+ "files": [
+  {
+   "path": "marketing/archive/demos-narration/2026-10-24-f-major-line/lines/daniel/bt04.mp3",
+   "size": 126684,
+   "sha256": "9c2a2574d60b016f91384246dfef4140134e7988f8aee9b00e480d4a7e69cfe6"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-24-f-major-line/lines/river/bt04.mp3",
+   "size": 105786,
+   "sha256": "ff1bf3b151a793ec5b5e5106337c687382b34a10ba9350e514a09df073a6f462"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-24-f-major-line/narrated/daniel/dj-beatmatched-transition-narrated-daniel.mp4",
+   "size": 3784962,
+   "sha256": "af495bfe0801236961084d155d6346c45f251f41527c3e8ad86b70844f26e748"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-24-f-major-line/narrated/river/dj-beatmatched-transition-narrated-river.mp4",
+   "size": 3557388,
+   "sha256": "813d887031eff5f1422222a31e9ce0d832a0316fbff6716fb989d38c8d960827"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-24-f-major-line/voice-tracks/narration-dj-beatmatched-transition-daniel.wav",
+   "size": 15872078,
+   "sha256": "cbf52c89f4b855ce47f0eb7c39da47e181db203119292a43bab1ae0ec657f6fa"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/daniel/dj-extended-club-intro-narrated-daniel.mp4",
+   "size": 2931202,
+   "sha256": "aedd074c0383ddb0140c65ab4eb3a92ffb0bf4292dceb787cedd82bdd9afae57"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/daniel/dj-mini-mix-narrated-daniel.mp4",
+   "size": 2870275,
+   "sha256": "f53fbe959ee7d4f73c3eb99657cf8875d4c3f2f9d1aeb6840db06cf75e3cce95"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/daniel/narration-dj-extended-club-intro-daniel.wav",
+   "size": 11027278,
+   "sha256": "80bb464783383fc5a0afb278fee1e125f382179a0cdecbb45aff25e3139118e7"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/daniel/narration-dj-mini-mix-daniel.wav",
+   "size": 11328078,
+   "sha256": "91705a5ab4aee56a9f21da0a28cb31fdf495c8366c4a173270e06b178f46c62e"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt01.mp3",
+   "size": 24702,
+   "sha256": "0c1ebffa51d204143d02529ce93e8d934f815ab69afd4accd142c2c1482bb3de"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt02.mp3",
+   "size": 71096,
+   "sha256": "fe880921a6f695c507a1fc84a8e9ea3f497f5d43304e66dc9bbddffd94ba4e05"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt03.mp3",
+   "size": 42674,
+   "sha256": "5a0e321f82c4a1eefb5d25a5779164bc730c7a23cc741c9abd9bbdb4dd8b5530"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt05.mp3",
+   "size": 92412,
+   "sha256": "812639eabcd3921260f287975b1c1528a13a2f34447c912e608219dee12f73e1"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt06.mp3",
+   "size": 175585,
+   "sha256": "419dc767e5ac123866f6c86fd2242c4c1736109c0847764ea3ede5eea62f3a8a"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt07.mp3",
+   "size": 100771,
+   "sha256": "dda46107534b4a4fd980250d9df384adc926d3b84c0c0e4709b9f9e05f9c7347"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt08.mp3",
+   "size": 17597,
+   "sha256": "567ef475ee469c5f8d47b11515b0686d9979676f38f33d87175b10310708a616"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt09.mp3",
+   "size": 181019,
+   "sha256": "ecec249a9990ad4b0817d68ba7663f0276930281fdfce8f1db4b4784e5fd193d"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt10.mp3",
+   "size": 41003,
+   "sha256": "c93b79a6379025bd9475d63a90697d1eb1e2ff6fd866ef58a224ad73d9852e22"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt11.mp3",
+   "size": 23448,
+   "sha256": "6b744328ae0be167bea45e5b78e8d0b7888817dcdae1ea220967c961207ff9e8"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/bt12.mp3",
+   "size": 35987,
+   "sha256": "05da1d28b2a0ad1fd13d85d30cbd3cb8933221d0331cfcc4001f71085edf0ba7"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei01.mp3",
+   "size": 24284,
+   "sha256": "e1ed69647ae2f7325bff3442e8d950d2de73ddeb315c1901611989705a8fd966"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei02.mp3",
+   "size": 50198,
+   "sha256": "43b1d66135003082862c46786c2c996600fab62d69806538a1395a0474e98318"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei03.mp3",
+   "size": 30972,
+   "sha256": "2929497c91513a4fa00286458659e24b4280bc8492567a4df3c40ad2786d500d"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei04.mp3",
+   "size": 210694,
+   "sha256": "f4d872cf02c5f0d0fa9860aaa4b77bbc9a9ec7487c76cfb4d8bb9cb992759bcc"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei05.mp3",
+   "size": 206096,
+   "sha256": "9b8464ec8e73d7993b9a751f46d92912e97ef30c21a2656c97f30e38c962993e"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei06.mp3",
+   "size": 232010,
+   "sha256": "f139fcc621a0eae1a612977f5ed0a862bdb89dce03e62d59c5f30fb66576b484"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei07.mp3",
+   "size": 140059,
+   "sha256": "87ec8c7048820e88c47cce30337e8f94aa1fceeaffa84632a3163b5e7980b4e0"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei08.mp3",
+   "size": 26374,
+   "sha256": "b21fb6a638059e88c4e76e1231413e6824935a03d77abb1253e9a59a2577f752"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei09.mp3",
+   "size": 20941,
+   "sha256": "2132cc46dbfe340a9f2edbc973f193fa6cde0b2a52e542d82081c1704ddd5a23"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/ei10.mp3",
+   "size": 39749,
+   "sha256": "9c7511eba8e385eec600a38e22e6da1a5916514c894e65e20f6ff3e39ba4e819"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm01.mp3",
+   "size": 28464,
+   "sha256": "b51ba8b20cbffef8c9c723cd8365746a46fc8c2c6dedc72a96b9aa9ac46a308b"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm02.mp3",
+   "size": 35987,
+   "sha256": "32ff0ff80084cf19195d9513f42e52a0dddced718677e952ce9d688bf5792587"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm03.mp3",
+   "size": 175585,
+   "sha256": "e5fc34501e9d8896bd447cdcf80a6ed690e168e2265b2ef453066eeaf5bf39e6"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm04.mp3",
+   "size": 272134,
+   "sha256": "25b72d61ef30cd667d186276b2c653d9e3078a4099a15ae4cd223d1db5c2608d"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm05.mp3",
+   "size": 189796,
+   "sha256": "38d89b957a8914187df77df2c3385d85053034e617b46f822dde1a99305d6a13"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm06.mp3",
+   "size": 22612,
+   "sha256": "38744902ce0bf7160ab7e54f7c441eb93cca9cc37fc55310160c4d99b6ad677b"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm07.mp3",
+   "size": 18851,
+   "sha256": "cb46632cd828b9bf830c2d3bcc0c98739111b94e21a7807ef6d032efce0572c3"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/daniel/mm08.mp3",
+   "size": 65662,
+   "sha256": "c0e634a869ec7105cdafa7634049842686023ce07e222f8c0eecee000bd45122"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt01.mp3",
+   "size": 21776,
+   "sha256": "44ed2224bf48b6b3c14da7c97fb4242547ae3a0085053e20f2a89fdc743be760"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt02.mp3",
+   "size": 51452,
+   "sha256": "e961d62cc0eac7414c27d8f3140d282cf045e954ed0a6d245c58a1ca8c545889"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt03.mp3",
+   "size": 31390,
+   "sha256": "73b34ae46503ad06fd92d86907bafa4044397e272dd4736b95fc1ffcc3fb6513"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt05.mp3",
+   "size": 75275,
+   "sha256": "e060d6ce7446e54072a72740e14e046d9c275816d8525b8b76b3473df21568b2"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt06.mp3",
+   "size": 142985,
+   "sha256": "1c7666d469980efb3f4415488a689968b917419fc204e9d5cbf1734440bb66ff"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt07.mp3",
+   "size": 78201,
+   "sha256": "1989c51b1d9f295c3c2d076e861cd28dac1d942170108adcd285cd9b0481086b"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt08.mp3",
+   "size": 16761,
+   "sha256": "d9f40529f322b19e51a5dfc6bdb24950b92b4b36294931bf2948a64c0bae0238"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt09.mp3",
+   "size": 125012,
+   "sha256": "c81848e3d61a1a0d5ffb9e2e5508581a87b75dafcf3cfbd6eba2ffaafc71028d"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt10.mp3",
+   "size": 36823,
+   "sha256": "d314aa56c926cb81166a35cc331aa819276a501a4cf147c526d1e230ef7ebaf1"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt11.mp3",
+   "size": 21776,
+   "sha256": "50163202276ab3d96f905ed52dce1acf5aab5e2ebaffd679b42efa9f1b784b30"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/bt12.mp3",
+   "size": 33061,
+   "sha256": "ea454bb8d5d510679e2193d9032d2ede993ba723e19a29c1f58f301a75d5cea7"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei01.mp3",
+   "size": 21776,
+   "sha256": "038fdd840f902de3644e8a865c02271b56ee975bfaf11d8df1ce26a400a1b54f"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei02.mp3",
+   "size": 36823,
+   "sha256": "f5498de0fd50d6b2c09c6caa7ecfbec64b310aac2d4452e577ce38c7fb45cffe"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei03.mp3",
+   "size": 24702,
+   "sha256": "88371b3ae8914521451e0aea3b75df2184e8dfb6e05f88e680be21bf9b8f4554"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei04.mp3",
+   "size": 187706,
+   "sha256": "bdd796bd94bff67fb10eecc0d3de098eeaa61534124edb002b5d8d669242d252"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei05.mp3",
+   "size": 164718,
+   "sha256": "1cecaa10435ca84c2b9508ad66d9373db901f1965c068d6a9107ba1d3eeaa677"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei06.mp3",
+   "size": 178093,
+   "sha256": "148adc1f3067217c73032a52b35a7f8be8264cbf0415f0eac9dd82eee84fda86"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei07.mp3",
+   "size": 104950,
+   "sha256": "3a65bd2ae8c804f1350565bc4b74c49aa381ec24b27eb9d03a9ee15dcbdae449"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei08.mp3",
+   "size": 22612,
+   "sha256": "528e717e231c1cc718c14d2512e3c9e9e5b9ee45bfbf5f6f3f6e07781a9b6700"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei09.mp3",
+   "size": 19687,
+   "sha256": "f919ae2a1e050fac86345dd20f32d45023f43326e5841abbb27bf29511d3cc7f"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/ei10.mp3",
+   "size": 33061,
+   "sha256": "117382d3e37b4fcb44bbad5d200d77d2600414d145f533e2e756fbbcf7e8156c"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm01.mp3",
+   "size": 22612,
+   "sha256": "cb0225349b11f462a947d44d4ea991d400fbc58520bd3940ca7eb865c57ae553"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm02.mp3",
+   "size": 26374,
+   "sha256": "c640977a751225803dc7a1a7fa2afb8a4f48b6589e6f6423e278eec0702de43f"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm03.mp3",
+   "size": 135461,
+   "sha256": "01ecc579d5594b9b9ee46e8872fe2cf39fb22d2c8e5b7e97a51ec8cb937e4dfc"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm04.mp3",
+   "size": 207768,
+   "sha256": "5330398ca5b87293995484c5dbc5a7d2b0fc7bf66b781c40b358b6675aca128b"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm05.mp3",
+   "size": 141313,
+   "sha256": "7e1e50c6c835726806ae36b451434b65e8a46109e78089a350a232aaafe62fa8"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm06.mp3",
+   "size": 20523,
+   "sha256": "da75b4604b8a618f57a656ef3be233feb84babb2338f9eb3d882746fad67af77"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm07.mp3",
+   "size": 18015,
+   "sha256": "856748356c2c0022d389a03b48c8a5f6c4f7f8ba2acb161b2b7337b55a8ee407"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/lines/river/mm08.mp3",
+   "size": 50198,
+   "sha256": "058b41f168e2f245680ef7a566815d6cf0445261359723ba2d65526d974166a1"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/river/dj-extended-club-intro-narrated-river.mp4",
+   "size": 2735266,
+   "sha256": "28a1051ba07e9f67dc5916dce4164251610b91dca7135a3b296663a1fb96edae"
+  },
+  {
+   "path": "marketing/archive/demos-narration/2026-10-26-old-recordings/river/dj-mini-mix-narrated-river.mp4",
+   "size": 2643988,
+   "sha256": "d98dfa2bee77ccbed722742aefe3faa0e69e8234bca32fc9b65c79a90d819c34"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-first-takes/dj-beatmatched-transition.jpg",
+   "size": 117248,
+   "sha256": "2f29a27a9fd75081460ffcc8a532e9e580abb51b37ee35ea3d9f57de4afd7257"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-first-takes/dj-beatmatched-transition.mp4",
+   "size": 1783828,
+   "sha256": "4bcfab96f416e601b4e6000fd42699f939b25747d104e838d1321323b6359bcd"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-first-takes/dj-extended-club-intro.jpg",
+   "size": 89093,
+   "sha256": "7187a2b1fd4cb2ef7e227d44234b82be08020f80acfb9be87e075802c1be1b15"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-first-takes/dj-extended-club-intro.mp4",
+   "size": 1624454,
+   "sha256": "a701a1e7fc8f75b03d890cfeb6004427ed73e355201bbe424560e6fe9cfc9153"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-beatmatched-transition.jpg",
+   "size": 110029,
+   "sha256": "e86efa8d115627148b81f99fd026d7a78b439a932ff09ea3e125d93dcc9d97b1"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-beatmatched-transition.mp4",
+   "size": 2436711,
+   "sha256": "b4a58c32902f33ea4c60266829440733828ccd6b06d81768540ac40647d1ca3b"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-extended-club-intro.jpg",
+   "size": 84629,
+   "sha256": "552af4f8579b47a7b1589ffa791289b586fd68117226bd2937dcc5800fb9dbbd"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-extended-club-intro.mp4",
+   "size": 1444832,
+   "sha256": "4c7b5345046d1740e5577ec296b39d6ed2f42eff5bfe0fa279669086f132970a"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-mini-mix.jpg",
+   "size": 96710,
+   "sha256": "4760a68e16afaffff48c943ed95a75d73eeb7fa24df8f604374c8e987e930e54"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-09-v0.4.0/dj-mini-mix.mp4",
+   "size": 1781890,
+   "sha256": "923736560ffa6244ce35f941b13e91109769cedbabfccd05813a84f2a1404500"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-beatmatched-transition.jpg",
+   "size": 120509,
+   "sha256": "fac70674338cddfa7db588a32355e0fa6247b1fef440d1e44c8ccb35aab4a5aa"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-beatmatched-transition.mp4",
+   "size": 2595313,
+   "sha256": "887f61af8beb99cf2fe18e4768409779b9a4486df97b9c5819f6e8216dd7468d"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-extended-club-intro.jpg",
+   "size": 95167,
+   "sha256": "b75607f3620499f5b0633211d0bdbba5906790a79fc647c38f41c9acbddb35ff"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-extended-club-intro.mp4",
+   "size": 1708721,
+   "sha256": "fecc67d78e94d26bf96374b502c824294fbeb3ec7a7dbaed2127a1829165c4a3"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-mini-mix.jpg",
+   "size": 104072,
+   "sha256": "cd44c56f6eef6952d01932caee5fb479c1460c5b38c95d0a5d99ebbcf22d67cf"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-26-recordings/dj-mini-mix.mp4",
+   "size": 1829100,
+   "sha256": "7436f7db23c0a017906520c21e26c7632e16d1762ac2cd45454dbffc9179a32a"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-beatmatched-transition.jpg",
+   "size": 114240,
+   "sha256": "4db6f9673532bb755b2be1e6d9ab82f5013883b42219aa59bc40164659cdbd7b"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-beatmatched-transition.mp4",
+   "size": 2278086,
+   "sha256": "5a0e74a62297a7413a96323ccfb3ad4ceae3280585ed8cfddcc178a5cc7ef2f8"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-extended-club-intro.jpg",
+   "size": 89547,
+   "sha256": "85808b64cfdcc32a06a20b5d696ef38166a5e0986f688e1c5435a4474955994a"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-extended-club-intro.mp4",
+   "size": 1424747,
+   "sha256": "377a7c69d40334156cb94d083f4264ef3bffa3faa047df584f277e92b98a049d"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-mini-mix.jpg",
+   "size": 99540,
+   "sha256": "aef2e609d56b9fb8515092f81b062ce29910650634a2e54bcbcbf59eb47abe4f"
+  },
+  {
+   "path": "marketing/archive/demos/2026-10-27-evergreen/dj-mini-mix.mp4",
+   "size": 1697289,
+   "sha256": "41089fb2344d9f7ec46a9a100dbc1f13573f06f8249f5322e0101a6d2944f000"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-beatmatched-transition.jpg",
+   "size": 107256,
+   "sha256": "61e404087dd620b66395f36f52420ebbf9fa76f656709de6e04de408cd9118ec"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-beatmatched-transition.mp4",
+   "size": 2648338,
+   "sha256": "868dce4dc38c1acc48f9bc8419964b6a1d7089243056a81b03fbb43455eb25cf"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-extended-club-intro.jpg",
+   "size": 95149,
+   "sha256": "831e88293499c701da81e0bee0d8b88d43d80c0ecb588e29aa7ae16f456e9d6f"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-extended-club-intro.mp4",
+   "size": 1682926,
+   "sha256": "eb6c937928863f048c35c3598b3acc41b62c95e1f12bcb90b1540fe00a587509"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-mini-mix.jpg",
+   "size": 109902,
+   "sha256": "8d42ccc62835580c526a784f3fbbe52e5c4f5de1b00eded82b860d4af9acfdd6"
+  },
+  {
+   "path": "marketing/archive/demos/2026-12-20-v0.9.5/dj-mini-mix.mp4",
+   "size": 2164080,
+   "sha256": "672497f72f1eec19cb1961c6260116a39f86d847fa5ba1ef869c480662f59baa"
+  },
+  {
+   "path": "marketing/archive/docs-brand/2026-10-11-violet-six-providers/after-06-settings-dialog.png",
+   "size": 316233,
+   "sha256": "b59c103dd4609589feaee21989f75e10bb8fb83dfcff7bf51c7c0fb451197595"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/contact-sheets/launch-instagram-contact.png",
+   "size": 741522,
+   "sha256": "7b39f8ebe5795e2558accdc0a6d771418b874d1d5529882d02308eb8619bac09"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/contact-sheets/launch-linkedin-contact.png",
+   "size": 1888435,
+   "sha256": "4c14c45672e741f6fbd65fd79f29739a5464da655ec5d040f2a1ea708cbde754"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/contact-sheets/launch-reddit-contact.png",
+   "size": 1453087,
+   "sha256": "65dff8716ca7a75082556546e1d0bb6eb4c4f767e72a48da3022acdcd1eb7639"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/narrated/launch-instagram-narrated.mp4",
+   "size": 8223884,
+   "sha256": "d19c3eb3bc500c4963637045b1e435fca1aff1a14fd4d8a70c7412836dc6d899"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/narrated/launch-linkedin-narrated.mp4",
+   "size": 13857665,
+   "sha256": "ea95067ca3af7c90be691da02bb505c5c55613535ee12d559104908847db36c1"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/narrated/launch-reddit-narrated.mp4",
+   "size": 17966645,
+   "sha256": "17afab928174c1157e8a9df9cddb98d023c587b38e377cc07181a89135adebf0"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/picture-only/launch-instagram-picture-only.mp4",
+   "size": 7578135,
+   "sha256": "6ae67c702f3988180d3f2b755c213701e97c0c428c2f156148a404c5d74e32f7"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 12459274,
+   "sha256": "9f2be25bfba7f721acff6516c4b6e1a45aeeb5fe7bd51e542d9dc2451d04b7bc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/picture-only/launch-reddit-picture-only.mp4",
+   "size": 16607806,
+   "sha256": "b11129df3a535d391117a7d2adb89861bc2983d19a3569b745f51aba1b24afaf"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/plain/launch-instagram.mp4",
+   "size": 7828951,
+   "sha256": "2b4cdacc33edfcdd028df599ee5abb968eb528a8af74687645deff3d61c4e84f"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/plain/launch-linkedin.mp4",
+   "size": 12859059,
+   "sha256": "dd9ee46fe2159647305c5cf9b006974f150b605505ce0a61785b268a520c280b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-10-v0.4.0-amber/plain/launch-reddit.mp4",
+   "size": 16975110,
+   "sha256": "35536afaca7df9dc8a70e6d3aece3dc59669cf5f438172593692f9b5ab88aef1"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-instagram-draft/launch-instagram-draft-picture-only.mp4",
+   "size": 5158132,
+   "sha256": "595d173055825d899580e66ab3833e68a7f87673e1c7d5ff2bf1ed7416a52d8d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-instagram-draft/launch-instagram-draft.mp4",
+   "size": 5426054,
+   "sha256": "0af8b6236899705feac0c63a17aae8bbd66e57a65a1476be8783d7817d7b11df"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/contact-sheets/launch-linkedin-contact.png",
+   "size": 1768490,
+   "sha256": "7eb091fddd0b4e1f79cf757a957c3eb507457bbea2dd6fdd00517888d4afc84f"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/contact-sheets/launch-reddit-contact.png",
+   "size": 1149075,
+   "sha256": "e606e515e75567565ec3e8ee2c32e77b1b4b21c8bbd8a78c216104e680eedbd3"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 9287021,
+   "sha256": "894cc93930ec0881d11eb539b5fe4bd7b5e28ee11508b9c46c19e6cf01a8e8b8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/picture-only/launch-reddit-picture-only.mp4",
+   "size": 12017227,
+   "sha256": "e874138762c8a463b5ca9f35a1077ba97e4b43819c91680067510dc01f6c690a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/plain/launch-linkedin.mp4",
+   "size": 9729624,
+   "sha256": "db117649123ba9f341771771d637c36515578297be3572a3caf56fa40bc6404e"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-16-violet/plain/launch-reddit.mp4",
+   "size": 12423294,
+   "sha256": "9ada95355e69d2ce3cc0956e96444fc803d971cf1374bd3bfbf9efee9a5a250d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/contact-sheets/launch-linkedin-contact.png",
+   "size": 1771190,
+   "sha256": "2992acaefeca4c6eae1f398a9d41b2d3a33cd7d8b35d44acf00def11f9dbc835"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/contact-sheets/launch-reddit-contact.png",
+   "size": 1148477,
+   "sha256": "d4fa2d07e0ab5be96faeab3181d8a023c8998188293c3749b06cdedc5e728d4d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 9286347,
+   "sha256": "211e24141753cf22acf67e6214b10d2d0036f5ea4904070b792a62dd2444684d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/picture-only/launch-reddit-picture-only.mp4",
+   "size": 11991032,
+   "sha256": "30a7d5d8149cc3859ad7991494756d3668117d92ba2de4bce3f80e3c859b6c70"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/plain/launch-linkedin.mp4",
+   "size": 9728950,
+   "sha256": "8d0b3452cbd9c768e1d2c7beca42df550f29e366b99cfcdb294568c2103bf879"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-24-limits-slide/plain/launch-reddit.mp4",
+   "size": 12397099,
+   "sha256": "f716813787be428a8620ca7854832a47fdfeb61ddcddf8c0bfeeeae4a90a4ff5"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/contact-sheets/launch-instagram-contact.png",
+   "size": 520531,
+   "sha256": "3a209b544caabb9a49945be95067fe0fabe23b352e46f1f96d03dc83b3edf377"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/contact-sheets/launch-linkedin-contact.png",
+   "size": 1652200,
+   "sha256": "88e15a58b08aea2c4b2456c503ee4cba30d09171b8cf88d011f7da894e6b620b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/contact-sheets/launch-reddit-contact.png",
+   "size": 1128985,
+   "sha256": "e6b997d05ba52ca370a8eb69c1b90bec5f1df92a1cd11b27cbb9da4ea7ee92a8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I01_t1.mp3",
+   "size": 46019,
+   "sha256": "8cb31970d1d0b966733073079e54da9b4a25755f24d94a809c4332d3f0039c2e"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I01_t2.mp3",
+   "size": 48527,
+   "sha256": "f49e5938a6401eb0651a3b36fd5a9a715f6ffa111e82ed1f3418e08fa5d73582"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I01_t3.mp3",
+   "size": 46019,
+   "sha256": "a4e7dd541ff7ca6c6a0e328c642057d33e49c06bf29108135a6ac532263cb564"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I01_t4.mp3",
+   "size": 46019,
+   "sha256": "8fc2cb0c8c5f35137b2d517854d00dcf80ba70b0f8dc398c909b988b22bf7802"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I02_t1.mp3",
+   "size": 41839,
+   "sha256": "482c2dffcce620e33be9d05c9c3b8422037f0b3f841d29786b2055f35a41ba78"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I02_t2.mp3",
+   "size": 36824,
+   "sha256": "e3cbcba4b43558025df324c5ee8ffa8dde8e604211be012ae5a60e0436706417"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I03_t1.mp3",
+   "size": 34316,
+   "sha256": "1ed3d9aa252857371c161e14fcfb6816c3082573250e4ccec0145661252d6a77"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I03_t2.mp3",
+   "size": 35570,
+   "sha256": "c68b946ef0973ae50b6c7250fa6351a4aba4568d8a11e3b555d38c04121ab9fc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I04_t1.mp3",
+   "size": 63991,
+   "sha256": "237ad04ba499b73e2be4813208f578747785070b78e0497afa2344bfec2d4aa1"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I04_t2.mp3",
+   "size": 65245,
+   "sha256": "f0eb042a4feb6a39e41be976ceef4ed7fbcc0db26018b79531ceab9332b90094"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I05_t1.mp3",
+   "size": 17598,
+   "sha256": "c5b3cefd3e95841e157a2b2ee5e64217f03a51b68b749e956f6fa32d0b1a68fb"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I05_t2.mp3",
+   "size": 17598,
+   "sha256": "9d1310f3fcb4039223f6a0916f460c51e9d96fc9f1994e6273e8d38c4d6af853"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I05_t3.mp3",
+   "size": 17598,
+   "sha256": "04f2792bfded0f9ceb46bdbbb492e60d211eaf8542910996ed3afdf90865147e"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I05_t4.mp3",
+   "size": 17598,
+   "sha256": "3692e8220e4b43457bfdf6dc3d7632c514f322ca8af01843f159ec25801b9e38"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I06_t1.mp3",
+   "size": 48527,
+   "sha256": "0d35ee879210b9165d2988eb96ddb6d721e8287925ed0bfc7ecd05e3318d2fc0"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I06_t2.mp3",
+   "size": 49781,
+   "sha256": "64efcf5183a33f1d8de2f79060fb570e78f720aad8bf56a0f0883bba4062e2e4"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I07_t1.mp3",
+   "size": 58558,
+   "sha256": "d169e4c3c2f3b9aee09ae3cf7a9493ab1d50ff205cd57764e97cb81e7cedf996"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/ig/I07_t2.mp3",
+   "size": 59812,
+   "sha256": "01bc898056cb91065518a9ad8089e5a32b902c03a098e3d4788aa430c6238b85"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L01_t1.mp3",
+   "size": 39332,
+   "sha256": "f0b263286ab9b882947f4e01484ab4d842844d5c7d1ff84a152786ddd000deca"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L01_t2.mp3",
+   "size": 40586,
+   "sha256": "1a7d947ef80836a8a6d000620e644c5edd42e222c606ff1485c7d8d97c49512b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L02_t1.mp3",
+   "size": 82799,
+   "sha256": "fb904f2d1a3670f53f12250ec90075a22982eb1475e977ce9357b399a82be7ba"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L02_t2.mp3",
+   "size": 89487,
+   "sha256": "ffa5f851a1ed0b13f71a73c407620ab5d6e4fd77091e881f85ca18ed746a3223"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L03_t1.mp3",
+   "size": 40586,
+   "sha256": "98a620d7ac118adfc5420cbd3e5b351bf1bddf0230883e5153f5d5e2e9755f8a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L03_t2.mp3",
+   "size": 40586,
+   "sha256": "9376e98e4b1c5a90e05640b9fd0f4c251aa1880a3d38c2e3e674234059b349cd"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L04_t1.mp3",
+   "size": 44765,
+   "sha256": "8576fa8cee97145bae88a930ea2ce0d799ead958e338971c40ff852af3ef67b4"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L04_t2.mp3",
+   "size": 44765,
+   "sha256": "70aa3e25bf9b0bf35d8c3640e2e67e6c97c2e561d988d3e57e2f8fd14c826322"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L05_t1.mp3",
+   "size": 58558,
+   "sha256": "aab2612de613518e64371c19540695b4937d99c7ed6221802cfaa2b995104fd3"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L05_t2.mp3",
+   "size": 56050,
+   "sha256": "cf4cc90a76374f9cb1b0f0c41f00d2c65970e983973bac8bf66784f1d4373012"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L06_t1.mp3",
+   "size": 74022,
+   "sha256": "1b2846fe4a064b0abbe1981eb59045210ec41bc6ec36d601cf8d76368f0d8db3"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L06_t2.mp3",
+   "size": 74022,
+   "sha256": "db8aa371ea63a7fc2ec0801e09eb46288305095953c79041df064edbc574d799"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L07_t1.mp3",
+   "size": 18852,
+   "sha256": "467ffd94bf45e041e31923c5e14170cd0310062c5d238cd5af6f4284a4720a54"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L07_t2.mp3",
+   "size": 18852,
+   "sha256": "2a2cf3c293ad2e5fb834af0d93938d6de3d66eb700ff1027aa585693415edec5"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L08_t1.mp3",
+   "size": 72768,
+   "sha256": "e9afb3c75d39104f65bd3df9a996f6ba9e97eb0f460da4ae7e51e7d9a2cad63c"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L08_t2.mp3",
+   "size": 72768,
+   "sha256": "bbf9ac35719662e87cbc1c2d9f693d848af4417be3c9a1382f6c4f180646f211"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L09_t1.mp3",
+   "size": 82799,
+   "sha256": "fe0ac7d5bf2088c55214d63eb77b27373294dbb59768f1799d239071d2a41cd6"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L09_t2.mp3",
+   "size": 75276,
+   "sha256": "9030c779c4b98426a1bc17d3dffba283b561999006f788e6e5d9cb62e248f86f"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L10_t1.mp3",
+   "size": 86979,
+   "sha256": "f9fbeca7de1ac59a8433fa186b5d7fa32af9ecbe952c0732024eabab43a37739"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L10_t2.mp3",
+   "size": 89487,
+   "sha256": "01e35024b90188c7a3c0064ecc375e7268cfdd12f078e668cd1944e52aab7ad8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L11_t1.mp3",
+   "size": 86979,
+   "sha256": "d46e1ed2e57c0951b5269bc9ebc6695419866715eee9e8e538d53738e15d6ab1"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L11_t2.mp3",
+   "size": 86979,
+   "sha256": "e0a42e88631f0a2c1f7a338fa583da9145d4827035be4ad34218cba50602b10b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L12_t1.mp3",
+   "size": 65245,
+   "sha256": "431379d2110e25a37a5d9562c00f7eb3acc7c661c6671caa63743efa24fdea62"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/li/L12_t2.mp3",
+   "size": 67753,
+   "sha256": "c2725412ad6ae6d5308637f088aaa391e2dd27b13cbbc6883f90d080c5295d3a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R01_t1.mp3",
+   "size": 67753,
+   "sha256": "65b863279666439be31512bf448ffd1934874dce66e40a33c94bf6cc5195e364"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R01_t2.mp3",
+   "size": 65245,
+   "sha256": "4020725d800bc0cefe714268f72592f3f85bc3501463ec69dbdbbe5cf75817b8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R02_t1.mp3",
+   "size": 53542,
+   "sha256": "d2e56abae1d6079261c2aa1fc874e4436ce162598dd6ab818275632a10a32aae"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R02_t2.mp3",
+   "size": 51035,
+   "sha256": "123367701c3392ad4a12b4b746d582a79a6e8ef43fff6ad80d619e825fe63c11"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R03_t1.mp3",
+   "size": 54796,
+   "sha256": "522de19a727de3dc182f79a02d0b41887ef18dbe36be6fa32abd8386d083f167"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R03_t2.mp3",
+   "size": 54796,
+   "sha256": "484ccdb31a98fd798acae72e0ed705eb8ee52c9cf23c8c43a21e00f1d5a7485a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R04_t1.mp3",
+   "size": 62319,
+   "sha256": "9e7b8f44c24da156da7847d34769f026ad61ae094da21ab5116b54cd6710a42a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R04_t2.mp3",
+   "size": 59812,
+   "sha256": "f27a9e0e1cef65e419f9e80c8c0cde958b551749ed2ca1cc12e54bc4cf9d73c5"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R05_t1.mp3",
+   "size": 81546,
+   "sha256": "46bf9cc51b6668880b2e18de9b82722dbe0bfd8683f0aefdcf38a85a5016cb20"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R05_t2.mp3",
+   "size": 80292,
+   "sha256": "11407220e3a7f88f57f42642315514d80dda857c09b2d4115c727a7f2a4bf665"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R06_t1.mp3",
+   "size": 18852,
+   "sha256": "d443547928047f894b750fca691e76e66be7d47eb624d93f2d271730ad1a6625"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R06_t2.mp3",
+   "size": 18852,
+   "sha256": "c1bb2be7be4d6e08494256bad098b09075ee6018d111501f1efc68288321c723"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R07_t1.mp3",
+   "size": 72768,
+   "sha256": "d2cfc3c06846065b97141758fd58eebbffa4c9104f876aebc3344180aca326a4"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R07_t2.mp3",
+   "size": 70261,
+   "sha256": "a85695f4903ed306de5aa18501390d51105b15003b76a51506357a776e06af54"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R08_t1.mp3",
+   "size": 95756,
+   "sha256": "2597e08a5b073d6734223257ad59e7eca4a85e700de45459e067349c47749b2c"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R08_t2.mp3",
+   "size": 95756,
+   "sha256": "70c760dd5e43ef870e0aa289f95e729b20f4ff2d4970b05fb01d7a1c4bc371d3"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R09_t1.mp3",
+   "size": 84471,
+   "sha256": "5de506e8ba6402c0544217dbb8210464b37a0a45864c674ddd448fe5defad5c8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R09_t2.mp3",
+   "size": 85725,
+   "sha256": "bc47765ea5543ba7aff939f6be6b8daac32fdc732cc235984da375c1122fee1d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R10_t1.mp3",
+   "size": 86979,
+   "sha256": "c59364c5f9ff3ee6fc4a4d7c14bda198042b6be5637be11863a4a90c7343878b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R10_t2.mp3",
+   "size": 84471,
+   "sha256": "f59b7ea65448ba4b93f9e1e222166097f6cb84a2ebefbe679e5d91ccd7fe90fd"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R11_t1.mp3",
+   "size": 57304,
+   "sha256": "257f84efd6fdcea3dfebc12cba431790672bc6c37ccc4529eb4fc6768afaac95"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/narration-old-takes/rd/R11_t2.mp3",
+   "size": 59812,
+   "sha256": "1bb7253d2f7a6e7de51d637812f22bcce3f61344158bc783f51c9ca30c14f258"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/picture-only/launch-instagram-picture-only.mp4",
+   "size": 5145870,
+   "sha256": "4e80857bb5372d2032fe7434b63eed2cad55a6da6512ca0764212112de0aff71"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 8836171,
+   "sha256": "991d754b6f0862dd500640ac364d7c744e1b982f639b48a40a4ec6fdd05d0f63"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/picture-only/launch-reddit-picture-only.mp4",
+   "size": 11654316,
+   "sha256": "98c97d4f50b55bbaff939c796b712a73ce58e8cab9dfa5c6c0e6f39b51e25338"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/plain/launch-instagram.mp4",
+   "size": 5413792,
+   "sha256": "aea20b3fc9dc5cc7acd0e4d64cee7f5f82bed909f43a6cc9c835b95756897c72"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/plain/launch-linkedin.mp4",
+   "size": 9261541,
+   "sha256": "623f5af6fdaf09572dfdf0c6636510d4724e86f84bcb3edad20b624e1bf059eb"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-26-evergreen/plain/launch-reddit.mp4",
+   "size": 12041904,
+   "sha256": "663bf39724b304e33aca9da354e30d2740e46afc2763277f05464bcb29525059"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/contact-sheets/launch-instagram-contact.png",
+   "size": 543131,
+   "sha256": "f46a91f4e4cb0506c6a4f5adb053d4c3402cf4af5edff237ae1b814a5e70405f"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/contact-sheets/launch-linkedin-contact.png",
+   "size": 1640724,
+   "sha256": "be5962d50a819608293908df119abd5c8fc35460de220713ceea8456f6ad99a3"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/contact-sheets/launch-reddit-contact.png",
+   "size": 1149103,
+   "sha256": "34d7465fd09dcf65d30d789e5bb287bae7a105c0504ba548fe811f3e1bac0aac"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/picture-only/launch-instagram-picture-only.mp4",
+   "size": 5648067,
+   "sha256": "0c85538d5b02c38f0d758efa71bf57958d1d983e3b14263400bf406084d24281"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 9183322,
+   "sha256": "e13e942ec43c1b54ea06a2e868f3efc3234f2038aa5ce5507bc58cd6bad3ea62"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/picture-only/launch-reddit-picture-only.mp4",
+   "size": 11626107,
+   "sha256": "48d4d2ffa4aa68793962d0929a6c5ffc08fc2897e5fb4d5cfacad35f87a389a1"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/plain/launch-instagram.mp4",
+   "size": 5918796,
+   "sha256": "ea23b5ac16a278bf25f4ceccbb5c7385f495208f691c121abc89502ae0f79614"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/plain/launch-linkedin.mp4",
+   "size": 9600599,
+   "sha256": "2d7dd5212fc0bcf6dd62b62af10cec7c46dc3e52e89c6a4e95ee00d3d784bf7b"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/plain/launch-reddit.mp4",
+   "size": 12010711,
+   "sha256": "d9176ce8b44a8afa2f82be1a6a05748bb28ba8b738e3bd3fb94d6739846425d7"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/plain/launch-video-site-copy.mp4",
+   "size": 12010711,
+   "sha256": "d9176ce8b44a8afa2f82be1a6a05748bb28ba8b738e3bd3fb94d6739846425d7"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-10-27-evergreen/posters/launch-video.jpg",
+   "size": 103310,
+   "sha256": "704c94b7fab8cd0a198b8d6daefb24934377ab7f388c0d2020e7682502aeedc8"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-instagram-contact.png",
+   "size": 486063,
+   "sha256": "ce1341dc45556f6d2cd88ca58db9a3daa48c8bb4860f4ba5813361b82c6bf891"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-linkedin-contact.png",
+   "size": 1474554,
+   "sha256": "899e104377614a68cc701be6c7337ecd46954a40585817665c7795d980eca648"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/contact-sheets/launch-reddit-contact.png",
+   "size": 1005636,
+   "sha256": "66d870af3a8eb9498ec15f6b8db16d8441957dbc9d9af9eb7fcfcc3a79be7c2d"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-instagram-narrated.mp4",
+   "size": 5412756,
+   "sha256": "72ab996f5a320801ab2128aa78c4039d5459d35a3a009265bc5d2fc61edab48e"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-linkedin-narrated.mp4",
+   "size": 9115041,
+   "sha256": "2a0f46f7f09e3a59a2733b037e9fc54a2fdd2cc9492e55b854317ce00b453067"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/narrated/launch-reddit-narrated.mp4",
+   "size": 11073262,
+   "sha256": "fb7fe4c21de72497400303bd0e9bcdc57ca3937952f7a3f994445bc71221cd18"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-instagram-picture-only.mp4",
+   "size": 4795903,
+   "sha256": "feab33de745cd3dd79b850875bdcaab294533e9c60387446c868334645e017eb"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 7919256,
+   "sha256": "1904bd1d696bf4cfd2a6f76f66481881cbd50269a37c2d2473d8f6b23c3526a5"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/picture-only/launch-reddit-picture-only.mp4",
+   "size": 9949406,
+   "sha256": "5822d82489c03550f57b61c27476eaa2940211409a6a3f629baf45dad7e17b33"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-instagram.mp4",
+   "size": 5067276,
+   "sha256": "d1ba91ea0a5ee926965c5539e8a2a43f45e58439dc89a93748c2024dcbb7018a"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-linkedin.mp4",
+   "size": 8336243,
+   "sha256": "1dc057eb08d77f746acbe6d14f3ccad8095075b0b0de068f19cac5f9a9d99902"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-reddit.mp4",
+   "size": 10333179,
+   "sha256": "ac183c61ce8538b115f1946a26c2187c407971d3c3768753f7fa0dac54a626cc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/plain/launch-video-site-copy.mp4",
+   "size": 10333179,
+   "sha256": "ac183c61ce8538b115f1946a26c2187c407971d3c3768753f7fa0dac54a626cc"
+  },
+  {
+   "path": "marketing/archive/launch-video/2026-12-20-v0.9.5/posters/launch-video.jpg",
+   "size": 89086,
+   "sha256": "8d09d81c696b80286c75a27e6951c99edc4c727a4a5a4064c7c795ede8b9170d"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-11-v0.5.0/out/post-1-launch.png",
+   "size": 577139,
+   "sha256": "0580f05c5047e07a520b1e9f53ea1fda6650fba997d50adc6644b550cce64f80"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-11-v0.5.0/out/post-3-carousel.pdf",
+   "size": 5273950,
+   "sha256": "8dfb52451f0e441333d2b4d1c888f972764692b54ee676c76ae12416b12360fe"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-11-v0.5.0/out/post-3-model-never-touches-a-sample.png",
+   "size": 192760,
+   "sha256": "f35615ecf662ff62cece05a7eaade9e09d61c5a4367e9be243bfa59afad8cb90"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-22-v0.7.0-six-providers/out/post-1-launch.png",
+   "size": 583728,
+   "sha256": "fff10d2565e0820ec7ac11880acab4261250fe3e41532327cd652adaf1721574"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-22-v0.7.0-six-providers/out/post-3-carousel.pdf",
+   "size": 5274722,
+   "sha256": "82b5dc9b6728ac92a969364531992aad3d81bdd538f84a1fc9bc6ded09fabdaa"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-22-v0.7.0-six-providers/out/post-4-privacy.png",
+   "size": 226430,
+   "sha256": "05410066e37460cd84a9561ee816d69868a9e5199c13c97f4e5b795ad3d7d040"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-22-v0.7.0-six-providers/shots/ollama.png",
+   "size": 76201,
+   "sha256": "3ade071e4d61bf46d0c9c25beca798d1716dfb368519113524ddd9348a867c95"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-25-v0.9.0-vector-carousel/out/post-3-carousel.pdf",
+   "size": 5279948,
+   "sha256": "05f2ec70f2fb8e57e00f3e2d9a8b707f980d9cc821e2a6b8a5c7795ac22cf9e3"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-25-v0.9.0/out/post-1-launch.png",
+   "size": 589571,
+   "sha256": "3293830b25329ab1529675b88f3a62b28c48bfbcd40d25e0fcb148d8bb1f9035"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-25-v0.9.0/out/post-3-carousel.pdf",
+   "size": 2755459,
+   "sha256": "a78fa0ef5b9b6914293d968c2293b2f077f9113a9be1b1707097fce79a79f393"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-evergreen/out/post-1-launch.png",
+   "size": 589789,
+   "sha256": "253be6f65ee468529eef3553b2b71cd2c9cc7d6c3e7bd989674ff904a293e3de"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-evergreen/out/post-2-before-after.png",
+   "size": 405369,
+   "sha256": "1e7ebc720175587c31645b3f26b14963f6795e69eb9fbbf4ff1e3867978c3e69"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-evergreen/out/post-3-carousel.pdf",
+   "size": 2755485,
+   "sha256": "c6adc3d3e79cc72a9b6fe155c3887e0b1e182abd2da3a88a9aa932fec3b3c3ec"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-evergreen/out/post-3-model-never-touches-a-sample.png",
+   "size": 207877,
+   "sha256": "480e3e27186639c2df62346d7e964d57359a98da227e7da81aa2b85f6392f53d"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-evergreen/out/post-5-help-wanted.png",
+   "size": 254642,
+   "sha256": "0e5c6417f84f4d2ef6f8bf707f72c786e18268ce4e25c2312b22736f292850bf"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-v0.9.1-chatgpt-logo/out/post-4-privacy.png",
+   "size": 229227,
+   "sha256": "6947b9d8a0ae5d3d6d6a228ea3f5f711af826e80a0c4038b8bf0fc7b7707804c"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-v0.9.1-chatgpt-logo/shots/ollama.png",
+   "size": 109347,
+   "sha256": "6fe65727526e1faba920719fe706587a079b4352c829a37bbfb17dfeb28594fa"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-v0.9.1/out/post-1-launch.png",
+   "size": 589600,
+   "sha256": "74b1a5d6a3ec0bb4365f2ef1bbccf5472f8648210868999280203132210772ed"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-26-v0.9.1/out/post-3-carousel.pdf",
+   "size": 2755137,
+   "sha256": "3fda26c36cfa2a6f312a09f8c1839a59a525f274e81a44643646106338970096"
+  },
+  {
+   "path": "marketing/archive/linkedin/2026-10-27-v0.9.3/out/post-5-help-wanted.png",
+   "size": 269082,
+   "sha256": "712663b1571cb80ca4defbc02ca20b59951bc1f445257cfb2912bf4568cb7da9"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s1-describe-it-happens.mp4",
+   "size": 2364554,
+   "sha256": "a696d7086f57f7f34edf2f00df86ec0ef3005f7886b7c7428b8a460e243d4465"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s1-describe-it-happens.wav",
+   "size": 1667024,
+   "sha256": "d5e1d66ecc1dea1cb51ccda042e43979d7e2d39fdb9c120aefe13e284d7bc074"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s2-faders-stay-put.mp4",
+   "size": 602820,
+   "sha256": "a5d463ae7566fc92ebed319bd368a09e45ae91412b2a7b7c32bdbf0aa123abcc"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s3-history-graph.mp4",
+   "size": 2714845,
+   "sha256": "58bd51b4ee320df195487330726ed21f66437d67f1575d43d2b5d0ede658be12"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s4-200-tracks.mp4",
+   "size": 10425807,
+   "sha256": "4c236495f692b68ef2c3a4c5d4714a0c134526f40758cb606994b2b45b721349"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s5-runtime-bundled.mp4",
+   "size": 1376940,
+   "sha256": "2d9ee6fcf9e17e3cc816f301ce8bcfa459e418f1b7bceb094bcc6fdc39c13026"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s6-skills-note.mp4",
+   "size": 2118480,
+   "sha256": "995f4be2659f86ebacb824e8c82a070b2ad3f11b20502f5c0260fd1530298f36"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s7-mix-stays-playable.mp4",
+   "size": 2509222,
+   "sha256": "d3930aad004a5e4af27f23811d3e57cbc6f9f81ebe6635cba76d7e4a2cc82447"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s7-mix-stays-playable.wav",
+   "size": 1373024,
+   "sha256": "7404071c99c363816baf8494a2fc6db90f18f9d1815b43d926be352224190f2d"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s8a-broll-timeline.mp4",
+   "size": 6896793,
+   "sha256": "b5f96a2b1925c873c4ac7a568bb1825bdaa1e93fa996496aad3e56720d375225"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s8b-broll-graph.mp4",
+   "size": 6997084,
+   "sha256": "d399675ec50c5dad065cb055fc425ff4002ac53e920a072140bcb19458c9ff62"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-16x9-contact.png",
+   "size": 1648931,
+   "sha256": "098a0b97b73786c25c194f843ecec0e2e08f211d447e095b46868d47e2eccb68"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-16x9.mp4",
+   "size": 14797950,
+   "sha256": "a4a54c5ccb3894927028149ec99a04eb56895106e6466dad6c2a26f1085c0425"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-1x1-contact.png",
+   "size": 1292426,
+   "sha256": "713b21f99faba48d78fc2de9aecdf82adcccef9869ffef3d93a5d193bd3542a2"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-1x1.mp4",
+   "size": 9701491,
+   "sha256": "cefc87ac8591b65318c96776c8c9df3c2a3ca8b6f8f7fe4517524e424e020a9d"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-200-tracks-9x16-contact.png",
+   "size": 1066128,
+   "sha256": "e7598c641dad88074b718a578e57a868063bfb672d634cfb48f0bfdfb357b25d"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-200-tracks-9x16.mp4",
+   "size": 6363316,
+   "sha256": "e7f49aa2451e875b5b19155f4eb5aaaa62770d380512fa4e9c5c945ac478b4b8"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-describe-the-edit-9x16-contact.png",
+   "size": 997883,
+   "sha256": "d0f02566e3e1f51bb852613d7b88ea1c8c08e854c4679a7229394b3424d3a8f5"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-describe-the-edit-9x16.mp4",
+   "size": 6154363,
+   "sha256": "336f06841245835643f7bd37b69768dec293751c914632f4d70e016b8e40374f"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-whats-new-9x16-contact.png",
+   "size": 1120795,
+   "sha256": "a9b2e880f41f221236d7058302aaf889a4eae4f77da120b9f1b1412d3badd689"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/out/edytlab-v0.7.0-whats-new-9x16.mp4",
+   "size": 8859959,
+   "sha256": "6ce17773f6c314d5c4025673c2604df98a04e26436af85c28fd62128882b7e6d"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/narration/daniel/edytlab-v0.7.0-16x9-narrated-daniel.mp4",
+   "size": 16828972,
+   "sha256": "a6f0547abf61893d85f6a482516679d4bc68a57213f19d5a7cd4d55d3d782326"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/narration/daniel/edytlab-v0.7.0-1x1-narrated-daniel.mp4",
+   "size": 11759711,
+   "sha256": "63ce7ab4009afdd0b63a03fab379b42d2b6723fc667543d9b0ea8a12b462e8e4"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/narration/daniel/edytlab-v0.7.0-whats-new-9x16-narrated-daniel.mp4",
+   "size": 11149036,
+   "sha256": "6709550cadf84eaba86bd6b0d77a240ce48ecbe1689d8783790ee65161b90de6"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/narration/river/edytlab-v0.7.0-16x9-narrated-river.mp4",
+   "size": 16623174,
+   "sha256": "c93985f265a52448026c84c547e895170f345e625e8d36c93cbfb2074893752e"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-16x9-contact.png",
+   "size": 1616692,
+   "sha256": "4f13638a107e3eb18931f3b1f679a8eebe88b2aa4d513f73521867c8bdfa9bf7"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-16x9.mp4",
+   "size": 16183953,
+   "sha256": "26f2ed20a836de12ab688796603e1b0b8a43e91bb7da3bade3bf7df115bdfcd3"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-1x1-contact.png",
+   "size": 1317992,
+   "sha256": "8a30ad310f7785c5d27096b124e2ae43800de36069dbff599e318678daba2a00"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-1x1.mp4",
+   "size": 11114692,
+   "sha256": "1e87829cbc2411088f4e9e1f6128f5d505ad884192acefabe19321c608b0eb6d"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-whats-new-9x16-contact.png",
+   "size": 1160080,
+   "sha256": "65fdcc8bb4d58a9f536e889444bf96918db60e3898774febab041b348d3413ef"
+  },
+  {
+   "path": "marketing/archive/promo-v0.7.0/2026-10-24-issue-badges/out/edytlab-v0.7.0-whats-new-9x16.mp4",
+   "size": 10685272,
+   "sha256": "fcf9ba5b68842b3ba33d55ed88524136bb3575448c5b41c65b4234cfd846fb68"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-beatmatched-transition-contact.png",
+   "size": 556466,
+   "sha256": "e252e13cd6d9c521b006c00a07fad6e6701483fffc0181333953ee16029cc42a"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-beatmatched-transition-narrated-contact.png",
+   "size": 569442,
+   "sha256": "7cf25366e893efccbd537de3c1f897e1bb0ca1a79270d8f72f8b02a30e11e9ab"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-extended-club-intro-contact.png",
+   "size": 474534,
+   "sha256": "6d65063b06fc50d67097119634b6a9a84b3253c5d9f0a4cd31902bdc61083c19"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-extended-club-intro-narrated-contact.png",
+   "size": 485782,
+   "sha256": "dd40e3623da5273c12226823b14a01e3cdd43a547da21301ca3cf27c16a656b1"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-highlights-contact.png",
+   "size": 600208,
+   "sha256": "04591a3212e5ba210ff605adec82e15c85dc9371ee22012517ae0c7d4ddb6cdd"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-highlights-es-narrated-contact.png",
+   "size": 621071,
+   "sha256": "c1ae116856e9ae82699a82c68983ac2d96f91ad43c98c510b8961ef70abc0985"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-highlights-narrated-contact.png",
+   "size": 613059,
+   "sha256": "200f6a4b2ce043f0665c03d0ba448380a786dc2a1e9d601fb3396ee951c5fe59"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-mini-mix-contact.png",
+   "size": 546523,
+   "sha256": "f2becccdc74011725f802f6b0a311e3aac76e19ad3e01eaf7cb8dd43f2b5fffb"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-mini-mix-narrated-contact.png",
+   "size": 551935,
+   "sha256": "caf03271b8a102d94cf7ffa72a4d3b177a8928496c233610561e1e4f66975e20"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-teaser-contact.png",
+   "size": 393126,
+   "sha256": "5086a586f2b7c224b4815aab38669d95cadeb3f70c860ad97b085002739646ab"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/contact-sheets/reel-teaser-narrated-contact.png",
+   "size": 401786,
+   "sha256": "95b52a30ffe2149c50e4dfa4aee986c2f52542dfc696168b5a3d1f3a7299a099"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/full-demos-narrated/demo-dj-beatmatched-transition-narrated.mp4",
+   "size": 3605335,
+   "sha256": "f2287acf92faf649f777ea97b152f30e9b8c189031f51dc1a7cac530d901bfbd"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/full-demos-narrated/demo-dj-extended-club-intro-narrated.mp4",
+   "size": 2288034,
+   "sha256": "40382636fdf97f86c502628a47282b9946f7aaecea7ecbbc82d82429a37eeed5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/full-demos-narrated/demo-dj-mini-mix-narrated.mp4",
+   "size": 2550564,
+   "sha256": "6acae64471cf7814c1cb543abfaf3661a2ff41cf567e73dbc81c44312e951606"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-beatmatched-transition-narrated.mp4",
+   "size": 5725362,
+   "sha256": "1a82c2ce0563ddc6a2043482873f0704f0c7b3cb7552ff3a1be5cc96b5a9a643"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-extended-club-intro-narrated.mp4",
+   "size": 4062956,
+   "sha256": "9be3d8568489a519480a0f1f415c8b0f44b438cd4ca63214ff5bbb955278d995"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-highlights-es-narrated.mp4",
+   "size": 6524527,
+   "sha256": "b0d23982ca6dd9a8abf4b5c68699ec1e425d132fd3105632ac335239c9c5a4dc"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-highlights-narrated.mp4",
+   "size": 6581778,
+   "sha256": "3b26b3b8555a7fcd973bef731dd13e6def5d139e98e4663095bc6361581e7573"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-mini-mix-narrated.mp4",
+   "size": 4622114,
+   "sha256": "23a831a3c157ca90cc3f56fa9ec0d51cc8b208ac57e899c7f6caa469a99b12c9"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/narrated/reel-teaser-narrated.mp4",
+   "size": 1776353,
+   "sha256": "abb023811239a16b33c9cd34361ce16a7935457995b3ea74d63dd8b1a9dbbd99"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/plain/reel-beatmatched-transition.mp4",
+   "size": 4770735,
+   "sha256": "ac497a3d312767a39d2e23569650ef048c5d13f8f1d2825ef8f062bb0298c818"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/plain/reel-extended-club-intro.mp4",
+   "size": 3381083,
+   "sha256": "41d37aaad5229ff895632492f4624be3206778bbe3e83f7f2c9ba842641006f1"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/plain/reel-highlights.mp4",
+   "size": 5587791,
+   "sha256": "48710e26a51a407bcb11db0c3efebb1cc41df94d70f6b088d7a765c11a76029b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/plain/reel-mini-mix.mp4",
+   "size": 3915381,
+   "sha256": "bf6824435e544a99ff3183b7037553caf00f245d2bbd9d734df2419374f79377"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-10-v0.4.0-amber/plain/reel-teaser.mp4",
+   "size": 1577761,
+   "sha256": "fd88424a77d65469f10f0b77a485b845b406017e1601341e162c36006565c93d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/contact-sheets/reel-beatmatched-transition-contact.png",
+   "size": 622146,
+   "sha256": "c556b6da1b729d2a50596f336a1a0f25b1c418e44d55be428d7616908065ae9f"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/contact-sheets/reel-extended-club-intro-contact.png",
+   "size": 547410,
+   "sha256": "dabd9c2b72b29287c86382135759dd9ba2ebcb95f78cd2f997663eefcce844fa"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/contact-sheets/reel-highlights-contact.png",
+   "size": 628110,
+   "sha256": "837d1db8c3c88bff83a7855d4127888134de3f0eaec594482537b2f99fc6ad38"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/contact-sheets/reel-mini-mix-contact.png",
+   "size": 580968,
+   "sha256": "328bb638604f5416d9553f50b1581caa97883669278ba6ac57bff51efa82b73e"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/contact-sheets/reel-teaser-contact.png",
+   "size": 455809,
+   "sha256": "15de92e6ecf3d45498bf8ab9f4c6f52368604a1b9794011d2de0b6d8e87bfe53"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT01.mp3",
+   "size": 28047,
+   "sha256": "d46ff0c68ad3eb4a8d6bb8d7d63cb24407da3955235386d7ff255a69151075db"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT02.mp3",
+   "size": 36824,
+   "sha256": "fe82d5c980c18f5fa5a5929504a878c4b9c9299f885166caae0e6a10b791ab62"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT03.mp3",
+   "size": 65245,
+   "sha256": "13ac2ae420a7f1aca56d146a888bd5222c4856ef804567fdd57143fd4594dfd3"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT04.mp3",
+   "size": 69007,
+   "sha256": "9284af093507b2941527fbbc0bc81f3417b52ddac21ad478e0ec9178412fff7d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT05.mp3",
+   "size": 77784,
+   "sha256": "34ee011ef0794923cf6bf3e98a342bb1b200e2b28a71cf7a731cb8eb08ad0818"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT06.mp3",
+   "size": 70261,
+   "sha256": "faa6a62e93845881dac1de1c7157c02b8e06f5eb8d33aa98578e2c7239481ac0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT07.mp3",
+   "size": 70261,
+   "sha256": "95052ebd324e00d6a8af2cc064d7948ecd06e31b6b10d665f8766053fc085caa"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT08.mp3",
+   "size": 15090,
+   "sha256": "6fde815b82bf0c11fdf1795482a217ebaf8b8831451eb1be43db303e7e694019"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT09.mp3",
+   "size": 43511,
+   "sha256": "415bdbe2d7ae09111dcb7bc9b05e067f0969df04fd60d3d96c19e03196b5e549"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT10.mp3",
+   "size": 36824,
+   "sha256": "0bd28d6eb0f7c3de92eb6ee63a613400dda8ce7337ed025eff2a8659b8ad2231"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT11.mp3",
+   "size": 30555,
+   "sha256": "1ab0e21958a287d60f7b7af770b1e3c269df69bfd259f75e48a679de399f29c5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-beatmatched-transition/BT12.mp3",
+   "size": 62319,
+   "sha256": "700ffff246ebfeeeb49b8d21696f74e582a6f63c69ba7b6ad48e8f69aafb9a1b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI01.mp3",
+   "size": 25539,
+   "sha256": "36d1b3cfd6fb96452e23012e5ba062617fed913b5220dbe2edb318e2b2c18c90"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI02.mp3",
+   "size": 30555,
+   "sha256": "ba914e95b2e3ff6167845fd4672c7b2349c244ab62ae6a80bb9b33e7dd90d2fa"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI03.mp3",
+   "size": 35570,
+   "sha256": "1bd20ab3a729f005d61b644f68a3e434ef88c9d5faa80ec0921b7973ca88b926"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI04.mp3",
+   "size": 53542,
+   "sha256": "d05f8ad160884f45487e563f46ad725ff6709bf0aaedc69456d89787373ed33c"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI05.mp3",
+   "size": 70261,
+   "sha256": "d1ff0b3c643b20388f66b7c2b5738a6b28febf3a340b28743d03a5687850b2f2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI06.mp3",
+   "size": 52288,
+   "sha256": "bb112013e32d5b3af6ff50a5e6a830de9a4952ee42a68849795c8bba1c56d035"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI07.mp3",
+   "size": 48527,
+   "sha256": "b3f5fe553cd91bffe92d655d2fc089b755563e7defdf9e1fc4aafe30a91e9779"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI08.mp3",
+   "size": 33062,
+   "sha256": "aa948d5e8b20a877b8e51c306bbaff558c7a3a06aeb7c7c119f658f0ea2d5e0b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI09.mp3",
+   "size": 21359,
+   "sha256": "47217877f47c88d51c1b55c14a819693258b0ab874eebf659fd6cb736b7a8bde"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-extended-club-intro/EI10.mp3",
+   "size": 57304,
+   "sha256": "e7260deff680a10bb5adda630d928d3b1c4616a05db5ab8439d26fc8d2d97e70"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM01.mp3",
+   "size": 30555,
+   "sha256": "c9027e13d92b83b71d1e4b3181c6c1195a6dbac1e233b60254e8e25c912aef14"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM02.mp3",
+   "size": 39332,
+   "sha256": "96a6c58dc9356b9071ff687406628cd78b6e379769c843cc9964b3b3cf31927b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM03.mp3",
+   "size": 65245,
+   "sha256": "94e50edf43680a880fc29929e8b6e6d5fd8884023f2424d30dcd4dffacc89a78"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM04.mp3",
+   "size": 57304,
+   "sha256": "e298241e04812bb88c1dbca7d092267cca4d8e1b983d94d47b405facc828ecfc"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM05.mp3",
+   "size": 58558,
+   "sha256": "93a326a12b6fd8ee447dc73c21ca3e4294646f61f4f0deb2cc8c84ce0b5c8fd2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM06.mp3",
+   "size": 24285,
+   "sha256": "7de93a9611fe86fb6890c7ce20bc803cb3486e8b58805a349b4034d9207d8a46"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM07.mp3",
+   "size": 21359,
+   "sha256": "32a6124cb2b1665166224232e06f3342f2cbc0c9fd3ab29a3b56753c4f153b94"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM08.mp3",
+   "size": 36824,
+   "sha256": "4ebe92aa31fc650279acb933350a3774a4c712e9b5d8a42e89c853d3247e4148"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/demo-dj-mini-mix/MM09.mp3",
+   "size": 53542,
+   "sha256": "93369e735902cc7db7b9929fff878e1bd325eab879102e241203feaacdbf8189"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B01.mp3",
+   "size": 44765,
+   "sha256": "8e33edee5debbbd2932ca0fc2b86fa246c4e9d4afb52f6fc53e211098472d650"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B02.mp3",
+   "size": 69007,
+   "sha256": "9284af093507b2941527fbbc0bc81f3417b52ddac21ad478e0ec9178412fff7d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B03.mp3",
+   "size": 77784,
+   "sha256": "34ee011ef0794923cf6bf3e98a342bb1b200e2b28a71cf7a731cb8eb08ad0818"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B04.mp3",
+   "size": 70261,
+   "sha256": "faa6a62e93845881dac1de1c7157c02b8e06f5eb8d33aa98578e2c7239481ac0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B05.mp3",
+   "size": 70261,
+   "sha256": "95052ebd324e00d6a8af2cc064d7948ecd06e31b6b10d665f8766053fc085caa"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B06.mp3",
+   "size": 15090,
+   "sha256": "6fde815b82bf0c11fdf1795482a217ebaf8b8831451eb1be43db303e7e694019"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B07.mp3",
+   "size": 43511,
+   "sha256": "415bdbe2d7ae09111dcb7bc9b05e067f0969df04fd60d3d96c19e03196b5e549"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B08.mp3",
+   "size": 30555,
+   "sha256": "1ab0e21958a287d60f7b7af770b1e3c269df69bfd259f75e48a679de399f29c5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B09.mp3",
+   "size": 62319,
+   "sha256": "700ffff246ebfeeeb49b8d21696f74e582a6f63c69ba7b6ad48e8f69aafb9a1b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-beatmatched-transition/B10.wav",
+   "size": 232064,
+   "sha256": "00f63262eb545b5a182273f701570c50570b8d470e49a324e5b594bf91d249b0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E01.mp3",
+   "size": 43511,
+   "sha256": "5c9444be59a89446ec4e9b218f7574b439980310849932f90ec1de39eb8a7719"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E02.mp3",
+   "size": 53542,
+   "sha256": "d05f8ad160884f45487e563f46ad725ff6709bf0aaedc69456d89787373ed33c"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E03.mp3",
+   "size": 70261,
+   "sha256": "d1ff0b3c643b20388f66b7c2b5738a6b28febf3a340b28743d03a5687850b2f2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E04.mp3",
+   "size": 52288,
+   "sha256": "bb112013e32d5b3af6ff50a5e6a830de9a4952ee42a68849795c8bba1c56d035"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E05.mp3",
+   "size": 48527,
+   "sha256": "b3f5fe553cd91bffe92d655d2fc089b755563e7defdf9e1fc4aafe30a91e9779"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E06.mp3",
+   "size": 21359,
+   "sha256": "47217877f47c88d51c1b55c14a819693258b0ab874eebf659fd6cb736b7a8bde"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E07.mp3",
+   "size": 57304,
+   "sha256": "e7260deff680a10bb5adda630d928d3b1c4616a05db5ab8439d26fc8d2d97e70"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-extended-club-intro/E08.wav",
+   "size": 232064,
+   "sha256": "00f63262eb545b5a182273f701570c50570b8d470e49a324e5b594bf91d249b0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R01.mp3",
+   "size": 39332,
+   "sha256": "003ed1808cf962f4c0464cc2e308466cd3ceb859ec63ff90b44286ec966ec6d7"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R02.mp3",
+   "size": 72768,
+   "sha256": "4f06c0974d2a047cf7f06da329141c9d4640496382b844141682c6c5a7bf3ce5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R03.mp3",
+   "size": 69007,
+   "sha256": "cfd845e3d0c3be702eb85aff04d24d8582991916378a4c88b55a1a31e45b2294"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R04.mp3",
+   "size": 13836,
+   "sha256": "be6b8427fef766ae09f630be79e76511b89100f1ff2f6c91112f05f0598713a6"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R05.mp3",
+   "size": 77784,
+   "sha256": "12d959474b27ce67c17c93c4bc357ea3d1c3d8aab565db3082b016ba7e85ddf5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R06.mp3",
+   "size": 47273,
+   "sha256": "6f5bace8cc3296963f75ab49b7a374d23a41a9c1933c9e9fe7929f3539a41b9b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R07.mp3",
+   "size": 17598,
+   "sha256": "38d49c3a4719450cd403a54fc0aa826649fddc44adab1525acbf56342e5a0c18"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R08.mp3",
+   "size": 74022,
+   "sha256": "a00336fab7fd1cc8def1f72d5461d4d6ea9181dd41d0f7ad2b757b2ebcff1121"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R09.mp3",
+   "size": 58558,
+   "sha256": "c6f1cd3e114b3e23eaeb79a55ba6e23d62e3315a6c42ee7c450304df3509ac75"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R10.mp3",
+   "size": 16344,
+   "sha256": "f6f5eaeafbf967595c66a0298f8ad13b9d60c4d7d73fcd9723afa30a3c99a061"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights-es/R11.mp3",
+   "size": 35570,
+   "sha256": "3a157cfed297368abddf8949bbee01345a5c95f6140ecfd5beb911236ed9fc98"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R01.mp3",
+   "size": 40586,
+   "sha256": "96ce963f58129256bca4ca3e05817afbf7cb604774bdd4e4acddbac074e80839"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R02.mp3",
+   "size": 77784,
+   "sha256": "34ee011ef0794923cf6bf3e98a342bb1b200e2b28a71cf7a731cb8eb08ad0818"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R03.mp3",
+   "size": 70261,
+   "sha256": "95052ebd324e00d6a8af2cc064d7948ecd06e31b6b10d665f8766053fc085caa"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R04.mp3",
+   "size": 15090,
+   "sha256": "6fde815b82bf0c11fdf1795482a217ebaf8b8831451eb1be43db303e7e694019"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R05.mp3",
+   "size": 70261,
+   "sha256": "d1ff0b3c643b20388f66b7c2b5738a6b28febf3a340b28743d03a5687850b2f2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R06.mp3",
+   "size": 52288,
+   "sha256": "bb112013e32d5b3af6ff50a5e6a830de9a4952ee42a68849795c8bba1c56d035"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R07.mp3",
+   "size": 21359,
+   "sha256": "47217877f47c88d51c1b55c14a819693258b0ab874eebf659fd6cb736b7a8bde"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R08.mp3",
+   "size": 65245,
+   "sha256": "94e50edf43680a880fc29929e8b6e6d5fd8884023f2424d30dcd4dffacc89a78"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R09.mp3",
+   "size": 57304,
+   "sha256": "e298241e04812bb88c1dbca7d092267cca4d8e1b983d94d47b405facc828ecfc"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R10.mp3",
+   "size": 24285,
+   "sha256": "7de93a9611fe86fb6890c7ce20bc803cb3486e8b58805a349b4034d9207d8a46"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-highlights/R11.wav",
+   "size": 232064,
+   "sha256": "00f63262eb545b5a182273f701570c50570b8d470e49a324e5b594bf91d249b0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M01.mp3",
+   "size": 41839,
+   "sha256": "a073cc27eb24429294c164b560181f7fd4233401ae0500370cb75bc7050eae9c"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M02.mp3",
+   "size": 65245,
+   "sha256": "94e50edf43680a880fc29929e8b6e6d5fd8884023f2424d30dcd4dffacc89a78"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M03.mp3",
+   "size": 57304,
+   "sha256": "e298241e04812bb88c1dbca7d092267cca4d8e1b983d94d47b405facc828ecfc"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M04.mp3",
+   "size": 58558,
+   "sha256": "93a326a12b6fd8ee447dc73c21ca3e4294646f61f4f0deb2cc8c84ce0b5c8fd2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M05.mp3",
+   "size": 24285,
+   "sha256": "7de93a9611fe86fb6890c7ce20bc803cb3486e8b58805a349b4034d9207d8a46"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M06.mp3",
+   "size": 21359,
+   "sha256": "32a6124cb2b1665166224232e06f3342f2cbc0c9fd3ab29a3b56753c4f153b94"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M07.mp3",
+   "size": 36824,
+   "sha256": "4ebe92aa31fc650279acb933350a3774a4c712e9b5d8a42e89c853d3247e4148"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M08.mp3",
+   "size": 53542,
+   "sha256": "93369e735902cc7db7b9929fff878e1bd325eab879102e241203feaacdbf8189"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-mini-mix/M09.wav",
+   "size": 232064,
+   "sha256": "00f63262eb545b5a182273f701570c50570b8d470e49a324e5b594bf91d249b0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-teaser/T01.mp3",
+   "size": 24285,
+   "sha256": "1418e0e4f88417a8c0656b7567e9f729c921ce0a4cc99747854510f8beca86a9"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-teaser/T02.mp3",
+   "size": 29301,
+   "sha256": "93142670f7dc20bb9d2b295d6173c3682bf9e18afc5d6a4ebfbe92b474edcc4f"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-teaser/T03.mp3",
+   "size": 28047,
+   "sha256": "3786c945ce1c21730d901de82dae73d9d76c80e816250c8bc446a7a9abed33a4"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/narration-old-takes/audio/reel-teaser/T05.wav",
+   "size": 237884,
+   "sha256": "696c0195dcea2d53cfcf481bb594b19e1503a202694b0842481b313ee4255c44"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/plain/reel-beatmatched-transition.mp4",
+   "size": 5297279,
+   "sha256": "46ef2e279c66cfd1d92155881a2513d187d13880abe0dd4fbba7d3de693e80af"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/plain/reel-extended-club-intro.mp4",
+   "size": 4237817,
+   "sha256": "4bd2df687432d8fce04d5ec5a56c19b73949c6b7ec50053f9c738bae6075c3ad"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/plain/reel-highlights.mp4",
+   "size": 6568254,
+   "sha256": "a61659a375ee05734e43bab2dd226fd0a6a332cdce7252eb0d0345d8dd93b2be"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/plain/reel-mini-mix.mp4",
+   "size": 4400621,
+   "sha256": "0ab9f1885627c1bbbf91d392aea3aaef8356d5b5379df54d94905d712ac17919"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-26-evergreen/plain/reel-teaser.mp4",
+   "size": 2034315,
+   "sha256": "f99e123d8345e85c869675a9fab3327529e6b325ab18c81d5761164ac2d4b9a4"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/contact-sheets/reel-beatmatched-transition-contact.png",
+   "size": 624848,
+   "sha256": "452bda394d6fab875697c1ea9229159cfff4beb40ecff74151a4251c04ca917e"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/contact-sheets/reel-extended-club-intro-contact.png",
+   "size": 536073,
+   "sha256": "80b4d1737a0059c0d2dd148fde77a46ab78add886c41d19f4af58d907d3faee4"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/contact-sheets/reel-highlights-contact.png",
+   "size": 641110,
+   "sha256": "0a6be858ac42e6d73a0bd7a11854c6efbe77c5332bfe9b899ac0e48468cf756e"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/contact-sheets/reel-mini-mix-contact.png",
+   "size": 600804,
+   "sha256": "ac13e0b93c88ee1b39c14e52cf12158bbb32ba5980358c359d2dc6cfc398b7c5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/contact-sheets/reel-teaser-contact.png",
+   "size": 454437,
+   "sha256": "ab315c272298f9a533bfb48af2da1daf6bc4db974b6f102708beb09e1829e28c"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/plain/reel-beatmatched-transition.mp4",
+   "size": 5204983,
+   "sha256": "6ec6be27fe3d7a9495988bc1f5e0b325643cf24fac786a87065394809692ca96"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/plain/reel-extended-club-intro.mp4",
+   "size": 4097860,
+   "sha256": "55f8b71c399a4653cbdb8a80811814c0a4a92dde220243ae5f11db3ec5c43c8b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/plain/reel-highlights.mp4",
+   "size": 6591725,
+   "sha256": "fbb1471eaa17cf2c321f9284a3a3a6c8924175ef6a17b197e8ba760066a98bda"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/plain/reel-mini-mix.mp4",
+   "size": 4456733,
+   "sha256": "1783c4f967434dd16d6eff44eab7bfefaf3cf1c75780b77d460af60bb653cd7d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/plain/reel-teaser.mp4",
+   "size": 2012119,
+   "sha256": "aef4c0690438cfd7be23bc386c16c81db11ee52303781fdd4bc4d9e5a2f338f2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/posters/reel-beatmatched-transition.jpg",
+   "size": 126966,
+   "sha256": "3e2f0777e457c066d8a8154834d1be01ad0d7b899eb2c6bb79411eab44c2e288"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/posters/reel-extended-club-intro.jpg",
+   "size": 137222,
+   "sha256": "d14b351178a77ca1135f0b0455770b107172b7806eb7155d88033e847a3158f4"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/posters/reel-highlights.jpg",
+   "size": 147400,
+   "sha256": "21c1f6dec643b4175f1f956124d189cffa6b346d54435f037e6cfb5b571881c6"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/posters/reel-mini-mix.jpg",
+   "size": 161727,
+   "sha256": "9e101a854845f97dd28f60850e17d7d627c3ae2ba1e8b0753384752c21464752"
+  },
+  {
+   "path": "marketing/archive/reels/2026-10-27-evergreen/posters/reel-teaser.jpg",
+   "size": 130532,
+   "sha256": "f61723a946e90e742b0b72383aadced9ea3b2300f82982c8c075c8896f61bf8d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/contact-sheets/reel-beatmatched-transition-contact.png",
+   "size": 600228,
+   "sha256": "008373978cd9a4f147016d7f906b28181e3b2a06d2ee9c68da2ee88f5871fa07"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/contact-sheets/reel-extended-club-intro-contact.png",
+   "size": 557972,
+   "sha256": "1a6051bf9c9468766996a50a20c19cecefd8c4c149d50b4fde73c6b97aedd146"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/contact-sheets/reel-highlights-contact.png",
+   "size": 651762,
+   "sha256": "25562603e1dde29d803b666567b8969b73c29f1430a58f58cb637d8d74cf95f2"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/contact-sheets/reel-mini-mix-contact.png",
+   "size": 603426,
+   "sha256": "aad41c9a50a1085b1335d78cc2e1d4fe2d9285496cff209f056c4a61c91874a5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/contact-sheets/reel-teaser-contact.png",
+   "size": 483836,
+   "sha256": "ea5efbd36bbff0d8a7b4902155087de1495b36efea82aad7617e0d0beedb3167"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/demo-dj-beatmatched-transition-narrated.mp4",
+   "size": 3645897,
+   "sha256": "d2e0b9ca5b98af3d6e9e18e3337bf2af7393b6ddaa35db061568851298e9d2cd"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/demo-dj-extended-club-intro-narrated.mp4",
+   "size": 2448539,
+   "sha256": "2ec1798685efc28077bde44394e3ac189b34576cf1618d0279198e6476c59e89"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/demo-dj-mini-mix-narrated.mp4",
+   "size": 2902373,
+   "sha256": "dc77f5331687ee21b1725802d17f05e5884ba61dd6d8e48eff3300d1a5cdcffc"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/reel-beatmatched-transition-narrated.mp4",
+   "size": 5680262,
+   "sha256": "c7a5dc60b257543456fadba75095c89350937988808ed48168dc19a8b7845fe5"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/reel-extended-club-intro-narrated.mp4",
+   "size": 4564650,
+   "sha256": "5e5314e2f49b38838f027f8661e2eae0bf014940bbccaaeea2187e0a68be5b76"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/reel-highlights-narrated.mp4",
+   "size": 7066507,
+   "sha256": "ca6764b2f3e781212af4e167abf0f27493d3825c0e2be40ec115d786bc55d06d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/reel-mini-mix-narrated.mp4",
+   "size": 4912328,
+   "sha256": "8d2c9478e9554367faca2b7c2535c7764cb1520de5bc9fe438edd538d2d3dd49"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/narrated/reel-teaser-narrated.mp4",
+   "size": 2196955,
+   "sha256": "342c524885d1dc39d1724bb7f9ac3683f8b5c436bc7a69df772cd798addc26ba"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/plain/reel-beatmatched-transition.mp4",
+   "size": 5152719,
+   "sha256": "c20f78c502e43a36d6f7a5ac598e654a46ee12eb2eee1b16527387653e99896b"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/plain/reel-extended-club-intro.mp4",
+   "size": 4139208,
+   "sha256": "7b7bb1b3ae446480939f14d132d9cbe4b1fd7f5ea8313780d97a8de1d5d9f183"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/plain/reel-highlights.mp4",
+   "size": 6515925,
+   "sha256": "c099da41ca9a193ad2f0497853aff4a7c01286098878069a511c03dc0aa65873"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/plain/reel-mini-mix.mp4",
+   "size": 4483354,
+   "sha256": "9582f49ebbc8d11a87da8ce5dd3a4d02afa3e400062a596f1ec9073bb262098d"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/plain/reel-teaser.mp4",
+   "size": 2029662,
+   "sha256": "a52aa17d2b358bd3debbdb22d6acb23c3cad4345408889f6cb05bea8c123dee0"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/posters/reel-beatmatched-transition.jpg",
+   "size": 112768,
+   "sha256": "ce41f1a1e250774bfd8200fc7ad23305bbfe37252397ef627b44ac0cf761b0be"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/posters/reel-extended-club-intro.jpg",
+   "size": 116984,
+   "sha256": "74cb9d2683b284e586a63d0d4248abfa9720b0d25c4dcb155d6c06a66ab771d7"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/posters/reel-highlights.jpg",
+   "size": 138566,
+   "sha256": "99b66d512c112e6cb5a22b6744a9c6a3b30ddecd02b3978593f155b48b5d38bb"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/posters/reel-mini-mix.jpg",
+   "size": 143744,
+   "sha256": "755ed56c40ab46e00d9362c85d1b4f213d0a30fd0fb7c2472caf525e4f4a21e8"
+  },
+  {
+   "path": "marketing/archive/reels/2026-12-20-v0.9.5/posters/reel-teaser.jpg",
+   "size": 112531,
+   "sha256": "c6fc59db4412e42f40c3b2dc98f9679d595a0fbebb66bbb812e8f67f3a28ea00"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t2-chat.png",
+   "size": 138965,
+   "sha256": "ce2eb424ca4d2a2ac9753bda780d26354d7675dd776aedcc4d77394225497ee5"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t2-pin.png",
+   "size": 116869,
+   "sha256": "06dbcf570c9a0e18ab0b5cd8a0c49ec52c59e8c31dc9fe98d48937324c717f7e"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t3-chat.png",
+   "size": 158156,
+   "sha256": "333769ac83e763e2fabacc8081aaef22727227375972877e5ae85df69c79681f"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t3-pin.png",
+   "size": 121927,
+   "sha256": "63c9b04d1c2a2f252ad7908958685a9b74829773d760b0b79c843b72bb4d7460"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t4-chat.png",
+   "size": 127936,
+   "sha256": "3f98ffcd112a2cc3aaece2ba4694c3f74b4c7eb9a3b96d85a1489d91555e09fe"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/frames/t4-pin.png",
+   "size": 101764,
+   "sha256": "d57b11db6bd250f106a26fa136de642cf9137df47af0a22a95e12f828ee9c231"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__linkedin-1200x627.png",
+   "size": 223847,
+   "sha256": "3f484914295beefa230ca4bb096a87cbe85e8e555875016adbafdaa97ea38d0b"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__pinterest-1000x1500.png",
+   "size": 390841,
+   "sha256": "70fb15e5c58288c0733dde72125caf4982d75292064b60f4c2369265f943df65"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__portrait-1080x1350.png",
+   "size": 370584,
+   "sha256": "eb08d5aee2c8dee3603e90558d4b05196f1d083cfd9c2d661ecfee30c972e67c"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__square-1080x1080.png",
+   "size": 350025,
+   "sha256": "e58156e6f3a06b46b80db3657b59368b2af0b18663a9aaa208e326f13850c318"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__story-1080x1920.png",
+   "size": 406755,
+   "sha256": "a9785fe7b16a7338c2765d23fe189e9e02f727aa260780c6c71eb7ca97e0fada"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__x-1600x900.png",
+   "size": 334142,
+   "sha256": "fbfab33239a8b69346adbb68482856a0df950ce446ea824e7c0c33ad9ed46928"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/1-describe-the-edit__youtube-1280x720.png",
+   "size": 238801,
+   "sha256": "60bb11092b924207636d752112ce57d69b2362e469bcee26f69838c69b581d19"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__linkedin-1200x627.png",
+   "size": 251125,
+   "sha256": "2fc73c095dbb26e33db0d891e4e4b7e0f0b8d8c2fb47070b5d972cd22ceb4fa0"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__pinterest-1000x1500.png",
+   "size": 426639,
+   "sha256": "0086aa48b6641156d83c54419a170152f1baa37c5ba1cb4ef20dc30a6be33783"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__portrait-1080x1350.png",
+   "size": 374060,
+   "sha256": "8d83dd7acde0cbb1b1ec6f03f1ea7f8cf09bf85db8728542c94be3c4c88bafc7"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__square-1080x1080.png",
+   "size": 320684,
+   "sha256": "7aec684f85dcad9dc81138aa1907114644c60463e637706013cc7674d8217a93"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__story-1080x1920.png",
+   "size": 411143,
+   "sha256": "9d4b03633270bbcadca72827d94ff10a7bfc6c50883b18b837ed5d1ed2b044a5"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__x-1600x900.png",
+   "size": 344325,
+   "sha256": "2e32b52e7756d552bbfed168c6113e7bfd645cedc6f152105dcb5b1c0f4c470c"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/2-dj-transition-in-one-sentence__youtube-1280x720.png",
+   "size": 266350,
+   "sha256": "0e90b668bde9ac4ff8a1a0e7c7b7639b956d778c772abe0b6f31e114ccbaf3f9"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__linkedin-1200x627.png",
+   "size": 253439,
+   "sha256": "91fc8a81c1f9801755306fd929d9b55f675e0bc722e426abfd98d0c41b778714"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__pinterest-1000x1500.png",
+   "size": 397364,
+   "sha256": "bc7484e4c571d35b8f5084d9f2c89c435f30bcc17c3bd778bc02571b36e7b10a"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__portrait-1080x1350.png",
+   "size": 380129,
+   "sha256": "bf3b32454c3ab6fedbeeb9e54e0bfaff88e99027a41d49bca896cf8debfe4f5e"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__square-1080x1080.png",
+   "size": 355694,
+   "sha256": "1a1e8357673357ef6187d73eea96567f8aa86c00be5a4aeaf24e54ec54bafa5b"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__story-1080x1920.png",
+   "size": 415741,
+   "sha256": "4e56f4ca7825367315dbcf8c21cd9891bccd4c2b54b7292b2649a5eb1d0d6f4f"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__x-1600x900.png",
+   "size": 351412,
+   "sha256": "9346e2810a59b5d79465ea184015aa8853197678d77ed152dce681e3b3a03e9b"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/3-extend-a-club-intro__youtube-1280x720.png",
+   "size": 269709,
+   "sha256": "061b9aa9fc5a362183b8bea9b494504c2b6b793fd6cdf132a3b65e814f6f9ce0"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__linkedin-1200x627.png",
+   "size": 253953,
+   "sha256": "a0ab8be086fd6653342b4933a909d1d899c1d3c0d06053b1823af59730335c78"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__pinterest-1000x1500.png",
+   "size": 396541,
+   "sha256": "aca3f20f7bf7431e17f8c77874c3e4b12d413682ed39f22ec12164c08b75ada2"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__portrait-1080x1350.png",
+   "size": 373927,
+   "sha256": "a5bd473856a543089f6cad28346527969155049eab6e62e0d068eafe7fbf9d4b"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__square-1080x1080.png",
+   "size": 332650,
+   "sha256": "89115d4aa0291dabea218cc236d73e4f0309d682259e1d32af13d69e5d0261c6"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__story-1080x1920.png",
+   "size": 408635,
+   "sha256": "2b085e5cccb2fb4d3173cb4cc28eb4b842fe0e6819c3630a08842a5c75ec6ef2"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__x-1600x900.png",
+   "size": 344055,
+   "sha256": "18f8696e7fbba62729bc60f281c26a49707976e2edf33d7bb6e636dcbfe60d33"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/4-your-audio-stays-on-your-computer__youtube-1280x720.png",
+   "size": 270104,
+   "sha256": "1ac51ebea5adcaeea170e1314c9b84721a6f3034a4e852afc2bd41bbe6a696ff"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__linkedin-1200x627.png",
+   "size": 262892,
+   "sha256": "1b3a7372251b7ad38571f549ffbcabaede5345309c82482e2fb05f807eef6008"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__pinterest-1000x1500.png",
+   "size": 413113,
+   "sha256": "5aa0d806097100e985ed94bfcc52b34a4ce0bb7d7cbfc7e36dc465d9d96c0310"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__portrait-1080x1350.png",
+   "size": 392829,
+   "sha256": "2a93da3dde26d641943b52ec567cf90e7d71a376b8191606b51a3a0f353eff9b"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__square-1080x1080.png",
+   "size": 359569,
+   "sha256": "259632f22d6495cdcd1a6276950ab7decb7737775c52e78af385a0b8f7f80151"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__story-1080x1920.png",
+   "size": 424296,
+   "sha256": "3bf3fa989f3465fc79e4fad9e4fbd25aac578ed5311872a8427ad90072677bc8"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__x-1600x900.png",
+   "size": 360895,
+   "sha256": "4516f39e7f4d27629874a185c609fd162a81240aa00bb88d545f62e4cd0330e2"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/5-every-edit-is-a-version__youtube-1280x720.png",
+   "size": 280079,
+   "sha256": "21bafb457438cf6dec5976116c03d8d1fb74c42c24efd92962e544af2143a5bb"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__linkedin-1200x627.png",
+   "size": 233518,
+   "sha256": "63508145efd237638209bfe50312706b1c506a48af6ecb4300febeb1d92ee4f8"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__pinterest-1000x1500.png",
+   "size": 365057,
+   "sha256": "6379460c10565ca35a61ffb98b3a57be53c106693b253784c13383c13dbb58bf"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__portrait-1080x1350.png",
+   "size": 335514,
+   "sha256": "680a01d65da5298a944669ecb289f818bd2188b42ed99b09b5942d64d5313871"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__square-1080x1080.png",
+   "size": 320010,
+   "sha256": "8ab1c4ff33f333be4c53e7c80d41bdd79ea9bd11a05d75c783c76bbfa591f7ce"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__story-1080x1920.png",
+   "size": 375096,
+   "sha256": "a8e39b6007fa99ca99b313802a69b372ad67f2221a0d261371deeea87e7de908"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__x-1600x900.png",
+   "size": 314896,
+   "sha256": "56923de6d6ed900ebd98d787322d3e8e6730a54129e9163f50757a2de3f3d024"
+  },
+  {
+   "path": "marketing/archive/social-kit-images/2026-10-26-evergreen/out/6-free-and-open-source__youtube-1280x720.png",
+   "size": 252832,
+   "sha256": "2844a7ba949a68c62a25b52c0b511c33238778d96e47304357969bd4041db9d5"
+  },
+  {
+   "path": "marketing/assets/images/backgrounds/two-waves-meet-16x9.jpg",
+   "size": 587914,
+   "sha256": "f2b30c6d917c3a9ea2730faa04e017f6e423cfd4cb780d148cf8f573e709a43e"
+  },
+  {
+   "path": "marketing/assets/images/backgrounds/two-waves-meet-9x16.jpg",
+   "size": 530287,
+   "sha256": "1e74f63aca0a6ee26be011d6f73fc9e48ee79157f88963d7d9b0bb1dcaf21ae1"
+  },
+  {
+   "path": "marketing/assets/images/backgrounds/waveform-16x9.jpg",
+   "size": 357927,
+   "sha256": "7c6b65d6ddeaaad1d8a343c5b1f983f7a472d8bf74e541668445188dd6ae087c"
+  },
+  {
+   "path": "marketing/assets/images/backgrounds/waveform-1x1.jpg",
+   "size": 428571,
+   "sha256": "bfe37eeba59bdda6f1520c949a0460b3c85b19ed289237103532f4fb74b45b32"
+  },
+  {
+   "path": "marketing/assets/images/backgrounds/waveform-9x16.jpg",
+   "size": 437514,
+   "sha256": "aae9b8fd4ab021c119d83a872201a8ed8d9ae2b680b03a5faba678f6b00efe5c"
+  },
+  {
+   "path": "marketing/assets/images/endscreen-1920x1080.png",
+   "size": 1965953,
+   "sha256": "af4197be6ec3eed4496f21cde18d180cdddc81be1e31590baab74d7d2df3b051"
+  },
+  {
+   "path": "marketing/assets/images/producthunt-gallery-1270x760.png",
+   "size": 1069694,
+   "sha256": "34681752919c62971ae5481d96648abc6448a827ebccb7c4159ec100b7d4153c"
+  },
+  {
+   "path": "marketing/assets/images/scenes/closet-podcast-16x9.jpg",
+   "size": 588984,
+   "sha256": "be86da36a0aa4b6878fd06d055946abbaa05f3dc26eb844d89a1406e091aa98b"
+  },
+  {
+   "path": "marketing/assets/images/scenes/ironing-board-dj-16x9.jpg",
+   "size": 615531,
+   "sha256": "86ffb219bbff2ffe2241115b889130a80063ec627e62e3541236443a96203640"
+  },
+  {
+   "path": "marketing/assets/images/square-endcard-1080.png",
+   "size": 1117713,
+   "sha256": "1c9d14c2b17f68eb5d74b5a2716fc099b03d98e1d63ab8bfebe992af70ba4bae"
+  },
+  {
+   "path": "marketing/assets/images/thumb-apple-lossless-linux-1280x720.png",
+   "size": 829452,
+   "sha256": "5f387900add38a5e6ce7ba21051f22b6eeaf01b05a2bda3b6a255c4245ac0873"
+  },
+  {
+   "path": "marketing/assets/images/thumb-dj-transition-1280x720.png",
+   "size": 1016483,
+   "sha256": "abcdfd55c3080e931e9b15755ca56e23092cc79e8f2f19728ac8cfa7c17ca99f"
+  },
+  {
+   "path": "marketing/assets/images/thumb-edit-from-claude-code-1280x720.png",
+   "size": 828238,
+   "sha256": "8e53398ec82ea1085c18340153c403ecd5074e29a8a5bf0049a95d70bb6b2a0d"
+  },
+  {
+   "path": "marketing/assets/images/vertical-endcard-1080x1920.png",
+   "size": 2097029,
+   "sha256": "0e62bf72d8d99e8a11ecd8fa57930f197575869cc7d7155409fcca28d422b226"
+  },
+  {
+   "path": "marketing/assets/music/pulse-full-15.mp3",
+   "size": 601965,
+   "sha256": "2299b6ed1b8048b9e2bc3624a342df7340ce26852b09fd99e6cecebc751065a7"
+  },
+  {
+   "path": "marketing/assets/music/pulse-full-30.mp3",
+   "size": 1201965,
+   "sha256": "0b480f816674d419f6c252e82049572eedc06174e6320d581e8a99e54f6bde67"
+  },
+  {
+   "path": "marketing/assets/music/pulse-full-60.mp3",
+   "size": 2401965,
+   "sha256": "7ea24b711383e17e2ffcb7dae12a906b710f952359efdbe0d7961b94b9049858"
+  },
+  {
+   "path": "marketing/assets/music/pulse-loop-15.flac",
+   "size": 1588657,
+   "sha256": "73d4a8a56bd542982f1cf7f4abbd49a9666524eca18b28c5e1479105562a80ec"
+  },
+  {
+   "path": "marketing/assets/music/pulse-loop-30.flac",
+   "size": 3147402,
+   "sha256": "7778ad48b5cc455cb47a2efd3ac57bf019391a31370535fa7354dd9b7731fa8a"
+  },
+  {
+   "path": "marketing/assets/music/pulse-loop-60.flac",
+   "size": 6299130,
+   "sha256": "03e4fa01ee4a32f66a575e701f6d7797bd34794925b82a78a8e792f3ad0cf92a"
+  },
+  {
+   "path": "marketing/assets/music/studio-full-15.mp3",
+   "size": 601965,
+   "sha256": "bab495ff60fbd4ec5ba6fb7e75aeea205ac26674a10f25c210382b4128f57a44"
+  },
+  {
+   "path": "marketing/assets/music/studio-full-30.mp3",
+   "size": 1201965,
+   "sha256": "d1fca7e59b5dee289a0ae36ead67ef699dc905a4c2558df096402f16efa32423"
+  },
+  {
+   "path": "marketing/assets/music/studio-full-60.mp3",
+   "size": 2401965,
+   "sha256": "48fd7bd074548544fd524bf99c51c97588460e28d21e36ec1279633a72679de1"
+  },
+  {
+   "path": "marketing/assets/music/studio-loop-15.flac",
+   "size": 1146983,
+   "sha256": "ed7695cf92de137ace289a3e87df94bab0fa72d9c16da9ec5c973e2bb85741e2"
+  },
+  {
+   "path": "marketing/assets/music/studio-loop-30.flac",
+   "size": 2281708,
+   "sha256": "b8a257165609eabcbd658429fefb69e377fde8c75b669afbb5a63eb67ecbac96"
+  },
+  {
+   "path": "marketing/assets/music/studio-loop-60.flac",
+   "size": 4574116,
+   "sha256": "95b5a8cf8e657f5906b2d7b794e8104609ac89edcd3e3047e92eeced850e9510"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT01.mp3",
+   "size": 43821,
+   "sha256": "a125efe453d6320e80a4db10f030235b8523229eb6d35c61fa18249aeecdfefe"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT02.mp3",
+   "size": 55341,
+   "sha256": "256e4188bb5b66fc3499da006d94571e3a0a613015b1132506be87828faf93e2"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT03.mp3",
+   "size": 84141,
+   "sha256": "1f0d21b3d114c0918e75ac76425f72961878e91abe80e3b73d5d04b7c96757d0"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT04.mp3",
+   "size": 62829,
+   "sha256": "fe9e0853a9e5527cad91acdb0c40f41344f5ed0a1fadde16c9c35fc02f454271"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT05.mp3",
+   "size": 130221,
+   "sha256": "572296e52922be12bd838718a0150d0d21f28b55b99439315b617f594e94f789"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT06.mp3",
+   "size": 107181,
+   "sha256": "f2fb7e6abda7755c546cd561f30d295f4abed3da68c153db357c3e04246901c9"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT07.mp3",
+   "size": 107181,
+   "sha256": "0cb9979443e10d7035afb7c02931dd81da5490b69c0e19b1de56c0e24aceba83"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT08.mp3",
+   "size": 24237,
+   "sha256": "0a48db3b288b9e1bc2242a82833500622f2b4df5e2f5c2d210950a88285b5e28"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT09.mp3",
+   "size": 66861,
+   "sha256": "6ca702ded5ed89944ef0cec43dc1c7d9c697c2be38a62a891d87c66107ec6328"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT10.mp3",
+   "size": 57069,
+   "sha256": "8658c08ed519e60faf335b6279c7e2efa4c82d6a8865ac77b2dab1702901b2be"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT11.mp3",
+   "size": 51309,
+   "sha256": "e9062b73e29d12cbafc5fe124cd98bc416eee2facd19bf673cfeb2c9f40558cb"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-beatmatched-transition/BT12.mp3",
+   "size": 101421,
+   "sha256": "3cc150e43449166ae6a50ee0e906279dea3c09066d9353bb804107985bf86d2c"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI01.mp3",
+   "size": 38061,
+   "sha256": "b7aa9eb34be871595abe6bf8c1e580ad2866827f3cc4c64674168ae4be91d15c"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI02.mp3",
+   "size": 45549,
+   "sha256": "f84aa6bdca3f8a0ff903e4144d39cc4abcad4f981f3dd6bc3ae2bb19530c27ec"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI03.mp3",
+   "size": 55341,
+   "sha256": "c84defc36f53dbe93ee5aa1ba7c615eeae379bde42c0f68d6e52b2c4db692379"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI04.mp3",
+   "size": 74349,
+   "sha256": "3d832a7f91436bef2a335cadc96df00fae23d179cced236e63ca0151547e014a"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI05.mp3",
+   "size": 118701,
+   "sha256": "8e3b60bcaeb1dbd7967c7e2846db0c3374f7b43533be2099ce670486d836d7cf"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI06.mp3",
+   "size": 74349,
+   "sha256": "0a2e95b873171fd594e313e97318f31f8cc76e9fff5ed96084ed7d613884b488"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI07.mp3",
+   "size": 47277,
+   "sha256": "477dd8099beba190095966a9676490086faeede759bb00b3cc83e500430cba56"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI08.mp3",
+   "size": 34029,
+   "sha256": "40bdd898b20aef5047f60259d5d92121db357ccac51273e327f1c417a68d4245"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-extended-club-intro/EI09.mp3",
+   "size": 85869,
+   "sha256": "2eb2c3044cc249ff4c73d070db2343a341f7f766cb6f53a03a6b594f817cfc23"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM01.mp3",
+   "size": 45549,
+   "sha256": "e428bac27e203cbf08b3b748ff10ae387ba32fcef9209d9b9b2cd107a7cd6fa6"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM02.mp3",
+   "size": 61101,
+   "sha256": "96cc9d00cf6d9528f6eda60c6aeea5fbdb9e0af7c3639761b7d2e73bc3a31574"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM03.mp3",
+   "size": 85869,
+   "sha256": "90145f35ebcd67f9fc519c568d47033f1521794b1b7eea5339c3e77fb2f4c737"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM04.mp3",
+   "size": 87597,
+   "sha256": "3c6910f56691cbb08d18ff709684257021762c26c0c586c5d60a844be488a47e"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM05.mp3",
+   "size": 89901,
+   "sha256": "7d1eb36eefbdbc4d70ef47d322736579b521eec10ce537b5964e3e58ff812718"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM06.mp3",
+   "size": 38061,
+   "sha256": "bf7478d4ae4fcb994b76c846e8922ee9ebeaf759522ada19160d9ea2d088591e"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM07.mp3",
+   "size": 29997,
+   "sha256": "6d0f2995c2605c0abda11818a61c8c35a21eb20478eaf31848e2e528a3a0e5c0"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM08.mp3",
+   "size": 57069,
+   "sha256": "575e22f69b5f9d199390258a1c07747b5025e7810df3e7bae070b620fad3d3f9"
+  },
+  {
+   "path": "marketing/assets/narration/demo-narration/dj-mini-mix/MM09.mp3",
+   "size": 45549,
+   "sha256": "08336c514da5ce99d316a89942d08d11bed77abf8e34e6fb771b08dd4179711a"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/de.mp3",
+   "size": 131949,
+   "sha256": "4cb1294a2113d3b68d359a8fa5f5a56fdb5f78dc1baefbdf6aa9755879e2478d"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/es.mp3",
+   "size": 144045,
+   "sha256": "348c6766ec16f511274feebb9887252eee0822150fe466eedbd3b1746b9706a5"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/fr.mp3",
+   "size": 136557,
+   "sha256": "7009c06917754ceeeefdb058febdcba8ef7802b1c0b6f1004ce058e1732a9a1a"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/hi.mp3",
+   "size": 140589,
+   "sha256": "6fe1834baae573eedab93607405aee52d2e39f6fbb91ea2e60a9564f0d9320a5"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/ja.mp3",
+   "size": 143469,
+   "sha256": "2a92d7b57d55236e0d8d2ed3a03550eadbba0e8698b497c311439cfd9702c44b"
+  },
+  {
+   "path": "marketing/assets/narration/localized-hooks/pt.mp3",
+   "size": 141741,
+   "sha256": "3688f73075359aab1ea9bec1da1cc3ee44da47a70ad395982b568b722e2fc4df"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/de/l01.mp3",
+   "size": 46125,
+   "sha256": "e9c250daa452b3c44e6d521474027810837f8b03bec759497615a190c16e7d21"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/de/l02.mp3",
+   "size": 69741,
+   "sha256": "77a7f66d6f86cdef396cb0709af4523cdb0e79d6292f5a07ec66bc09f0b5623e"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/de/l03.mp3",
+   "size": 114093,
+   "sha256": "872664aca2cc6c73c12a797c7951129addec6e54d04e9714e1cd2f9127ac9fbc"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/de/l04.mp3",
+   "size": 60525,
+   "sha256": "1449760c4bda2657fd945d7adab1b2bbb13c5b4b58282573079c143681a8654e"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/es/l01.mp3",
+   "size": 68589,
+   "sha256": "7fee244cb8a96d3c86a003544f9be6f62681d7b2001f97814cc7cf5263c27b78"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/es/l02.mp3",
+   "size": 61677,
+   "sha256": "d184cdfc8b191f57dc3c0bc5d575e8d4fc9f3bd8bbac0b716fbfdbd46074efb5"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/es/l03.mp3",
+   "size": 111789,
+   "sha256": "8bd53e9db58bafdffc22aafd4a2fa35469d7cf890118b4ddccb5b2f84f64a108"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/es/l04.mp3",
+   "size": 70317,
+   "sha256": "3b41591de194daff9131b37856cb03025224113b6d2b7a87aee27da08ad0d966"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/fr/l01.mp3",
+   "size": 65133,
+   "sha256": "cf0436d9a986aec08cac23bc466e7dfb18744b0ed5b9ac78a22c3bd8c72b0eef"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/fr/l02.mp3",
+   "size": 53037,
+   "sha256": "c84cc29f0ca655e9ee22688269ae36433c93c3053edf2ac0c2922893487a543a"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/fr/l03.mp3",
+   "size": 99693,
+   "sha256": "c812f5a787fab36c50624f67295a75651dfd8832fa96d5b67fe8a0bc66747d18"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/fr/l04.mp3",
+   "size": 72621,
+   "sha256": "e5df0352a1a8457f32639f3c630b17703090c46a9e4e1a588c44b47b1ac2c5f6"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/hi/l01.mp3",
+   "size": 54765,
+   "sha256": "d06ca529ef7443a33e6fc90197ce3ff0c0bfe78cb07e604a1ce997ddd9a27fc7"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/hi/l02.mp3",
+   "size": 46125,
+   "sha256": "0ab8e89e4f58bdb5b420fe35572ad8fefab11df8e467c27ff44e9a92c74c90ed"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/hi/l03.mp3",
+   "size": 127341,
+   "sha256": "07cbd7ff55106f8a46dd8413e8ea277b904e2bdd7df7ae09df0fe15fe1e585db"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/hi/l04.mp3",
+   "size": 59373,
+   "sha256": "eb19793921b796b5f9f835693467b73b82cfb66521429ce19fc4a44022250888"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/pt/l01.mp3",
+   "size": 61677,
+   "sha256": "17b4ae1d484ec93a40107ed47dec38c117046e1ab92970b1ef51b17ad4b889ea"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/pt/l02.mp3",
+   "size": 66285,
+   "sha256": "18eb0a19f3cf4bfeb0e3f42279a6361885da9ce62d6809796395ce2f9dbfe328"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/pt/l03.mp3",
+   "size": 111789,
+   "sha256": "f4a0bbbf8351a2863ae54c2610a003a19baa6925a105f5f2b694e3842a042154"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/localized/pt/l04.mp3",
+   "size": 72621,
+   "sha256": "3dd83fe9f20ac23281334f153df9c437d6bea6fb2b62be86019dd05758391f8d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/narration-draft/l01.mp3",
+   "size": 80109,
+   "sha256": "6eec0a596fb5287b2f10b5c3f98d59b13ea73c62ed6f0afe26a47e479951e59f"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/narration-draft/l02.mp3",
+   "size": 61101,
+   "sha256": "ad06485273382b628ee8624adc9418aa6e29bc27567d4df646da3239b56573b3"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/narration-draft/l03.mp3",
+   "size": 133677,
+   "sha256": "8d04d276f42b8f97f1c7ea5385562921f3f06b7a3bf609c19cd7fd95ba1aef81"
+  },
+  {
+   "path": "marketing/assets/narration/videos/01-one-prompt-one-transition/narration-draft/l04.mp3",
+   "size": 78381,
+   "sha256": "d5a4c6d26cfad7d78abfae6da8b4f5b1e6693fcf3351cdbfd1c98945aff7f4a9"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l01.mp3",
+   "size": 61101,
+   "sha256": "acac990a686e5df6380f065b791204e4dd2123ec3953839f92b9803e0dcc36e5"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l02.mp3",
+   "size": 114669,
+   "sha256": "7efa7e78ab53221957c3a8ceafa6a667b56757c81a1aa2a10ee339b5233dc73b"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l03.mp3",
+   "size": 64557,
+   "sha256": "bbb3ba5608be3750285e917b57408b446796e2f39327a0e4315a3d8596a75f75"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l04.mp3",
+   "size": 120429,
+   "sha256": "3b5f08262696b9dd11d311535fcefe3f8c82bb5f7f7875ca26a9617b699989dd"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l05.mp3",
+   "size": 118701,
+   "sha256": "50770265100f9d8ac0e2d4ec2b75725eb91320d0442c8a7c32498469bbc964e1"
+  },
+  {
+   "path": "marketing/assets/narration/videos/02-edit-audio-from-claude/narration-draft/l06.mp3",
+   "size": 68589,
+   "sha256": "c7aca6cd8714a77a9ef55fa12a341759e937cc7f8040dbe5055fc27f4cb07afd"
+  },
+  {
+   "path": "marketing/assets/narration/videos/03-tools-not-vibes/narration-draft/l01.mp3",
+   "size": 85869,
+   "sha256": "96d37bbd4b33a371c4f0a0a1df4fb91a00c87d896a90c9b5fc473990a90fe468"
+  },
+  {
+   "path": "marketing/assets/narration/videos/03-tools-not-vibes/narration-draft/l02.mp3",
+   "size": 74349,
+   "sha256": "f29a2920ab102b8b35b1f33eee8507e665885494cf63849a4e8c02ca8b94b49c"
+  },
+  {
+   "path": "marketing/assets/narration/videos/03-tools-not-vibes/narration-draft/l03.mp3",
+   "size": 68589,
+   "sha256": "15559b767ec04fe4e35c3096a80e87ba5062aec75d2fad8e7c49b1dc9ef455e6"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l01.mp3",
+   "size": 120429,
+   "sha256": "486215393ed0293370473a4bf764b63b5faf01497707dfb7d5746e7219c3c060"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l02.mp3",
+   "size": 220077,
+   "sha256": "1dfb64fc4a15a0a7d191ef2e4023d6f57a3e36a5d7328a7d57cba88d56298ac0"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l03.mp3",
+   "size": 159021,
+   "sha256": "adb7b55b981be213a3b9ef7fe5e4d5763d395ea2253aeb70d2e1a07f02bc26a3"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l04.mp3",
+   "size": 189549,
+   "sha256": "74a14909237187780054f92ce1ee4d8c092b3c4a880eb9f0027fc8a18d458bfd"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l05.mp3",
+   "size": 133677,
+   "sha256": "262ada453807e68a9b959c5f33286a28d9cfe95876503b3230f3583fdf26ee3d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l06.mp3",
+   "size": 210861,
+   "sha256": "63a57297d56c1db9ca30899930db037c612959bde1ffcc938c2b6be595bbaf80"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l07.mp3",
+   "size": 133677,
+   "sha256": "993b0fff5105127be4c36513556f3b60c9b5b4d69707e707375dcdb58c625ba4"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/longform-draft/l08.mp3",
+   "size": 189549,
+   "sha256": "86980cc46048766048423bfa47de16a86f041a7c27d61df93bffddd7a4ca251d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l01.mp3",
+   "size": 84141,
+   "sha256": "cdde87c742b390f6f59b5825bfc3d13643e377c82a71cb02c37c7c9b533fe57c"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l02.mp3",
+   "size": 34029,
+   "sha256": "be050b1f7cd7b9874badc0eadb9c6b320aff06b2a4eae202487c7f803a6e8257"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l03.mp3",
+   "size": 110637,
+   "sha256": "472aa45267a3fe1857777609e34e3d5db06ba4669234741b5ddb7d3e8c8088d8"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l04.mp3",
+   "size": 91629,
+   "sha256": "02c2968add5dd7cbe8752cd9cbb90846ca56993435a1d3417609236450d2dd3e"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l05.mp3",
+   "size": 95661,
+   "sha256": "b2c832cceedc45a5c559e42e6ad2ccc639b0a7aa62155af02a5639664de6942b"
+  },
+  {
+   "path": "marketing/assets/narration/videos/04-first-edit-in-a-minute/narration-draft/l06.mp3",
+   "size": 45549,
+   "sha256": "a73f814ed885105269e4c3ef4e7ee394375719eb677c813e783e7a193ecea976"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l01.mp3",
+   "size": 68589,
+   "sha256": "f652da692c99da95075ddba5444b7eb8bde332906d1a3d85425d6c5009a01bd8"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l02.mp3",
+   "size": 120429,
+   "sha256": "164af0c712a678ad928e19f01e50391c33a506254af6788da55b3edbc9eb335b"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l03.mp3",
+   "size": 41517,
+   "sha256": "74cf97def29e96cf27cf77a12edc6d2476841e781b09bab3e4870eacc7d041e3"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l04.mp3",
+   "size": 81837,
+   "sha256": "11077e88d097d4c7b06a2afcd55631273f893306310d95f03f68056db24de00d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l05.mp3",
+   "size": 68589,
+   "sha256": "e5be7fff4f8da33391c37a9a8697c874a0837753468c56bae3ca7c681dbcc460"
+  },
+  {
+   "path": "marketing/assets/narration/videos/05-remove-the-ums/narration-draft/l06.mp3",
+   "size": 51309,
+   "sha256": "9da7e4c73f33eff925e2532356dce4259538d9924d6e481213a15657c993148e"
+  },
+  {
+   "path": "marketing/assets/narration/videos/06-three-versions-keep-one/narration-draft/l01.mp3",
+   "size": 68589,
+   "sha256": "588457217c61022674c8bfc74024bddb42e3a2860bad846e4fbee3b2a7e3543d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/06-three-versions-keep-one/narration-draft/l02.mp3",
+   "size": 87597,
+   "sha256": "df21359f53d4d2859478461cc8a5633cb9963806566855b2dd83fc8c125e2a05"
+  },
+  {
+   "path": "marketing/assets/narration/videos/06-three-versions-keep-one/narration-draft/l03.mp3",
+   "size": 47277,
+   "sha256": "14915e66954a9d03e7c5f72d5fd95c04e29aed4b324128c6fbf7859be8d5591d"
+  },
+  {
+   "path": "marketing/assets/narration/videos/06-three-versions-keep-one/narration-draft/l04.mp3",
+   "size": 70317,
+   "sha256": "8b0fc3cbcd2e92806bc28f0a832dbdcc76e00d3e87127b61d83ef6dce82510be"
+  },
+  {
+   "path": "marketing/assets/narration/videos/07-by-hand-vs-by-request/narration-draft/l01.mp3",
+   "size": 53037,
+   "sha256": "c8c9ba5c57165af2f5033936ec9f69a73de263703e9a455c2cb46250cc0f321a"
+  },
+  {
+   "path": "marketing/assets/narration/videos/07-by-hand-vs-by-request/narration-draft/l02.mp3",
+   "size": 122157,
+   "sha256": "61775d8f60b9f6dfd7b5a46a17cf342ea7dd240c065050ad5f2c526857ef2a5e"
+  },
+  {
+   "path": "marketing/assets/narration/videos/07-by-hand-vs-by-request/narration-draft/l03.mp3",
+   "size": 53037,
+   "sha256": "45b53335f8c25ea75f605b9810dc8d627b21d5af3266df88dd2471235367b879"
+  },
+  {
+   "path": "marketing/assets/narration/videos/07-by-hand-vs-by-request/narration-draft/l04.mp3",
+   "size": 99117,
+   "sha256": "f7b67b40fc9a6370880cee4325c489a1ed3fb9ed10c002383c7fbd8a155264f7"
+  },
+  {
+   "path": "marketing/assets/sonic/end-a-button.wav",
+   "size": 1002342,
+   "sha256": "3c2432e144a536c1edb9b5f9649d432a077e782d283431a1e58434f20a548ef2"
+  },
+  {
+   "path": "marketing/assets/sonic/end-b-tapestop.wav",
+   "size": 1002342,
+   "sha256": "b1bcae7c0fcfd6c891cdca75741a6ea377c508394ba971e2521452ad54a32945"
+  },
+  {
+   "path": "marketing/assets/sonic/end-c-swellhit.wav",
+   "size": 965898,
+   "sha256": "0663c48b4b84e0c66cbcd6b5c05f7015fed0ed34a9572127772274ba8b7439a1"
+  },
+  {
+   "path": "marketing/assets/sonic/logo-a-splice.wav",
+   "size": 698532,
+   "sha256": "6d8f67506f77b7840b94f4ea91f522e710fcca07c75d40d444b378751fb1d238"
+  },
+  {
+   "path": "marketing/assets/sonic/logo-b-stutter.wav",
+   "size": 714342,
+   "sha256": "6e44f662bbd4b47f8ca759f58bf31e450320a07d167f93d4265d8823082ddb01"
+  },
+  {
+   "path": "marketing/assets/sonic/logo-c-keystroke.wav",
+   "size": 546042,
+   "sha256": "ad56ac6a666ebe7e58a8d04f285e7c71e473ed25f762fa0d4010c64da50e5874"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-chip-pop-1.wav",
+   "size": 138342,
+   "sha256": "abe75078455b1ad2043491128bcef1e4b5a38d98332d583cf8bbd1483107011e"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-chip-pop-2.wav",
+   "size": 138342,
+   "sha256": "98404df44435451737775d00428aef903110a1b1a8f1f65d444b0b01788adc98"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-chip-pop-3.wav",
+   "size": 138342,
+   "sha256": "1970e5712f5d8dceedb0bcbcbd2c3d20d6222711e84e40fabebadb2e606dddee"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-cut-1.wav",
+   "size": 107358,
+   "sha256": "ffbb85d209685042f3f500bdf1884f08fe388d3546f7066f830568d3f783999c"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-cut-2.wav",
+   "size": 97110,
+   "sha256": "9d68dcc3daa86d0e5662d3879ed6258b84e112660daa439e24b0b4cb00c50b53"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-cut-3.wav",
+   "size": 99054,
+   "sha256": "110209c1491dd8927556f0bb68eabc6162c4493162aba82bac217ab0dcc61dbf"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-success-1.wav",
+   "size": 288102,
+   "sha256": "11007fd5019e45fe6e9c3d0a16b9faa91fadc9d57c24efeefc30f658f755aeaa"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-success-2.wav",
+   "size": 288102,
+   "sha256": "b8364cf0d3041e9db1a5b5bc95166c31bd8a55f73021d89a26d0100b88a59086"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-success-3.wav",
+   "size": 287130,
+   "sha256": "95f00d51173fb5fd8a24786d7c7755d7ccfbedab048d0d38600d489cba4e9082"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-tick-1.wav",
+   "size": 131760,
+   "sha256": "02702d62cd12e0eb07c9123d1e15621e645ca89317e409fd1214542fe08aa99a"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-tick-2.wav",
+   "size": 138342,
+   "sha256": "8038fb1b6ec5a8aafcab81bf6143f959888c8f62d7a6f9f07164b24f0e685375"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-tick-3.wav",
+   "size": 106512,
+   "sha256": "bb60bf584837cf2a87cf1547e37ec62a2075929d40d3809e5298970c30b0320c"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-undo-1.wav",
+   "size": 230502,
+   "sha256": "7179e40b36c4a5902b7e0ab61e1a1d0796efcc458b8671032cbd93f8014f92e3"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-undo-2.wav",
+   "size": 124662,
+   "sha256": "ded65a6943935c838dc7bb72c4cbb6d8685e1a40abbfbfa5c1ff8aad1e909387"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-undo-3.wav",
+   "size": 230502,
+   "sha256": "66bf4f5b097379a434da73e956e1676ad77b5bb8e30cf14088ba7bd68f2cf62a"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-whoosh-1.wav",
+   "size": 141852,
+   "sha256": "dc13dfb94fbb47761e111a3231ab76d673a97ed196e16356297447989d76ba70"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-whoosh-2.wav",
+   "size": 172902,
+   "sha256": "54461f70d70eddf390446b4e74f7e9fb91aa263176c93d3f566857d0d77efb38"
+  },
+  {
+   "path": "marketing/assets/sonic/ui-whoosh-3.wav",
+   "size": 172902,
+   "sha256": "988ced33d648d29f3a6695ee63629011dce8c29d5fbe088f01d409e2ca058c17"
+  },
+  {
+   "path": "marketing/assets/voice/story/hooks/alac-humour.mp3",
+   "size": 159021,
+   "sha256": "c1137afe08588120ba28c747f912efcbf42b3bda10c91c2fe5b53dec16044f12"
+  },
+  {
+   "path": "marketing/assets/voice/story/hooks/endcard.mp3",
+   "size": 53037,
+   "sha256": "a27905585a6759aebd51e5687ff15f5f2587bfcad7f33fac0d2d8ef23864fbfc"
+  },
+  {
+   "path": "marketing/assets/voice/story/hooks/history-humour.mp3",
+   "size": 104877,
+   "sha256": "2fd5180e9ab057f3bfbdeeca56531681d0b47bae7263cb4397ab28da5c184b07"
+  },
+  {
+   "path": "marketing/assets/voice/story/hooks/mcp-watch.mp3",
+   "size": 101421,
+   "sha256": "9f1cde42c3667f8c1d401c77d4827fa572b49f6c23b09104d6dc45499cce1e83"
+  },
+  {
+   "path": "marketing/assets/voice/story/hooks/stems-humour.mp3",
+   "size": 114669,
+   "sha256": "1331380092ab840d8f959c60616e5bfe6fcf006abbf869b59077c5ebe7547a66"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-a/a1.mp3",
+   "size": 95661,
+   "sha256": "7347d296a299cb026bab057de3c7d3b85788e9aa1f10a2a3d12e8032058c7310"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-a/a2.mp3",
+   "size": 80109,
+   "sha256": "f77b2c3dc812c6a8f6e036d2ca11ba52b8b98318cf09972264d21ca78f13a0b8"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-a/a3.mp3",
+   "size": 70317,
+   "sha256": "29ed6c7753b89d6ffcd8fac8ce333d8c1a6cde900d9483dbe448ddbc64e8adc0"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-a/a5.mp3",
+   "size": 81837,
+   "sha256": "a086d58b4f2126309f5748c42e41857d8902aa12b4eb1795ccecf30297466099"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-a/a6.mp3",
+   "size": 104877,
+   "sha256": "f335155957a757f49042ce9bfac83f913f2e3e34a523ce426ae9a7346aa89087"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-b/b1.mp3",
+   "size": 76077,
+   "sha256": "ae79a50efbe38972ea99a05625c7cc1938dacde91c96a32e158e08d83b2ee168"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-b/b2.mp3",
+   "size": 87597,
+   "sha256": "e4ba9ed34a950d8b74608d56332de9df51bef4db44a00c081dd193a2e53b0124"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-b/b4.mp3",
+   "size": 68589,
+   "sha256": "e42b683ef58192432152ac4a7b16779ab8e50a81a68a5996aeea18f2db96047a"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-b/b6-short.mp3",
+   "size": 90477,
+   "sha256": "bc5e2650a91dbdba330c33469bd3ee73055eda44e74f22bcfd3328550c6c36f9"
+  },
+  {
+   "path": "marketing/assets/voice/story/reel-b/b6.mp3",
+   "size": 116397,
+   "sha256": "aa0be92812407b3fab89736f23bf7cb6855e3918d5cb39d95ae01340a8f8a304"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-instagram-contact.png",
+   "size": 484577,
+   "sha256": "be96bd8da673ca2ee39f05895f9c66741b4e0da3585c119bfedc9884fc28d9cb"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-instagram-narrated.mp4",
+   "size": 5365834,
+   "sha256": "23219e45b69fc5075d049f3ca1fd96972e830fc191b5246be5eb0d22fed5f474"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-instagram.mp4",
+   "size": 5022056,
+   "sha256": "1b4cbf5486e0913c9985f1aab059748f9c0b2cff2c7d9936bd764994a2fcdc29"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-linkedin-contact.png",
+   "size": 1518871,
+   "sha256": "bdd337dd2a7017101b9af7a4628c11ceec0a76ff25404f1300c5a803ec2873f7"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-linkedin-narrated.mp4",
+   "size": 8741950,
+   "sha256": "b1453650c4488b8a6abfafc136d3d974adcb32360f59444740db530b27ebbe29"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-linkedin.mp4",
+   "size": 7968260,
+   "sha256": "1f6046c76ebd7dabd24ca001cb6a74797ba4d3e93ed131b0a652f56f59f54289"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-reddit-contact.png",
+   "size": 982087,
+   "sha256": "dd20bd14acdaa8e693d32f2a3368f54b35de454f04036c9a5b2542edd5134779"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-reddit-narrated.mp4",
+   "size": 10585257,
+   "sha256": "f161eb5979ea2c3419d8d8b86c3db5baf499a15888a5e9ea1b401fa68227c868"
+  },
+  {
+   "path": "marketing/launch-video/out/launch-reddit.mp4",
+   "size": 9841368,
+   "sha256": "27289ab24e31b4898ae4d8bdcb8feb6263cd55ec380d18b646aeed725b693104"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/L01.mp3",
+   "size": 52695,
+   "sha256": "0af1cf963d21f16065b81129b20fffbead0d5eed529b308eebaf64a730b603d7"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/also.mp3",
+   "size": 89893,
+   "sha256": "27954fb65d686840275ce2c99d25b3d086e51bfc972fd8c1946e991b4cc4ca99"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/blend1.mp3",
+   "size": 88640,
+   "sha256": "9d99f79c6f212a2b75c4ce0939f793779304448bad42480341cbba0298df1fd7"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/blend3.mp3",
+   "size": 115389,
+   "sha256": "c1e7c144084fc8275c4c337f17149a7965cea1e829e556444b43ad5323225be3"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/changed.mp3",
+   "size": 53949,
+   "sha256": "618b7ba5eae7d32af2a549221ec5b79b0982967a2e5aaec344eccfab614709fa"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/chores.mp3",
+   "size": 98671,
+   "sha256": "61d46c3b29464ab9b3a7f9be654643a6c7f2f325258475c4154359d896800448"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/describe_it.mp3",
+   "size": 51441,
+   "sha256": "3435fe5085916579c09d795211cb79a494657a7431eb40756cc84b68669e7047"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/local.mp3",
+   "size": 98671,
+   "sha256": "4e01bb8038475e3978fda70893702d50f053eb1b06d4d9e518ca5533c2577b70"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/master.mp3",
+   "size": 60636,
+   "sha256": "8f36911d9bd547dafef153180d5e7fe4a0edc340414e96c93d489a31ef20a95d"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/name_end.mp3",
+   "size": 65652,
+   "sha256": "a60382c5c04f6a757b1a974c53bbdc9bc9ed37264dbe523189fe5ee3f1c17522"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/name_github.mp3",
+   "size": 79444,
+   "sha256": "c83300f03af6d62d76c0bd567ace71904c7dc4dc4d3444b688b615da604212da"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/oss_intro.mp3",
+   "size": 83624,
+   "sha256": "c4ad64daefa9cb8538f1e4b151da5125005a053329d6e402a7660a7fc6d9d361"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/then_export.mp3",
+   "size": 42664,
+   "sha256": "29921b86a173f0e12ea847a642ab7ab72fcdc650f82198388ea64e68e363c38b"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/tool.mp3",
+   "size": 57711,
+   "sha256": "297cf85a908a5a6c084110ee403d2013e385d960ae1ca62fe253310c59b76744"
+  },
+  {
+   "path": "marketing/launch-video/out/narration/type.mp3",
+   "size": 56457,
+   "sha256": "076b61d17cfa82e19e17c38e2b6554c47c43f60a4e06aee8f01a58680bfd1167"
+  },
+  {
+   "path": "marketing/launch-video/out/picture-only/launch-instagram-picture-only.mp4",
+   "size": 4751792,
+   "sha256": "911a91282bb47f0faaa6084b65964e6b82a48c7c54648654ee841bb868e6b139"
+  },
+  {
+   "path": "marketing/launch-video/out/picture-only/launch-linkedin-picture-only.mp4",
+   "size": 7551930,
+   "sha256": "93e7c3118327bada5c89ea161119993be7105258e0dfd5acf1f371318d857e0e"
+  },
+  {
+   "path": "marketing/launch-video/out/picture-only/launch-reddit-picture-only.mp4",
+   "size": 9456874,
+   "sha256": "d091f50714546f537e32c19f194e42514fbdd2c0d2f9078bb00887af523246d2"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B01.mp3",
+   "size": 38496,
+   "sha256": "bc122e76649ead1bb07874c2c8120391399a1dd490c41c4307b6f95d56e2e8e7"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B02.mp3",
+   "size": 56457,
+   "sha256": "0c3dbc87363a38125ebe25bd3b972f78ceffa32d406dc4cc64a00b0ede9c59b0"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B03.mp3",
+   "size": 51441,
+   "sha256": "9a6e857b08fde4dbd6f35fda33d33e40ea904b500b718f03521cc5b5d146b503"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B04.mp3",
+   "size": 56457,
+   "sha256": "d06e2dafc76a3aa467541b50567d7c14be9aadb3c4d6b950a2a56b0a69b0ccb6"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B05.mp3",
+   "size": 89893,
+   "sha256": "6a4691a7e14171ac1b7f4932d2c262872330c7fe0ffdde232b7b74571ab90136"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B07.mp3",
+   "size": 63144,
+   "sha256": "2998148b04526b1b9c5ca773a9840ee1d2f3620e5f99dc3e725046e4b62cab09"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B09.mp3",
+   "size": 56457,
+   "sha256": "9aa902dc3b7080a7ae599a9c76c4f9112d1ef829248a829974f96f4bdfb7784d"
+  },
+  {
+   "path": "marketing/reels/audio/beatmatched-transition/B10.mp3",
+   "size": 45601,
+   "sha256": "84b67aa6563ba606fa54f4e95347d536a6fd8fd8b8e9614fab0ae7ef4f3bea35"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT01.mp3",
+   "size": 45172,
+   "sha256": "8201e0295ff06884e7aafd1ee6e302333823a415300a9b212f69b56bb3932d4c"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT02.mp3",
+   "size": 55203,
+   "sha256": "5d149127340f9d419efba11b870d5526d9e8c8c7a8724f609824f89ccc058562"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT03.mp3",
+   "size": 70667,
+   "sha256": "c1cb79b0ccb3f9d4f2e6af17b574f513fe20e8969ca9f7196530a19100d08479"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT04.mp3",
+   "size": 60636,
+   "sha256": "0ae3d759317267c4a8111e7d82fcb90b9b2cb56369c2b06b805e95c34e420737"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT05.mp3",
+   "size": 57711,
+   "sha256": "7f844e337b8534f5844c3eb4eda406745c9238e3115951c7d914e4385dd6301c"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT06.mp3",
+   "size": 56457,
+   "sha256": "4a7f13bd5ac1d928c40f5a123bd64838a0abe7ca9347a232499a637f931464df"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT07.mp3",
+   "size": 89893,
+   "sha256": "2c9f3d6dfbee832ed7251c4aabb6b66108ed0e45e6de08ad5501be3274d495ea"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT08.mp3",
+   "size": 33469,
+   "sha256": "36af2c1d2135f26ffa50d7039a90d849764ab94493ea7527db9a4f1c3ab7df4d"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT09.mp3",
+   "size": 61890,
+   "sha256": "a03bcc70b869172d7459c5df0942de5cc26ea198b8ec6b0fdf81225fd55823f1"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT10.mp3",
+   "size": 48933,
+   "sha256": "675dfde32161b6ab3cb340af318dc9b3768978f2cc78cd914dabb015e2396953"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT11.mp3",
+   "size": 51441,
+   "sha256": "bf9f787eb52de714cbba95b96675f95bf5c150a470b766993ae5f1d0dbe6ed3b"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-beatmatched-transition/BT12.mp3",
+   "size": 56457,
+   "sha256": "7a1d57b760c43bc3973a54fb1e599753f2dfefd098ff18ba11deb8c4e4bb66c5"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI01.mp3",
+   "size": 42664,
+   "sha256": "0adbb53954b86477b662b3bf94a2695598412da58d8f1a87aa8180eef7bdceee"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI02.mp3",
+   "size": 48933,
+   "sha256": "32dacb2a7eb23d6b03c2b2879d9f2b85861e52df6755f76267f60e32fea29dbf"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI03.mp3",
+   "size": 57711,
+   "sha256": "94bca76f7870dec4afb8847fc7a8fe20dfd4fa876f1775cbd1b0fa90ade9ae3c"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI04.mp3",
+   "size": 66906,
+   "sha256": "bbbcfc09443fa786c2fd5cde8dce5de6a78b8edd745cb5f8e91fedfa237af6c5"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI05.mp3",
+   "size": 98671,
+   "sha256": "a11e866922627a8382fa36c15e7a553b9e164abc9407747b3a20e6d92fc98393"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI06.mp3",
+   "size": 66906,
+   "sha256": "86b2ba3756dce23e1c38c7050247c30aaa51b5a317ab0d9e14bf1dbdd7772a6f"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI07.mp3",
+   "size": 48933,
+   "sha256": "ecb47eae69092b55165becb42fa48fd8494be81ab3168344a16fda2bea937d34"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI08.mp3",
+   "size": 37231,
+   "sha256": "d187d69e90887979bea3a56ff4027b14e9510a561cceaaba89f93bb098677606"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-extended-club-intro/EI09.mp3",
+   "size": 60636,
+   "sha256": "585293172e4621ac5fe5547dffc7f2b9d05fb693245dd2e7ad6bbdac459e9099"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM01.mp3",
+   "size": 48933,
+   "sha256": "5468399cad759df9545bf9a2a8e84ef6c425a814c23833b89f151110e36e74e2"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM02.mp3",
+   "size": 57711,
+   "sha256": "cb937afe156944f413e7eb91d3259ec8b5feeb911791f43155ce93256d6f0003"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM03.mp3",
+   "size": 74429,
+   "sha256": "dee80abd2b6b1605c1801548436b523efafdd617dab61b2bc86b519fedba2d18"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM04.mp3",
+   "size": 74429,
+   "sha256": "5c42ce0fb2ab67facee734a50941b4d5b51cf25c46f2b457f627429132b88a90"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM05.mp3",
+   "size": 79444,
+   "sha256": "68f5eedfb6d49f84b5e9302549856bb64e18918ee8e7bd502443c9d142e6a594"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM06.mp3",
+   "size": 41410,
+   "sha256": "96d39b227e1f2a6c77be015764e4b76420f66c3965347b0dbed13244a37cda1b"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM07.mp3",
+   "size": 35977,
+   "sha256": "f3a10c9099d2ad55b9721ef8dcbfbf43b280986636bf79ac7ab7a39407e3e0df"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM08.mp3",
+   "size": 55203,
+   "sha256": "e66c0eb117c46cd7713ce0bdfcfb10e3d439ded603a70d82a153d461b09ee15f"
+  },
+  {
+   "path": "marketing/reels/audio/demos/dj-mini-mix/MM09.mp3",
+   "size": 58964,
+   "sha256": "f4075e616579a6077a0d0cd57e7ffa038e9dffa87aa52ee0aa03fe03b993259e"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E01.mp3",
+   "size": 38078,
+   "sha256": "2b67978a3a51c5075ac27e3af4093b32d001f6255f1b1c8a78f0991168850bb1"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E02.mp3",
+   "size": 60636,
+   "sha256": "4d99d4761a8bf4d364a025a9c087f8b2e042fc764fb7508e6a0b740cd083d12c"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E03.mp3",
+   "size": 43918,
+   "sha256": "a927fa87a31d69b3f5544665c096f58d1194cffb90c3f48f20500b49882c775c"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E04.mp3",
+   "size": 66906,
+   "sha256": "d6e74fffc7b9c40c0a034acefb28658b15c5516ab083efcd1c0fe7a8de776690"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E05.mp3",
+   "size": 60636,
+   "sha256": "dda03bb1e0d4367057b5436adaa7f986e9cb53758bb11204c683a19a0aa22f3b"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E07.mp3",
+   "size": 60636,
+   "sha256": "b1341179c599fd178804d0e6c2dd893e23ae636cb6781faf0a35c859f19583e9"
+  },
+  {
+   "path": "marketing/reels/audio/extended-club-intro/E08.mp3",
+   "size": 45601,
+   "sha256": "84b67aa6563ba606fa54f4e95347d536a6fd8fd8b8e9614fab0ae7ef4f3bea35"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R01.mp3",
+   "size": 51441,
+   "sha256": "3435fe5085916579c09d795211cb79a494657a7431eb40756cc84b68669e7047"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R02.mp3",
+   "size": 51441,
+   "sha256": "9a6e857b08fde4dbd6f35fda33d33e40ea904b500b718f03521cc5b5d146b503"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R03.mp3",
+   "size": 89893,
+   "sha256": "6a4691a7e14171ac1b7f4932d2c262872330c7fe0ffdde232b7b74571ab90136"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R05.mp3",
+   "size": 56457,
+   "sha256": "092f78d2144bf6699715f32114ddafb2b653655cda0d2d17f648c4bd82d6a1e2"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R06.mp3",
+   "size": 64398,
+   "sha256": "a3647cc983b22da17befdbf89272df3aebab3c6f78eb377a70824b2f85abf84b"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R08.mp3",
+   "size": 71921,
+   "sha256": "b77ba6ffce574623a2022976d9133fa5b304fe26830dc7c7e082b2544047609b"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R09.mp3",
+   "size": 57711,
+   "sha256": "e01ea229c03658f4265b6428097b20706ccea79c52cb19660c42da0c0a87a979"
+  },
+  {
+   "path": "marketing/reels/audio/highlights/R11.mp3",
+   "size": 45601,
+   "sha256": "84b67aa6563ba606fa54f4e95347d536a6fd8fd8b8e9614fab0ae7ef4f3bea35"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M01.mp3",
+   "size": 38078,
+   "sha256": "b88348c2c66d4292a79682d0a867f68184782a6b25e4f136e95c39580dcc95cb"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M02.mp3",
+   "size": 57711,
+   "sha256": "2c7ee2139052c7ad3021b44a4ab3021528549ee1189530d67ea284add0e1c7bc"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M03.mp3",
+   "size": 57711,
+   "sha256": "e01ea229c03658f4265b6428097b20706ccea79c52cb19660c42da0c0a87a979"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M04.mp3",
+   "size": 61890,
+   "sha256": "aa0d767189c2e8e57d68222f98be20ce4bf17ecb82458a95db62c5e68739b06b"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M07.mp3",
+   "size": 52695,
+   "sha256": "abbffbf80d5e67b7c35efee693718c4a16441992996898822e432eb8168be31a"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M08.mp3",
+   "size": 58964,
+   "sha256": "207ca3791d47927ba38c87cfffce78e5c5ac2832e2aa6a2328c56b64d558b952"
+  },
+  {
+   "path": "marketing/reels/audio/mini-mix/M09.mp3",
+   "size": 45601,
+   "sha256": "84b67aa6563ba606fa54f4e95347d536a6fd8fd8b8e9614fab0ae7ef4f3bea35"
+  },
+  {
+   "path": "marketing/reels/audio/teaser/T01.mp3",
+   "size": 40156,
+   "sha256": "e9a33918e96397f84305f2c069fc64b642af8bab3c6a5760f3c67daa07ebddef"
+  },
+  {
+   "path": "marketing/reels/audio/teaser/T02.mp3",
+   "size": 41410,
+   "sha256": "b289154f1ac5a204f564f61bed1b499378f95ceaa665a5c7f682bf9115714101"
+  },
+  {
+   "path": "marketing/reels/audio/teaser/T03.mp3",
+   "size": 45172,
+   "sha256": "e31a2c2675512b5ce93eeeba6499ef5d6dd225093cbcad3204804306a4966c4f"
+  },
+  {
+   "path": "marketing/reels/audio/teaser/T05.mp3",
+   "size": 43093,
+   "sha256": "c11533f021aee3b191115a3285905e7be06d047f53dee6e095f928db8c17d7b1"
+  },
+  {
+   "path": "marketing/reels/demo-dj-beatmatched-transition-narrated.mp4",
+   "size": 3647209,
+   "sha256": "35b306413d36d3497a9f734682c08845dbaf2fc67688a702165826526ef6d3a7"
+  },
+  {
+   "path": "marketing/reels/demo-dj-extended-club-intro-narrated.mp4",
+   "size": 2487753,
+   "sha256": "61655577c1067af463d3a34889e7e17245d9b3b46a432cbb4d9cffe6c4b69fc3"
+  },
+  {
+   "path": "marketing/reels/demo-dj-mini-mix-narrated.mp4",
+   "size": 2702051,
+   "sha256": "832e8dec0c2282ab8be770638cff2d16642de35a0300090649ded3ea909edace"
+  },
+  {
+   "path": "marketing/reels/reel-beatmatched-transition-contact.png",
+   "size": 545059,
+   "sha256": "be432dd6c64d6b5d7a878e4536f995e154eae7b11f3a9bfdb9be21d58df70711"
+  },
+  {
+   "path": "marketing/reels/reel-beatmatched-transition-narrated.mp4",
+   "size": 5242410,
+   "sha256": "4f86ee73e6788d905ba25e5a5005a098b887ea8f15851c5793254de8bf373479"
+  },
+  {
+   "path": "marketing/reels/reel-beatmatched-transition.mp4",
+   "size": 4704540,
+   "sha256": "8b5d67c37ab3872ba0df146296a141860fe899a198421ace4d3e1a1fb0c7f7d8"
+  },
+  {
+   "path": "marketing/reels/reel-extended-club-intro-contact.png",
+   "size": 500888,
+   "sha256": "c2768be0815dc418c352a227c9542fa07de09394632015b86affae88e4043c72"
+  },
+  {
+   "path": "marketing/reels/reel-extended-club-intro-narrated.mp4",
+   "size": 3982958,
+   "sha256": "fc05745e3ba2afc8fa2fbe713ff45d00a1202a05100e5d50aff866a6408955dc"
+  },
+  {
+   "path": "marketing/reels/reel-extended-club-intro.mp4",
+   "size": 3553683,
+   "sha256": "d8a3f7efd334e7b447561b202afbaee52d397167cf8bea65241d492a6bbe8e1d"
+  },
+  {
+   "path": "marketing/reels/reel-highlights-contact.png",
+   "size": 614572,
+   "sha256": "25bcd88db1e7f92778ea83055134dcee5cafe0bfb14e9f26bd3829241606ebaf"
+  },
+  {
+   "path": "marketing/reels/reel-highlights-narrated.mp4",
+   "size": 6388700,
+   "sha256": "d75c203e220c63a6f8cf139f4d6479543184657a1cdfe33756736486287581ee"
+  },
+  {
+   "path": "marketing/reels/reel-highlights.mp4",
+   "size": 5836172,
+   "sha256": "4c3c9865ee64ba01d746c5085babe1d93e72daf353570d9f29ef0bbc7cf05af4"
+  },
+  {
+   "path": "marketing/reels/reel-mini-mix-contact.png",
+   "size": 538371,
+   "sha256": "40782cc016bfdaea412cfde9681fe9afa997cabf016cf6c39bf55f4b0b0b4091"
+  },
+  {
+   "path": "marketing/reels/reel-mini-mix-narrated.mp4",
+   "size": 4509164,
+   "sha256": "2cf84193d16b15132121d07b26dfcf10a93f645095f0d3f454f8ade54f849921"
+  },
+  {
+   "path": "marketing/reels/reel-mini-mix.mp4",
+   "size": 4081970,
+   "sha256": "375f04dddd7002833d64f3c16770c3923896b7408f154976962d78e59928e522"
+  },
+  {
+   "path": "marketing/reels/reel-teaser-contact.png",
+   "size": 422508,
+   "sha256": "cd0f5c8c4736c1e493645a1441be42512c5b18ff15c95c0a2bc8c7e59cdec8fe"
+  },
+  {
+   "path": "marketing/reels/reel-teaser-narrated.mp4",
+   "size": 2070160,
+   "sha256": "1910233c27240c51e4614ee9de98d89efced4454a58f7b96be220f2213432eae"
+  },
+  {
+   "path": "marketing/reels/reel-teaser.mp4",
+   "size": 1900865,
+   "sha256": "b98184e3ca6cbe5fae1887220f664abfe1ff3f73e4d83bfd29323963df256391"
+  },
+  {
+   "path": "marketing/reels/sfx/ding.mp3",
+   "size": 17180,
+   "sha256": "c973936e511102afaa3eadf15a820006daa87d13d8e8a03d22ffc457905d5110"
+  },
+  {
+   "path": "marketing/reels/sfx/hit.mp3",
+   "size": 13836,
+   "sha256": "a669aa3696479d69bc33ce0e311643384ec233a22d3e58bab67d531241be6957"
+  },
+  {
+   "path": "marketing/reels/sfx/whoosh.mp3",
+   "size": 10493,
+   "sha256": "aa919f429d2dd8b0a0b632f1582d71df8f31093e530ce50a59b917b164bd0b4d"
+  },
+  {
+   "path": "marketing/social-kit/images/footage/history-graph.mp4",
+   "size": 284241,
+   "sha256": "13e272001fbf0ecc0d53479953110a0bc8ff03efa25518c8f344ff8308c7a593"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t1-chat.png",
+   "size": 86349,
+   "sha256": "f3ed0eb9e933400941bd551a4bf2b02d06e57402eda4ecc99efa313b6ef32159"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t1-pin.png",
+   "size": 69240,
+   "sha256": "6b3cef4e9b921d7caf72421d5dfddebb3114f212bd627c8b3d661ce532bca9bc"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t2-chat.png",
+   "size": 109462,
+   "sha256": "3681231686d3d40870d1cd9873e425e0e6eea3646e5755135a06f3dda9582d8e"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t2-pin.png",
+   "size": 90999,
+   "sha256": "225e1d5f0e970bd0bf07fd68a6ef104447911b2ffd436afaff7299adef530c4d"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t3-chat.png",
+   "size": 103679,
+   "sha256": "a699985664f4ce48a2051d5bf65bd67330c02faf5b5e9a966f4217204df4297d"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t3-pin.png",
+   "size": 89538,
+   "sha256": "00a6661b355a05ca546543c0e378e5b46f6e5598c5dead378ab7ff140eae2d4b"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t4-chat.png",
+   "size": 103780,
+   "sha256": "a6c162f5f4b1d21052eed651396ea2fb06340583dda562b97cebfc60ce6aa882"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t4-pin.png",
+   "size": 79854,
+   "sha256": "fd2a2d483e1d77a9e05b13c506dbc62cbfe7bbabfda60cc4145f1bc093646279"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t5-chat.png",
+   "size": 107458,
+   "sha256": "d4b138916ad84b60858ee626da019fc7f12b2b2542a2996cfc33e1b90c531a49"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t5-pin.png",
+   "size": 88771,
+   "sha256": "ae86d5151d6a6ccc9ba45099f287f359aa13d2451bdaebd182de010093c37c31"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t6-chat.png",
+   "size": 66023,
+   "sha256": "059e120f35a2f75ed4b78582347c6249067361a908014477854f388d46e45d19"
+  },
+  {
+   "path": "marketing/social-kit/images/frames/t6-pin.png",
+   "size": 48459,
+   "sha256": "4f762fb89b4eda41246e5f2cc561a1ac47e8f6c8ea3cc2b7c0d94cc31a7447d8"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__linkedin-1200x627.png",
+   "size": 276233,
+   "sha256": "23d0a5791812eb3f6534c284dd00b08d87a1b239430fba55dfb5b718b1629717"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__pinterest-1000x1500.png",
+   "size": 451323,
+   "sha256": "405f562a01132731e6a0e3e8e9fdf320ec96b17cb286f56e7ad31f26b29d62e2"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__portrait-1080x1350.png",
+   "size": 413953,
+   "sha256": "017b8280d732c031f7bb875ab1d3e301144809a7887fc848023b18c8f08d6e11"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__square-1080x1080.png",
+   "size": 360041,
+   "sha256": "e377b3c873da4b539248d9f75a084d8c42a54bfab93966f928f845a31f455d04"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__story-1080x1920.png",
+   "size": 491151,
+   "sha256": "7de18aba2fe9bc36805445147cc68266005f7859caa5858ad627200213fb8cbf"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__x-1600x900.png",
+   "size": 373150,
+   "sha256": "182b10cc09e9f3e10b80ed1b4fcce0b48907978c488c3e98d561fbaa953b28e1"
+  },
+  {
+   "path": "marketing/social-kit/images/out/1-describe-the-edit__youtube-1280x720.png",
+   "size": 298929,
+   "sha256": "00901faa272de438b22a9b46956a7ffa85fcf964425fc75bb31dbb7ccc35a7f7"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__linkedin-1200x627.png",
+   "size": 311757,
+   "sha256": "4bd42cf2ec8dad7454149aacd2971cc8e933090824c66c536aae2ff6b033450c"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__pinterest-1000x1500.png",
+   "size": 544903,
+   "sha256": "306b364a0d5630bc92e1e20fafa6c81fb27a5a320c5709b9415afab2bf099954"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__portrait-1080x1350.png",
+   "size": 469264,
+   "sha256": "6ed5f1d89de06add8ccefc4e5ecde2212071a257110ddead2d74ca44eed357bb"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__square-1080x1080.png",
+   "size": 414452,
+   "sha256": "75f33561e5d38e8cc6e099d82e2766b63ec94c5a300d4962af1868f0bf8d5006"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__story-1080x1920.png",
+   "size": 549340,
+   "sha256": "72db88c1024ac3aab876bd9d84ec71196a9ec3627c2d0040f9916960822e5073"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__x-1600x900.png",
+   "size": 425143,
+   "sha256": "7dfac7640bf9761f437fa6fe563e772eaf2f1fd5d4afa56d2ae882369b2a8134"
+  },
+  {
+   "path": "marketing/social-kit/images/out/2-dj-transition-in-one-sentence__youtube-1280x720.png",
+   "size": 334352,
+   "sha256": "9c632edc6752b51bbd72f65a4ac7b03be6f331fe7b0e20271e8c86efcfdd4ba6"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__linkedin-1200x627.png",
+   "size": 296920,
+   "sha256": "df5ba04ec6a1a1a7f9ac7642aa1f4f48eab0ec3c8a52e78e0f6eea066e2324a7"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__pinterest-1000x1500.png",
+   "size": 524195,
+   "sha256": "3ad2a4b4d9f533dbc72d5aa2f8d51bea8bda5a6faa3bc4b52c16f567b71bcfbb"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__portrait-1080x1350.png",
+   "size": 442260,
+   "sha256": "09b895c5b2afbd9dfa1773a16d4a8029315ebde2fa843e45730a438169cf514f"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__square-1080x1080.png",
+   "size": 400418,
+   "sha256": "8262f0ab792a565b9e4dd47b7c7c1de7dda96f0f4b17744a5d0b0b00e2638ef2"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__story-1080x1920.png",
+   "size": 534175,
+   "sha256": "dde6707eb80452c0a04f727d9e187e911329e091646dfedd587ba9726e271a5f"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__x-1600x900.png",
+   "size": 407656,
+   "sha256": "dbeacd75e93addc35c793d506abb253831b91204bb4e7b6d50e18711b4bc7452"
+  },
+  {
+   "path": "marketing/social-kit/images/out/3-extend-a-club-intro__youtube-1280x720.png",
+   "size": 321167,
+   "sha256": "e42742d7cf314fd3c6915a061dcd8a9ec092dc3129e14d2094fb37a66ebc3859"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__linkedin-1200x627.png",
+   "size": 324183,
+   "sha256": "52853db44cfa8d3ab3109f0296e20dc60f06ab25c79f84c9f3d10b1024249d8b"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__pinterest-1000x1500.png",
+   "size": 507994,
+   "sha256": "19a02a76b5ed9e059662b8fcd291ca146cf1b96c882c589c0cc121458175890a"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__portrait-1080x1350.png",
+   "size": 486246,
+   "sha256": "43869ef021681f2ad03b399e9de7ec55ecca9218d4fa91aef83ddf9630a1c3b4"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__square-1080x1080.png",
+   "size": 417660,
+   "sha256": "236b42a14bfaf445d2442f21bf86d7d5b4dfc48fa733145bc58209739e01852d"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__story-1080x1920.png",
+   "size": 565286,
+   "sha256": "6ca372f3344ff1dbe89a9d6d7454a06dbe6fcc88aa9e12c5eb32b397ef408989"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__x-1600x900.png",
+   "size": 441626,
+   "sha256": "68b966f43f0eee52d41e4710c46a573fea524edbdd7571718fc56ea397a13ab5"
+  },
+  {
+   "path": "marketing/social-kit/images/out/4-your-audio-stays-on-your-computer__youtube-1280x720.png",
+   "size": 350679,
+   "sha256": "1dfb19d95f26739919dd96fd65b6fe055741d5669560b7bcf473f121528d6ebd"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__linkedin-1200x627.png",
+   "size": 327737,
+   "sha256": "d83ee51ab9a7140d3628c69b67d43e93070e67c961aa45bd6c1ea32ac167e0f7"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__pinterest-1000x1500.png",
+   "size": 519989,
+   "sha256": "2e8d20edeab4bccfa5f03e3a1d8bed752682d88963baf351fb3fb995043daab1"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__portrait-1080x1350.png",
+   "size": 477311,
+   "sha256": "6062f3d8070b7ee8d3a76fa7cdb82075660be4970512383c9bd2da871dffcd95"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__square-1080x1080.png",
+   "size": 434369,
+   "sha256": "3a0744ca316b34c2b7b09977fbc152359fdefadfed1549d3808b6898f1777a99"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__story-1080x1920.png",
+   "size": 574258,
+   "sha256": "abb2e4d514c9027f9f4674348355621f8805e0193de313af65475418f742d409"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__x-1600x900.png",
+   "size": 439957,
+   "sha256": "5d1041d316b91f8c5a8b4ae0f303edc42d293c8157361f2e1f359d233bc609d1"
+  },
+  {
+   "path": "marketing/social-kit/images/out/5-every-edit-is-a-version__youtube-1280x720.png",
+   "size": 352392,
+   "sha256": "3aa94311069c32ef55307bbfe8226e4b90f9fd14734673974462c860879721b1"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__linkedin-1200x627.png",
+   "size": 264634,
+   "sha256": "543216912874c3e560a0fb0f9fb5af341996ff607445bd34d1e4ea0f8c7b5282"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__pinterest-1000x1500.png",
+   "size": 408025,
+   "sha256": "2320ebc71072eee85c5078589f63e3bb0695ce277411848bea816e3857a63d5e"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__portrait-1080x1350.png",
+   "size": 375079,
+   "sha256": "9936a3f725094f50469d1ef3fbfd9d99a92136159847ec48543fae58ca4ff0b4"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__square-1080x1080.png",
+   "size": 325692,
+   "sha256": "ac5a4e673089ccdd1cbf0ae8b227d4775d47d675aef7ed073fa6882a3a500d5d"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__story-1080x1920.png",
+   "size": 466516,
+   "sha256": "b5133b2b50f02b1303d8628cc75cf51c004d019fd28435b8d0acb5407381a0fd"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__x-1600x900.png",
+   "size": 347611,
+   "sha256": "024c3b219ef1bae2de1356e02d7c3f2d8b9105a1b2eebb479d1372646d1e16cc"
+  },
+  {
+   "path": "marketing/social-kit/images/out/6-free-and-open-source__youtube-1280x720.png",
+   "size": 285314,
+   "sha256": "ae8b07f1aa8d9ce6e34ab0b350e48588980bd4cd3817b87f8bfe3d5a3fa0dd7c"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-1-launch.png",
+   "size": 588601,
+   "sha256": "54fa875e5d110a912a00fc945348a7525c9f4aeb71f82eb0c578372e56e99997"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-2-before-after.png",
+   "size": 410394,
+   "sha256": "f78ec0abbe5b3a4b6c9132a0da3cf4748243a555e41e516a8d0c0bf0bb0e6ac1"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-3-carousel.pdf",
+   "size": 2732019,
+   "sha256": "6417e53e828a84e2df2d01fc5ff0b7f5ccdf2f1bddc64ffe0b9546f8ca67599b"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-3-model-never-touches-a-sample.png",
+   "size": 210590,
+   "sha256": "5bfceb7b4199904b78593ba812335e51e725bbeda1a633911ed202ccf0e6ed66"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-4-privacy.png",
+   "size": 231103,
+   "sha256": "f62dde03f0cffd8764a0efce37730cd60e92c7855b01bfc0d51468b819cec6b4"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/out/post-5-help-wanted.png",
+   "size": 244438,
+   "sha256": "55b5e192360f6c472b168e832cbef39a65c17457bb2455f132a63c38c82c6126"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/shots/chat.png",
+   "size": 680921,
+   "sha256": "f76f4752a562616bcf769d95e38e90f342772f06f9cc3df69844a48748d57747"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/shots/graph.png",
+   "size": 622887,
+   "sha256": "8f8c5e77ba69b259bdfa6fe535277f9fa3cfe351d878e259cd5667ebb6898608"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/shots/ollama.png",
+   "size": 112060,
+   "sha256": "bee290f7c0aa1b60ca01919346127359e0401bc070e8060f5889a947d41f201e"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/shots/plan.png",
+   "size": 438205,
+   "sha256": "3f2d5834ec4bb0f082f24463edd7b97950ae3e04b4f1fc9cd89935e7edb3cc80"
+  },
+  {
+   "path": "marketing/social-kit/linkedin/shots/timeline.png",
+   "size": 414494,
+   "sha256": "b7d11497d160ec12eb1e2cf12fdb7fef227ee028f5a4f5ce6a29f1d6cdf5bb11"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/broll-dj-draft-480p-contact.jpg",
+   "size": 129712,
+   "sha256": "7bf8f788f1995f57649d2e9f484a974c20359aab0cd73de128672c893cbcc81f"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/broll-dj-draft-480p.mp4",
+   "size": 459713,
+   "sha256": "aae2abaf45208e00bb33e677414e5504a6a94d2610dc53f5c74c3d85fe18d227"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-a-draft-480p-contact.jpg",
+   "size": 231907,
+   "sha256": "014e6b007bb7145866dc06d31dd3960d5d4fde8077cd854db23749181cad47ea"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-a-draft-480p.mp4",
+   "size": 1069927,
+   "sha256": "7c2779f6e4e42a7c80161c0d5ffa264e8958218f184dede02ef27c71ba06be95"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-a-final-1080p-contact.jpg",
+   "size": 225962,
+   "sha256": "e5d78c5802478921a5b52923fe13949f0fb1cac5de5ed7584f22b8c73c9cc594"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-a-final-1080p.mp4",
+   "size": 5744947,
+   "sha256": "a0f7a843927bedb392e7e8c66987300bdf13327178ccb67170f2dc7f77d16dc0"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-b-draft-480p-contact.jpg",
+   "size": 225315,
+   "sha256": "0ea3c26f7d70c2d20e0285220e2dc78865683d2b36962eccf4e58104f44a6edd"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-b-draft-480p.mp4",
+   "size": 767840,
+   "sha256": "255111c5e38ba69d61faace233374917e703eaea7f7df622432439f73e6a6f4b"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-b-final-1080p-contact.jpg",
+   "size": 228107,
+   "sha256": "3d4135d1aceb57e47f128eee389f755940e02185de13b1ca044d1f10e338e1b8"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/clip-b-final-1080p.mp4",
+   "size": 4297343,
+   "sha256": "3888906175dbd97944a9df6b37d6412dc44bfb040cc1a506342de3b3eae9d62c"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/presenter.png",
+   "size": 1573413,
+   "sha256": "13aa21cc591d43fb44ab1610b228e2cca2407ea6f17069bb39deaee2fadcf0ec"
+  },
+  {
+   "path": "marketing/studio-ai-presenter-experiment/rejected-option-2-thumb.jpg",
+   "size": 21439,
+   "sha256": "2b4e9cd8e6745b5d08e0dbe0390d951ba83e4e85f0351c179ec19207d84fecdc"
+  },
+  {
+   "path": "marketing/studio/out/apple-lossless-on-linux/apple-lossless-on-linux-16x9.mp4",
+   "size": 501123,
+   "sha256": "445fefc4d9c844bd958224625cb32e611902f8801b27ebc07c34b78a63e1e771"
+  },
+  {
+   "path": "marketing/studio/out/edit-from-claude-code/edit-from-claude-code-16x9-contact.png",
+   "size": 200528,
+   "sha256": "939b56cd340269125cacd26669cbd3b86aa6268d25bb6e331f61745350d3270c"
+  },
+  {
+   "path": "marketing/studio/out/edit-from-claude-code/edit-from-claude-code-16x9.mp4",
+   "size": 1325499,
+   "sha256": "4044694ff6d6463dd0b539d8211ca16d8fdac010c0a5b123ec3bd9c117e93099"
+  },
+  {
+   "path": "marketing/studio/public/apple-lossless-on-linux/take-1.mp4",
+   "size": 562163,
+   "sha256": "d40b50df2fe75d54c61fa7a1bb85a1fb212f4735c602af8cc45fd1b1154f89bb"
+  },
+  {
+   "path": "marketing/studio/public/edit-from-claude-code/app.mp4",
+   "size": 2395995,
+   "sha256": "9ee54b4361ce5c63cfa5a6ad47f5e57bce7e386bf78f11cde5a467dfe2b3036e"
+  },
+  {
+   "path": "marketing/studio/public/edit-from-claude-code/terminal.mp4",
+   "size": 484211,
+   "sha256": "115543b4e9369f66e500389097c2e5c3372966e0d746d3c8c5f762f8eeeb5ad1"
+  }
+ ]
+}

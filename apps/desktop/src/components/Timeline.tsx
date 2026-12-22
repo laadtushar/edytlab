@@ -58,6 +58,8 @@ import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
+import { peaksPerSec } from "../lib/lanePeaks";
+import { getLanePeaks } from "../lib/tauri-bridge";
 import { AutomationLane } from "./AutomationLane";
 import { TrackMenu } from "./TrackMenu";
 import { ClipStrip } from "./ClipStrip";
@@ -393,6 +395,14 @@ interface LaneProps {
    */
   viewport: Viewport;
   /**
+   * The session's index of the track this lane draws, when it draws one
+   * (#1207). The lane then draws the outline the backend reads from the
+   * file (`get_lane_peaks`) instead of fetching and decoding the whole
+   * file here. Left out for the single lane drawn before any track is
+   * listed, which decodes as before.
+   */
+  peaksTrack?: number;
+  /**
    * Snap selection edges to the nearest zero crossing before committing
    * them. Off by default, because off is the behaviour that existed.
    */
@@ -449,6 +459,7 @@ function TrackLane({
   onDurationChange,
   onLoadErrorChange,
   viewport,
+  peaksTrack,
   snapToZero,
   verticalZoom,
   playheadSec,
@@ -463,6 +474,10 @@ function TrackLane({
   const spectrogramHostRef = useRef<HTMLDivElement>(null);
   const waveformWrapperRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
+  // Whether what WaveSurfer holds is the backend's outline rather than
+  // decoded audio (#1207). The outline is magnitudes per bucket, so a zero
+  // crossing searched in it means nothing.
+  const fromPeaksRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   // Which fader's slider is held down, for the readout's colour. Two
@@ -639,6 +654,10 @@ function isAbort(err: unknown): boolean {
     onLoadErrorChange?.(loadError);
   }, [loadError, onLoadErrorChange]);
 
+  // How finely to ask for the outline: a step of the zoom, so a zoom
+  // gesture asks again only when it crosses one (`lanePeaks.ts`).
+  const peaksStep = peaksPerSec(viewport.pxPerSec, viewport.durationSec);
+
   // Reload when audioPath changes.
   //
   // The rejection has to be tied to the load that produced it. Nothing
@@ -691,13 +710,29 @@ function isAbort(err: unknown): boolean {
     };
 
     ws.on("error", fail);
+    // The spectrogram reads decoded audio, so while it is on the lane
+    // decodes as it always did; otherwise it draws the backend's outline.
+    const usePeaks = peaksTrack !== undefined && !spectrogramEnabled;
     try {
       const url = transport.fileUrl(audioPath);
-      // WaveSurfer waits for the element's `loadedmetadata` before it
-      // decodes, unless it is given a duration, and an element that never
-      // loads never sends one. This figure only releases that wait: the
-      // lane's duration is read from the decoded audio.
-      ws.load(url, undefined, LANE_DURATION_HINT).catch(fail);
+      if (usePeaks) {
+        getLanePeaks(peaksTrack, peaksStep)
+          .then((p) => {
+            if (!current) return;
+            fromPeaksRef.current = true;
+            // With peaks and a duration WaveSurfer neither fetches nor
+            // decodes; the element keeps `preload="none"` (#1138).
+            return ws.load(url, p.peaks, p.duration_sec);
+          })
+          .catch(fail);
+      } else {
+        fromPeaksRef.current = false;
+        // WaveSurfer waits for the element's `loadedmetadata` before it
+        // decodes, unless it is given a duration, and an element that never
+        // loads never sends one. This figure only releases that wait: the
+        // lane's duration is read from the decoded audio.
+        ws.load(url, undefined, LANE_DURATION_HINT).catch(fail);
+      }
     } catch (err) {
       fail(err);
     }
@@ -705,7 +740,7 @@ function isAbort(err: unknown): boolean {
       current = false;
       ws.un("error", fail);
     };
-  }, [audioPath]);
+  }, [audioPath, peaksTrack, peaksStep, spectrogramEnabled]);
 
   // A lane makes no sound, so its volume is not a preview of anything
   // — but it is set to zero anyway, so that a lane which somehow gets
@@ -843,6 +878,9 @@ function isAbort(err: unknown): boolean {
       const ws = wsRef.current;
       if (!ws) return range;
       if (!(duration > 0) || range.end > duration + 1e-6) return range;
+      // Drawn from the outline: there are no samples here to snap on. The
+      // cut is snapped anyway, on the source, by the backend (#1204).
+      if (fromPeaksRef.current) return range;
 
       const decoded = ws.getDecodedData?.();
       if (!decoded) return range;
@@ -1279,6 +1317,13 @@ const CROSSFADE_MS = 60;
  */
 const MIX_MEDIA_RETRIES = 3;
 
+/**
+ * What the mix players are given as peaks, so WaveSurfer streams the mix
+ * instead of fetching and decoding all of it (#1220). A 60-minute stereo
+ * mix decoded that way held over a gigabyte and peaked at 4.4 GB.
+ */
+const MIX_PEAKS = [[0]];
+
 /** A media element's error as one line: its code, and its message if any. */
 function describeMediaError(error: MediaError): string {
   const message = error.message ? `: ${error.message}` : "";
@@ -1647,16 +1692,18 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
        * `ws.on("error", fail)` in the lane effect); WaveSurfer's `error`
        * event, which forwards the element's, is the only signal.
        *
-       * Only an error the element itself holds is handled here. A fetch
-       * that fails rejects `load()` and emits `error` too, and the `catch`
-       * below owns that case, the missing-file render (#607) included.
+       * The mix streams from a URL (#1220), so WaveSurfer fetches nothing
+       * and a file that is gone shows up here too, as the element's error
+       * for the server's 404, not as a failed fetch. Once the retries are
+       * spent, the mix is asked for again, once for this path, as the
+       * `catch` below does for a fetch (#607); an error that outlasts that
+       * is shown.
        *
-       * The element is reloaded first: on WebKitGTK a fresh preview's blob
+       * The element is reloaded first: on WebKitGTK a fresh preview's
        * source can fail on a file that is fine, and `media.load()` on the
        * same element usually recovers it. The source is unchanged, so the
        * `loadedmetadata` that WaveSurfer is still waiting for comes from
-       * the reload and the load goes on as if nothing had happened. A
-       * failure that outlasts the retries is shown.
+       * the reload and the load goes on as if nothing had happened.
        */
       const onMediaError = () => {
         const error = toMedia?.error;
@@ -1666,54 +1713,64 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
           toMedia.load();
           return;
         }
+        const ask = onMixMissingRef.current;
+        if (ask && askedForMixRef.current !== mixPath) {
+          askForMix(ask, describeMediaError(error));
+          return;
+        }
         failed(describeMediaError(error));
       };
       to.on("error", onMediaError);
 
-      try {
-        void to
-          .load(transport.fileUrl(mixPath))
-          .then(() => {
-            if (superseded) return;
-            // Where the outgoing side is *now*, not where it was when the
-            // switch began: it kept playing while this side loaded, and
-            // the point of an A/B switch is to hear the same moment on
-            // both (#246).
-            const at = from.getCurrentTime();
-            const duration = to.getDuration() || 0;
-            if (at > 0 && duration > 0) to.setTime(Math.min(at, duration));
+      // Streamed, never decoded (#1220): the peaks stand-in tells
+      // WaveSurfer it has nothing to draw, so it neither fetches the file
+      // into a blob nor decodes it, and the element reads the file in
+      // byte ranges as it plays. The mix players are never drawn (height
+      // 1, transparent), so a flat line costs nothing; the duration is
+      // the element's own, from `loadedmetadata`.
+      // Started inside a promise so that a path the webview cannot
+      // convert, even one refused before any await, lands in the `.catch`
+      // below: the lanes still draw, so without it the app would simply be
+      // mute.
+      void Promise.resolve()
+        .then(() => transport.mediaUrl(mixPath))
+        .then((url) => (superseded ? false : to.load(url, MIX_PEAKS).then(() => true)))
+        .then((loaded) => {
+          if (!loaded || superseded) return;
+          // Where the outgoing side is *now*, not where it was when the
+          // switch began: it kept playing while this side loaded, and
+          // the point of an A/B switch is to hear the same moment on
+          // both (#246).
+          const at = from.getCurrentTime();
+          const duration = to.getDuration() || 0;
+          if (at > 0 && duration > 0) to.setTime(Math.min(at, duration));
 
-            activeMixRef.current = toIndex;
-            setTransportSec(to.getCurrentTime());
-            setTransportDuration(duration);
-            setLoadedMixPath(mixPath);
-            askedForMixRef.current = null;
-            if (!from.isPlaying()) {
-              to.setVolume(1);
-              return;
-            }
-            to.setVolume(0);
-            void to.play().catch(() => undefined);
-            fade = crossfade(from, to, CROSSFADE_MS);
-          })
-          .catch((err: unknown) => {
-            // A rapid A/B toggle aborts the previous load. That is the
-            // system working, not a failure to report — and it is the
-            // likely reason the blanket `.catch` was written in the
-            // first place.
-            if (superseded || isAbort(err)) return;
-            const ask = onMixMissingRef.current;
-            if (ask && isMissingFileError(err) && askedForMixRef.current !== mixPath) {
-              askForMix(ask, err);
-              return;
-            }
-            failed(err);
-          });
-      } catch (err) {
-        // A path the webview cannot convert. The lanes still draw, so
-        // without this the app would simply be mute.
-        failed(err);
-      }
+          activeMixRef.current = toIndex;
+          setTransportSec(to.getCurrentTime());
+          setTransportDuration(duration);
+          setLoadedMixPath(mixPath);
+          askedForMixRef.current = null;
+          if (!from.isPlaying()) {
+            to.setVolume(1);
+            return;
+          }
+          to.setVolume(0);
+          void to.play().catch(() => undefined);
+          fade = crossfade(from, to, CROSSFADE_MS);
+        })
+        .catch((err: unknown) => {
+          // A rapid A/B toggle aborts the previous load. That is the
+          // system working, not a failure to report — and it is the
+          // likely reason the blanket `.catch` was written in the
+          // first place.
+          if (superseded || isAbort(err)) return;
+          const ask = onMixMissingRef.current;
+          if (ask && isMissingFileError(err) && askedForMixRef.current !== mixPath) {
+            askForMix(ask, err);
+            return;
+          }
+          failed(err);
+        });
 
       return () => {
         superseded = true;
@@ -2477,6 +2534,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
                   snapToZero={snapToZero}
                   verticalZoom={verticalZoom}
                   trackIndex={trackIndex(idx)}
+                  peaksTrack={track.index}
                   onRenameTrack={onRenameTrack}
                   onDuplicateTrack={onDuplicateTrack}
                   onRemoveTrack={onRemoveTrack}

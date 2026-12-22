@@ -6,6 +6,8 @@
 //! and the text is the desktop's own error string, which `HttpTransport`
 //! rejects with. A command that has not answered within the job threshold is
 //! answered 202 `{"job": id}` and its outcome is sent as `job://done`.
+//! A command the web does not serve ([`crate::policy`]) is answered 501 with
+//! the reason before it runs.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -23,6 +25,7 @@ use serde_json::{json, Value};
 use crate::auth::User;
 use crate::host::ServerHost;
 use crate::limits::{Exclusive, Limited, TOO_MANY};
+use crate::policy::{policy, Policy};
 use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
@@ -160,7 +163,8 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
 /// Over the storage quota only commands that read or delete run (507
 /// otherwise), and the folder is summed again after each command. Over the
 /// user's request rate it is 429 with `Retry-After`, and a second turn or
-/// render while one runs is 409.
+/// render while one runs is 409. A command the web does not serve (§8)
+/// answers 501 before any of these, so it never costs the rate.
 ///
 /// A render also needs render minutes left today (429 otherwise): a
 /// selection's length is charged before it runs and given back if it
@@ -181,27 +185,32 @@ pub async fn invoke(
     if is_server_command(&name) {
         return match state.limits.admit(&user, &name) {
             Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
-            Err(limited) => limited_response(&state, &user, limited),
+            Err(limited) => limited_answer(&state, &user, limited),
         };
     }
-    // An unknown or not-yet-moved name answers before the rate is charged:
-    // the answer costs a table lookup, and the app's boot still asks for
-    // commands this server does not serve, which must not eat a reload's
+    // An unknown, unserved or not-yet-moved name answers before the rate is
+    // charged: the answer costs a table lookup, and the app's boot still asks
+    // for commands this server does not serve, which must not eat a reload's
     // tokens.
     match registry::find(&name) {
         None => {
             let err = CallError::Unknown(name);
             return error_body(status_of(&err), &err.to_string()).into_response();
         }
-        Some(command) if matches!(command.body, registry::Body::NotMoved) => {
-            let err = CallError::NotServed(registry::NOT_MOVED);
-            return error_body(status_of(&err), &err.to_string()).into_response();
+        Some(command) => {
+            // Refused unless the web serves it (§8), moved or not.
+            if let Policy::Off(reason) = policy(&name) {
+                return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
+            }
+            if matches!(command.body, registry::Body::NotMoved) {
+                let err = CallError::NotServed(registry::NOT_MOVED);
+                return error_body(status_of(&err), &err.to_string()).into_response();
+            }
         }
-        Some(_) => {}
     }
     let slot = match state.limits.admit(&user, &name) {
         Ok(slot) => slot,
-        Err(limited) => return limited_response(&state, &user, limited),
+        Err(limited) => return limited_answer(&state, &user, limited),
     };
     let lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
@@ -239,9 +248,11 @@ pub async fn invoke(
         drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
-        // not wait for. The lease goes with it, so the workspace stays busy
-        // until the count is in.
-        tokio::task::spawn_blocking(move || lease.quota().recount());
+        // not wait for. The lease is let go first: a count in flight must
+        // not answer the user's next open_project with "busy".
+        let entry = lease.handle();
+        drop(lease);
+        tokio::task::spawn_blocking(move || entry.quota().recount());
         result
     };
     match answer_or_job_with(work, state.job_after, host, on_job).await {
@@ -337,9 +348,9 @@ impl RenderRun {
     }
 }
 
-/// The answer to a request refused by the rate limits: 429 with
-/// `Retry-After` over the rate, 409 while the same kind of work runs.
-fn limited_response(state: &AppState, user: &str, limited: Limited) -> Response {
+/// The answer to a request the rate limits refused: 429 with `Retry-After`
+/// when over the rate, 409 when the same kind of work is already running.
+pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
     match limited {
         Limited::Rate => {
             let wait = state.limits.retry_after(user).as_secs().max(1);

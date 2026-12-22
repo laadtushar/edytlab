@@ -96,8 +96,8 @@ const ask = (url: string) =>
  *
  * ## Versioned first
  *
- * Every merge to main publishes a dev build as a prerelease
- * (`auto-release.yml`), so the newest release of all is nearly always a
+ * Merges to main publish dev builds as prereleases, up to one every
+ * four hours (`auto-release.yml`), so the newest release of all is nearly always a
  * dev build. Serving that put `0.4.0-dev.316` on the badge and handed
  * visitors an unsigned preview the day v0.4.0 shipped. `/releases/latest`
  * answers exactly the newest non-draft, non-prerelease release, so it is

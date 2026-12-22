@@ -84,7 +84,7 @@ vi.mock("../lib/tauri-bridge", () => ({
   onPlanRejected: vi.fn(() => Promise.resolve(() => undefined)),
 }));
 
-import { Chat } from "../components/Chat";
+import { Chat, wireTime } from "../components/Chat";
 import { MODEL_STORAGE_KEY_PREFIX } from "../lib/model-storage";
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -766,5 +766,45 @@ describe("Chat retry (#736)", () => {
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
     expect(sendMessageMock.mock.calls[1][0]).toBe("Hello, are you there?");
     expect(screen.getAllByText("Hello, are you there?")).toHaveLength(1);
+  });
+
+  // #1204: the selection reached the cut tools rounded to 10 ms, which
+  // undid the snap, and the snap toggle never reached them at all.
+  describe("what a message tells the assistant about the timeline", () => {
+    const send = async (props: Parameters<typeof Chat>[0]) => {
+      const user = userEvent.setup();
+      render(<Chat {...props} />);
+      await act(async () => {
+        await flush();
+      });
+      await user.type(screen.getByLabelText("Message"), "cut this");
+      await user.click(screen.getByRole("button", { name: /send/i }));
+      return sendMessageMock.mock.calls[0][0] as string;
+    };
+
+    it("sends the selection to the millisecond", async () => {
+      expect(await send({ selection: { start: 1.2344, end: 63.5006 } })).toBe(
+        "[apply to 0:01.234-1:03.501] cut this",
+      );
+    });
+
+    it("asks for snapped cuts while the snap toggle is on, with or without a selection", async () => {
+      expect(await send({ selection: { start: 1, end: 2 }, snapToZero: true })).toBe(
+        "[apply to 0:01.000-0:02.000] [snap cuts to zero crossings] cut this",
+      );
+      sendMessageMock.mockClear();
+      document.body.innerHTML = "";
+      expect(await send({ snapToZero: true })).toBe("[snap cuts to zero crossings] cut this");
+    });
+
+    it("says nothing about snapping while the toggle is off", async () => {
+      expect(await send({ selection: { start: 1, end: 2 } })).not.toContain("snap");
+    });
+  });
+
+  it("rounds a wire time to the millisecond before splitting off the minutes", () => {
+    expect(wireTime(59.9996)).toBe("1:00.000");
+    expect(wireTime(0)).toBe("0:00.000");
+    expect(wireTime(3599.0005)).toBe("59:59.001");
   });
 });

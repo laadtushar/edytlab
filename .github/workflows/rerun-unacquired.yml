@@ -1,0 +1,89 @@
+name: Re-run unacquired jobs
+
+# GitHub sometimes never hands a hosted runner to a queued job. It then
+# cancels the job with the annotation "The job was not acquired by Runner of
+# type hosted even after multiple attempts". On 21 Dec 2026 that happened to
+# three `build (macos-arm64)` legs (#1153's, #1171's, a main run's) and to
+# #1180's, 44 to 196 minutes after they queued, next to GitHub's notice that
+# "jobs targeting macOS arm64 runners may experience longer queue times". No
+# step ran, so it is not ci.yml's `timeout-minutes` (that counts from when a
+# runner starts the job) and not a test. Each one waited for someone to notice
+# and press Re-run.
+#
+# This re-runs such a job once: only a CI run on its first attempt, only when
+# one of its jobs carries that annotation, and only when the run is still for
+# the newest commit (the PR's head, or main's head). Superseded runs are
+# cancelled with a different annotation and are left alone. It reads runs and
+# re-runs jobs; it runs no repository code, so it checks out nothing.
+on:
+  schedule:
+    # Every 20 minutes, off the hour (GitHub delays top-of-hour schedules).
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rerun-unacquired
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: re-run jobs GitHub never started
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write        # re-run failed jobs
+      checks: read          # read job annotations
+      pull-requests: read   # compare a PR run with the PR's head
+    steps:
+      - name: Find and re-run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # GitHub has given up on a job as late as 196 minutes after it
+          # queued (a main run on 21 Dec), so look back twice that.
+          since=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
+          main_head=$(gh api "repos/${REPO}/commits/main" --jq .sha)
+          # A busy six hours can pass 100 runs, so page until a page is short.
+          for page in 1 2 3 4 5; do
+            page_json=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?status=completed&created=%3E%3D${since}&per_page=100&page=${page}")
+            jq -r '.workflow_runs[]
+                   | select(.run_attempt == 1 and (.conclusion == "cancelled" or .conclusion == "failure"))
+                   | [.id, .event, .head_sha, (.pull_requests[0].number // "")] | @tsv' <<<"$page_json"
+            [ "$(jq '.workflow_runs | length' <<<"$page_json")" -eq 100 ] || break
+          done |
+          while IFS=$'\t' read -r run event sha pr; do
+            # One failed lookup skips that run, not the rest of the scan.
+            # Only the newest commit of its PR or of main is worth a runner.
+            if [ "$event" = "pull_request" ]; then
+              [ -n "$pr" ] || continue
+              head=$(gh api "repos/${REPO}/pulls/${pr}" --jq 'select(.state == "open") | .head.sha') || {
+                echo "::warning::could not read PR #${pr}; skipping run ${run}"; continue; }
+            else
+              head=$main_head
+            fi
+            [ "$head" = "$sha" ] || continue
+            # A job's id is also its check run's id.
+            jobs=$(gh api "repos/${REPO}/actions/runs/${run}/jobs?per_page=50" \
+                --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | select((.runner_name // "") == "") | .id') || {
+              echo "::warning::could not list jobs of run ${run}; skipping it"; continue; }
+            unacquired=0
+            for job in $jobs; do
+              if gh api "repos/${REPO}/check-runs/${job}/annotations" --jq '.[].message' |
+                  grep -qF 'was not acquired by Runner'; then
+                unacquired=1
+              fi
+            done
+            if [ "$unacquired" = 1 ]; then
+              echo "Re-running run ${run} (${event} ${sha})"
+              if gh api -X POST "repos/${REPO}/actions/runs/${run}/rerun-failed-jobs" --silent; then
+                echo "- Re-ran [run ${run}](https://github.com/${REPO}/actions/runs/${run}) for \`${sha:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::re-run of run ${run} was refused"
+              fi
+            fi
+          done

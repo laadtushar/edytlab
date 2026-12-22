@@ -39,12 +39,11 @@ pnpm start
 pnpm test                # vitest (lib/*.test.ts)
 pnpm typecheck           # tsc --noEmit
 pnpm build               # production build
-pnpm exec eslint .       # lint
+pnpm lint                # eslint .
 ```
 
-CI's `website (test)` job runs `pnpm test` and `pnpm typecheck`. Lint is run with
-`eslint` directly: Next.js 16 removed `next lint`, so the `pnpm lint` script
-(`next lint`) no longer works.
+CI's `website (test)` job runs all four. `pnpm lint` is `eslint .`, because
+Next.js 16 removed `next lint`.
 
 ## Deployment (Vercel)
 

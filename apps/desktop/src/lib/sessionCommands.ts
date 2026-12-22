@@ -130,10 +130,13 @@ export const edits = {
    * nothing loaded the head has not moved and there is nothing to adopt.
    */
   batchLoad: {
-    run: (paths: string[]) => invoke<BatchLoadResult>("batch_load", { paths }),
+    // `names`, one per path, names the new tracks: a recorded take is
+    // stored under the hash of its bytes (#1201), so the window names it.
+    run: (paths: string[], names?: string[]) =>
+      invoke<BatchLoadResult>("batch_load", names ? { paths, names } : { paths }),
     head: (result) => (result.tracks_loaded > 0 ? result.last_node_id : null),
     reads: HEAD_READS,
-  } satisfies Edit<[paths: string[]], BatchLoadResult>,
+  } satisfies Edit<[paths: string[], names?: string[]], BatchLoadResult>,
 
   /**
    * Set (or clear, when `label` is empty) a human-readable label on a node.

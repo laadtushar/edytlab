@@ -13,21 +13,23 @@ on:
   workflow_dispatch:
 
 # Cancel superseded PR runs to save runner minutes, but NEVER cancel a
-# main-branch run — auto-release.yml hangs off CI's `workflow_run`
-# completion with `if: conclusion == "success"`, and a cancelled run
-# reports `cancelled` instead of `success`, which silently skips the
-# auto-release. Rapid back-to-back merges to main were the symptom:
-# each merge triggered CI, the next merge cancelled the prior, and we
-# missed dev releases for those commits.
+# main-branch run that has started — auto-release.yml hangs off CI's
+# `workflow_run` completion with `if: conclusion == "success"`, and a
+# cancelled run reports `cancelled` instead of `success`, which skips the
+# auto-release for that commit.
 #
-# `cancel-in-progress: false` is not enough on its own: GitHub also cancels
-# a run that is still *pending* when a newer run joins the same group
-# (https://docs.github.com/en/actions/using-jobs/using-concurrency), and
-# that is what main's history shows (runs 1570 and 1571 ended `cancelled`
-# while their successor queued). So a main run gets a group of its own, the
-# run id, and no push to main can displace another.
+# Main runs share one group with `cancel-in-progress: false`, so at most one
+# runs and one waits. GitHub cancels a run that is still *pending* when a
+# newer one joins the group
+# (https://docs.github.com/en/actions/using-jobs/using-concurrency), so a
+# burst of merges collapses to the running commit plus the newest one: the
+# commits in between were each tested as a PR and get no main run of their
+# own. Before this, each main run had a group of its own (the run id) and
+# none was ever replaced: on 21 Dec 2026, 24 of 38 main runs had a newer
+# push land before they started, and main's runs, Coverage and dev builds
+# used half of the account's 20 concurrent job slots.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -79,6 +81,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       native: ${{ steps.diff.outputs.native }}
+      frontend: ${{ steps.diff.outputs.frontend }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -87,22 +90,37 @@ jobs:
           # parent is the base: depth 2 holds both.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
-      - name: Do the macOS and Windows legs have work?
+      - name: Which jobs have work?
         id: diff
         run: |
           native=true
+          frontend=true
           if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null; then
-            changed=$(git diff --name-only HEAD^1 HEAD)
+            # --no-renames lists a moved file's old path too: a file moved
+            # from the app into docs/ still changes the app.
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
             echo "Changed files:"; echo "$changed"
             # A file outside website/, marketing/, docs/, a root-level *.md,
             # docs.json and .mintignore is Rust, frontend, script or workflow
             # input. An empty diff counts as no work.
-            if ! echo "$changed" | grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$'; then
+            # Here-strings, not pipes: `grep -q` stops at its first match,
+            # which would fail a long list's echo under `pipefail` if this
+            # step ever sets `shell: bash` (GitHub's default `bash -e` has
+            # no pipefail).
+            if ! grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' <<<"$changed"; then
               native=false
+            fi
+            # frontend (test) and e2e (chromium) read website/ too
+            # (brandTokens.test.ts, appVersion.test.ts) and one docs file
+            # (apiReferenceCoverage.test.ts), so only the rest skips them.
+            if ! grep -qvE '^(marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' <<<"$changed" \
+              && ! grep -qx 'docs/api-reference\.md' <<<"$changed"; then
+              frontend=false
             fi
           fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "native=$native"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "native=$native frontend=$frontend"
 
   build:
     name: build (${{ matrix.platform.name }})
@@ -133,7 +151,7 @@ jobs:
           - name: windows-x86_64
             runner: windows-latest
           - name: linux-x86_64
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -146,7 +164,7 @@ jobs:
       # without one. The cap holds two full download attempts and the local
       # install; apt_retry_budget.rs checks it against the script's numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         timeout-minutes: 18
         run: bash scripts/ci/install-linux-build-deps.sh
 
@@ -368,23 +386,35 @@ jobs:
   # frontend has to require it too.
   frontend:
     name: frontend (test)
-    runs-on: ubuntu-22.04
+    needs: changes
+    # Runs even when `changes` failed (then `frontend` is empty and the
+    # steps run in full), so the required check is always reported.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # False only on a pull request that touched nothing this job reads
+      # (#1210). Every step carries `if: env.RUN_FRONTEND == 'true'`.
+      RUN_FRONTEND: ${{ needs.changes.outputs.frontend != 'false' }}
     steps:
       - name: Checkout
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/checkout@v7
 
       - name: Install pnpm
+        if: env.RUN_FRONTEND == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Version is read from packageManager in package.json (single source of truth).
 
       - name: Install Node
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
       - name: pnpm install
+        if: env.RUN_FRONTEND == 'true'
         # --ignore-scripts (SonarCloud S6505): the only dependencies with install
         # scripts here are esbuild (a startup optimisation; the platform binary
         # comes from its optional dependency), fsevents (ships its prebuilt
@@ -406,6 +436,7 @@ jobs:
       # first failure than a failing bundle: it names the behaviour that
       # broke rather than the step that noticed.
       - name: pnpm test (frontend)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test
 
       # The same suite with React's scheduler running 40 ms late (#349).
@@ -414,6 +445,7 @@ jobs:
       # be slow — which is how #343 went red on a test it never touched.
       # One leg: timing is what it varies, not the OS.
       - name: pnpm test (frontend, slow scheduler)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test:slow-scheduler
 
       # `build` runs `tsc -b`, which type-checks the app, its tests and
@@ -422,6 +454,7 @@ jobs:
       # Node (#336). `tsc -b` rather than `tsc`, because the root
       # tsconfig.json is a solution file and plain `tsc` checks nothing.
       - name: pnpm build (frontend)
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop build
 
   # The frontend in a real browser (apps/desktop/e2e). jsdom has no
@@ -435,22 +468,34 @@ jobs:
   # cost for no new coverage.
   e2e:
     name: e2e (chromium)
-    runs-on: ubuntu-22.04
+    needs: changes
+    # Runs even when `changes` failed (then `frontend` is empty and the
+    # steps run in full), so the required check is always reported.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # False only on a pull request that touched nothing this job reads
+      # (#1210). Every step carries `if: env.RUN_FRONTEND == 'true'`.
+      RUN_FRONTEND: ${{ needs.changes.outputs.frontend != 'false' }}
     steps:
       - name: Checkout
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/checkout@v7
 
       - name: Install pnpm
+        if: env.RUN_FRONTEND == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Install Node
+        if: env.RUN_FRONTEND == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
       - name: pnpm install
+        if: env.RUN_FRONTEND == 'true'
         # --ignore-scripts (SonarCloud S6505): the only dependencies with install
         # scripts here are esbuild (a startup optimisation; the platform binary
         # comes from its optional dependency), fsevents (ships its prebuilt
@@ -465,16 +510,19 @@ jobs:
       # already ships Google Chrome, and with it the shared libraries
       # Chromium links against.
       - name: Install Chromium for Playwright
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop exec playwright install chromium
 
       - name: Typecheck e2e
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop typecheck:e2e
 
       - name: Playwright
+        if: env.RUN_FRONTEND == 'true'
         run: pnpm --filter @edytlab/desktop test:e2e
 
       - name: Upload report on failure
-        if: failure()
+        if: failure() && env.RUN_FRONTEND == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
@@ -524,3 +572,17 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # Lint and a production build, which the tests and the typecheck do
+      # not cover (#1209): Vercel previews only main and branches named
+      # *website*, so a build-only error used to surface first as a failed
+      # production deploy. The release fetch falls back to a placeholder
+      # when GitHub refuses, so the build needs no token. It does need
+      # fonts.googleapis.com: next/font/google downloads Inter at build time
+      # and the build fails without it (as a Vercel deploy would), so a red
+      # Build that names Google Fonts is an outage to re-run, not the PR.
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build

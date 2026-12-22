@@ -20,7 +20,7 @@ import { transport } from "./lib/transport";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
-import { scheduledTake, startTake, stopTake } from "./lib/recording";
+import { nextRecordingName, scheduledTake, startTake, stopTake } from "./lib/recording";
 import { appliedText, isUncalibratedMessage, punchOutcome } from "./lib/punch";
 
 import { ABCompareBar } from "./components/ABCompareBar";
@@ -64,11 +64,8 @@ import {
 import { KeyringWaiting } from "./components/KeyringWaiting";
 import { listTemplates, punchRecord, startRecording, stopRecording, timerRecord } from "./lib/tauri-bridge";
 import type { TemplateInfo } from "./components/TemplatePickerModal";
-import {
-  listenToFileDrops,
-  pickAudioFiles,
-  pickProjectDirectory,
-} from "./lib/file-open";
+import { listenToFileDrops, pickAudioFiles } from "./lib/file-open";
+import { pickProjectDirectory } from "./lib/projectPicker";
 import { isSessionValue } from "./lib/controlValue";
 import { cutBlockedReason, cutTrack } from "./lib/transcriptSource";
 import { describeLoadFailures } from "./lib/load-failures";
@@ -557,7 +554,16 @@ function AppSession() {
   // is no mix (`edition`, above).
 
   /** `batch_load` as one turn in the session's line, its head adopted inside the turn. */
-  const loadInOrder = useCallback((paths: string[]) => edit("batchLoad", [paths]), [edit]);
+  const loadInOrder = useCallback(
+    (paths: string[], names?: string[]) => edit("batchLoad", [paths, names]),
+    [edit],
+  );
+
+  /** `loadInOrder` for a recorded take, named "Recording N" (#1201). */
+  const loadTake = useCallback(
+    (paths: string[]) => loadInOrder(paths, paths.map(() => nextRecordingName(tracksRef.current))),
+    [loadInOrder],
+  );
 
   /**
    * Load whatever arrived — from the picker, the menu or a drop — one
@@ -1198,6 +1204,8 @@ function AppSession() {
       // The file is written either way; when it is missing something the
       // user stored, the one place they look for the result says so.
       if (warnings.length > 0) setExportedWithout({ file: trimPath(outPath), warnings });
+      // A download in the browser; nothing on the desktop, where it is on disk.
+      await transport.reveal(outPath);
     } catch (e) {
       setRenderError(String(e));
     } finally {
@@ -1225,10 +1233,10 @@ function AppSession() {
 
   const handleStopRecording = useCallback(async () => {
     setRenderError(null);
-    const outcome = await stopTake(
-      () => stopRecording(`recording_${Date.now()}.wav`),
-      loadInOrder,
-    );
+    // The backend chooses where the take goes: into the open project
+    // (#1201). A bare name here used to land in the process's working
+    // directory, read-only for an app opened from the Finder.
+    const outcome = await stopTake(stopRecording, loadTake);
 
     // The button flips back whatever happened — the recorder has
     // stopped either way. What changed is that a lost take no longer
@@ -1239,7 +1247,9 @@ function AppSession() {
     // Adopting it again here would be outside any turn, and could put the
     // head back to a node a later edit has left.
     if (outcome.kind !== "loaded") setRenderError(outcome.message);
-  }, [loadInOrder]);
+    // A take with a gap in it (#1203) is added, and says so.
+    else if (outcome.warning) setRenderError(outcome.warning);
+  }, [loadTake]);
 
   /**
    * Arm an unattended take (#225 §4).
@@ -1258,20 +1268,19 @@ function AppSession() {
       setRenderError(null);
       setIsRecording(true);
       setTimerArmed(true);
-      void scheduledTake(
-        () => timerRecord(`recording_${Date.now()}.wav`, schedule),
-        loadInOrder,
-      ).then((outcome) => {
+      void scheduledTake(() => timerRecord(schedule), loadTake).then((outcome) => {
         setIsRecording(false);
         setTimerArmed(false);
         // Its head is adopted by `loadInOrder`, in its turn.
         if (outcome.kind !== "loaded" && outcome.kind !== "cancelled") {
           // Cancelling is the user's own doing and needs no banner.
           setRenderError(outcome.message);
+        } else if (outcome.kind === "loaded" && outcome.warning) {
+          setRenderError(outcome.warning);
         }
       });
     },
-    [loadInOrder],
+    [loadTake],
   );
 
   /**
@@ -1715,6 +1724,7 @@ function AppSession() {
             rendering={rendering}
             onRequestRenderPreview={handleRenderPreview}
             selection={selection}
+            snapToZero={snapToZero}
             onClearSelection={() => {
               setSelection(null);
               void setSelectionContext(null).catch(() => undefined);

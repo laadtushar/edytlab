@@ -220,9 +220,13 @@ impl AudioName {
     /// whose WAV header holds the rate and channel count the samples alone
     /// would not. Private: only [`AudioStore::put_named_by_content`] names a
     /// file this way, from the file it has just written, so no writer can
-    /// hand it bytes that leave the layout out.
-    fn of_file_bytes(bytes: &[u8]) -> Self {
-        Self(blake3::hash(bytes).to_hex().to_string())
+    /// hand it bytes that leave the layout out. Read in pieces: a recorded
+    /// take can be gigabytes (#1201), and reading it whole to name it would
+    /// hold a second copy of it in memory.
+    fn of_file(path: &Path) -> io::Result<Self> {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(std::fs::File::open(path)?)?;
+        Ok(Self(hasher.finalize().to_hex().to_string()))
     }
 
     /// The name of a lane copy: the audio a track's clips lay out on the
@@ -254,8 +258,14 @@ impl AudioName {
         &self.0
     }
 
+    /// [`of_file`](Self::of_file) of bytes in memory, for the tests.
+    #[cfg(test)]
+    fn of_file_bytes(bytes: &[u8]) -> Self {
+        Self(blake3::hash(bytes).to_hex().to_string())
+    }
+
     /// The 32 bytes of a name that is one hash ([`of_samples`](Self::of_samples),
-    /// [`of_file_bytes`](Self::of_file_bytes)), for a clip's `content_hash`;
+    /// [`of_file`](Self::of_file)), for a clip's `content_hash`;
     /// `None` for a lane copy's, which is not one hash.
     pub fn digest(&self) -> Option<[u8; 32]> {
         blake3::Hash::from_hex(&self.0).ok().map(|h| *h.as_bytes())
@@ -390,7 +400,7 @@ impl AudioStore {
     }
 
     /// Put a file whose name is known only once it is written, named by its
-    /// bytes, header included ([`AudioName::of_file_bytes`]): a mixed-down
+    /// bytes, header included ([`AudioName::of_file`]): a mixed-down
     /// track, whose WAV header holds the rate and channel count. `fill`
     /// writes a temporary file in `folder`; it is read, named and renamed
     /// into place, unless a file is already under that name, which is kept
@@ -401,20 +411,29 @@ impl AudioStore {
         folder: AudioFolder,
         fill: impl FnOnce(&Path) -> Result<(), String>,
     ) -> Result<(AudioName, PathBuf), String> {
-        let tmp = self.temp_in(folder)?;
-        fill(&tmp)?;
-        let bytes =
-            std::fs::read(&tmp).map_err(|e| format!("could not read what was written: {e}"))?;
-        let name = AudioName::of_file_bytes(&bytes);
-        let path = self.path(folder, name.as_str());
-        if path.is_file() {
-            return Ok((name, path));
-        }
-        match tmp.persist(&path) {
-            Ok(()) => Ok((name, path)),
-            Err(_) if path.is_file() => Ok((name, path)),
-            Err(e) => Err(format!("could not put the file in place: {}", e.error)),
-        }
+        let staged = self.stage_named_by_content(folder)?;
+        fill(staged.path())?;
+        staged.commit()
+    }
+
+    /// [`put_named_by_content`](Self::put_named_by_content) for a writer that
+    /// fills its file over a long time and cannot hand the store a closure: a
+    /// recording, which streams its take into the file while it runs (#1203).
+    /// The answer holds a staging file in `folder` (`.cas-*.wav.part`); write
+    /// it at [`StagedPut::path`], then [`StagedPut::commit`] names it by its
+    /// bytes and renames it into place. Dropped uncommitted, the staging file
+    /// is removed.
+    ///
+    /// A staging file younger than [`STALE_PUT_AGE`] is never swept, by its
+    /// modification time, so a writer that holds one for longer than that
+    /// keeps it young by writing to it (a recording flushes every second or
+    /// so).
+    pub fn stage_named_by_content(&self, folder: AudioFolder) -> Result<StagedPut, String> {
+        Ok(StagedPut {
+            store: self.clone(),
+            folder,
+            tmp: self.temp_in(folder)?,
+        })
     }
 
     /// The file at `path`, if it is one the store may delete: a regular file
@@ -556,6 +575,57 @@ impl AudioStore {
             .tempfile_in(&dir)
             .map_err(|e| format!("failed to create a file in {}: {e}", dir.display()))?
             .into_temp_path())
+    }
+}
+
+/// A file being written into a store folder, to be named by its bytes once it
+/// is whole ([`AudioStore::stage_named_by_content`]).
+#[derive(Debug)]
+pub struct StagedPut {
+    store: AudioStore,
+    folder: AudioFolder,
+    tmp: tempfile::TempPath,
+}
+
+impl StagedPut {
+    /// Where to write the file: a staging file in the folder, which exists
+    /// (empty) from the start.
+    pub fn path(&self) -> &Path {
+        &self.tmp
+    }
+
+    /// Name the file by its bytes ([`AudioName::of_file`]) and rename it into
+    /// place, unless a file is already under that name, which is kept (the
+    /// name is the content's). Answers the name and the path. Nothing is left
+    /// under any name if a step fails.
+    pub fn commit(self) -> Result<(AudioName, PathBuf), String> {
+        self.commit_or_keep().map_err(|(e, _)| e)
+    }
+
+    /// [`commit`](Self::commit) for a file that cannot be made again (a
+    /// recording): if a step fails, the staging file is kept where it is,
+    /// under its staging name, and answered with the error, instead of being
+    /// removed. The orphan sweep removes it once it is [`STALE_PUT_AGE`] old.
+    pub fn commit_or_keep(self) -> Result<(AudioName, PathBuf), (String, Option<PathBuf>)> {
+        let name = match AudioName::of_file(&self.tmp) {
+            Ok(name) => name,
+            Err(e) => {
+                let kept = self.tmp.keep().ok();
+                return Err((format!("could not read what was written: {e}"), kept));
+            }
+        };
+        let path = self.store.path(self.folder, name.as_str());
+        if path.is_file() {
+            return Ok((name, path));
+        }
+        match self.tmp.persist(&path) {
+            Ok(()) => Ok((name, path)),
+            Err(_) if path.is_file() => Ok((name, path)),
+            Err(e) => {
+                let why = format!("could not put the file in place: {}", e.error);
+                Err((why, e.path.keep().ok()))
+            }
+        }
     }
 }
 
@@ -733,9 +803,10 @@ const PUT_STAGING_PREFIX: &str = ".cas-";
 /// it counts as left behind ([`AudioDeleter::remove_stale_put_leftovers`]): a
 /// day. A writer there may hold no handle on the project (a punch-in stores its
 /// take with `store_clipboard_blob` while holding none), so the staged check
-/// cannot tell a file being written from a leftover; age can, since no write
-/// there lasts more than a few minutes (a punch-in's region is at most 300 s,
-/// with at most 30 s each side).
+/// cannot tell a file being written from a leftover; age can, since a writer
+/// there either finishes in minutes (a punch-in's region is at most 300 s, with
+/// at most 30 s each side) or keeps its file's modification time fresh (a
+/// recording flushes its take about every second, #1203).
 pub const STALE_PUT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Put what `fill` writes at `to`, by way of a staging file beside it
@@ -1290,6 +1361,21 @@ mod tests {
         );
     }
 
+    /// The name read in pieces is the name of the whole: a file larger than
+    /// one read, so the pieces join (#1201: a take is not read whole).
+    #[test]
+    fn a_file_named_in_pieces_has_the_name_of_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.wav");
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+
+        assert_eq!(
+            AudioName::of_file(&path).unwrap(),
+            AudioName::of_file_bytes(&bytes)
+        );
+    }
+
     #[test]
     fn put_named_by_content_names_the_file_after_it_is_written() {
         let dir = tempfile::tempdir().unwrap();
@@ -1312,6 +1398,69 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(names.len(), 1, "no .part left behind: {names:?}");
+    }
+
+    /// A staged put is written over time at its path, then named by its
+    /// bytes; one dropped uncommitted leaves nothing behind (#1203).
+    #[test]
+    fn a_staged_put_is_named_when_committed_and_gone_when_dropped() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let staged = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        assert!(
+            staged.path().is_file(),
+            "the staging file exists from the start"
+        );
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(staged.path())
+            .unwrap();
+        f.write_all(b"take ").unwrap();
+        f.write_all(b"one").unwrap();
+        drop(f);
+        let (name, path) = staged.commit().unwrap();
+        assert_eq!(name, AudioName::of_file_bytes(b"take one"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"take one");
+
+        let dropped = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        std::fs::write(dropped.path(), b"cut short").unwrap();
+        drop(dropped);
+        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "only the committed take: {names:?}");
+    }
+
+    /// A staged recording that cannot be put in place is kept, not removed,
+    /// and the error says where (#1203): a take cannot be recorded again.
+    #[test]
+    fn a_staged_put_that_cannot_be_placed_is_kept_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let staged = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        std::fs::write(staged.path(), b"one take").unwrap();
+        // A folder (not empty) where the file would go: the rename fails.
+        let name = AudioName::of_file_bytes(b"one take");
+        let blocked = store
+            .path_of(AudioFolder::Clipboard, &name)
+            .as_path()
+            .to_path_buf();
+        std::fs::create_dir_all(blocked.join("x")).unwrap();
+
+        let (why, kept) = staged.commit_or_keep().unwrap_err();
+
+        assert!(why.contains("could not put the file in place"), "{why}");
+        let kept = kept.expect("the staging file is kept");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"one take");
     }
 
     // ---- What the store may delete (stage 3a) ----

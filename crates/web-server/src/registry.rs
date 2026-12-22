@@ -112,6 +112,49 @@ impl DataRoot {
     pub fn config_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("cfg")
     }
+
+    /// Makes `user`'s folder and config folder, both private to the server
+    /// (see [`make_private_dir`]), and returns the config folder.
+    pub fn make_user_dirs(&self, user: &str) -> std::io::Result<PathBuf> {
+        make_private_dir(&self.0.join("u"))?;
+        make_private_dir(&self.user_dir(user))?;
+        let cfg = self.config_dir(user);
+        make_private_dir(&cfg)?;
+        Ok(cfg)
+    }
+}
+
+/// Makes `dir` (and any missing parents) readable, writable and searchable by
+/// the server's own user only, and tightens it to that if it already exists.
+/// Path checks inside a user's folder rely on the server being its only
+/// writer (ADR 0013 §7.4), so a folder that another account owns is refused.
+pub fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.is_dir() {
+            return Err(std::io::Error::other("not a folder"));
+        }
+        let parent_uid = dir
+            .parent()
+            .map(std::fs::metadata)
+            .transpose()?
+            .map(|m| m.uid());
+        if parent_uid.is_some_and(|uid| uid != meta.uid()) {
+            return Err(std::io::Error::other("folder owned by another account"));
+        }
+        if meta.mode() & 0o777 != 0o700 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir)?;
+    Ok(())
 }
 
 /// Why a workspace could not be had.
@@ -200,6 +243,15 @@ impl Entry {
 pub struct Lease {
     entry: Arc<Entry>,
     clock: Arc<dyn Clock>,
+}
+
+impl Lease {
+    /// A handle to the workspace that does not keep it busy: for work after
+    /// the answer (the quota's recount) that must not make the user's next
+    /// `open_project` or project delete see a busy workspace.
+    pub fn handle(&self) -> Arc<Entry> {
+        Arc::clone(&self.entry)
+    }
 }
 
 impl std::ops::Deref for Lease {
@@ -295,7 +347,8 @@ impl WorkspaceRegistry {
                 self.insert(&mut live, user, ws)?
             }
         };
-        drop(live);
+        // Held before the lock is let go, so the sweeper cannot evict it in
+        // between.
         Ok(self.hold(entry))
     }
 
@@ -305,7 +358,6 @@ impl WorkspaceRegistry {
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
         let live = lock(&self.live);
         let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
-        drop(live);
         Ok(self.hold(entry))
     }
 
@@ -330,23 +382,22 @@ impl WorkspaceRegistry {
         if let Some(entry) = live.get(user) {
             if entry.project_dir().as_deref() == Some(dir) {
                 let entry = Arc::clone(entry);
-                drop(live);
                 return Ok(Ok(self.hold(entry)));
             }
             if !entry.is_idle() {
                 return Err(Refusal::Busy);
             }
-            if let Some(old) = live.remove(user) {
-                old.close();
-            }
         }
         let ws = self.new_workspace(user)?;
         if let Err(e) = open(&ws) {
+            // The project the user had open stays open.
             return Ok(Err(e));
+        }
+        if let Some(old) = live.remove(user) {
+            old.close();
         }
         let entry = self.insert(&mut live, user, ws)?;
         app_core::host::grant_project_read(&*entry.host, dir);
-        drop(live);
         Ok(Ok(self.hold(entry)))
     }
 
@@ -412,13 +463,19 @@ impl WorkspaceRegistry {
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
         let ws = Workspace::new();
         let Some(data) = &self.data else {
+            // Only a registry with no data root, which the binary never makes
+            // (it refuses to start without `--data-root`): tests that open a
+            // temporary project anywhere. Its agent is not confined (§7).
+            tracing::warn!("a workspace with no data root: the agent's tools are not confined");
             return Ok(ws);
         };
-        let cfg = data.config_dir(user);
-        if let Err(e) = std::fs::create_dir_all(&cfg) {
-            tracing::error!(error = %e, "could not make a user's config folder");
-            return Err(Refusal::NoFolder);
-        }
+        let cfg = match data.make_user_dirs(user) {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                tracing::error!(error = %e, "could not make a user's config folder");
+                return Err(Refusal::NoFolder);
+            }
+        };
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,
@@ -429,6 +486,18 @@ impl WorkspaceRegistry {
                 // As on the desktop: the user's own skills still load.
                 tracing::warn!(error = %e, "bundled skills did not sync");
             }
+        }
+        // §7: the agent's tools, and the command bodies that run tools or
+        // rebuild history, reach only this user's projects (`u/<id>/p/<name>`)
+        // and, for a read, their uploads; never `cfg/` (#1191). A workspace
+        // that cannot be confined is not handed out.
+        let user_dir = data.user_dir(user);
+        let confined = make_private_dir(&user_dir.join(tools::confine::PROJECTS_DIR))
+            .map_err(|e| e.to_string())
+            .and_then(|()| ws.confine_tools(&user_dir, &["uploads"]));
+        if let Err(e) = confined {
+            tracing::error!(error = %e, "could not confine a user's workspace");
+            return Err(Refusal::NoFolder);
         }
         ws.install_config_dir(cfg);
         Ok(ws)
@@ -642,6 +711,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_open_leaves_the_open_project_open() {
+        let (reg, _) = registry(1);
+        let a = tempfile::tempdir().expect("tempdir");
+        let first = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let kept = Arc::clone(&first.entry);
+        drop(first);
+        let failed = reg
+            .open("dana", Path::new("/nowhere"), |_| Err("bad path"))
+            .expect("room");
+        assert_eq!(failed.err(), Some("bad path"));
+        let again = reg.existing("dana").expect("still open");
+        assert!(Arc::ptr_eq(&again.entry, &kept));
+        assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
+    }
+
+    #[test]
     fn opening_another_project_while_busy_is_refused_and_while_idle_replaces() {
         let (reg, _) = registry(4);
         let a = tempfile::tempdir().expect("tempdir");
@@ -697,6 +785,41 @@ mod tests {
         assert_eq!(reg.evict_idle(), ["dana"]);
         assert!(lock(&entry.workspace.project_dir).is_none());
         assert!(lock(&entry.workspace.store).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_users_folders_are_private_to_the_server_even_when_they_already_existed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        // A folder left over from an older build, made with the umask's 0755.
+        std::fs::create_dir_all(data.user_dir("eve")).expect("mkdir");
+        std::fs::set_permissions(data.user_dir("eve"), std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        let reg = WorkspaceRegistry::new(Limits::default(), Some(data.clone()));
+        drop(reg.lease("dana").expect("lease"));
+        for dir in [
+            root.path().join("u"),
+            data.user_dir("dana"),
+            data.config_dir("dana"),
+        ] {
+            assert_eq!(mode(&dir), 0o700, "{}", dir.display());
+        }
+        let cfg = data.make_user_dirs("eve").expect("eve's folders");
+        assert_eq!(mode(&data.user_dir("eve")), 0o700);
+        assert_eq!(mode(&cfg), 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_where_a_users_folder_should_be_is_refused() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        std::fs::create_dir_all(root.path().join("u")).expect("mkdir");
+        std::fs::write(data.user_dir("dana"), b"x").expect("write");
+        assert!(data.make_user_dirs("dana").is_err());
     }
 
     #[test]

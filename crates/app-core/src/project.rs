@@ -463,6 +463,8 @@ pub fn recents_path_in(config: &Path) -> PathBuf {
     config.join("recents.json")
 }
 
+/// The recent projects listed under `home/.edytlab`; a missing or unreadable
+/// list reads as empty.
 pub fn read_recents(home: &Path) -> Vec<RecentProject> {
     read_recents_in(&home.join(".edytlab"))
 }
