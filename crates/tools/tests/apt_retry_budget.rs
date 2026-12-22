@@ -231,7 +231,7 @@ fn every_workflow_runs_the_shared_script() {
         let yaml = read_workflow(name);
         let step = apt_step(&yaml);
         let expected = if RELEASE_WORKFLOWS.contains(&name) {
-            format!("run: bash {SCRIPT} --recommends libfuse2 patchelf")
+            format!("run: bash {SCRIPT} --recommends libfuse2t64 patchelf")
         } else {
             format!("run: bash {SCRIPT}")
         };
@@ -239,7 +239,7 @@ fn every_workflow_runs_the_shared_script() {
             run_line(step),
             expected,
             "{name}'s Linux build-deps step must run the shared script with \
-             exactly these arguments: the release builds need `libfuse2` and \
+             exactly these arguments: the release builds need `libfuse2t64` and \
              `patchelf` for the AppImage, and CI never builds one to notice"
         );
         assert!(

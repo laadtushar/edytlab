@@ -232,7 +232,11 @@ async fn another_users_session_reads_nothing() {
     let (dir, app, _, state) = app().await;
     let file = dir.path().join("notes.txt");
     std::fs::write(&file, "mine").unwrap();
-    let theirs = format!("edytlab_session={}", state.sessions.start("eve"));
+    let theirs = format!(
+        "{}={}",
+        web_server::auth::COOKIE,
+        state.sessions.start("eve")
+    );
     for req in [
         get(&file_uri(&file), &theirs),
         get("/api/exports/notes.txt", &theirs),

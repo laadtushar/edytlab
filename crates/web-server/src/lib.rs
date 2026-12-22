@@ -34,6 +34,8 @@ pub mod quota;
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// CSP, HSTS and `nosniff` on every response (§7, #1192).
+pub mod security;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -71,6 +73,8 @@ pub struct AppState {
     pub upload_slot: Arc<tokio::sync::Semaphore>,
     /// [`files::UPLOAD_IDLE`], shorter in tests.
     pub upload_idle: Duration,
+    /// The security headers every response carries.
+    pub security: security::Headers,
 }
 
 impl AppState {
@@ -87,6 +91,7 @@ impl AppState {
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             upload_idle: files::UPLOAD_IDLE,
+            security: security::Headers::default(),
         }
     }
 }
