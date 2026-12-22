@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{history, markers, skill_library, tracks};
+use crate::commands::{history, markers, mcp_servers, skill_library, tracks};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -260,10 +260,12 @@ static COMMANDS: &[Command] = &[
     not_moved!(delete_agent_profile),
     not_moved!(get_active_agent_profile),
     not_moved!(set_active_agent_profile),
-    not_moved!(list_mcp_servers),
-    not_moved!(read_mcp_server),
+    blocking!(list_mcp_servers = mcp_servers()),
+    blocking!(read_mcp_server = mcp_servers(id: String)),
+    // Off on the web until the host can refuse stdio servers (ADR 0013 §8, §9 row 9).
     not_moved!(upsert_mcp_server),
-    not_moved!(delete_mcp_server),
+    blocking!(delete_mcp_server = mcp_servers(id: String)),
+    // Off on the web until the host can refuse stdio servers (ADR 0013 §8, §9 row 9).
     not_moved!(restart_mcp_server),
     not_moved!(chatgpt_status),
     not_moved!(chatgpt_sign_in),
