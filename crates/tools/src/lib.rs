@@ -29,6 +29,8 @@
 pub mod confine;
 pub mod destination;
 pub mod dispatcher;
+/// One heavy model job at a time on a server, a memory floor and each user's
+/// daily allowance (#1188, #1189); free and unchecked on the desktop.
 pub mod ml_permit;
 pub mod peaks;
 pub mod preview_cache;
