@@ -101,6 +101,26 @@ mod batch_load_tests {
 
         assert_eq!(out.tracks_loaded, 2, "{:?}", out.failures);
         assert_eq!(track_names(&state), vec!["Recording 1", "b"]);
+
+        // The name is recorded with the op, so a replay names the track the
+        // same; a load with none keeps the `{path}` params it always had.
+        let handle = state.store_handle().unwrap();
+        let mut params: Vec<serde_json::Value> = handle
+            .lock()
+            .unwrap()
+            .list_nodes()
+            .unwrap()
+            .into_iter()
+            .filter_map(|n| n.op.map(|op| op.params))
+            .collect();
+        params.sort_by_key(|p| p["path"].as_str().unwrap().to_string());
+        assert_eq!(
+            params,
+            vec![
+                serde_json::json!({ "path": paths[0], "name": "Recording 1" }),
+                serde_json::json!({ "path": paths[1] }),
+            ]
+        );
     }
 
     #[test]

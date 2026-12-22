@@ -200,9 +200,16 @@ impl Tool for LoadTool {
         // ordinary session. Pinning the *audio* rather than the path
         // means a source that moved is still recognised, and one that
         // changed is refused by name rather than silently substituted.
+        // A name the caller gave is recorded with the op, so a replay
+        // (`apply_recipe`, a rebuild) names the track the same; with none,
+        // the params stay `{path}`, as every node before #1201 has them.
+        let params = match args.name.as_deref().map(str::trim) {
+            Some(n) if !n.is_empty() => json!({ "path": args.path, "name": n }),
+            _ => json!({ "path": args.path }),
+        };
         let op = session::NodeOp::new(
             "load".to_string(),
-            json!({ "path": args.path }),
+            params,
             env!("CARGO_PKG_VERSION").to_string(),
         )
         .with_inputs(json!({
