@@ -421,3 +421,47 @@ async fn a_user_the_registry_refuses_cannot_list_or_create() {
     }
     drop(busy);
 }
+
+/// ADR 0013 §7.4: the server is the only writer under a user's folder, so
+/// every folder there is private to it, after a create, an open and a Save
+/// As alike.
+#[cfg(unix)]
+#[tokio::test]
+async fn every_project_folder_is_private_to_the_server() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let id = create(&app, &dana, "Private").await;
+    give_a_head(&folder(root.path(), support::OWNER, &id));
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let copy = create(&app, &dana, "Copy").await;
+    let (status, _) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": copy }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let mut stack = vec![DataRoot::new(root.path()).projects_dir(support::OWNER)];
+    let mut seen = 0;
+    while let Some(dir) = stack.pop() {
+        let mode = std::fs::metadata(&dir).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{} is {:o}", dir.display(), mode & 0o777);
+        seen += 1;
+        for entry in std::fs::read_dir(&dir)
+            .expect("list")
+            .filter_map(Result::ok)
+        {
+            if entry.file_type().expect("type").is_dir() {
+                stack.push(entry.path());
+            }
+        }
+    }
+    assert!(seen > 4, "walked the store folders too ({seen})");
+}

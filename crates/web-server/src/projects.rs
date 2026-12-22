@@ -168,7 +168,8 @@ pub fn create(data: &DataRoot, user: &str, name: &str) -> Result<RecentProject, 
     let name = clean_name(name)?;
     let id = new_id();
     let dir = folder(data, user, &id)?;
-    std::fs::create_dir_all(&dir).map_err(|e| ProjectError::Io(e.to_string()))?;
+    // Private to the server, as every folder under a user's is (§7.4).
+    crate::registry::make_private_dir(&dir).map_err(|e| ProjectError::Io(e.to_string()))?;
     let created = now();
     let meta = ProjectMeta {
         name: name.clone(),
@@ -229,6 +230,29 @@ pub fn delete(
     };
     registry.close_project(user, &dir)?;
     Ok(std::fs::remove_dir_all(&dir).map_err(|e| ProjectError::Io(e.to_string())))
+}
+
+/// Makes every folder in the project `dir` private to the server
+/// ([`crate::registry::make_private_dir`]): the store and the app-core
+/// writers make theirs with the process umask, so an open or a Save As
+/// tightens what they made. Links are not followed. A failure is logged:
+/// the folder above is private already, so nothing else can reach in.
+pub fn tighten(dir: &Path) {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        if let Err(e) = crate::registry::make_private_dir(&folder) {
+            tracing::warn!(folder = %folder.display(), error = %e, "could not make a project folder private");
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        stack.extend(
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.path()),
+        );
+    }
 }
 
 /// Whether `dir` holds nothing but the `project.json` [`create`] wrote.
@@ -497,6 +521,7 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
                 );
                 return Err(OpenFailed::Foreign(foreign.len()));
             }
+            tighten(&dir);
             fresh = Some(info);
             Ok(())
         })?;
@@ -561,6 +586,7 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
             }
         }
         if report.is_ok() {
+            tighten(&dest);
             app_core::host::grant_project_read(&*host, &dest);
         }
         lease.quota().recount();
