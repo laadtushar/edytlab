@@ -22,12 +22,18 @@
  * - A fact is moved to a new date only after the source is read again.
  *   Re-check every one by `REFRESH_AFTER_DAYS`; the test allows ten more.
  *
- * Read on 2026-10-22 (the day each `checkedOn` below names), with `curl`
- * and the user agent `edytlab-dev-agent`. Two Adobe pages answer that
- * with an access error, the Audition product page and its system
- * requirements page, so those two were read through a page-fetching
- * tool instead. A third, the Adobe Podcast help page that lists its free
- * plan's limits, was not read, so those limits are not stated here.
+ * Re-read on 2026-12-21 (#1208), with `curl` and the user agent
+ * `edytlab-dev-agent`. The Adobe pages answer that with an access error,
+ * so they were read through a page-fetching tool that serves a stored
+ * copy; each Adobe fact carries the day of the copy it was read from,
+ * not the day it was fetched, so no date is newer than the text behind
+ * it. The Audition requirements page showed no macOS rows in that copy,
+ * so the platforms fact comes from Adobe's own announcement of the
+ * version 27.0 requirements. The Adobe Podcast help page that lists its
+ * free plan's limits was not read, so those limits are not stated here.
+ * Two Audacity pages cited before (its AI transcription and vocal
+ * remover pages) now redirect to its general features page, so the
+ * claims that cited them were removed rather than re-dated.
  */
 
 /** The day-count the pages promise: "re-checked at least every 90 days". */
@@ -65,7 +71,7 @@ export interface Competitor {
   claims: Claim[];
 }
 
-const CHECKED = "2026-10-22";
+const CHECKED = "2026-12-21";
 
 export const competitors: readonly Competitor[] = [
   {
@@ -73,7 +79,7 @@ export const competitors: readonly Competitor[] = [
     name: "Audacity",
     category: "General-purpose audio editor and recorder",
     platforms: {
-      text: "Windows (x86_64 and ARM64 installers), macOS (universal: Apple Silicon and Intel) and Linux (x86_64 and ARM64 AppImages). Current version 4.0.1.",
+      text: "Windows (x86_64 and ARM64 installers), macOS (universal: Apple Silicon and Intel) and Linux (x86_64 and ARM64 AppImages). Current version 4.0.2.",
       url: "https://www.audacityteam.org/download/",
       checkedOn: CHECKED,
     },
@@ -147,18 +153,6 @@ export const competitors: readonly Competitor[] = [
         checkedOn: CHECKED,
       },
       {
-        topic: "ai-transcription",
-        text: "Its AI Transcription page says the OpenVINO Whisper Transcription effect runs OpenAI’s Whisper model “entirely on your own computer”.",
-        sourceUrl: "https://www.audacityteam.org/features/transcription/",
-        checkedOn: CHECKED,
-      },
-      {
-        topic: "ai-vocal-remover",
-        text: "Its Vocal Remover page describes the OpenVINO Music Separation plugin as available on Windows and Linux, and also offers a built-in Vocal Reduction and Isolation effect.",
-        sourceUrl: "https://www.audacityteam.org/features/vocal-remover/",
-        checkedOn: CHECKED,
-      },
-      {
         topic: "ai-macos-beta",
         text: "A June 2025 post says the OpenVINO plugins came to macOS with Audacity 3.7.4 and calls that release a beta of sorts. None of the pages read says whether the plugins work with Audacity 4.",
         sourceUrl: "https://www.audacityteam.org/blog/openvino-mac/",
@@ -166,7 +160,7 @@ export const competitors: readonly Competitor[] = [
       },
       {
         topic: "musehub-ai-bundles",
-        text: "Its home page promotes plugins from MuseHub, one described as “Clean up spoken voice and create instant transcripts” and another as “Automatically split mixed-speaker audio into separate tracks”.",
+        text: "Its home page promotes plugins from MuseHub, among them Soap Voice Cleaner (“Clean up spoken voice in 3 simple clicks”) and De-Space (“Clean up room sound, background noise and tone in one plugin”).",
         sourceUrl: "https://www.audacityteam.org/",
         checkedOn: CHECKED,
       },
@@ -213,60 +207,60 @@ export const competitors: readonly Competitor[] = [
     name: "Adobe Audition",
     category: "Professional multitrack audio workstation",
     platforms: {
-      text: "Windows 11 (version 24H2, including Windows on Arm) and macOS Sonoma (14) or later, per Adobe’s system requirements for Audition 26.5 (September 2026). The page lists no Linux requirements.",
-      url: "https://helpx.adobe.com/audition/desktop/introduction/system-requirements.html",
-      checkedOn: CHECKED,
+      text: "From Audition 27.0, per Adobe’s announcement of its requirements: Windows 11 (version 24H2 or later), and on the Mac “macOS 15 (Sequoia) or later, on Apple silicon (M1 or newer)”; it says “Intel based Macs will no longer be supported for v27.0 and future updates.” Adobe’s requirements page for Audition 27.0.1 (December 2026) lists no Linux requirements.",
+      url: "https://community.adobe.com/announcements-727/important-notice-upcoming-system-requirement-changes-in-v27-0-1639157",
+      checkedOn: "2026-12-20",
     },
     pricing: {
       text: "US$22.99/mo, annual plan billed monthly, for Audition alone; Creative Cloud Pro US$69.99/mo, or US$34.99/mo for the first 3 months for new subscribers; a free trial is offered and its length is not stated on the page.",
       url: "https://www.adobe.com/products/audition.html",
-      checkedOn: CHECKED,
+      checkedOn: "2026-12-20",
     },
     openSource: {
       text: "The pages read describe a commercial subscription product and give no open-source license.",
       url: "https://www.adobe.com/products/audition.html",
-      checkedOn: CHECKED,
+      checkedOn: "2026-12-20",
     },
     localOrCloud: {
       text: "A desktop application. Adobe’s requirements page says an internet connection and registration are necessary for software activation, validation of subscriptions and access to online services.",
       url: "https://helpx.adobe.com/audition/desktop/introduction/system-requirements.html",
-      checkedOn: CHECKED,
+      checkedOn: "2026-12-12",
     },
     aiFeatures: {
       text: "The product page names Remix: “Easily and automatically rearrange any song to fit any duration with Remix in Audition.” The page does not describe chat or agent control.",
       url: "https://www.adobe.com/products/audition.html",
-      checkedOn: CHECKED,
+      checkedOn: "2026-12-20",
     },
     claims: [
       {
         topic: "overview",
         text: "Adobe describes Audition as a toolset that includes multitrack, waveform and spectral display for creating, mixing, editing and restoring audio.",
         sourceUrl: "https://www.adobe.com/products/audition.html",
-        checkedOn: CHECKED,
+        checkedOn: "2026-12-20",
       },
       {
         topic: "help-topics",
         text: "Its help site documents adding third-party plugins and an Essential Sound panel for editing, repairing and improving audio.",
         sourceUrl: "https://helpx.adobe.com/audition/desktop/introduction/system-requirements.html",
-        checkedOn: CHECKED,
+        checkedOn: "2026-12-12",
       },
       {
         topic: "remix",
         text: "Its product page names Remix: “Easily and automatically rearrange any song to fit any duration with Remix in Audition.”",
         sourceUrl: "https://www.adobe.com/products/audition.html",
-        checkedOn: CHECKED,
+        checkedOn: "2026-12-20",
       },
       {
         topic: "activation",
         text: "Its system requirements page says an internet connection and registration are necessary for software activation, validation of subscriptions and access to online services.",
         sourceUrl: "https://helpx.adobe.com/audition/desktop/introduction/system-requirements.html",
-        checkedOn: CHECKED,
+        checkedOn: "2026-12-12",
       },
       {
         topic: "help-silence-loudness",
         text: "Its help site lists the topics “Remove silences from your audio recordings” and “Matching loudness across multiple audio files”.",
         sourceUrl: "https://helpx.adobe.com/audition/desktop.html",
-        checkedOn: "2026-10-24",
+        checkedOn: "2026-12-20",
       },
     ],
   },
@@ -280,7 +274,7 @@ export const competitors: readonly Competitor[] = [
       checkedOn: CHECKED,
     },
     pricing: {
-      text: "Free plan at $0 (60 media minutes a month, 100 AI credits one time). Hobbyist $16 per person per month billed annually or $24 monthly (10 media hours, 400 AI credits a month); Creator $24 annual or $35 monthly (30 hours, 800 credits); Business $50 annual or $65 monthly (40 hours, 1,500 credits); Enterprise custom. US dollars, as shown on 22 October 2026.",
+      text: "Free plan at $0 (60 media minutes a month, 100 AI credits one time). Hobbyist $16 per person per month billed annually or $24 monthly (10 media hours, 400 AI credits a month); Creator $24 annual or $35 monthly (30 hours, 800 credits); Business $50 annual or $65 monthly (40 hours, 1,500 credits); Enterprise custom. US dollars, as shown on 21 December 2026.",
       url: "https://www.descript.com/pricing",
       checkedOn: CHECKED,
     },
@@ -295,8 +289,8 @@ export const competitors: readonly Competitor[] = [
       checkedOn: CHECKED,
     },
     aiFeatures: {
-      text: "Underlord, an AI co-editor in beta: its help page says “Each prompt uses credits” and that when it runs a tool you are “charged for both the agent brain and the tool itself”. Prompts can also be sent from Zapier, the Descript API or “the Descript MCP”.",
-      url: "https://help.descript.com/getting-started/underlord-beta-your-ai-co-editor-in-descript",
+      text: "Underlord, which its help page calls “Descript’s AI editing assistant”: you enter a request in a chat box. The page says “Credit usage depends on the model and what Underlord does” and that AI tools it runs “can use credits separately”. Prompts can also be sent from Zapier, the Descript API or “the Descript MCP”.",
+      url: "https://help.descript.com/getting-started/underlord-overview",
       checkedOn: CHECKED,
     },
     claims: [
@@ -314,8 +308,8 @@ export const competitors: readonly Competitor[] = [
       },
       {
         topic: "underlord-credits",
-        text: "Its help page says Underlord is in beta and that its credit use is not fixed: “the same prompt can cost different amounts on different runs”.",
-        sourceUrl: "https://help.descript.com/getting-started/underlord-beta-your-ai-co-editor-in-descript",
+        text: "Its help page says Underlord runs on models from several providers that you pick in the chat, and that “Different models use different amounts of AI credits”.",
+        sourceUrl: "https://help.descript.com/getting-started/underlord-overview",
         checkedOn: CHECKED,
       },
     ],
@@ -369,17 +363,17 @@ export const competitors: readonly Competitor[] = [
     name: "Audionaut",
     category: "Open-source multitrack audio editor with agent control over MCP",
     platforms: {
-      text: "macOS (Apple silicon, macOS 13 or later), Windows (64-bit) and Linux (x86_64 AppImage and Debian package). Version 1.6.7, 21 October 2026.",
+      text: "macOS (Apple silicon, macOS 13 or later; also on the Mac App Store), Windows (64-bit) and Linux (x86_64 AppImage and Debian package). Version 1.9.0, 11 December 2026.",
       url: "https://audionaut.app/download",
       checkedOn: CHECKED,
     },
     pricing: {
-      text: "Free: “a free, open-source desktop application”. Its page links a sponsorship page.",
+      text: "Free: “Audionaut is a free, open-source multitrack audio editor”. Its page links a sponsorship page.",
       url: "https://audionaut.app/",
       checkedOn: CHECKED,
     },
     openSource: {
-      text: "Yes, GPLv3: “Audionaut is open source under the GPLv3 license.” Its page says the code base went open source on 15 August 2026.",
+      text: "Yes, GPLv3: “Audionaut has been open source under the GPLv3 license since August 2026.”",
       url: "https://audionaut.app/",
       checkedOn: CHECKED,
     },
@@ -413,7 +407,7 @@ export const competitors: readonly Competitor[] = [
     name: "Cleanvoice AI",
     category: "Cloud service and API for automatic podcast cleanup",
     platforms: {
-      text: "A web app, plus an API and SDKs.",
+      text: "A web app, plus an API, SDKs and an MCP connector for assistants such as Claude and ChatGPT.",
       url: "https://cleanvoice.ai/",
       checkedOn: CHECKED,
     },
@@ -441,6 +435,12 @@ export const competitors: readonly Competitor[] = [
       {
         topic: "data-location",
         text: "Its home page says “Data stored in the EU”.",
+        sourceUrl: "https://cleanvoice.ai/",
+        checkedOn: CHECKED,
+      },
+      {
+        topic: "mcp",
+        text: "Its home page says you can “connect ChatGPT, Claude, or other LLMs to Cleanvoice MCP” and ask the assistant to remove noise, filler words, breath or dead air from a file, and that “You approve the cost before anything runs”.",
         sourceUrl: "https://cleanvoice.ai/",
         checkedOn: CHECKED,
       },
@@ -495,7 +495,7 @@ export const competitors: readonly Competitor[] = [
     name: "ocenaudio",
     category: "Simple cross-platform audio editor",
     platforms: {
-      text: "Windows 10 or later (64-bit), macOS 14.4 or later (Intel and ARM; a legacy build covers macOS 10.14 or later), and Linux 64-bit as an AppImage or Debian packages. Version 3.22.1.",
+      text: "Windows 10 or later (64-bit), macOS 14.4 or later (Intel and ARM; a legacy build covers macOS 10.14 or later), and Linux 64-bit as an AppImage or Debian packages. Version 3.22.4.",
       url: "https://www.ocenaudio.com/download",
       checkedOn: CHECKED,
     },

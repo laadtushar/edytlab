@@ -1050,6 +1050,31 @@ see `isNoSession` below.
 
 ---
 
+### `getLanePeaks(track: number, perSec: number) → LanePeaks`
+
+The outline a timeline lane draws for track `track`: for each channel (at
+most two), the loudest absolute sample in each `1 / perSec` of a second,
+read from the track's audio on the session head. WAVs are read in batches,
+so a long file never sits whole in memory; other formats are decoded once.
+The window passes these to WaveSurfer with the duration, so a lane neither
+fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
+kept in a bounded cache keyed by file, size, modification time and
+`perSec`, and the cache is emptied when a project opens.
+
+**Returns:**
+```typescript
+interface LanePeaks {
+  duration_sec: number;
+  peaks: number[][];  // one array per channel, ceil(duration_sec * perSec) values in 0..1
+}
+```
+
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000 or a
+track the head does not have; `MissingAudio` for a track with no audio, or a
+file that cannot be read.
+
+---
+
 ### `isNoSession(err: unknown) → boolean`
 
 Whether a command failed with `CommandError::NoSession` — the project has no

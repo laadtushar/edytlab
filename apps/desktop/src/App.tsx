@@ -1714,6 +1714,7 @@ function AppSession() {
             rendering={rendering}
             onRequestRenderPreview={handleRenderPreview}
             selection={selection}
+            snapToZero={snapToZero}
             onClearSelection={() => {
               setSelection(null);
               void setSelectionContext(null).catch(() => undefined);

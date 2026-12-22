@@ -22,6 +22,7 @@ import {
   projectWith,
   toneTrack,
   trackFor,
+  lanePeaksFor,
 } from "./backend";
 import { expect, test, type App } from "./fixtures";
 
@@ -81,7 +82,7 @@ test("Accept B shows side B's tracks in the lanes", async ({ app }) => {
   const reads = (await app.requestsFor("list_tracks")).length;
 
   // The session lists side B's tracks once it is on B.
-  await app.become({ list_tracks: ok(sideB()) });
+  await app.become({ list_tracks: ok(sideB()), get_lane_peaks: lanePeaksFor(sideB()) });
   await page.getByTestId("ab-accept-b").click();
 
   await expect(page.getByTestId("timeline-lane-name")).toHaveText(["Track 1", "Music"]);
@@ -110,7 +111,7 @@ test("a read-back still on its way when B is accepted does not bring side A's tr
   await expect(page.getByTestId("timeline-lane-gain-readout")).toContainText("+0.5 dB");
 
   // B is accepted. The session lists side B's tracks from here on.
-  await app.become({ list_tracks: ok(sideB()) });
+  await app.become({ list_tracks: ok(sideB()), get_lane_peaks: lanePeaksFor(sideB()) });
   await page.getByTestId("ab-accept-b").click();
   await expect(page.getByTestId("timeline-lane-name")).toHaveText(["Track 1", "Music"]);
   await expect(page.getByTestId("timeline-lane-gain-readout").first()).toContainText("+6.0 dB");

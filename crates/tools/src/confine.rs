@@ -19,12 +19,16 @@ use serde_json::Value;
 /// scan of argument names at run time; `crates/mcp-server/tests/tiers.rs` walks the schemas of
 /// the served tools and fails when a string argument that looks like a path is
 /// missing from here.
-pub const READ_PATH_ARGS: [(&str, &str); 5] = [
+///
+/// `transcribe` is served only by the web server (`tiers::WEB_EXTRA`); the entry is inert in
+/// `edytlab-mcp`, which does not serve it.
+pub const READ_PATH_ARGS: [(&str, &str); 6] = [
     ("analyze_track", "path"),
     ("diarize", "path"),
     ("load", "path"),
     ("punch_in", "take_path"),
     ("separate_stems", "path"),
+    ("transcribe", "path"),
 ];
 
 /// `(tool, argument)` pairs that name a file the tool writes. No tool in the
@@ -199,4 +203,141 @@ impl Roots {
         }
         Ok(())
     }
+}
+
+/// The folder of a user's folder that holds their projects, one folder each (ADR 0013 §4).
+pub const PROJECTS_DIR: &str = "p";
+
+/// What a dispatcher holds to confine every call it runs (ADR 0013 §7, mechanism 2): on the
+/// server, each workspace's dispatcher has one, so the agent's tools reach only that user's
+/// files. The desktop, the CLI and `edytlab-mcp` set none and run as before (the MCP server
+/// resolves its arguments itself, before dispatch).
+///
+/// It holds no project. Every call is judged against the project of the store the call runs
+/// on, read at the call, so opening another project moves the roots with it and nothing can
+/// go stale. That project must itself be one of the user's projects, `<jail>/p/<name>`: a store
+/// opened anywhere else gets every path argument refused.
+#[derive(Debug, Clone)]
+pub struct Guard {
+    jail: PathBuf,
+    read_dirs: Vec<PathBuf>,
+}
+
+impl Guard {
+    /// A guard for a user whose folder is `jail`, which must exist. `read_subdirs` are more
+    /// folders of the jail a read may land in (the user's staged uploads), named relative to
+    /// it by plain names; one that does not exist yet is skipped until it does.
+    pub fn new(jail: &Path, read_subdirs: &[&str]) -> Result<Self, String> {
+        let jail = jail
+            .canonicalize()
+            .map_err(|e| format!("the user's folder {} cannot be read: {e}", jail.display()))?;
+        let mut read_dirs = Vec::new();
+        for sub in read_subdirs {
+            let plain = !sub.is_empty()
+                && Path::new(sub)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+            if !plain {
+                return Err(format!("{sub}: not a folder name inside the user's folder"));
+            }
+            read_dirs.push(jail.join(sub));
+        }
+        Ok(Self { jail, read_dirs })
+    }
+
+    /// The user's folder, canonical.
+    pub fn jail(&self) -> &Path {
+        &self.jail
+    }
+
+    /// The roots of a call on the store whose project is `project`: the project and each
+    /// read folder that exists, all inside the jail.
+    ///
+    /// The project must be exactly `<jail>/p/<name>` (ADR 0013 §4's layout): not the jail
+    /// itself, and not a folder elsewhere in it, so a project can never hold the user's
+    /// `cfg/` (settings, `mcp.json`, secrets) or `uploads/` as its own files.
+    fn roots(&self, project: &Path) -> Result<Roots, String> {
+        const OUTSIDE: &str =
+            "this project is not in your folder, so no file can be read or written for it";
+        let project = project.canonicalize().map_err(|_| OUTSIDE.to_string())?;
+        let in_projects = project.parent() == Some(self.jail.join(PROJECTS_DIR).as_path())
+            && project.file_name().is_some();
+        if !in_projects {
+            return Err(OUTSIDE.to_string());
+        }
+        let mut read_dirs = Vec::new();
+        for dir in &self.read_dirs {
+            match dir.canonicalize() {
+                Ok(real) if real.starts_with(&self.jail) => read_dirs.push(real),
+                // A symlink planted to point a read folder out of the jail.
+                Ok(_) => return Err(OUTSIDE.to_string()),
+                Err(_) => {} // not made yet: nothing to read there
+            }
+        }
+        Roots::new(&project, &read_dirs, &[])
+    }
+
+    /// Resolve every path argument of `tool` in `args` in place ([`Roots::resolve_args`]),
+    /// or the reason for the model to read. `project` is the project of the store the call
+    /// runs on, unless a replay is in progress ([`replaying`]): then it is the project the
+    /// replay rebuilds.
+    pub fn resolve(&self, tool: &str, args: &mut Value, project: &Path) -> Result<(), String> {
+        let project = REPLAYING
+            .with(|r| r.borrow().clone())
+            .unwrap_or_else(|| project.to_path_buf());
+        self.roots(&project)?.resolve_args(tool, args)
+    }
+}
+
+thread_local! {
+    static CURRENT: std::cell::RefCell<Option<std::sync::Arc<Guard>>> =
+        const { std::cell::RefCell::new(None) };
+    static REPLAYING: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `guard` as this thread's guard: a dispatcher that has none of its own (one a
+/// tool builds to run others, as `rederive` does) confines its calls with it. The dispatcher
+/// that has a guard runs each tool inside this, so a nested call cannot step outside what
+/// the outer one was allowed (the shape of #238's `allowed_tools`, carried the way
+/// `progress::scoped` carries a workspace's progress).
+///
+/// Nests, and the guard before is restored afterwards, also on a panic. Thread-local, so
+/// sound only while a tool runs the tools it runs on its own thread: `batch_apply`,
+/// `apply_recipe` and `rederive` do, and the server registers neither of the first two.
+pub fn scoped<R>(guard: &std::sync::Arc<Guard>, f: impl FnOnce() -> R) -> R {
+    let previous = CURRENT.with(|c| c.borrow_mut().replace(std::sync::Arc::clone(guard)));
+    let _restore = Restore(Some(previous));
+    f()
+}
+
+/// The guard of the innermost [`scoped`] call on this thread, if any.
+pub fn current() -> Option<std::sync::Arc<Guard>> {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+struct Restore(Option<Option<std::sync::Arc<Guard>>>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        if let Some(previous) = self.0.take() {
+            CURRENT.with(|c| *c.borrow_mut() = previous);
+        }
+    }
+}
+
+/// Run `f`, a replay of `project`'s recorded history into a scratch project
+/// (`rederive::replay`), with the guard judging paths against `project`, not the scratch
+/// folder, which is outside every user's folder. Paths the history recorded were resolved
+/// when they were recorded; this checks them again, against the project they belong to.
+pub fn replaying<R>(project: &Path, f: impl FnOnce() -> R) -> R {
+    struct Back(Option<PathBuf>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            REPLAYING.with(|r| *r.borrow_mut() = previous);
+        }
+    }
+    let previous = REPLAYING.with(|r| r.borrow_mut().replace(project.to_path_buf()));
+    let _back = Back(previous);
+    f()
 }

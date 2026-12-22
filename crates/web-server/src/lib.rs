@@ -23,12 +23,16 @@ pub mod auth;
 pub mod cmd;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Which commands the web serves (§8); refuses by default.
+pub mod policy;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// CSP, HSTS and `nosniff` on every response (§7, #1192).
+pub mod security;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -53,6 +57,8 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// The security headers every response carries.
+    pub security: security::Headers,
 }
 
 impl AppState {
@@ -65,6 +71,7 @@ impl AppState {
             dev_user: None,
             origin: None,
             job_after: JOB_AFTER,
+            security: security::Headers::default(),
         }
     }
 }

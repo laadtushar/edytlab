@@ -111,7 +111,7 @@ env:
 jobs:
   whisper:
     name: whisper-base on ONNX Runtime (linux-x86_64)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -298,7 +298,7 @@ jobs:
 
   stems:
     name: htdemucs on ONNX Runtime (linux-x86_64)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Checkout

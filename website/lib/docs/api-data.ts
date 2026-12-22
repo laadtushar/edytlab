@@ -334,6 +334,11 @@ export const apiAreas: ApiArea[] = [
             desc: "List all tracks in the current session head. A project with no history yet rejects with NoSession, which is not a fault: the app (isNoSession) reads it as an empty list.",
           },
           {
+            name: "getLanePeaks(track, perSec)",
+            returns: "LanePeaks",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec or track, and MissingAudio for a track with no readable audio.",
+          },
+          {
             name: "renameTrack(track, name)",
             returns: "NodeId",
             desc: "Rename a track. Returns the new head.",

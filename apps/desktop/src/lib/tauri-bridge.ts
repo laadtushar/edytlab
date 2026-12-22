@@ -1211,6 +1211,20 @@ export interface TrackSummary {
 export const listTracks = (): Promise<TrackSummary[]> =>
   invoke<TrackSummary[]>("list_tracks");
 
+/** `get_lane_peaks`' answer: `tools::LanePeaks`. */
+export interface LanePeaks {
+  duration_sec: number;
+  /** One array per channel drawn, the largest magnitude in each bucket. */
+  peaks: number[][];
+}
+
+/**
+ * The outline of track `track`'s lane, `perSec` buckets a second, read
+ * from the file the lane draws by the backend (#1207).
+ */
+export const getLanePeaks = (track: number, perSec: number): Promise<LanePeaks> =>
+  invoke<LanePeaks>("get_lane_peaks", { track, perSec });
+
 /**
  * What a command fails with when the project has no history yet —
  * `CommandError::NoSession`'s `Display` (`crates/app-core/src/error.rs`), which is the
