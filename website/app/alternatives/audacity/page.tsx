@@ -201,13 +201,13 @@ export default function AudacityAlternativePage() {
             Audacity&apos;s site that they work with Audacity 4, the current version, so check before you rely on them there.
           </li>
           <li>
-            <strong>AI in Audacity&apos;s plugin store.</strong>{" "}
+            <strong>Cleanup plugins in Audacity&apos;s plugin store.</strong>{" "}
             Audacity&apos;s{" "}
             <a href={href("musehub-ai-bundles")} target="_blank" rel="noopener noreferrer">
               home page
             </a>{" "}
-            also promotes MuseHub plugins, one described as &ldquo;Clean up spoken voice and create instant transcripts&rdquo;
-            and another as &ldquo;Automatically split mixed-speaker audio into separate tracks&rdquo;.
+            also promotes MuseHub plugins, among them Soap Voice Cleaner (&ldquo;Clean up spoken voice in 3 simple
+            clicks&rdquo;) and De-Space (&ldquo;Clean up room sound, background noise and tone in one plugin&rdquo;).
           </li>
           <li>
             <strong>Recording and hand editing.</strong>{" "}

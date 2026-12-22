@@ -23,6 +23,8 @@ pub mod auth;
 pub mod cmd;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Which commands the web serves (§8); refuses by default.
+pub mod policy;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.

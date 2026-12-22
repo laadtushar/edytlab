@@ -185,6 +185,19 @@ pub const FULL: [&str; 6] = [
     "revert_to",
 ];
 
+/// What the web server serves beyond `full` (ADR 0013 §7): `transcribe`, whose `path` the
+/// resolver confines as a read (`confine::READ_PATH_ARGS`). The server keeps its own models,
+/// so the reason `edytlab-mcp` leaves it out does not hold there. `batch_apply` and
+/// `apply_recipe` stay out on the web too.
+pub const WEB_EXTRA: [&str; 1] = ["transcribe"];
+
+/// The tools the web server registers: `full`, then [`WEB_EXTRA`].
+pub fn web() -> Vec<&'static str> {
+    let mut names = Mode::Full.tools();
+    names.extend(WEB_EXTRA);
+    names
+}
+
 impl Mode {
     /// The names this mode serves: the `read` tier, then for `edit` the
     /// `edit` additions, then for `full` the `full` additions.
