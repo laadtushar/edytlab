@@ -295,6 +295,14 @@ const REACHABLE: &[&str] = &[
     "tool::ducking",
     "tool::generated_audio",
     "util::range_resolver",
+    // ADR 0013 §9 row 9 (#1188): the heavy-job permit `transcribe`, `diarize`
+    // and `separate_stems` take before their model runs. Read for this entry:
+    // it imports only `std` and `tracing`, opens no store, builds no
+    // dispatcher, spawns nothing and reports no progress itself (the tool's
+    // own strip does, through a callback); it reads `/proc` and
+    // `/sys/fs/cgroup` for free memory, and on the desktop it does nothing.
+    // Owner-approved on a card, 2026-12-21.
+    "ml_permit",
     "schema",
     "provenance",
     "dispatcher",

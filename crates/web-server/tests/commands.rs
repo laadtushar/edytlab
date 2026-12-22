@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use app_core::commands::{history, markers};
 use app_core::host::Host;
-use app_core::registry::NOT_MOVED;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::policy::NOT_CLEARED;
 use web_server::router;
 
 /// The read commands served so far answer over HTTP exactly what their
@@ -91,9 +91,9 @@ async fn failures_answer_their_status_and_text() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({"error": "unknown command: no_such_command"}));
 
-    let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
+    let (status, body) = support::invoke(&app, &cookie, "download_ml_model", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, json!({"error": NOT_MOVED}));
+    assert_eq!(body, json!({"error": NOT_CLEARED}));
 
     let (status, body) =
         support::invoke(&app, &cookie, "add_marker", json!({"time": "soon"})).await;
@@ -156,7 +156,7 @@ async fn two_users_get_separate_workspaces() {
     );
     assert_eq!(registry.users(), [support::OWNER, "eve"]);
 
-    // `cancel_long_running_tool` is not served yet; it requests a cancel on
+    // `cancel_long_running_tool` is not served on the web; it requests a cancel on
     // the caller's workspace progress, as this does.
     registry
         .lease("eve")

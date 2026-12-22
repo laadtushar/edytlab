@@ -7,14 +7,20 @@
 //! ([`cmd`]). A command that has not answered in [`JOB_AFTER`] is answered
 //! `202 {"job": id}` and finishes as a `job://done` event.
 //!
-//! Row 8 adds tenancy: each signed-in user gets their own workspace from the
-//! [`WorkspaceRegistry`], which evicts idle ones and enforces the storage
-//! quota ([`quota`]). Each user's API keys and provider settings are sealed
-//! in their config folder under the server's key file ([`secrets`], #1185).
+//! Row 5 adds [`files`]: `GET /api/file`, `PUT /api/uploads/{name}` and
+//! `GET /api/exports/{name}`. Row 8 adds tenancy: each signed-in user gets
+//! their own workspace from the [`WorkspaceRegistry`], which evicts idle ones
+//! and enforces the storage quota ([`quota`]). Each user's API keys and provider
+//! settings are sealed in their config folder under the server's key file
+//! ([`secrets`], #1185).
 //!
-//! Not here yet: the event stream (row 4), the file route and uploads
-//! (row 5).
+//! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
+//! the browser's Supabase access token ([`supabase`]) and starts a session
+//! whose user id is the token's `sub`.
+//!
+//! Not here yet: the event stream (row 4).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,8 +28,12 @@ use std::time::Duration;
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// The file route, uploads and export downloads (ADR 0013 §2, §7).
+pub mod files;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Which commands the web serves (§8); refuses by default.
+pub mod policy;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
@@ -32,6 +42,10 @@ pub mod registry;
 pub mod routes;
 /// Each user's API keys and provider settings, sealed under the server's key file.
 pub mod secrets;
+/// CSP, HSTS and `nosniff` on every response (§7, #1192).
+pub mod security;
+/// Supabase Auth access tokens, verified locally.
+pub mod supabase;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -51,11 +65,29 @@ pub struct AppState {
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
     /// binary's `--dev-user`, which binds loopback only, sets it.
     pub dev_user: Option<String>,
+    /// The Supabase project `POST /auth/session` verifies tokens against;
+    /// without one that route answers 404.
+    pub supabase: Option<Arc<supabase::Supabase>>,
     /// The origin a request that changes something must come from, when it
     /// sends an `Origin` header (§2).
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// Where uploads are staged before they are imported, one folder per
+    /// user under it (§4's `u/<user-id>/uploads/` once row 8's data root
+    /// lands).
+    pub uploads_dir: PathBuf,
+    /// [`files::MAX_UPLOAD_BYTES`], smaller in tests. With the upload's own
+    /// size it bounds what the upload may decode to
+    /// ([`files::decoded_limit`]).
+    pub max_upload_bytes: u64,
+    /// One upload decodes and imports at a time in the process; another
+    /// waits its turn once its body is staged.
+    pub upload_slot: Arc<tokio::sync::Semaphore>,
+    /// [`files::UPLOAD_IDLE`], shorter in tests.
+    pub upload_idle: Duration,
+    /// The security headers every response carries.
+    pub security: security::Headers,
 }
 
 impl AppState {
@@ -66,8 +98,14 @@ impl AppState {
             registry,
             sessions: auth::Sessions::default(),
             dev_user: None,
+            supabase: None,
             origin: None,
             job_after: JOB_AFTER,
+            uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
+            max_upload_bytes: files::MAX_UPLOAD_BYTES,
+            upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            upload_idle: files::UPLOAD_IDLE,
+            security: security::Headers::default(),
         }
     }
 }

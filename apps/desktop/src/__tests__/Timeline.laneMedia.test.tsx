@@ -10,11 +10,12 @@
  * after the assistant's third edit.
  *
  * So a lane's element is created with `preload="none"`, and the lane gives
- * WaveSurfer a duration so it decodes without waiting for metadata the
- * element will never load.
+ * WaveSurfer the backend's peaks and the file's duration, so it draws
+ * without fetching or decoding anything and without waiting for metadata
+ * the element will never load (#1207).
  */
 
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 interface Created {
@@ -22,7 +23,20 @@ interface Created {
   loads: unknown[][];
 }
 
-const { created } = vi.hoisted(() => ({ created: [] as Created[] }));
+const { created, peaksCalls } = vi.hoisted(() => ({
+  created: [] as Created[],
+  peaksCalls: [] as Array<[number, number]>,
+}));
+
+const PEAKS = { duration_sec: 3, peaks: [[0, 0.5, 1], [0, 0.25, 0.5]] };
+
+vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getLanePeaks: vi.fn((track: number, perSec: number) => {
+    peaksCalls.push([track, perSec]);
+    return Promise.resolve(PEAKS);
+  }),
+}));
 
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, laneMembers } = await import("./wavesurferStub");
@@ -47,8 +61,9 @@ vi.mock("wavesurfer.js", async () => {
 import { Timeline } from "../components/Timeline";
 
 describe("a lane's media element", () => {
-  it("is created not to load, and the lane decodes without waiting for it", () => {
+  it("is created not to load, and the lane draws the backend's peaks", async () => {
     created.length = 0;
+    peaksCalls.length = 0;
     render(
       <Timeline
         tracks={[{ index: 0, name: "music", audioPath: "/tmp/music.wav", muted: false }]}
@@ -67,9 +82,29 @@ describe("a lane's media element", () => {
       expect(player.options.media?.preload).not.toBe("none");
     }
 
-    // load(url, peaks, duration): a duration, so WaveSurfer does not wait
-    // for `loadedmetadata` from an element that never loads.
-    expect(lane.loads).toHaveLength(1);
+    // load(url, peaks, duration): with both, WaveSurfer neither fetches
+    // nor decodes, and does not wait for `loadedmetadata` from an element
+    // that never loads.
+    await waitFor(() => expect(lane.loads).toHaveLength(1));
+    expect(peaksCalls.map(([track]) => track)).toEqual([0]);
+    expect(peaksCalls[0][1]).toBeGreaterThan(0);
+    const [, peaks, duration] = lane.loads[0];
+    expect(peaks).toEqual(PEAKS.peaks);
+    expect(duration).toBe(PEAKS.duration_sec);
+  });
+
+  it("still decodes while the spectrogram is on, which reads the samples", async () => {
+    created.length = 0;
+    peaksCalls.length = 0;
+    render(
+      <Timeline
+        spectrogramEnabled
+        tracks={[{ index: 0, name: "music", audioPath: "/tmp/music.wav", muted: false }]}
+      />,
+    );
+    const [lane] = created.filter((c) => c.options.barWidth !== undefined);
+    await waitFor(() => expect(lane.loads).toHaveLength(1));
+    expect(peaksCalls).toEqual([]);
     const [, peaks, duration] = lane.loads[0];
     expect(peaks).toBeUndefined();
     expect(duration).toBeGreaterThan(0);

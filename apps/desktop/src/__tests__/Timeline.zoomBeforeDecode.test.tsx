@@ -27,6 +27,15 @@ interface Lane {
 
 const { lanes } = vi.hoisted(() => ({ lanes: [] as Lane[] }));
 
+// The lane asks the backend for its outline before it loads (#1207).
+vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 10, peaks: [[0, 1]] })),
+}));
+
+/** Lets the outline arrive and the lane's `load()` start. */
+const settle = () => act(async () => {});
+
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, laneMembers } = await import("./wavesurferStub");
   return {
@@ -83,9 +92,10 @@ function decode(lane: Lane) {
 }
 
 describe("a lane whose file changes", () => {
-  it("waits for the new audio before zooming, then zooms to the new scale", () => {
+  it("waits for the new audio before zooming, then zooms to the new scale", async () => {
     lanes.length = 0;
     const { rerender } = render(<Timeline tracks={[track("/tmp/before.wav", 10)]} />);
+    await settle();
     const [lane] = lanes.filter((l) => l.isLane);
     decode(lane);
     const before = lastZoom(lane);
@@ -95,6 +105,7 @@ describe("a lane whose file changes", () => {
     // new file first, and the session's new length a moment later, while
     // that file is still loading.
     rerender(<Timeline tracks={[track("/tmp/after.wav", 10)]} />);
+    await settle();
     expect(lane.decoded).toBeNull();
     expect(() => rerender(<Timeline tracks={[track("/tmp/after.wav", 20)]} />)).not.toThrow();
     expect(lastZoom(lane)).toBe(before);

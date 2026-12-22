@@ -21,7 +21,7 @@ use tauri::State;
 
 use crate::state::Workspace;
 
-pub(crate) use app_core::error::{edytlab_home, lock_std, no_agent_error};
+pub(crate) use app_core::error::edytlab_home;
 pub use app_core::error::{CmdResult, CommandError};
 
 mod agent;
@@ -32,6 +32,7 @@ mod history;
 mod import;
 mod markers;
 mod mcp_servers;
+mod media;
 mod ml;
 mod plugins;
 mod project;
@@ -53,6 +54,7 @@ pub use self::history::*;
 pub use self::import::*;
 pub use self::markers::*;
 pub use self::mcp_servers::*;
+pub use self::media::*;
 pub use self::ml::*;
 pub use self::plugins::*;
 pub use self::project::*;

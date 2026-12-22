@@ -64,6 +64,7 @@ use ml_demucs::{Control, DemucsError, DemucsModel, Separated, STEM_NAMES};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::ml_permit::{models_are_the_operators, MlJob, MlPermit, Refusal};
 use crate::tool::local_model::{
     self, cache_key, decode_input, into_result, resolve_audio_source, round2, LoadedSlot,
     ModelLookup, ProgressStrip,
@@ -99,6 +100,8 @@ pub enum StemFailure {
     OutOfMemory,
     /// The user pressed Cancel.
     Cancelled,
+    /// The server did not start the run (`crate::ml_permit`).
+    Refused(Refusal),
     /// Anything else the run reported, in words with no path in them.
     Failed(String),
 }
@@ -271,7 +274,22 @@ impl StemModel for DemucsStems {
 /// The answer for stems that could not be made: the text of the
 /// `ToolResult::Error`. None starts with a setup marker (see the module docs).
 pub fn answer(failure: &StemFailure) -> String {
+    answer_for(failure, models_are_the_operators())
+}
+
+/// [`answer`], where `operators` says the model is the server's to provide
+/// rather than the user's to download.
+pub fn answer_for(failure: &StemFailure, operators: bool) -> String {
     match failure {
+        StemFailure::ModelNotDownloaded
+        | StemFailure::RuntimeUnavailable(_)
+        | StemFailure::ModelDamaged
+        | StemFailure::ModelPathInvalid
+            if operators =>
+        {
+            local_model::operator_answer(MlJob::Stems.what(), MlJob::Stems.tool(), failure)
+        }
+        StemFailure::Refused(refusal) => refusal.answer(MlJob::Stems),
         StemFailure::ModelNotDownloaded => format!(
             "The stem model (about {} MB) is not on this computer, so audio cannot be split into \
              stems yet. Tell the user; only they can download it, with Download on the Stem \
@@ -444,6 +462,17 @@ impl SeparateStemsTool {
                 // Clears a Cancel pressed before this run began.
                 crate::progress::begin();
                 let strip = ProgressStrip::new("separate_stems", what.clone());
+                // On a server, wait for a turn; on the desktop this is free.
+                let _permit = MlPermit::acquire(
+                    MlJob::Stems,
+                    duration_sec,
+                    &|| crate::progress::cancelled(),
+                    &|ahead| strip.waiting(ahead),
+                )
+                .map_err(|refusal| {
+                    strip.set_cancelled(refusal == Refusal::Cancelled);
+                    answer(&StemFailure::Refused(refusal))
+                })?;
                 let result = self.model.separate(
                     &model,
                     decoded,
@@ -524,6 +553,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn on_a_server_a_setup_problem_is_the_operators_and_names_no_settings_row() {
+        for f in [
+            StemFailure::ModelNotDownloaded,
+            StemFailure::ModelDamaged,
+            StemFailure::ModelPathInvalid,
+            StemFailure::RuntimeUnavailable("no ONNX Runtime library was found".into()),
+        ] {
+            let desktop = answer_for(&f, false);
+            let server = answer_for(&f, true);
+            assert_ne!(desktop, server, "{f:?}");
+            assert!(server.contains("not available on this server"), "{server}");
+            assert!(
+                server.contains("do not call separate_stems again"),
+                "{server}"
+            );
+            for word in ["Settings", "Download", "ORT_DYLIB_PATH", "_MODEL_PATH"] {
+                assert!(!server.contains(word), "{f:?} names {word}: {server}");
+            }
+            for m in crate::tool::transcribe::MARKERS {
+                assert!(!server.contains(m), "{f:?}: {server}");
+            }
+        }
+        // What is not a setup problem reads the same on both.
+        assert_eq!(
+            answer_for(&StemFailure::Cancelled, true),
+            answer_for(&StemFailure::Cancelled, false)
+        );
+        let refused = StemFailure::Refused(Refusal::Busy {
+            waited: std::time::Duration::from_secs(600),
+        });
+        assert_eq!(answer_for(&refused, true), answer_for(&refused, false));
+        assert!(answer(&refused).contains("try again in a few minutes"));
+    }
+
+    #[test]
     fn no_answer_starts_with_a_setup_marker() {
         // The setup card speaks of the speech model; see the module docs.
         for f in [
@@ -533,6 +597,7 @@ mod tests {
             StemFailure::RuntimeUnavailable("x".into()),
             StemFailure::OutOfMemory,
             StemFailure::Cancelled,
+            StemFailure::Refused(Refusal::Cancelled),
             StemFailure::Failed("x".into()),
         ] {
             let text = answer(&f);
