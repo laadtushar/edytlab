@@ -154,6 +154,22 @@ fn the_server_may_not_frame_its_own_origin_or_a_non_origin() {
             Headers::with_frames(&[], &["https://edytlab.example".into()], Some(own)).unwrap_err();
         assert!(err.contains("own origin"), "{err}");
     }
+    // The scheme's default port names the same origin.
+    for (own, frame) in [
+        ("https://edytlab.example", "https://edytlab.example:443"),
+        ("https://edytlab.example:443", "https://edytlab.example"),
+        ("http://localhost", "http://localhost:80"),
+    ] {
+        let err = Headers::with_frames(&[], &[frame.into()], Some(own)).unwrap_err();
+        assert!(err.contains("own origin"), "{own} / {frame}: {err}");
+    }
+    // Another port is another origin.
+    assert!(Headers::with_frames(
+        &[],
+        &["https://edytlab.example:8443".into()],
+        Some("https://edytlab.example")
+    )
+    .is_ok());
     for bad in [
         "http://check.edytlab.example",
         "http://localhost.evil.example",

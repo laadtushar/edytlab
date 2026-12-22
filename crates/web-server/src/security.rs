@@ -187,8 +187,17 @@ fn csp(connect: &[String], frames: &[String]) -> Result<String, String> {
 
 /// Whether two origins are the same, ignoring case and a trailing slash.
 fn same_origin(a: &str, b: &str) -> bool {
-    a.trim_end_matches('/')
-        .eq_ignore_ascii_case(b.trim_end_matches('/'))
+    /// Lowercased, without a trailing slash or the scheme's default port.
+    fn normal(s: &str) -> String {
+        let s = s.trim_end_matches('/').to_ascii_lowercase();
+        let default = if s.starts_with("https://") {
+            ":443"
+        } else {
+            ":80"
+        };
+        s.strip_suffix(default).map(str::to_owned).unwrap_or(s)
+    }
+    normal(a) == normal(b)
 }
 
 /// Whether `s` is `http(s)://host[:port]` with nothing after it.
