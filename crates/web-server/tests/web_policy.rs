@@ -28,6 +28,25 @@ fn every_moved_command_is_classified() {
     );
 }
 
+/// The commands that take a raw server path are refused whatever moves: the
+/// web opens, saves and renders by project id (#1187), never by a path the
+/// page names. Moving one into SERVED fails here.
+#[test]
+fn the_raw_path_commands_are_never_served() {
+    for name in [
+        "open_project",
+        "save_project_as",
+        "render_range",
+        "forget_recent_project",
+        "list_recent_projects",
+    ] {
+        assert!(
+            matches!(policy(name), Policy::Off(r) if r != NOT_CLEARED),
+            "{name} must stay on OFF with its reason"
+        );
+    }
+}
+
 /// Both lists name real commands, and no command is on both.
 #[test]
 fn the_lists_name_registry_commands_once() {

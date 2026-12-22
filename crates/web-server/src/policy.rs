@@ -44,6 +44,12 @@ pub const SERVED: &[&str] = &[
     "remove_marker",
     "update_marker",
     "list_markers",
+    // skills: the user's own skill library, kept per user (ADR 0013 §8)
+    "list_skills",
+    "read_skill",
+    "upsert_skill",
+    "delete_skill",
+    "list_capabilities",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
