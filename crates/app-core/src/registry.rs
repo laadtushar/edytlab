@@ -27,8 +27,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::commands::{
-    agent, agent_profiles, diagnostics, history, markers, mcp_servers, memory, project, settings,
-    skill_library, templates, tracks, transcript,
+    agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, project,
+    settings, skill_library, templates, tracks, transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -220,7 +220,7 @@ macro_rules! not_moved {
 
 static COMMANDS: &[Command] = &[
     blocking!(open_project = project(path: String)),
-    not_moved!(batch_load),
+    blocking!(batch_load = import(paths: Vec<String>, names: Option<Vec<String>>)),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
     async_body!(
@@ -449,11 +449,11 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_body_has_not_moved_is_not_served() {
         assert!(matches!(
-            find("batch_load").map(|c| c.body),
+            find("get_crash_reports").map(|c| c.body),
             Some(Body::NotMoved)
         ));
         let err = call(
-            "batch_load",
+            "get_crash_reports",
             Workspace::new(),
             Arc::new(CollectingHost::default()),
             json!({}),

@@ -51,6 +51,9 @@ async function load(app: App, tracks: TrackSummary[]): Promise<void> {
  *
  * The play button no longer waits for a mix to be enabled (#431), so it
  * cannot say when the mix has loaded; the player that holds a file can.
+ * Holding a file is not enough: until its metadata is in, the player's
+ * duration is 0 and `seekTo` ignores a click on a lane, which a slow CI
+ * runner showed as every playhead left at 0 (PR 1242, e2e on 817ae81).
  */
 async function preview(page: Page): Promise<void> {
   await page.getByTestId("render-preview-button").click();
@@ -58,7 +61,9 @@ async function preview(page: Page): Promise<void> {
     .poll(() =>
       page
         .locator("[data-testid=timeline-mix-player] audio")
-        .evaluateAll((els) => (els as HTMLAudioElement[]).filter((a) => a.src).length),
+        .evaluateAll(
+          (els) => (els as HTMLAudioElement[]).filter((a) => a.src && a.duration > 0).length,
+        ),
     )
     .toBe(1);
 }

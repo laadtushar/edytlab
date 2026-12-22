@@ -143,6 +143,21 @@ async fn a_project_file_is_served_with_byte_ranges() {
     assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
 }
 
+/// A granted file spelled as a folder (`notes.txt/`) is refused on every platform, as the
+/// path checks of `batch_load` and the agent's tools refuse it: macOS would resolve it to the
+/// file, Linux would not.
+#[tokio::test]
+async fn a_file_spelled_as_a_folder_is_not_served() {
+    let (dir, app, cookie, _) = app().await;
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "0123456789").unwrap();
+    for suffix in ["/", "/."] {
+        let uri = format!("{}{}", file_uri(&file), encode(suffix));
+        let res = send(&app, get(&uri, &cookie), Body::empty()).await;
+        assert!(!res.status().is_success(), "{suffix}: {}", res.status());
+    }
+}
+
 #[tokio::test]
 async fn content_named_audio_is_cached_for_good() {
     let (dir, app, cookie, _) = app().await;

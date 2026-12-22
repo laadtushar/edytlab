@@ -27,7 +27,7 @@ use crate::admission::DISK_FULL;
 use crate::auth::User;
 use crate::host::ServerHost;
 use crate::limits::{Exclusive, Limited, TOO_MANY, TOO_MANY_KEY_TESTS};
-use crate::policy::{policy, Policy};
+use crate::policy::{check_args, policy, Policy};
 use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
@@ -66,6 +66,8 @@ pub fn status_of(err: &CallError) -> StatusCode {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
         CallError::BadArgs(_) => StatusCode::BAD_REQUEST,
+        // An import that cannot start was asked for nothing to load.
+        CallError::Failed(CommandError::ImportFailed(_)) => StatusCode::BAD_REQUEST,
         // A project name or detail the window cannot keep is the caller's
         // mistake, not the server's.
         CallError::Failed(CommandError::InvalidProjectMeta(_)) => StatusCode::BAD_REQUEST,
@@ -239,6 +241,9 @@ pub async fn invoke(
         // `reload` lets the page offer a reload without matching the text.
         let body = json!({ "error": text, "reload": true });
         return (StatusCode::CONFLICT, Json(body)).into_response();
+    }
+    if let Err(why) = check_args(&name, &args, open.as_deref()) {
+        return error_body(StatusCode::BAD_REQUEST, &why).into_response();
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();

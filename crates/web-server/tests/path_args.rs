@@ -88,7 +88,14 @@ struct PathArg {
 /// through `POST /api/cmd/{name}`, as a browser sends it, so the web's own
 /// checks before the registry are what is tested.
 const PATH_ARGS: &[PathArg] = &[
-    // None yet: batch_load joins with #1218, once it moves.
+    // Only a file already uploaded into the open project (#1218).
+    PathArg {
+        command: "batch_load",
+        arg: "paths",
+        access: Access::Read,
+        args: |p| json!({ "paths": [p] }),
+        used: |v| v["tracks_loaded"].as_u64().unwrap_or(0) > 0,
+    },
 ];
 
 /// An argument that the body turns into a file name: a skill's or an agent
@@ -1217,4 +1224,243 @@ async fn every_file_name_argument_refuses_bad_names() {
     let _ = std::fs::remove_dir_all(&skills);
     let _ = std::fs::remove_dir_all(&profiles);
     let _ = std::fs::remove_file(skills.with_file_name("memory-global.md"));
+}
+
+// ---------------------------------------------------------------- batch_load
+
+/// Frames of the user's own uploads, and of every file a break-out would
+/// reach: a loaded clip's length says which one it came from.
+const MINE: u32 = 4_800;
+const FOREIGN: u32 = 37_331;
+
+fn wav_frames(path: &Path, frames: u32) {
+    let samples: Vec<f32> = (0..frames).map(|i| (i as f32 * 0.01).sin() * 0.5).collect();
+    audio_engine::write_wav(&samples, 48_000, 1, path).unwrap();
+}
+
+/// The open project's upload folder (`policy::UPLOADED`).
+fn uploads_of(project: &Path) -> PathBuf {
+    let dir = project.join(web_server::policy::UPLOADED);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A project laid out as the server would, with one foreign file in its
+/// upload folder.
+fn foreign_project(root: &Path, name: &str) -> PathBuf {
+    let project = root.join(name);
+    let file = uploads_of(&project).join("take.wav");
+    wav_frames(&file, FOREIGN);
+    file
+}
+
+/// Whether any clip in the user's session came from a foreign file.
+async fn foreign_loaded(state: &AppState) -> bool {
+    let (ws, host) = owner(state);
+    let tracks = registry::call("list_tracks", ws, host, json!({}))
+        .await
+        .expect("list_tracks");
+    let foreign = f64::from(FOREIGN) / 48_000.0;
+    tracks
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["clips"].as_array().cloned().unwrap_or_default())
+        .any(|c| (c["length_sec"].as_f64().unwrap_or(0.0) - foreign).abs() < 1e-3)
+}
+
+async fn load(app: &Router, cookie: &str, paths: &[String]) -> (StatusCode, Value) {
+    support::invoke(app, cookie, "batch_load", json!({ "paths": paths })).await
+}
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// The user's own upload loads: the check lets through what it must, so
+/// the refusals below are the check's and not a broken call.
+#[tokio::test]
+async fn batch_load_loads_the_users_own_upload() {
+    let (_project, _outside, p, app, cookie, state) = planted_app().await;
+    let mine = uploads_of(&p.project).join("mine.wav");
+    wav_frames(&mine, MINE);
+    let (status, body) = load(&app, &cookie, &[s(&mine)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["tracks_loaded"], 1);
+    assert!(!foreign_loaded(&state).await);
+}
+
+/// Every way to name a file that is not the user's own upload is refused,
+/// alone and inside a list with a good one, and nothing foreign loads.
+#[tokio::test]
+async fn batch_load_refuses_every_file_that_is_not_the_users_upload() {
+    let (_project, _outside, p, app, cookie, state) = planted_app().await;
+    let uploads = uploads_of(&p.project);
+    let mine = uploads.join("mine.wav");
+    wav_frames(&mine, MINE);
+    let root = p.outside.clone();
+    let other_user = foreign_project(&root, "other-user-project");
+    let my_other_project = foreign_project(&root, "my-other-project");
+    // In the project but not uploaded: its root, another store folder, a
+    // subfolder of the upload folder.
+    let in_root = p.project.join("loose.wav");
+    wav_frames(&in_root, FOREIGN);
+    let clipboard = p.project.join(".audiograph").join("clipboard");
+    std::fs::create_dir_all(&clipboard).unwrap();
+    let in_clipboard = clipboard.join("blob.wav");
+    wav_frames(&in_clipboard, FOREIGN);
+    let nested_dir = uploads.join("nested");
+    std::fs::create_dir_all(&nested_dir).unwrap();
+    let nested = nested_dir.join("deep.wav");
+    wav_frames(&nested, FOREIGN);
+    // Links in the upload folder: to another user's file, to the project's
+    // root, and a folder link.
+    let link_out = uploads.join("link-out.wav");
+    std::os::unix::fs::symlink(&other_user, &link_out).unwrap();
+    let link_root = uploads.join("link-root.wav");
+    std::os::unix::fs::symlink(&in_root, &link_root).unwrap();
+    let link_dir = uploads.join("link-dir");
+    std::os::unix::fs::symlink(other_user.parent().unwrap(), &link_dir).unwrap();
+
+    let uploads_s = s(&uploads);
+    let bad: Vec<(&str, String)> = vec![
+        ("another user's upload", s(&other_user)),
+        ("another project of the same user", s(&my_other_project)),
+        ("a file in the project root", s(&in_root)),
+        ("the clipboard folder", s(&in_clipboard)),
+        ("a subfolder of the uploads", s(&nested)),
+        ("a link to another user's file", s(&link_out)),
+        ("a link to the project root", s(&link_root)),
+        (
+            "through a folder link",
+            format!("{}/take.wav", s(&link_dir)),
+        ),
+        (
+            "climbing out of the uploads",
+            format!("{uploads_s}/../../loose.wav"),
+        ),
+        (
+            "climbing to another user",
+            format!(
+                "{uploads_s}/{}{}",
+                "../".repeat(uploads.components().count()),
+                s(&other_user).trim_start_matches('/')
+            ),
+        ),
+        ("a relative name of an upload", "mine.wav".into()),
+        (
+            "relative from the project",
+            format!("{}/mine.wav", web_server::policy::UPLOADED),
+        ),
+        ("the upload folder itself", uploads_s.clone()),
+        (
+            "an upload that does not exist",
+            format!("{uploads_s}/missing.wav"),
+        ),
+        (
+            "a NUL after a good path",
+            format!("{}\0../../loose.wav", s(&mine)),
+        ),
+        ("a trailing slash", format!("{}/", s(&mine))),
+        ("a file URL", format!("file://{}", s(&mine))),
+    ];
+    for (name, path) in &bad {
+        let (status, body) = load(&app, &cookie, std::slice::from_ref(path)).await;
+        assert!(status.is_client_error(), "{name}: {status} {body}");
+        // A good file and a bad one: nothing loads, not even the good one.
+        for list in [vec![s(&mine), path.clone()], vec![path.clone(), s(&mine)]] {
+            let (status, body) = load(&app, &cookie, &list).await;
+            assert!(
+                status.is_client_error(),
+                "{name} in a list: {status} {body}"
+            );
+        }
+    }
+    // Not a list, a non-string, an empty list.
+    for args in [
+        json!({ "paths": s(&mine) }),
+        json!({ "paths": [42] }),
+        json!({ "paths": [] }),
+        json!({}),
+    ] {
+        let (status, body) = support::invoke(&app, &cookie, "batch_load", args.clone()).await;
+        assert!(status.is_client_error(), "{args}: {status} {body}");
+    }
+    assert!(
+        !foreign_loaded(&state).await,
+        "a foreign file became a clip"
+    );
+    let (ws, host) = owner(&state);
+    let tracks = registry::call("list_tracks", ws, host, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        tracks.as_array().map_or(0, Vec::len),
+        0,
+        "something loaded: {tracks}"
+    );
+}
+
+/// A file swapped for a link to another user's file between the check and
+/// the load: the test is a second writer in the upload folder, flipping as
+/// fast as it can. It documents a precondition rather than a defence: with
+/// such a writer about 1 in 10 loads take the other user's audio (measured
+/// 2026-12-22), and a check at load time would not help, since a clip keeps
+/// its `derived/` path and every later render, playback and `/api/file`
+/// reopens it by name. What holds is ADR 0013 §7 point 4: only the server
+/// writes a user's store. Run it with `--ignored` after changing who can
+/// write there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "documents ADR 0013 §7.4's precondition: only the server writes a user's store"]
+async fn batch_load_never_loads_a_file_swapped_after_the_check() {
+    let (_project, _outside, p, app, cookie, state) = planted_app().await;
+    let uploads = uploads_of(&p.project);
+    let real = uploads.join("real.wav");
+    wav_frames(&real, MINE);
+    let theirs = foreign_project(&p.outside, "other-user-project");
+    let target = uploads.join("swapped.wav");
+    std::fs::copy(&real, &target).unwrap();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flipper = {
+        let (stop, target, real, theirs) = (
+            Arc::clone(&stop),
+            target.clone(),
+            real.clone(),
+            theirs.clone(),
+        );
+        std::thread::spawn(move || {
+            let tmp = target.with_extension("flip");
+            let mut link = false;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = std::fs::remove_file(&tmp);
+                if link {
+                    let _ = std::os::unix::fs::symlink(&theirs, &tmp);
+                } else {
+                    let _ = std::fs::copy(&real, &tmp);
+                }
+                // Atomic: the name always exists, as one or the other.
+                let _ = std::fs::rename(&tmp, &target);
+                link = !link;
+            }
+        })
+    };
+    let rounds: usize = std::env::var("SWAP_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(200);
+    let mut loaded = 0;
+    for _ in 0..rounds {
+        let (status, body) = load(&app, &cookie, &[s(&target)]).await;
+        if status.is_success() && body["tracks_loaded"] == 1 {
+            loaded += 1;
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    flipper.join().unwrap();
+    eprintln!("swap race: {loaded} of {rounds} loads went through");
+    assert!(
+        !foreign_loaded(&state).await,
+        "a file swapped for a link after the check loaded another user's audio \
+         ({loaded} of {rounds} loads went through)"
+    );
 }

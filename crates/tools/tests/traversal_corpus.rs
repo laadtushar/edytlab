@@ -100,3 +100,29 @@ fn every_climbing_case_would_reach_the_secret_unconfined() {
         assert!(leaked(&read), "{name} does not reach a planted file");
     }
 }
+
+/// A file inside the project, spelled as a folder (`take.wav/`, `take.wav/.`), is refused on
+/// every platform, read or written: Linux will not resolve it, and macOS would resolve it to
+/// the file, so the check refuses the spelling before it resolves anything.
+#[test]
+fn a_file_spelled_as_a_folder_is_refused() {
+    let (_base, p, roots) = layout();
+    let inside = p.project.join("inside.wav");
+    std::fs::write(&inside, b"x").unwrap();
+    let inside = inside.to_string_lossy().into_owned();
+    assert!(
+        roots.resolve_read(&inside).is_ok(),
+        "the plain spelling reads"
+    );
+    for spelling in [
+        format!("{inside}/"),
+        format!("{inside}/."),
+        format!("{inside}\\"),
+    ] {
+        let err = roots.resolve_read(&spelling).unwrap_err();
+        assert!(err.contains("names a folder"), "{spelling}: {err}");
+        let mut args = serde_json::json!({ "out_path": format!("exports/x.wav{}", &spelling[inside.len()..]) });
+        let err = roots.resolve_args("render_final", &mut args).unwrap_err();
+        assert!(err.contains("names a folder"), "{spelling}: {err}");
+    }
+}

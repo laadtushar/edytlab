@@ -25,6 +25,8 @@ pub mod agent_profiles;
 pub mod diagnostics;
 /// Reading the session graph and moving its head.
 pub mod history;
+/// Importing several files at once, a track each.
+pub mod import;
 /// The label lane: markers and regions.
 pub mod markers;
 /// The MCP servers the user has configured.
