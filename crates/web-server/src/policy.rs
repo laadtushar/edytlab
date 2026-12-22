@@ -29,11 +29,9 @@ const PATHS: &str = "this command takes a path on the server; the web uses proje
 const BASE_URL: &str =
     "listing a provider's models reads its stored base URL; not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
-const COMPARE: &str = "A/B compare renders are not metered on the web yet (#1215)";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
     "the agent waits for its file confinement and the server's key store (#1191, #1185)";
-const NOT_REVIEWED: &str = "this command has not been reviewed for the web yet";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -58,6 +56,11 @@ pub const SERVED: &[&str] = &[
     // tracks and clips: edits by track and clip index inside the open
     // project, no path argument
     "list_tracks",
+    // a lane's outline by track index: clips checked against the project's
+    // store, a new flattened copy charged to the render meter and refused
+    // over quota, WAV only, replies capped, no paths in errors (#1245); and
+    // list_tracks writes nothing, so the meter sees every flatten (#1281)
+    "get_lane_peaks",
     "set_track_gain",
     "set_track_pan",
     "set_track_muted",
@@ -132,6 +135,11 @@ pub const SERVED: &[&str] = &[
     "render_preview",
     "get_render_warnings",
     "render_range",
+    // A/B compare: its renders are counted against the user's daily render
+    // budget and held as the user's one render at a time (#1215).
+    "prepare_compare",
+    "end_compare",
+    "accept_b",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The commands that take
@@ -167,9 +175,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("report_webview_error", CRASH_REPORTS),
     ("open_project", PATHS),
     ("save_project_as", PATHS),
-    ("prepare_compare", COMPARE),
-    ("end_compare", COMPARE),
-    ("accept_b", COMPARE),
     ("forget_recent_project", PATHS),
     ("list_recent_projects", PATHS),
     ("list_models_for", BASE_URL),
@@ -183,9 +188,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("approve_plan", AGENT),
     ("set_selection_context", AGENT),
     ("cancel_long_running_tool", AGENT),
-    // Moved by #1207 after this list was written; off until the security
-    // review has looked at what it reads on the web.
-    ("get_lane_peaks", NOT_REVIEWED),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only
@@ -342,5 +344,13 @@ mod tests {
     fn an_off_command_gives_its_reason() {
         assert_eq!(policy("install_plugin"), Policy::Off(PLUGINS));
         assert_eq!(policy("get_session_head"), Policy::Served);
+    }
+
+    /// A/B compare is served now that its renders are metered (#1215).
+    #[test]
+    fn compare_is_served() {
+        for name in ["prepare_compare", "end_compare", "accept_b"] {
+            assert_eq!(policy(name), Policy::Served, "{name}");
+        }
     }
 }

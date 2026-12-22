@@ -79,7 +79,7 @@ range_plus_one = "warn"
 codegen-units = 1
 lto = true
 # Unwind, not abort (#908). The app decodes files from anywhere with young
-# crates (`opus-decoder`, `rusty-opus`) and guards each call with
+# crates (`rusty-opus`, the Opus decoder and encoder) and guards each call with
 # `catch_unwind`, and the command runner, the model download and the preview
 # cache catch a panic the same way; with `abort` a shipped build ran none of
 # those guards and a bad packet closed the app. A poisoned lock is already an

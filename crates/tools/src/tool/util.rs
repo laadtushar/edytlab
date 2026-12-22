@@ -224,15 +224,26 @@ pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf
 pub fn lane_audio_path(project_dir: &Path, clips: &[Clip]) -> Option<PathBuf> {
     match clips {
         [] => None,
-        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
-            match audio_decoder::WavStreamReader::open(&clip.source_path) {
-                Ok(reader) if reader.total_frames() != clip.length => {
-                    flattened_track_wav(project_dir, clips).ok()
-                }
-                _ => Some(clip.source_path.clone()),
-            }
-        }
+        [clip] if !lane_needs_flatten(clips) => Some(clip.source_path.clone()),
         _ => flattened_track_wav(project_dir, clips).ok(),
+    }
+}
+
+/// Whether [`lane_audio_path`] writes a flattened copy of `clips` rather
+/// than handing over a source as it is: any track but one clip that is its
+/// whole source at zero. A caller that must meter or refuse the write asks
+/// first (#1245); whether the copy is already written is
+/// [`flattened_track_path`]'s `exists()`.
+pub fn lane_needs_flatten(clips: &[Clip]) -> bool {
+    match clips {
+        [] => false,
+        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
+            matches!(
+                audio_decoder::WavStreamReader::open(&clip.source_path),
+                Ok(reader) if reader.total_frames() != clip.length
+            )
+        }
+        _ => true,
     }
 }
 
