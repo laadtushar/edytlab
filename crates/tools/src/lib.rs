@@ -29,6 +29,10 @@
 pub mod confine;
 pub mod destination;
 pub mod dispatcher;
+/// One heavy model job at a time on a server, a memory floor and each user's
+/// daily allowance (#1188, #1189); free and unchecked on the desktop.
+pub mod ml_permit;
+pub mod peaks;
 pub mod preview_cache;
 pub mod progress;
 pub mod provenance;
@@ -47,8 +51,9 @@ pub mod util;
 
 pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,
-    READS_RANGE_FROM_MESSAGE,
+    READS_RANGE_FROM_MESSAGE, SNAPS_FROM_MESSAGE, SNAP_MARKER,
 };
+pub use peaks::{lane_peaks, LanePeaks};
 pub use preview_cache::{Hit as PreviewHit, PreviewCache};
 pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};

@@ -412,7 +412,10 @@ fn check_path(path: &str) -> Result<(), LoopbackError> {
 
 /// A listening socket on `127.0.0.1:port` (0 for any), without
 /// `SO_REUSEADDR`, and with `SO_EXCLUSIVEADDRUSE` on Windows.
-fn listen_on(port: u16) -> io::Result<TcpListener> {
+///
+/// Public so the desktop's loopback media server (#1220) binds the same
+/// way rather than with a second copy of the Windows option.
+pub fn listen_on(port: u16) -> io::Result<TcpListener> {
     let socket = TcpSocket::new_v4()?;
     #[cfg(windows)]
     exclusive_address_use(&socket)?;
@@ -497,13 +500,17 @@ async fn read_callback(
     }
 }
 
-enum HeadError {
+/// Why [`read_head`] gave no head.
+pub enum HeadError {
+    /// The head passed [`MAX_REQUEST_HEAD`] (8 KiB) without ending.
     TooLarge,
+    /// The peer closed, or reading failed, before the head ended.
     Closed,
 }
 
-/// Reads up to and including the blank line that ends the head.
-async fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, HeadError> {
+/// Reads up to and including the blank line that ends the head, refusing
+/// one longer than 8 KiB. The caller bounds the wait.
+pub async fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, HeadError> {
     let mut head = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     loop {

@@ -41,6 +41,32 @@ fn calls(line: &str, name: &str) -> bool {
     })
 }
 
+/// Whether `file` is an out-of-line unit-test module: its parent module
+/// (`mod.rs` beside it, or `<dir>.rs` beside its folder) declares it under
+/// `#[cfg(test)]`, so it is compiled only for tests, like a test module at the
+/// end of a file.
+fn is_test_module(file: &Path) -> bool {
+    let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let Some(dir) = file.parent() else {
+        return false;
+    };
+    let mut parents = vec![dir.join("mod.rs")];
+    if let (Some(up), Some(name)) = (dir.parent(), dir.file_name()) {
+        parents.push(up.join(name).with_extension("rs"));
+    }
+    let decl = format!("mod {stem};");
+    parents.iter().any(|parent| {
+        std::fs::read_to_string(parent).is_ok_and(|text| {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            lines
+                .windows(2)
+                .any(|w| w[0] == "#[cfg(test)]" && w[1] == decl)
+        })
+    })
+}
+
 #[test]
 fn no_server_code_makes_a_link() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -50,9 +76,13 @@ fn no_server_code_makes_a_link() {
         rust_files(&repo.join(root), &mut files);
         assert!(!files.is_empty(), "{root} has no Rust files: moved?");
         for file in files {
+            if is_test_module(&file) {
+                continue;
+            }
             let text = std::fs::read_to_string(&file).expect("read");
             // Unit tests sit in a `#[cfg(test)]` module at the end of a file
-            // and may make links to prove they are refused.
+            // (or in a file of their own, skipped above) and may make links
+            // to prove they are refused.
             let code = text.split("#[cfg(test)]").next().unwrap_or("");
             for (n, line) in code.lines().enumerate() {
                 let line = line.split("//").next().unwrap_or("");
@@ -66,4 +96,12 @@ fn no_server_code_makes_a_link() {
         found.is_empty(),
         "these make a link, which could let a store path lead outside the user's files: {found:#?}"
     );
+}
+
+#[test]
+fn only_a_cfg_test_module_is_skipped() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    assert!(is_test_module(&src.join("secrets").join("tests.rs")));
+    assert!(!is_test_module(&src.join("secrets").join("mod.rs")));
+    assert!(!is_test_module(&src.join("files.rs")));
 }

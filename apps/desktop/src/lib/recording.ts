@@ -13,6 +13,20 @@
  * what the user is told.
  */
 
+/**
+ * The name for the next recorded track: "Recording N", one past the highest
+ * N already in the session (#1201). The take's file is named by its bytes,
+ * which is no name for a track.
+ */
+export function nextRecordingName(tracks: readonly { name: string }[]): string {
+  let highest = 0;
+  for (const t of tracks) {
+    const m = /^Recording (\d+)$/.exec(t.name);
+    if (m) highest = Math.max(highest, Number(m[1]));
+  }
+  return `Recording ${highest + 1}`;
+}
+
 /** What happened when the user pressed Record. */
 export type StartOutcome =
   | { kind: "recording" }
@@ -27,9 +41,46 @@ export type StartOutcome =
  * means the audio is actually gone.
  */
 export type StopOutcome =
-  | { kind: "loaded"; path: string; nodeId: string | null }
+  | { kind: "loaded"; path: string; nodeId: string | null; warning?: string }
   | { kind: "saveFailed"; message: string }
   | { kind: "loadFailed"; path: string; message: string };
+
+/** What the backend says about a finished take besides where it is (#1203). */
+export interface TakeHealth {
+  /** Seconds the writer fell too far behind to keep; 0 in a good take. */
+  lost_sec?: number;
+  /** The input device reported an error during the take. */
+  device_error?: boolean;
+  /** The take reached the longest a WAV file holds; the rest was not recorded. */
+  too_long?: boolean;
+}
+
+/**
+ * What to tell the user about a take that was added but is not whole, or
+ * `undefined` for a good one. A take with a gap must not present exactly
+ * like a clean one: the gap is silent in the file, and nobody may listen
+ * back before the session moves on.
+ */
+export function takeWarning(health: TakeHealth): string | undefined {
+  const parts: string[] = [];
+  const lost = health.lost_sec ?? 0;
+  if (lost > 0) {
+    const secs = lost < 0.1 ? "less than 0.1" : lost.toFixed(1);
+    parts.push(
+      `${secs} s of it could not be written in time and is missing (the computer was too busy or the disk too slow)`,
+    );
+  }
+  if (health.device_error) {
+    parts.push("the microphone reported an error during it (it may have been unplugged)");
+  }
+  if (health.too_long) {
+    parts.push(
+      "it reached the longest a recording file can hold (about 3 hours at 48 kHz stereo), so the rest was not recorded",
+    );
+  }
+  if (parts.length === 0) return undefined;
+  return `The take was added, but ${parts.join(", and ")}. Listen back before relying on it.`;
+}
 
 export async function startTake(start: () => Promise<unknown>): Promise<StartOutcome> {
   try {
@@ -43,10 +94,10 @@ export async function startTake(start: () => Promise<unknown>): Promise<StartOut
 }
 
 export async function stopTake(
-  stop: () => Promise<{ path: string }>,
+  stop: () => Promise<{ path: string } & TakeHealth>,
   load: (paths: string[]) => Promise<{ last_node_id: string | null }>,
 ): Promise<StopOutcome> {
-  let saved: { path: string };
+  let saved: { path: string } & TakeHealth;
   try {
     saved = await stop();
   } catch (e) {
@@ -58,7 +109,10 @@ export async function stopTake(
 
   try {
     const { last_node_id } = await load([saved.path]);
-    return { kind: "loaded", path: saved.path, nodeId: last_node_id };
+    const warning = takeWarning(saved);
+    return warning
+      ? { kind: "loaded", path: saved.path, nodeId: last_node_id, warning }
+      : { kind: "loaded", path: saved.path, nodeId: last_node_id };
   } catch (e) {
     return {
       kind: "loadFailed",
@@ -79,8 +133,17 @@ export async function stopTake(
  * back cancelled, which is an outcome rather than a failure: the user
  * pressed Cancel, and no take was meant to exist.
  */
+/** What `timer_record` answers. */
+export interface TimerRecordResult extends TakeHealth {
+  cancelled: boolean;
+  /** The take, when one was recorded (a cancel mid-take included). */
+  path?: string | null;
+  /** Why a take cancelled mid-way could not be written. */
+  error?: string | null;
+}
+
 export type TimerOutcome =
-  | { kind: "loaded"; path: string; nodeId: string | null }
+  | { kind: "loaded"; path: string; nodeId: string | null; warning?: string }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string }
   | { kind: "loadFailed"; path: string; message: string };
@@ -93,10 +156,10 @@ export type TimerOutcome =
  * calling it lost. Only `failed` means there is no audio.
  */
 export async function scheduledTake(
-  record: () => Promise<{ path?: string; cancelled: boolean }>,
+  record: () => Promise<TimerRecordResult>,
   load: (paths: string[]) => Promise<{ last_node_id: string | null }>,
 ): Promise<TimerOutcome> {
-  let result: { path?: string; cancelled: boolean };
+  let result: TimerRecordResult;
   try {
     result = await record();
   } catch (e) {
@@ -105,8 +168,19 @@ export async function scheduledTake(
     return { kind: "failed", message: `Scheduled recording failed: ${String(e)}` };
   }
 
-  if (result.cancelled) return { kind: "cancelled" };
-  if (!result.path) {
+  if (result.cancelled) {
+    // Cancelled during the countdown: nothing was recorded. Cancelled
+    // mid-take: what was already played is in the project (#1201), and it
+    // is added like any take rather than left where nobody would find it.
+    // A write that failed then is a lost take, and says so.
+    if (result.error) {
+      return {
+        kind: "failed",
+        message: `Scheduled recording cancelled, and what was recorded could not be saved: ${result.error}`,
+      };
+    }
+    if (!result.path) return { kind: "cancelled" };
+  } else if (!result.path) {
     return {
       kind: "failed",
       message: "Scheduled recording finished but reported no file.",
@@ -115,7 +189,10 @@ export async function scheduledTake(
 
   try {
     const { last_node_id } = await load([result.path]);
-    return { kind: "loaded", path: result.path, nodeId: last_node_id };
+    const warning = takeWarning(result);
+    return warning
+      ? { kind: "loaded", path: result.path, nodeId: last_node_id, warning }
+      : { kind: "loaded", path: result.path, nodeId: last_node_id };
   } catch (e) {
     return {
       kind: "loadFailed",

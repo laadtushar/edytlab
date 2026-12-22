@@ -11,6 +11,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import type { ServerNotice } from "../lib/serverNotices";
 import { createHttpTransport } from "../lib/transport/http";
 import { transportKindOf } from "../lib/transport";
 
@@ -57,6 +58,7 @@ function json(status: number, body: unknown): Response {
 /** A transport over a fake server whose answers are `answer(call)`. */
 function setup(answer: (call: Call) => Response | Promise<Response> = () => json(200, null)) {
   FakeEventSource.instances = [];
+  const notices: ServerNotice[] = [];
   const calls: Call[] = [];
   const fetch = vi.fn((url: string | URL | Request, init?: RequestInit) => {
     const call = { url: String(url), init: init ?? {} };
@@ -67,9 +69,10 @@ function setup(answer: (call: Call) => Response | Promise<Response> = () => json
     fetch: fetch as unknown as typeof globalThis.fetch,
     EventSource: FakeEventSource as unknown as typeof EventSource,
     document,
+    onNotice: (n) => notices.push(n),
   });
   const stream = () => FakeEventSource.instances[FakeEventSource.instances.length - 1];
-  return { transport, calls, stream };
+  return { transport, calls, stream, notices };
 }
 
 const header = (call: Call, name: string) => (call.init.headers as Record<string, string>)[name];
@@ -179,6 +182,13 @@ describe("the open project", () => {
     expect(transport.fileUrl("/data/u/1/p/a b.wav")).toBe("/api/file?p=%2Fdata%2Fu%2F1%2Fp%2Fa+b.wav");
     await transport.invoke("open_project", { path: "p1" });
     expect(transport.fileUrl("/x.wav")).toBe("/api/file?project=p1&p=%2Fx.wav");
+  });
+
+  it("streams media from the same file URL, which answers Range (#1220)", async () => {
+    const { transport } = setup();
+    await expect(transport.mediaUrl("/data/u/1/p/a b.wav")).resolves.toBe(
+      transport.fileUrl("/data/u/1/p/a b.wav"),
+    );
   });
 });
 
@@ -321,5 +331,68 @@ describe("the build's choice of transport", () => {
     expect(transportKindOf("tauri")).toBe("tauri");
     expect(transportKindOf("http")).toBe("http");
     expect(() => transportKindOf("htpp")).toThrow(/VITE_EDYTLAB_TRANSPORT/);
+  });
+});
+
+describe("page-wide notices", () => {
+  it("still rejects with the bare string, and reports the failures that concern the page", async () => {
+    const answers: Response[] = [
+      json(401, { error: "sign in first" }),
+      new Response(JSON.stringify({ error: "too many requests; slow down and try again" }), {
+        status: 429,
+        headers: { "Retry-After": "7" },
+      }),
+      json(429, {
+        error: "render limit reached for today",
+        limit: "render",
+        used: 7200,
+        left: 0,
+        budget: 7200,
+        resetsAt: "2026-12-22T00:00:00Z",
+      }),
+      json(507, { error: "the server's storage is nearly full" }),
+      json(409, { error: "reload the page to carry on", reload: true }),
+      json(409, { error: "save a copy into a new, empty project" }),
+      json(403, { error: "you are on the waitlist" }),
+      json(400, { error: "bad id" }),
+    ];
+    const { transport, notices } = setup(() => answers.shift() as Response);
+    const messages: unknown[] = [];
+    for (let i = 0; i < 8; i++) messages.push(await transport.invoke("x").catch((e: unknown) => e));
+    expect(messages).toEqual([
+      "sign in first",
+      "too many requests; slow down and try again",
+      "render limit reached for today",
+      "the server's storage is nearly full",
+      "reload the page to carry on",
+      "save a copy into a new, empty project",
+      "you are on the waitlist",
+      "bad id",
+    ]);
+    expect(notices).toEqual([
+      { kind: "signedOut" },
+      { kind: "rate", message: "too many requests; slow down and try again", retryAfterSeconds: 7 },
+      {
+        kind: "dailyLimit",
+        message: "render limit reached for today",
+        limit: "render",
+        resetsAt: "2026-12-22T00:00:00Z",
+      },
+      { kind: "storageFull", message: "the server's storage is nearly full" },
+      { kind: "reload", message: "reload the page to carry on" },
+      { kind: "accountCheck" },
+    ]);
+  });
+
+  it("reports a full disk from an upload too", async () => {
+    const { transport, notices } = setup(() => json(507, { error: "the server's storage is nearly full" }));
+    const input = document.createElement("input");
+    const create = vi.spyOn(document, "createElement").mockReturnValueOnce(input);
+    const file = new File(["x"], "a.wav", { type: "audio/wav" });
+    Object.defineProperty(input, "files", { value: [file] });
+    vi.spyOn(input, "click").mockImplementation(() => input.dispatchEvent(new Event("change")));
+    await expect(transport.openDialog({})).rejects.toBe("the server's storage is nearly full");
+    expect(notices).toEqual([{ kind: "storageFull", message: "the server's storage is nearly full" }]);
+    create.mockRestore();
   });
 });

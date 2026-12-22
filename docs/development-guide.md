@@ -448,7 +448,7 @@ src/
 ├── approval.rs     # The approval gate shared by a plan and a held first edit (Plan first)
 ├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `crates/app-core/src/chatgpt.rs`, shipped in v0.9.0)
 ├── context_window.rs  # "The model's context is too small" error (#395)
-├── keychain.rs     # Secrets: one OS-keychain item (`secrets`) via keyring; settings: a JSON file (ADR 0009)
+├── keychain/       # mod.rs: the store-neutral types (`Persistence`, `KeychainError`); os.rs: secrets in one OS-keychain item (`secrets`) via keyring, settings in a JSON file (ADR 0009), behind the default `os-keychain` feature, which `edytlab-server` leaves off
 ├── models.rs       # Model catalogue + 10-min TTL cache
 ├── oauth/          # Generic OAuth 2.0 / OpenID Connect client: PKCE, loopback listener, OIDC checks, token endpoint (#474)
 ├── plan_gate.rs    # The plan gate: one oneshot per card, one answer, a timeout (ADR 0002)
@@ -743,7 +743,7 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 **Trigger:** Push to `main` + all PRs.
 
-**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg and the other jobs always run in full, because several Rust tests read the site and the docs.
+**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg always runs in full, because several Rust tests read the site and the docs. `frontend (test)` and `e2e (chromium)` skip their steps the same way on a PR that touches only `marketing/`, `docs/` (except `docs/api-reference.md`, which a frontend test reads), root-level `*.md`, `docs.json` or `.mintignore`; the other jobs always run.
 
 **`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 24.04 (x86_64).
 
@@ -763,7 +763,7 @@ The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no de
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
-**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`. It does not run `pnpm build`; run that locally for a change to `website/`.
+**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (`eslint .`) and `pnpm build` (`next build`).
 
 **Important:** CI concurrency cancels in-flight PR runs but **never a main run that has started** — `auto-release.yml` waits on the `workflow_run` completion event. Main runs share one group with `cancel-in-progress: false`, so one runs and one waits, and GitHub cancels a *pending* run when a newer push queues: a burst of merges runs CI on the commit already running and the newest one, and the commits in between (each tested as a PR) get no main run. `coverage.yml` does the same.
 
@@ -906,7 +906,7 @@ The real-keychain tests in `crates/ai/tests/keychain_secret_service.rs` are `#[i
 dbus-run-session -- sh -c 'echo -n dev | XDG_DATA_HOME="$(mktemp -d)" gnome-keyring-daemon --unlock --components=secrets; cargo test -p ai --test keychain_secret_service -- --ignored'
 ```
 
-What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain.rs` and `keychain_layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
+What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain/os.rs` and `keychain/layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
 
 ### `cannot find crate for X`
 

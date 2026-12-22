@@ -67,7 +67,11 @@ pub struct EnvelopePointSummary {
 /// Invoke `tool` with `args` and return the new session head, failing with
 /// the text the window shows: [`open_project::run_track_tool`] with its error
 /// kept as a [`CommandError`].
-fn edit(ws: &Workspace, tool: &str, args: serde_json::Value) -> Result<String, CommandError> {
+pub(crate) fn edit(
+    ws: &Workspace,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<String, CommandError> {
     open_project::run_track_tool_at(ws, tool, args, None).map_err(|e| match e {
         ApplyError::Failed(message) => CommandError::EditFailed(message),
         // Only a caller that names a head can be told this; none here does.
@@ -164,6 +168,57 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
         host.grant_read_file(std::path::Path::new(path));
     }
     Ok(tracks)
+}
+
+/// Most buckets a second [`get_lane_peaks`] answers: one per two pixels at
+/// the timeline's closest zoom (2000 px/s).
+pub const MAX_PEAKS_PER_SEC: u32 = 1000;
+
+/// The outline track `track`'s lane draws, `per_sec` buckets a second
+/// (#1207).
+///
+/// The lane used to fetch its whole file into the webview and decode it
+/// there, which took four one-hour tracks past 11 GB in Chromium. This reads
+/// the same file `list_tracks` hands the lane (`tools::lane_audio_path`),
+/// named by the track's index rather than by a path the caller sends, so it
+/// reads nothing the project does not hold. A track with no clips is an
+/// error, as its lane draws nothing.
+pub fn get_lane_peaks(
+    ws: &Workspace,
+    _host: &dyn Host,
+    track: usize,
+    per_sec: u32,
+) -> Result<tools::LanePeaks, CommandError> {
+    if !(1..=MAX_PEAKS_PER_SEC).contains(&per_sec) {
+        return Err(CommandError::InvalidTrackControl(format!(
+            "per_sec must be between 1 and {MAX_PEAKS_PER_SEC}; got {per_sec}"
+        )));
+    }
+    let (node, project_dir) = open_project::head_node_and_dir(ws)?;
+    let t = node.state.tracks.get(track).ok_or_else(|| {
+        CommandError::InvalidTrackControl(format!(
+            "track {track} does not exist; the session has {}",
+            node.state.tracks.len()
+        ))
+    })?;
+    let path = tools::lane_audio_path(&project_dir, &t.clips)
+        .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
+    let meta = std::fs::metadata(&path).map_err(|e| {
+        CommandError::MissingAudio(format!("could not read {}: {e}", path.display()))
+    })?;
+    let key = crate::lane_peaks::Key {
+        path: path.clone(),
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        per_sec,
+    };
+    if let Some(hit) = ws.lane_peaks.get(&key) {
+        return Ok((*hit).clone());
+    }
+    let peaks =
+        std::sync::Arc::new(tools::lane_peaks(&path, per_sec).map_err(CommandError::MissingAudio)?);
+    ws.lane_peaks.put(key, peaks.clone());
+    Ok((*peaks).clone())
 }
 
 // ---------------------------------------------------------------------------
@@ -586,12 +641,14 @@ mod tests {
 
         for bad in [1.5f32, -1.5, f32::NAN, f32::INFINITY] {
             let err = set_track_pan(&state, &CollectingHost::default(), 0, bad)
-                .expect_err("pan {bad} should be refused");
+                .err()
+                .unwrap_or_else(|| panic!("pan {bad} should be refused"));
             assert!(err.to_string().contains("pan must be"), "got: {err}");
         }
         for bad in [100.0f32, -1000.0, f32::NAN] {
             let err = set_track_gain(&state, &CollectingHost::default(), 0, bad)
-                .expect_err("gain {bad} should be refused");
+                .err()
+                .unwrap_or_else(|| panic!("gain {bad} should be refused"));
             assert!(err.to_string().contains("gain must be"), "got: {err}");
         }
         assert_eq!(node_count(&state), before, "a refused call wrote a node");
@@ -644,6 +701,78 @@ mod tests {
             .expect("a clip's lane has a file");
         assert_eq!(host.calls(), vec![Call::GrantFile(path.into())]);
         assert_eq!(tracks[0].clips[0].length_sec, 1.0);
+    }
+
+    // -----------------------------------------------------------------
+    // Lane outlines (#1207)
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn a_lane_outline_covers_the_clip_and_is_kept_for_the_next_ask() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let host = CollectingHost::default();
+        let peaks = get_lane_peaks(&state, &host, 0, 100).unwrap();
+        // One second of silence at 100 buckets a second, one channel.
+        assert_eq!(peaks.duration_sec, 1.0);
+        assert_eq!(peaks.peaks.len(), 1);
+        assert_eq!(peaks.peaks[0].len(), 100);
+        assert!(peaks.peaks[0].iter().all(|v| *v == 0.0));
+        // Reading it grants nothing: the lane loads no file.
+        assert!(host.calls().is_empty(), "{:?}", host.calls());
+
+        // The second ask is answered from the cache, keyed by the same
+        // file, and the cache is emptied when a project opens.
+        let path = list_tracks(&state, &host).unwrap()[0]
+            .audio_path
+            .clone()
+            .unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        let key = crate::lane_peaks::Key {
+            path: path.into(),
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            per_sec: 100,
+        };
+        assert!(state.lane_peaks.get(&key).is_some());
+        assert_eq!(get_lane_peaks(&state, &host, 0, 100).unwrap(), peaks);
+        open_project_for_test(&state, tmp.path()).unwrap();
+        assert!(state.lane_peaks.get(&key).is_none());
+    }
+
+    #[test]
+    fn a_lane_outline_refuses_a_rate_outside_its_bounds() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        for per_sec in [0, MAX_PEAKS_PER_SEC + 1] {
+            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec)
+                .expect_err("out of bounds");
+            assert!(
+                matches!(err, CommandError::InvalidTrackControl(_)),
+                "got: {err:?}"
+            );
+        }
+        assert!(get_lane_peaks(&state, &CollectingHost::default(), 0, MAX_PEAKS_PER_SEC).is_ok());
+    }
+
+    #[test]
+    fn a_lane_outline_of_a_missing_track_or_audio_is_an_error() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100).unwrap_err();
+        assert!(
+            matches!(err, CommandError::InvalidTrackControl(_)),
+            "got: {err:?}"
+        );
+
+        std::fs::remove_file(tmp.path().join("clip.wav")).unwrap();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+
+        let empty = tempdir().unwrap();
+        let state = state_with_tracks(empty.path(), 1);
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
     }
 
     // -----------------------------------------------------------------

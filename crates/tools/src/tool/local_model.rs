@@ -18,7 +18,12 @@
 //! 5. **The progress strip** ([`ProgressStrip`]): events while a run goes and
 //!    one closing `done`, sent by a drop guard only if a step was shown.
 //! 6. **What the agent is told** when the runtime is missing
-//!    ([`runtime_unavailable_answer`]).
+//!    ([`runtime_unavailable_answer`]), or, on a server, when anything the
+//!    operator provides is missing ([`operator_answer`]).
+//!
+//! Each tool takes an [`crate::ml_permit::MlPermit`] before it runs its model
+//! (on a cache miss only), and its progress strip says so while it waits
+//! ([`ProgressStrip::waiting`]).
 //!
 //! The words a tool says about its own model stay in the tool: they are what
 //! its tests, and the model, read.
@@ -26,6 +31,8 @@
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+use crate::ml_permit;
 use std::sync::{Arc, Mutex};
 
 use audio_decoder::DecodedAudio;
@@ -121,6 +128,53 @@ pub fn decode_input(path: &Path) -> Result<(DecodedAudio, f64), String> {
     let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
     let duration_sec = frames as f64 / f64::from(decoded.sample_rate.max(1));
     Ok((decoded, duration_sec))
+}
+
+/// The channel count assumed when a file's header does not say: the most
+/// the app's decoders produce, so the bound is never tighter than the audio.
+const CHANNELS_IF_UNKNOWN: usize = 8;
+
+/// [`decode_input`] for `job`. On a server the decode stops past the longest
+/// audio the server takes for the job ([`ml_permit::server_max_audio`]), so a
+/// far longer file costs no more than that limit's decode and is answered as
+/// [`ml_permit::Refusal::LongerThan`]; on the desktop it is [`decode_input`].
+pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f64), String> {
+    let Some(max) = ml_permit::server_max_audio(job) else {
+        return decode_input(path);
+    };
+    let max_samples = sample_limit(path, max);
+    match audio_decoder::decode_file_within(path, max_samples) {
+        Ok(decoded) => {
+            let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
+            let duration_sec = frames as f64 / f64::from(decoded.sample_rate.max(1));
+            Ok((decoded, duration_sec))
+        }
+        Err(audio_decoder::DecodeError::TooLong { .. }) => {
+            Err(ml_permit::Refusal::LongerThan { max_audio: max }.answer(job))
+        }
+        Err(e) => Err(format!("decode failed: {e}")),
+    }
+}
+
+/// The highest rate the bound believes from a header: a header that claims
+/// more (or cannot be read) is bounded as this, so it cannot raise the bound.
+const MAX_RATE: u32 = 384_000;
+
+/// The samples `max` of `path`'s audio decodes to, from its header: one
+/// frame of slack so audio of exactly `max` passes. A header that cannot be
+/// read, or claims more than [`MAX_RATE`] or [`CHANNELS_IF_UNKNOWN`]
+/// channels, is bounded at those, so the decode is always bounded; a header
+/// that claims less only makes the refusal come sooner.
+fn sample_limit(path: &Path, max: std::time::Duration) -> usize {
+    let layout = audio_decoder::probe_layout(path).ok();
+    let rate = layout.map_or(MAX_RATE, |l| l.sample_rate.min(MAX_RATE));
+    let channels = layout
+        .and_then(|l| l.channels)
+        .map_or(CHANNELS_IF_UNKNOWN, |c| {
+            usize::from(c).min(CHANNELS_IF_UNKNOWN)
+        });
+    let frames = (max.as_secs_f64() * f64::from(rate)).ceil() as usize + 1;
+    frames.saturating_mul(channels)
 }
 
 /// The cache key of a result: the audio (samples, rate and channels), the
@@ -255,6 +309,21 @@ pub fn runtime_unavailable_answer(what: &str, reason: &str) -> String {
     )
 }
 
+/// What the agent is told on a server ([`crate::ml_permit::models_are_the_operators`])
+/// when the model or the runtime is missing or will not load: there is no
+/// Settings row to send the user to, and nothing the user can do. `what`
+/// starts the sentence ("Stem separation"); `failure` goes to the server's
+/// log, for the operator, and not to the agent.
+pub fn operator_answer(what: &str, tool: &str, failure: &dyn std::fmt::Debug) -> String {
+    tracing::warn!(tool, ?failure, "a model this server provides is not usable");
+    format!(
+        "{what} is not available on this server right now: the model or the ONNX Runtime it \
+         needs is not set up. That is for the people who run the server to fix, and the user \
+         cannot fix it from the app. Tell the user, and do not call {tool} again in this \
+         conversation."
+    )
+}
+
 /// The model's download size in megabytes, rounded, for what the agent is
 /// told when it is missing.
 pub fn model_megabytes(id: &str) -> u64 {
@@ -283,7 +352,7 @@ impl<T> LoadedSlot<T> {
         model: &ModelRef,
         load: impl FnOnce(&Path) -> Result<T, E>,
     ) -> Result<Arc<T>, E> {
-        let key = format!("{}|{}", model.folder.display(), model.fingerprint);
+        let key = slot_key(model);
         let mut slot = self.held.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((held, loaded)) = slot.as_ref() {
             if *held == key {
@@ -294,6 +363,40 @@ impl<T> LoadedSlot<T> {
         *slot = Some((key, Arc::clone(&loaded)));
         Ok(loaded)
     }
+}
+
+impl<T> LoadedSlot<T> {
+    /// The bytes `model` holds in memory if this slot holds it (its files'
+    /// size, which its weights take once loaded), else 0. A server takes it
+    /// off the job's memory floor ([`crate::ml_permit::MlPermit::acquire_resident`]).
+    pub fn resident_bytes(&self, model: &ModelRef) -> u64 {
+        let slot = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref() {
+            Some((held, _)) if *held == slot_key(model) => folder_bytes(&model.folder),
+            _ => 0,
+        }
+    }
+}
+
+/// The key a loaded model is held under: its folder and fingerprint.
+pub fn slot_key(model: &ModelRef) -> String {
+    format!("{}|{}", model.folder.display(), model.fingerprint)
+}
+
+/// The size of the files in `folder` and the folders inside it; 0 where it
+/// cannot be read.
+pub fn folder_bytes(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(t) if t.is_dir() => folder_bytes(&entry.path()),
+            Ok(t) if t.is_file() => entry.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
 }
 
 impl<T> Default for LoadedSlot<T> {
@@ -344,6 +447,25 @@ impl ProgressStrip {
             "index": done.min(total.saturating_sub(1)),
             "total": total,
             "file": file,
+        }));
+    }
+
+    /// Say that the run waits for its turn on a server, behind `ahead` jobs:
+    /// in words after the file's name, and as the number `queued` for a page
+    /// that shows the position itself.
+    pub fn waiting(&self, ahead: usize) {
+        self.started.set(true);
+        self.total.set(1);
+        crate::progress::report(json!({
+            "kind": self.kind,
+            "index": 0,
+            "total": 1,
+            "queued": ahead,
+            "file": format!(
+                "{} (waiting for {ahead} other job{} to finish)",
+                self.file,
+                if ahead == 1 { "" } else { "s" }
+            ),
         }));
     }
 

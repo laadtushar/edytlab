@@ -18,14 +18,18 @@ pub use crate::support::{BatchLoadFailure, BatchLoadResult};
 /// Fails with [`CommandError::ImportFailed`] only when nothing can start: no
 /// files, or no store to load into.
 ///
+/// `names`, when given, names each new track: one per path, blank meaning the
+/// file's name (a recorded take is stored under the hash of its bytes, #1201).
+///
 /// The paths are read as given. A server must narrow them to its own staged
 /// uploads before calling this (ADR 0013 §5); the body does not.
 pub fn batch_load(
     ws: &Workspace,
     _host: &dyn Host,
     paths: Vec<String>,
+    names: Option<Vec<String>>,
 ) -> Result<BatchLoadResult, CommandError> {
-    open_project::load_files(ws, &paths).map_err(CommandError::ImportFailed)
+    open_project::load_files_named(ws, &paths, names.as_deref()).map_err(CommandError::ImportFailed)
 }
 
 #[cfg(test)]
@@ -79,7 +83,7 @@ mod tests {
     #[test]
     fn no_files_is_an_import_failure() {
         let (_tmp, ws) = project();
-        let err = batch_load(&ws, &CollectingHost::default(), vec![]).unwrap_err();
+        let err = batch_load(&ws, &CollectingHost::default(), vec![], None).unwrap_err();
         assert!(matches!(err, CommandError::ImportFailed(_)), "{err:?}");
     }
 
@@ -88,7 +92,7 @@ mod tests {
         let (tmp, ws) = project();
         let missing = path(&tmp.path().join("nope.wav"));
 
-        let out = batch_load(&ws, &CollectingHost::default(), vec![missing.clone()]).unwrap();
+        let out = batch_load(&ws, &CollectingHost::default(), vec![missing.clone()], None).unwrap();
 
         assert_eq!(out.tracks_loaded, 0);
         assert_eq!(out.last_node_id, None);
@@ -104,7 +108,7 @@ mod tests {
         let bad = tmp.path().join("notes.wav");
         std::fs::write(&bad, "this is not a wav file\n").unwrap();
 
-        let out = batch_load(&ws, &CollectingHost::default(), vec![path(&bad)]).unwrap();
+        let out = batch_load(&ws, &CollectingHost::default(), vec![path(&bad)], None).unwrap();
 
         assert_eq!(out.tracks_loaded, 0);
         assert_eq!(out.failures.len(), 1);
@@ -123,7 +127,7 @@ mod tests {
         std::fs::write(&bad, "nope").unwrap();
         let paths = vec![path(&a), path(&bad), path(&b)];
 
-        let out = batch_load(&ws, &CollectingHost::default(), paths.clone()).unwrap();
+        let out = batch_load(&ws, &CollectingHost::default(), paths.clone(), None).unwrap();
 
         assert_eq!(out.tracks_loaded, 2);
         assert_eq!(out.failures.len(), 1);

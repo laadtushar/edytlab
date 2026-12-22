@@ -51,8 +51,9 @@ use ml_pipeline::InferenceCache;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::ml_permit::{models_are_the_operators, MlJob, MlPermit, Refusal};
 use crate::tool::local_model::{
-    self, cache_key, decode_input, into_result, resolve_audio_source, round2, LoadedSlot,
+    self, cache_key, decode_for, into_result, resolve_audio_source, round2, LoadedSlot,
     ModelLookup, ProgressStrip,
 };
 use crate::tool::util::parse_args_message;
@@ -97,6 +98,8 @@ pub enum DiarizeFailure {
     BadSpeakerCount(String),
     /// The user pressed Cancel.
     Cancelled,
+    /// The server did not start the run (`crate::ml_permit`).
+    Refused(Refusal),
     /// Anything else the run reported.
     Failed(String),
 }
@@ -253,7 +256,22 @@ impl SpeakerModel for PyannoteSpeakers {
 /// The answer for a diarization that could not be made: the text of the
 /// `ToolResult::Error`. None starts with a setup marker (see the module docs).
 pub fn answer(failure: &DiarizeFailure) -> String {
+    answer_for(failure, models_are_the_operators())
+}
+
+/// [`answer`], where `operators` says the model is the server's to provide
+/// rather than the user's to download.
+pub fn answer_for(failure: &DiarizeFailure, operators: bool) -> String {
     match failure {
+        DiarizeFailure::ModelNotDownloaded
+        | DiarizeFailure::RuntimeUnavailable(_)
+        | DiarizeFailure::ModelDamaged
+        | DiarizeFailure::ModelPathInvalid
+            if operators =>
+        {
+            local_model::operator_answer(MlJob::Diarize.what(), MlJob::Diarize.tool(), failure)
+        }
+        DiarizeFailure::Refused(refusal) => refusal.answer(MlJob::Diarize),
         DiarizeFailure::ModelNotDownloaded => format!(
             "The speaker model (about {} MB) is not on this computer, so speakers cannot be told \
              apart yet. Tell the user; only they can download it, with Download on the Speaker \
@@ -433,7 +451,7 @@ impl DiarizeTool {
         let model = self.model.locate().map_err(|e| answer(&e))?;
 
         // 3. The audio, at the 16 kHz mono the networks are defined for.
-        let (decoded, duration_sec) = decode_input(&source.path)?;
+        let (decoded, duration_sec) = decode_for(MlJob::Diarize, &source.path)?;
         let mono = ml_whisper::resample_to_16khz_mono(
             &decoded.samples,
             decoded.sample_rate,
@@ -459,15 +477,40 @@ impl DiarizeTool {
             // Clears a Cancel pressed before this run began.
             crate::progress::begin();
             let strip = ProgressStrip::new("diarize", what.clone());
+            // On a server, wait for a turn; on the desktop this is free.
+            let mut permit = match MlPermit::acquire_resident(
+                MlJob::Diarize,
+                duration_sec,
+                LOADED.resident_bytes(&model),
+                &|| crate::progress::cancelled(),
+                &|ahead| strip.waiting(ahead),
+            ) {
+                Ok(permit) => permit,
+                Err(refusal) => {
+                    strip.set_cancelled(refusal == Refusal::Cancelled);
+                    failure = Some(DiarizeFailure::Refused(refusal));
+                    return Err(ml_pipeline::Error::Cache("no diarization".to_string()));
+                }
+            };
             let result = self.model.diarize(
                 &model,
                 &mono,
                 bounds,
                 &|stage, done, total| strip.step(done, total, Some(stage_doing(stage))),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
-                Ok(heard) => Ok(heard),
+                Ok(heard) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(heard)
+                }
+                Err(DiarizeFailure::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(DiarizeFailure::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no diarization".to_string()))
+                }
                 Err(e) => {
                     strip.set_cancelled(e == DiarizeFailure::Cancelled);
                     failure = Some(e);
@@ -582,6 +625,38 @@ impl DiarizeTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_a_server_a_setup_problem_is_the_operators_and_names_no_settings_row() {
+        for f in [
+            DiarizeFailure::ModelNotDownloaded,
+            DiarizeFailure::ModelDamaged,
+            DiarizeFailure::ModelPathInvalid,
+            DiarizeFailure::RuntimeUnavailable("no ONNX Runtime library was found".into()),
+        ] {
+            let desktop = answer_for(&f, false);
+            let server = answer_for(&f, true);
+            assert_ne!(desktop, server, "{f:?}");
+            assert!(server.contains("not available on this server"), "{server}");
+            assert!(server.contains("do not call diarize again"), "{server}");
+            for word in ["Settings", "Download", "ORT_DYLIB_PATH", "_MODEL_PATH"] {
+                assert!(!server.contains(word), "{f:?} names {word}: {server}");
+            }
+            for m in crate::tool::transcribe::MARKERS {
+                assert!(!server.contains(m), "{f:?}: {server}");
+            }
+        }
+        // What is not a setup problem reads the same on both.
+        assert_eq!(
+            answer_for(&DiarizeFailure::Cancelled, true),
+            answer_for(&DiarizeFailure::Cancelled, false)
+        );
+        let refused = DiarizeFailure::Refused(Refusal::Busy {
+            waited: std::time::Duration::from_secs(600),
+        });
+        assert_eq!(answer_for(&refused, true), answer_for(&refused, false));
+        assert!(answer(&refused).contains("try again in a few minutes"));
+    }
 
     #[test]
     fn no_answer_starts_with_a_setup_marker() {

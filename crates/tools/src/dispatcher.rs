@@ -208,6 +208,9 @@ pub struct Prepared {
     progress: Option<Arc<crate::progress::Progress>>,
     /// The dispatcher's path guard, for the same reason.
     guard: Option<Arc<crate::confine::Guard>>,
+    /// The dispatcher's user allowance for heavy model jobs, for the same
+    /// reason.
+    ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
 }
 
 impl Prepared {
@@ -240,6 +243,10 @@ pub struct ToolDispatcher {
     /// and of every call those run in turn ([`crate::confine::Guard`]).
     /// `None` on the desktop, the CLI and `edytlab-mcp`.
     guard: Option<Arc<crate::confine::Guard>>,
+    /// The user's daily allowance the heavy model jobs this dispatcher runs
+    /// are charged to (#1189). `None` charges nobody: the desktop, the CLI,
+    /// `edytlab-mcp`.
+    ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
 }
 
 impl ToolDispatcher {
@@ -252,6 +259,13 @@ impl ToolDispatcher {
     /// `progress` and stops on its cancel, and on nobody else's.
     pub fn set_progress(&mut self, progress: Arc<crate::progress::Progress>) {
         self.progress = Some(progress);
+    }
+
+    /// Charge the heavy model jobs (`transcribe`, `diarize`,
+    /// `separate_stems`) this dispatcher runs to `meter`, one user's daily
+    /// allowance kept by the server (`crate::ml_permit`, #1189).
+    pub fn set_ml_meter(&mut self, meter: Arc<dyn crate::ml_permit::MlMeter>) {
+        self.ml_meter = Some(meter);
     }
 
     /// The workspace progress set by [`Self::set_progress`], if any.
@@ -643,6 +657,7 @@ impl ToolDispatcher {
             name: name.to_string(),
             progress: self.progress.clone(),
             guard: self.guard.clone(),
+            ml_meter: self.ml_meter.clone(),
         })
     }
 
@@ -651,6 +666,9 @@ impl ToolDispatcher {
     /// no registry needed.
     pub fn run(prepared: &Prepared, args: Value, ctx: &mut ToolContext) -> Result<ToolResult> {
         let name = prepared.name.as_str();
+        // Before the tool runs, so the op recorded below holds the flag the
+        // cut used and a replay snaps the same way with no message (#1204).
+        let args = snap_from_message(name, args, ctx.user_message);
 
         // Provenance is recorded here rather than in each tool, and that
         // is the whole reason it is feasible: this is the one place every
@@ -676,12 +694,18 @@ impl ToolDispatcher {
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        // The guard's scope the same way.
-        let invoke = |ctx: &mut ToolContext| match &prepared.progress {
-            Some(progress) => {
-                crate::progress::scoped(progress, || prepared.tool.invoke(args.clone(), ctx))
+        // The guard's scope the same way, and the user's allowance (#1189):
+        // with no meter, a nested dispatcher's calls are charged to its
+        // caller's. Nesting: guard, then progress, then meter, then the tool.
+        let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
+            Some(meter) => {
+                crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
+        };
+        let invoke = |ctx: &mut ToolContext| match &prepared.progress {
+            Some(progress) => crate::progress::scoped(progress, || metered(ctx)),
+            None => metered(ctx),
         };
         let result = match &prepared.guard {
             Some(guard) => crate::confine::scoped(guard, || invoke(ctx)),
@@ -780,6 +804,37 @@ impl ToolDispatcher {
 /// never used. `tool_provenance.rs` checks that every tool reading the
 /// message is listed.
 pub const READS_RANGE_FROM_MESSAGE: &[&str] = &["copy_region", "fade", "paulstretch", "reverse"];
+
+/// Tools that cut at a point and take `snap_to_zero_crossing` (#771).
+///
+/// With the timeline's snap toggle on, the app puts [`SNAP_MARKER`] on the
+/// chat message, and a call to one of these that does not say otherwise
+/// snaps (#1204). The app's own snap picks the selection's edges on an
+/// 8 kHz copy of one channel, and the edges reach the model as text, so it
+/// is only where the highlight is drawn; the cut is snapped here, on the
+/// source samples of every channel. A call that sets the flag itself, to
+/// either value, keeps it.
+pub const SNAPS_FROM_MESSAGE: &[&str] = &["cut_range", "split_clip", "trim"];
+
+/// What the app puts on a chat message while the timeline's snap toggle is
+/// on (`Chat.tsx`). Matched exactly, with no case folding: the app writes it
+/// and nothing else does.
+pub const SNAP_MARKER: &str = "[snap cuts to zero crossings]";
+
+/// `args` with `snap_to_zero_crossing: true` when `name` is one of
+/// [`SNAPS_FROM_MESSAGE`], `message` carries [`SNAP_MARKER`] and the call
+/// does not set the flag. Anything else comes back unchanged.
+pub(crate) fn snap_from_message(name: &str, mut args: Value, message: &str) -> Value {
+    if !SNAPS_FROM_MESSAGE.contains(&name) || !message.contains(SNAP_MARKER) {
+        return args;
+    }
+    if let Some(obj) = args.as_object_mut() {
+        if obj.get("snap_to_zero_crossing").is_none_or(Value::is_null) {
+            obj.insert("snap_to_zero_crossing".into(), Value::Bool(true));
+        }
+    }
+    args
+}
 
 pub const READS_OUTSIDE_THE_SESSION: &[&str] =
     &["load", "paste_region", "transcribe", "separate_stems"];

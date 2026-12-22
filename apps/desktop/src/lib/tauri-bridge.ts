@@ -23,6 +23,7 @@ const listen = transport.listen;
 type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
+import type { TimerRecordResult } from "./recording";
 
 export type { SavedTrail };
 
@@ -1156,11 +1157,9 @@ export const onToolProgress = (
  * stops it — during the countdown as well as during the take.
  */
 export const timerRecord = (
-  outputPath: string,
   schedule: { startAfterSec?: number; durationSec?: number },
-): Promise<{ path?: string; cancelled: boolean }> =>
+): Promise<TimerRecordResult> =>
   invoke("timer_record", {
-    outputPath,
     startAfterSec: schedule.startAfterSec ?? null,
     durationSec: schedule.durationSec ?? null,
   });
@@ -1210,6 +1209,20 @@ export interface TrackSummary {
 
 export const listTracks = (): Promise<TrackSummary[]> =>
   invoke<TrackSummary[]>("list_tracks");
+
+/** `get_lane_peaks`' answer: `tools::LanePeaks`. */
+export interface LanePeaks {
+  duration_sec: number;
+  /** One array per channel drawn, the largest magnitude in each bucket. */
+  peaks: number[][];
+}
+
+/**
+ * The outline of track `track`'s lane, `perSec` buckets a second, read
+ * from the file the lane draws by the backend (#1207).
+ */
+export const getLanePeaks = (track: number, perSec: number): Promise<LanePeaks> =>
+  invoke<LanePeaks>("get_lane_peaks", { track, perSec });
 
 /**
  * What a command fails with when the project has no history yet —
@@ -1410,13 +1423,23 @@ export interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds of the take that could not be written in time (#1203); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take. */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds; the rest was not recorded. */
+  too_long: boolean;
 }
 
 export const startRecording = (): Promise<string> =>
   invoke<string>("start_recording");
 
-export const stopRecording = (outputPath: string): Promise<RecordingResult> =>
-  invoke<RecordingResult>("stop_recording", { outputPath });
+/**
+ * Stop the take and write it into the open project (#1201). The backend
+ * chooses where; `path` is absolute, ready for `batchLoad`.
+ */
+export const stopRecording = (): Promise<RecordingResult> =>
+  invoke<RecordingResult>("stop_recording");
 
 // -----------------------------------------------------------------------------
 // Recording latency (#203)
