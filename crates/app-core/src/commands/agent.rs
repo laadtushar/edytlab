@@ -9,15 +9,17 @@ use crate::{agent_settings, chatgpt, events};
 
 /// Runs `body` on Tokio's blocking pool and waits for it, as the desktop's
 /// `blocking` helper does: a lock a running tool holds is waited on there,
-/// not on one of the runtime's workers (#498). A panic in `body` comes back
-/// as [`CommandError::TaskFailed`].
+/// not on one of the runtime's workers (#498). It runs under the
+/// workspace's path guard ([`Workspace::in_tool_guard`]), as a blocking
+/// body behind the registry does. A panic in `body` comes back as
+/// [`CommandError::TaskFailed`].
 async fn blocking<T, F>(ws: &Workspace, body: F) -> Result<T, CommandError>
 where
     T: Send + 'static,
     F: FnOnce(&Workspace) -> Result<T, CommandError> + Send + 'static,
 {
     let ws = ws.clone();
-    tokio::task::spawn_blocking(move || body(&ws))
+    tokio::task::spawn_blocking(move || ws.in_tool_guard(|| body(&ws)))
         .await
         .map_err(|e| CommandError::TaskFailed(e.to_string()))?
 }
@@ -443,6 +445,20 @@ pub fn cancel_long_running_tool(ws: &Workspace, _host: &dyn Host) -> Result<(), 
 mod tests {
     use super::*;
     use session::SessionState;
+
+    #[tokio::test]
+    async fn work_an_async_body_puts_on_the_blocking_pool_runs_under_the_path_guard() {
+        let in_scope = |ws: &Workspace| {
+            let ws = ws.clone();
+            async move { blocking(&ws, |_| Ok(tools::confine::current().is_some())).await }
+        };
+        assert!(!in_scope(&Workspace::new()).await.unwrap());
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let web = Workspace::new();
+        web.confine_tools(dir.path(), &[]).expect("confine");
+        assert!(in_scope(&web).await.unwrap());
+    }
 
     fn empty_session_state() -> SessionState {
         SessionState {
