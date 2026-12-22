@@ -467,10 +467,12 @@ jobs:
         working-directory: apps/desktop
         run: node --test e2e-native/*.test.mjs
 
+      # Named modules, not `discover`: before Python 3.12 a discover that
+      # finds no tests (a renamed file) exits 0, and a missing module fails.
       - name: Script tests (Python)
         run: |
-          python3 -m unittest discover -s scripts -p 'test_installer_ml_runtime.py'
-          python3 -m unittest discover -s scripts/word-timing-eval -p 'test_*.py'
+          (cd scripts && python3 -m unittest test_installer_ml_runtime)
+          (cd scripts/word-timing-eval && python3 -m unittest test_prepare)
 
   # The frontend in a real browser (apps/desktop/e2e). jsdom has no
   # layout, no Web Audio and no shadow DOM anything renders into, so a
