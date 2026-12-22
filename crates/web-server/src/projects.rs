@@ -465,30 +465,6 @@ fn with_id(mut info: Value, id: &str) -> Value {
     info
 }
 
-/// Retries an open refused as busy for up to [`OPEN_WAIT`].
-///
-/// Workaround: `cmd::invoke` keeps a command's lease until the quota
-/// recount after its answer, so an Open sent right after any command can
-/// find the workspace busy for a few milliseconds (seen in
-/// `a_tab_whose_project_is_no_longer_open_is_refused`). A turn or render
-/// still running stays busy past the wait and is answered 409.
-fn open_when_idle<T>(
-    mut open: impl FnMut() -> Result<T, crate::registry::Refusal>,
-) -> Result<T, crate::registry::Refusal> {
-    let until = std::time::Instant::now() + OPEN_WAIT;
-    loop {
-        match open() {
-            Err(crate::registry::Refusal::Busy) if std::time::Instant::now() < until => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            other => return other,
-        }
-    }
-}
-
-/// How long an open waits out a busy workspace ([`open_when_idle`]).
-const OPEN_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
-
 async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Value) -> Response {
     let id = match string_arg(args, "path") {
         Ok(id) => id.to_owned(),
@@ -502,29 +478,27 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
     let owner = user.to_owned();
     let opened = blocking(move || {
         let mut fresh = None;
-        let leased = open_when_idle(|| {
-            registry.open(&owner, &dir, |ws| {
-                let mut foreign = Vec::new();
-                let info =
-                    app_core::open_project::open_project_with(ws, dir.clone(), |store, nodes| {
-                        foreign = foreign_clips(&dir, nodes);
-                        if foreign.is_empty() {
-                            app_core::support::sweep_orphaned_audio_listed(store, nodes);
-                        }
-                    })
-                    .map_err(OpenFailed::Command)?;
-                if !foreign.is_empty() {
-                    tracing::warn!(
-                        project = %dir.display(),
-                        clips = foreign.len(),
-                        first = %foreign[0].display(),
-                        "refused a project whose clips name files outside its store"
-                    );
-                    return Err(OpenFailed::Foreign(foreign.len()));
-                }
-                fresh = Some(info);
-                Ok(())
-            })
+        let leased = registry.open(&owner, &dir, |ws| {
+            let mut foreign = Vec::new();
+            let info =
+                app_core::open_project::open_project_with(ws, dir.clone(), |store, nodes| {
+                    foreign = foreign_clips(&dir, nodes);
+                    if foreign.is_empty() {
+                        app_core::support::sweep_orphaned_audio_listed(store, nodes);
+                    }
+                })
+                .map_err(OpenFailed::Command)?;
+            if !foreign.is_empty() {
+                tracing::warn!(
+                    project = %dir.display(),
+                    clips = foreign.len(),
+                    first = %foreign[0].display(),
+                    "refused a project whose clips name files outside its store"
+                );
+                return Err(OpenFailed::Foreign(foreign.len()));
+            }
+            fresh = Some(info);
+            Ok(())
         })?;
         // `open` grants the folder's reads itself. When the project was
         // already open, answer as an open would have.
