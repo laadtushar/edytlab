@@ -89,6 +89,8 @@ pub const OFF: &[(&str, &str)] = &[
     ("set_recording_latency", RECORDING),
     ("calibrate_recording_latency", RECORDING),
     ("cancel_recording_latency", RECORDING),
+    ("interrupted_takes", RECORDING),
+    ("resolve_interrupted_take", RECORDING),
     ("chatgpt_status", CHATGPT),
     ("chatgpt_sign_in", CHATGPT),
     ("chatgpt_cancel_sign_in", CHATGPT),

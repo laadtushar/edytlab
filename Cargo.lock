@@ -5370,6 +5370,7 @@ dependencies = [
  "blake3",
  "chrono",
  "dirs",
+ "hound",
  "proptest",
  "serde",
  "serde_json",

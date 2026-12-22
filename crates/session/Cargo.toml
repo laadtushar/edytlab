@@ -36,6 +36,8 @@ session = { path = ".", features = ["raw-open"] }
 proptest = "1"
 assert_cmd = "2"
 tempfile = "3"
+# What a recording writes, for the interrupted-take tests (#1240).
+hound = "3.5"
 
 [[bin]]
 name = "crash_writer"

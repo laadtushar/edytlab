@@ -59,6 +59,7 @@ export function startupAnswer(cmd: string): unknown {
       return 0;
     case "list_templates":
     case "list_recent_projects":
+    case "interrupted_takes":
       return [];
     default:
       return undefined;
