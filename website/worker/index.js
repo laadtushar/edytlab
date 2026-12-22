@@ -35,7 +35,8 @@ const worker = {
     // is not this one, the client needs the whole new file (RFC 9110 §13.1.5).
     const ifRange = request.headers.get("If-Range");
     const fresh = !ifRange || ifRange === asset.headers.get("ETag");
-    const range = fresh && Number.isFinite(size) && size > 0 ? parseRange(request.headers.get("Range"), size) : null;
+    // Range applies to GET only; a HEAD gets the whole file's headers (RFC 9110 §14.2).
+    const range = request.method === "GET" && fresh && Number.isFinite(size) && size > 0 ? parseRange(request.headers.get("Range"), size) : null;
 
     if (range === null) {
       if (Number.isFinite(size) && size > 0) headers.set("Content-Length", String(size));

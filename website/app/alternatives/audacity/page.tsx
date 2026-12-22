@@ -300,7 +300,7 @@ export default function AudacityAlternativePage() {
         </p>
         <p>
           edytlab&apos;s side is in the table too, and the <Link href="/use-cases/local-ai-audio-editor">local-first page</Link>{" "}
-          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website runs
+          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website runs{" "}
           {SITE_ANALYTICS}; the <Link href="/privacy">privacy page</Link> says what.
         </p>
 

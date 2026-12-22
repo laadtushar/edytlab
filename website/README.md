@@ -30,7 +30,7 @@ Open http://localhost:3000.
 
 ```bash
 pnpm build
-pnpm start
+pnpm start   # serves out/ through Cloudflare's runtime (same as pnpm preview)
 ```
 
 ## Quality gates

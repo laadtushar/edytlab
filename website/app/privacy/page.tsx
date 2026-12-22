@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         behind it, it sends no telemetry, and we do not handle your audio. The
         one thing it can send that is not your chat is an error report, and only
         if you turn on &ldquo;Send crash reports&rdquo; (off by default; see
-        &ldquo;Crash reports&rdquo; below). The website is separate from the app and does use analytics, described
+        &ldquo;Crash reports&rdquo; below). The website is separate from the app; what it runs is described
         under &ldquo;Telemetry and analytics&rdquo; below.
       </p>
 

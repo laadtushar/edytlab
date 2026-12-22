@@ -301,7 +301,8 @@ own community.
 - No one is asked to star, upvote or share.
 - Measurement: the website runs no analytics script of its own since it moved
   to Cloudflare (Vercel Web Analytics and Speed Insights went with Vercel), so
-  there are no page-view numbers to quote. The desktop app sends no
+  unless Google Analytics 4 is turned on (below) there are no page-view numbers
+  to quote. The desktop app sends no
   telemetry. Google Analytics 4 is wired in behind a consent banner (#684) and
   is off until `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set; with it set, the privacy
   page names it. The other built-in signals are GitHub release download counts,

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build && node scripts/write-host-files.mjs",
     "preview": "wrangler dev --port 8787",
-    "start": "next start",
+    "start": "wrangler dev --port 8787",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

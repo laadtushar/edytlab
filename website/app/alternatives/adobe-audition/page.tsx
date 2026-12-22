@@ -282,7 +282,7 @@ export default function AuditionAlternativePage() {
         </p>
         <p>
           edytlab&apos;s side is in the table above, and the <Link href="/use-cases/local-ai-audio-editor">local-first page</Link>{" "}
-          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website runs
+          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website runs{" "}
           {SITE_ANALYTICS}; the <Link href="/privacy">privacy page</Link> says what.
         </p>
 
