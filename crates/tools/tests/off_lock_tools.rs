@@ -309,6 +309,10 @@ const REACHABLE: &[&str] = &[
     // `audio_decoder` and each other, open no store, build no dispatcher,
     // spawn nothing and report no progress; they count bytes under a mutex
     // and, with no server configured, do nothing but check the 24 h ceiling.
+    // `output_size` also asks the write gate in scope (`write_gate::admit`)
+    // for the result's size on disk, as the dispatcher does before every
+    // tool that writes: on the server a leaf mutex and at most one statvfs
+    // every 10 s, with no side effects.
     // Owner-approved on a card, 2026-12-22.
     "audio_budget",
     "output_size",
