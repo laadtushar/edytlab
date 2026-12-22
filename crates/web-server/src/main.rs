@@ -457,7 +457,7 @@ async fn main() -> ExitCode {
         args.supabase_url.as_deref(),
     ) {
         Ok(headers) => headers,
-        Err(e) => return refuse(&format!("--connect-src: {e}")),
+        Err(e) => return refuse(&e),
     };
     if let Some(root) = args.web_root {
         if !root.join("index.html").is_file() {

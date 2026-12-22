@@ -62,12 +62,15 @@ impl Headers {
     ///
     /// # Errors
     ///
-    /// As [`Self::new`].
+    /// As [`Self::new`], naming the flag the bad origin came from:
+    /// `--connect-src`, or `--supabase-url` for the sign-in origin.
     pub fn with_sign_in(connect: &[String], sign_in: Option<&str>) -> Result<Self, String> {
+        csp(connect).map_err(|e| format!("--connect-src: {e}"))?;
         let mut connect = connect.to_vec();
         if let Some(origin) = sign_in.map(|url| url.trim_end_matches('/')) {
             if !connect.iter().any(|c| c.trim_end_matches('/') == origin) {
                 connect.push(origin.to_owned());
+                csp(&connect).map_err(|e| format!("--supabase-url: {e}"))?;
             }
         }
         Self::new(&connect)
@@ -201,5 +204,23 @@ mod tests {
         );
         let none = Headers::with_sign_in(&[], None).unwrap();
         assert_eq!(connect_src(&none), "connect-src 'self'");
+    }
+
+    #[test]
+    fn a_bad_origin_is_blamed_on_the_flag_it_came_from() {
+        for url in [
+            "https://abcd.supabase.co/.",
+            "https://ab\tcd.supabase.co",
+            "http://[::1]",
+        ] {
+            let err = Headers::with_sign_in(&[], Some(url)).unwrap_err();
+            assert!(err.starts_with("--supabase-url: "), "{url}: {err}");
+        }
+        let err = Headers::with_sign_in(
+            &["https://a.co/path".into()],
+            Some("https://abcd.supabase.co"),
+        )
+        .unwrap_err();
+        assert!(err.starts_with("--connect-src: "), "{err}");
     }
 }
