@@ -99,6 +99,10 @@ pub enum CommandError {
     /// parses ([`crate::chatgpt::plan_usage_text`]).
     #[error("{0}")]
     PlanUsage(String),
+    /// A project name or detail the window cannot keep: blank, too long or
+    /// holding a control character. The text says which.
+    #[error("{0}")]
+    InvalidProjectMeta(String),
 
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
