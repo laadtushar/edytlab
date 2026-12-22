@@ -116,8 +116,11 @@ const GIB: u64 = 1024 * MIB;
 /// The free memory each job needs before it starts, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryFloor {
+    /// Bytes free before a transcription starts.
     pub transcribe: u64,
+    /// Bytes free before a diarization starts.
     pub diarize: u64,
+    /// Bytes free before a stem separation starts.
     pub stems: u64,
 }
 
@@ -432,7 +435,9 @@ impl fmt::Debug for MlGate {
 /// The queue as it stands: jobs holding a place and jobs waiting for one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueueState {
+    /// Jobs holding a place now (at most one on a server).
     pub running: usize,
+    /// Jobs waiting for a place, in arrival order.
     pub waiting: usize,
 }
 
