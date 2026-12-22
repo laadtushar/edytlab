@@ -53,7 +53,7 @@ use serde_json::{json, Value};
 
 use crate::ml_permit::{models_are_the_operators, MlJob, MlPermit, Refusal};
 use crate::tool::local_model::{
-    self, cache_key, decode_input, into_result, resolve_audio_source, round2, LoadedSlot,
+    self, cache_key, decode_for, into_result, resolve_audio_source, round2, LoadedSlot,
     ModelLookup, ProgressStrip,
 };
 use crate::tool::util::parse_args_message;
@@ -451,7 +451,7 @@ impl DiarizeTool {
         let model = self.model.locate().map_err(|e| answer(&e))?;
 
         // 3. The audio, at the 16 kHz mono the networks are defined for.
-        let (decoded, duration_sec) = decode_input(&source.path)?;
+        let (decoded, duration_sec) = decode_for(MlJob::Diarize, &source.path)?;
         let mono = ml_whisper::resample_to_16khz_mono(
             &decoded.samples,
             decoded.sample_rate,
@@ -478,9 +478,10 @@ impl DiarizeTool {
             crate::progress::begin();
             let strip = ProgressStrip::new("diarize", what.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let _permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire_resident(
                 MlJob::Diarize,
                 duration_sec,
+                LOADED.resident_bytes(&model),
                 &|| crate::progress::cancelled(),
                 &|ahead| strip.waiting(ahead),
             ) {
@@ -496,10 +497,20 @@ impl DiarizeTool {
                 &mono,
                 bounds,
                 &|stage, done, total| strip.step(done, total, Some(stage_doing(stage))),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
-                Ok(heard) => Ok(heard),
+                Ok(heard) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(heard)
+                }
+                Err(DiarizeFailure::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(DiarizeFailure::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no diarization".to_string()))
+                }
                 Err(e) => {
                     strip.set_cancelled(e == DiarizeFailure::Cancelled);
                     failure = Some(e);

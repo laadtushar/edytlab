@@ -30,7 +30,10 @@ tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 
-ai = { path = "../ai" }
+# Without `os-keychain`: the core reaches secrets only through `SecretStore`,
+# and the desktop crate, which hands it the OS keychain, turns the feature on
+# through its own dependency on `ai`. So `edytlab-server` links no keyring.
+ai = { path = "../ai", default-features = false }
 agent_profiles = { path = "../agent_profiles" }
 audio-engine = { path = "../audio-engine" }
 mcp = { path = "../mcp" }

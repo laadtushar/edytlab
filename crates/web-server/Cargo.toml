@@ -13,7 +13,7 @@ workspace = true
 # Section 9 row 3: the router, sign-in on every private route, the command
 # route and its error mapping, the 5 s job rule and a loopback-only dev mode.
 # Row 5: the file route, uploads imported into the project, export downloads.
-# Events (row 4) and tenancy (row 8) come in their own changes.
+# Row 4: the event stream (SSE) with its replay ring. Tenancy is row 8.
 [lib]
 name = "web_server"
 path = "src/lib.rs"
@@ -24,35 +24,58 @@ path = "src/main.rs"
 
 [dependencies]
 app-core = { path = "../app-core" }
+# `ai::keychain::{KeychainError, Persistence}` and `ai::Effort`, which the
+# `SecretStore` trait names. Without default features, so the OS keychain
+# (`keyring`) stays out of the server (#1184).
+ai = { path = "../ai", default-features = false }
 audio-decoder = { path = "../audio-decoder" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 # Supabase access tokens (src/supabase.rs): ES256/RS256 checks, the key set
-# fetched over rustls. Each is already in Cargo.lock through `ai`.
+# fetched over rustls. Each is already in Cargo.lock through `ai`. Also the
+# users' key store's file encoding (#1185).
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+# The UTC day the usage ledger counts by, and project times in project.json
+# (#1187); already in the tree.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # How full the data volume is, for the server-wide high-water mark
 # (src/admission.rs); the same filesystem-stats-only use as `tools`.
 fs4 = { version = "1.1", default-features = false }
 futures-util = "0.3"
+# The length of a fresh preview render, for the render budget; already in the tree.
+hound = "3.5"
 httpdate = "1"
 # The models folder and the ONNX Runtime the operator provides (never the
 # downloader: no `download` feature), and the heavy-job limits (#1188).
 ml-pipeline = { path = "../ml-pipeline" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# AES-256-GCM and the OS random source for the users' key store (#1185), as
+# well as the Supabase checks; the same `ring` that `ai` and `rustls` link.
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The open scan reads clip paths and the store's folder names (#1187).
 session = { path = "../session" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
 # The agent's path guard: the projects folder a user's workspace is confined to.
 tools = { path = "../tools" }
-# `ServeFile`: `Range`, `If-Range`, 206 and 416 for the file route (ADR 0013 §2).
+# `ServeFile`/`ServeDir`: `Range`, `If-Range`, 206 and 416 for the file route
+# (ADR 0013 §2), and the web app at `/` and `/assets/` (#1192).
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
+# The server's log: every `tracing` line from the lib to stderr (#1192 follow-up).
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+# Wipes decrypted keys and key-file text when they are dropped (#1185).
+zeroize = "1"
+
+# `umask`: every file and folder the server makes is its user's alone; and
+# `O_NOFOLLOW | O_NONBLOCK` when a user's secrets file is opened (#1185).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # `CollectingHost`, to see the events a job sends.
@@ -61,6 +84,8 @@ app-core = { path = "../app-core", features = ["test-support"] }
 session = { path = "../session", features = ["raw-open"] }
 audio-engine = { path = "../audio-engine" }
 chrono = "0.4"
+# The two-users test writes a take beside each project.
+hound = "3.5"
 http-body-util = "0.1"
 tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.
@@ -70,3 +95,5 @@ tower = { version = "0.5", features = ["util"] }
 # that `ai`'s ID-token tests generate at run time (no private key committed).
 num-bigint = "0.5"
 wiremock = "0.6"
+# A subscriber that captures every log line, to show no key reaches one.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

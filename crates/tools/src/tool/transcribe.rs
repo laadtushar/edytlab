@@ -276,10 +276,27 @@ pub struct WhisperSpeech;
 /// old model stay in `ml_pipeline`'s registry; #658.)
 static LOADED: Mutex<Option<(String, Arc<ml_whisper::WhisperModel>)>> = Mutex::new(None);
 
+/// The key the loaded speech model is held under.
+fn key_of(model: &ModelRef) -> String {
+    format!("{}|{}", model.folder.display(), model.fingerprint)
+}
+
+/// The bytes the speech model holds in memory if [`LOADED`] holds `model`,
+/// else 0 (see `LoadedSlot::resident_bytes`).
+fn resident_bytes(model: &ModelRef) -> u64 {
+    let slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some((held, _)) if *held == key_of(model) => {
+            super::local_model::folder_bytes(&model.folder)
+        }
+        _ => 0,
+    }
+}
+
 impl WhisperSpeech {
     fn load(model: &ModelRef) -> Result<Arc<ml_whisper::WhisperModel>, SpeechError> {
         use ml_whisper::WhisperError as W;
-        let key = format!("{}|{}", model.folder.display(), model.fingerprint);
+        let key = key_of(model);
         let mut slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((held, loaded)) = slot.as_ref() {
             if *held == key {
@@ -689,9 +706,10 @@ impl Tool for TranscribeTool {
         };
 
         // 3. The audio.
-        let decoded = match audio_decoder::decode_file(&source.path) {
-            Ok(d) => d,
-            Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
+        // On a server, no more than the longest audio it takes is decoded.
+        let decoded = match super::local_model::decode_for(MlJob::Transcribe, &source.path) {
+            Ok((d, _)) => d,
+            Err(answer) => return Ok(ToolResult::Error(answer)),
         };
         let audio = Audio {
             samples: &decoded.samples,
@@ -725,9 +743,10 @@ impl Tool for TranscribeTool {
             crate::progress::begin();
             let strip = Strip::new(source.label.clone());
             // On a server, wait for a turn; on the desktop this is free.
-            let _permit = match MlPermit::acquire(
+            let mut permit = match MlPermit::acquire_resident(
                 MlJob::Transcribe,
                 duration_sec,
+                resident_bytes(&model),
                 &|| crate::progress::cancelled(),
                 &|ahead| strip.waiting(ahead),
             ) {
@@ -743,10 +762,20 @@ impl Tool for TranscribeTool {
                 audio,
                 language.as_deref(),
                 &|index, total| strip.window(index, total),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
-                Ok(spoken) => Ok(spoken),
+                Ok(spoken) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(spoken)
+                }
+                Err(SpeechError::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(SpeechError::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no transcript".to_string()))
+                }
                 Err(e) => {
                     strip.cancelled.set(e == SpeechError::Cancelled);
                     failure = Some(e);

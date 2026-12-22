@@ -49,9 +49,11 @@ async fn every_private_route_refuses_a_request_with_no_session() {
     }
 }
 
-/// The public list is exactly what a signed-out browser needs.
+/// The public list is exactly what a signed-out browser needs: the health
+/// check, sign-in, and the web app's page and hashed files (#1192, added
+/// with the owner's approval).
 #[test]
-fn only_the_health_check_and_sign_in_are_public() {
+fn only_the_health_check_sign_in_and_the_page_are_public() {
     let public: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.public)
@@ -64,7 +66,9 @@ fn only_the_health_check_and_sign_in_are_public() {
         [
             ("GET", "/healthz"),
             ("POST", "/auth/dev-login"),
-            ("POST", "/auth/session")
+            ("GET", "/"),
+            ("GET", "/assets/{*file}"),
+            ("POST", "/auth/session"),
         ]
     );
 }

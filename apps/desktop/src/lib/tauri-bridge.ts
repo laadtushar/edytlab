@@ -1347,6 +1347,14 @@ export const saveHeadTrail = (trail: SavedTrail): Promise<void> =>
 export const listRecentProjects = (): Promise<RecentProject[]> =>
   invoke<RecentProject[]>("list_recent_projects");
 
+/**
+ * Make a new, empty project on the hosted server and return its id (as
+ * `path`) and name (ADR 0013 §4, #1187). The browser build's picker calls
+ * it; the desktop picks a folder instead and has no such command.
+ */
+export const createProject = (name: string): Promise<RecentProject> =>
+  invoke<RecentProject>("create_project", { name });
+
 /** What a Save As actually moved. */
 export interface CopyReport {
   files: number;

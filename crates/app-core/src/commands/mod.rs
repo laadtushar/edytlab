@@ -19,15 +19,41 @@
 
 /// The agent: a chat turn and the plan gate.
 pub mod agent;
+/// Agent profiles and which one the agent runs on.
+pub mod agent_profiles;
 /// Reading the session graph and moving its head.
 pub mod history;
 /// The label lane: markers and regions.
 pub mod markers;
 /// The MCP servers the user has configured.
 pub mod mcp_servers;
+/// The user's memory files.
+pub mod memory;
+/// Provider settings, API keys, and the provider and model the agent runs on.
+pub mod settings;
 /// The Skills editor and the capabilities menu.
 pub mod skill_library;
 /// The mixer and the timeline: tracks, clips and their automation.
 pub mod tracks;
 /// The transcript pane: its words and cutting by them.
 pub mod transcript;
+
+use crate::error::CommandError;
+use crate::state::Workspace;
+
+/// For an async body: runs `body` on Tokio's blocking pool and waits for it,
+/// as the desktop's `blocking` helper does, so a lock a running tool holds is
+/// waited on there, not on one of the runtime's workers (#498). It runs under
+/// the workspace's path guard ([`Workspace::in_tool_guard`]), as a blocking
+/// body behind the registry does. A panic in `body` comes back as
+/// [`CommandError::TaskFailed`].
+pub(crate) async fn blocking<T, F>(ws: &Workspace, body: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Workspace) -> Result<T, CommandError> + Send + 'static,
+{
+    let ws = ws.clone();
+    tokio::task::spawn_blocking(move || ws.in_tool_guard(|| body(&ws)))
+        .await
+        .map_err(|e| CommandError::TaskFailed(e.to_string()))?
+}
