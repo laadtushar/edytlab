@@ -99,6 +99,9 @@ pub enum CommandError {
     /// parses ([`crate::chatgpt::plan_usage_text`]).
     #[error("{0}")]
     PlanUsage(String),
+    /// A render, compare or export failed; the text is what the window shows.
+    #[error("{0}")]
+    RenderFailed(String),
     /// A project name or detail the window cannot keep: blank, too long or
     /// holding a control character. The text says which.
     #[error("{0}")]

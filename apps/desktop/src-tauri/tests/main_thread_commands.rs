@@ -903,6 +903,10 @@ mod tests {
 /// bodies reach the project only through that module, so none names a lock of
 /// the window's state or takes one itself. Stage 4 added the renders and the
 /// two commands that read a node for the window; the list only grows.
+///
+/// Their bodies are in `app_core::commands::render` (ADR 0013 §9 row 1), so
+/// that is where this reads them; the desktop commands only hand over to them.
+/// Owner-approved (decision card, 2026-12-21).
 const THROUGH_OPEN_PROJECT: [&str; 6] = [
     "render_preview",
     "prepare_compare",
@@ -928,12 +932,17 @@ const OWNED_BY_OPEN_PROJECT: [&str; 8] = [
 #[test]
 fn the_commands_moved_into_open_project_use_only_that_module() {
     let sources = sources();
-    let all = commands_in(&sources);
+    let (_, render) = sources
+        .iter()
+        .find(|(file, _)| file == "app-core/commands/render.rs")
+        .expect("app_core::commands::render");
+    let all = functions_in(render);
     for name in THROUGH_OPEN_PROJECT {
-        let (_, _, _, _, body) = all
+        let body = &all
             .iter()
-            .find(|(_, n, ..)| n == name)
-            .unwrap_or_else(|| panic!("the command `{name}` is gone; rename it in this list"));
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the command `{name}` is gone; rename it in this list"))
+            .body;
         assert!(
             body.contains("open_project::"),
             "`{name}` no longer calls `open_project`:\n{body}"

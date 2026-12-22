@@ -96,6 +96,15 @@ const PATH_ARGS: &[PathArg] = &[
         args: |p| json!({ "paths": [p] }),
         used: |v| v["tracks_loaded"].as_u64().unwrap_or(0) > 0,
     },
+    // Only `exports/<file name>`, which becomes the open project's exports
+    // folder (`policy::export_only`); no corpus spelling has that form.
+    PathArg {
+        command: "render_range",
+        arg: "out_path",
+        access: Access::Write,
+        args: |p| json!({ "nodeId": "0".repeat(64), "startSec": 0.0, "endSec": 1.0, "outPath": p }),
+        used: |_| true,
+    },
 ];
 
 /// An argument that the body turns into a file name: a skill's or an agent

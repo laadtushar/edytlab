@@ -35,6 +35,8 @@ pub mod mcp_servers;
 pub mod memory;
 /// Opening, saving and describing the project, and the recent list.
 pub mod project;
+/// Rendering for the transport, the A/B compare and exports.
+pub mod render;
 /// Provider settings, API keys, and the provider and model the agent runs on.
 pub mod settings;
 /// The Skills editor and the capabilities menu.
