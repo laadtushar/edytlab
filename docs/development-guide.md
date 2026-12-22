@@ -69,7 +69,7 @@ sudo apt-get install -y \
   patchelf
 ```
 
-`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2` for that.
+`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2t64` (Ubuntu 24.04's name for `libfuse2`) for that.
 
 ### ML Model Files (Whisper/Demucs)
 
@@ -743,9 +743,9 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 **Trigger:** Push to `main` + all PRs.
 
-**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg and the other jobs always run in full, because several Rust tests read the site and the docs.
+**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg always runs in full, because several Rust tests read the site and the docs. `frontend (test)` and `e2e (chromium)` skip their steps the same way on a PR that touches only `marketing/`, `docs/` (except `docs/api-reference.md`, which a frontend test reads), root-level `*.md`, `docs.json` or `.mintignore`; the other jobs always run.
 
-**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 22.04 (x86_64).
+**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 24.04 (x86_64).
 
 1. Install platform build deps (Linux only: GTK, WebKit, AppIndicator, libssl, libasound2)
 2. Windows only: pick the fixed volume with the most free space, set up a Dev Drive (ReFS) mounted at `<workspace>/target` with its VHDX there (`samypr100/setup-dev-drive`), and print every volume (a later step prints them again after the tests)
@@ -763,7 +763,7 @@ The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no de
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
-**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`. It does not run `pnpm build`; run that locally for a change to `website/`.
+**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (`eslint .`) and `pnpm build` (`next build`).
 
 **Important:** CI concurrency cancels in-flight PR runs but **never a main run that has started** — `auto-release.yml` waits on the `workflow_run` completion event. Main runs share one group with `cancel-in-progress: false`, so one runs and one waits, and GitHub cancels a *pending* run when a newer push queues: a burst of merges runs CI on the commit already running and the newest one, and the commits in between (each tested as a PR) get no main run. `coverage.yml` does the same.
 

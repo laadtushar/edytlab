@@ -83,6 +83,18 @@ pub enum CommandError {
     #[error("invalid track control: {0}")]
     InvalidTrackControl(String),
 
+    /// An edit through a tool did not happen: the tool refused it, or the
+    /// store could not be reached. The text is the one the window shows, as
+    /// [`crate::open_project::run_track_tool`] answers it.
+    #[error("{0}")]
+    EditFailed(String),
+
+    /// A turn on the ChatGPT plan failed in a way the window tells apart
+    /// (usage limit, session ended); the text is in the form the window
+    /// parses ([`crate::chatgpt::plan_usage_text`]).
+    #[error("{0}")]
+    PlanUsage(String),
+
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
 
