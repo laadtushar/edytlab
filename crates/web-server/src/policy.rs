@@ -78,6 +78,10 @@ pub const SERVED: &[&str] = &[
     "list_mcp_servers",
     "read_mcp_server",
     "delete_mcp_server",
+    // Memory: the agent's notes, one file per fixed scope in the user's own
+    // config folder. The scope is a name from a fixed list, never a path.
+    "read_memory",
+    "write_memory",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take

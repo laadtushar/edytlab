@@ -55,15 +55,19 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
 # The agent's path guard: the projects folder a user's workspace is confined to.
 tools = { path = "../tools" }
-# `ServeFile`: `Range`, `If-Range`, 206 and 416 for the file route (ADR 0013 §2).
+# `ServeFile`/`ServeDir`: `Range`, `If-Range`, 206 and 416 for the file route
+# (ADR 0013 §2), and the web app at `/` and `/assets/` (#1192).
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
+# The server's log: every `tracing` line from the lib to stderr (#1192 follow-up).
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 # Wipes decrypted keys and key-file text when they are dropped (#1185).
 zeroize = "1"
 
+# `umask`: every file and folder the server makes is its user's alone; and
 # `O_NOFOLLOW | O_NONBLOCK` when a user's secrets file is opened (#1185).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

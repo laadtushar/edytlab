@@ -4,34 +4,51 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Runtime, State};
 
 use app_core::commands::skill_library::{quote_if_needed, split_array_items, strip_quotes};
 
+use crate::host::TauriHost;
 use crate::state::Workspace;
 
 use super::*;
 
-// memory: read / write the user's global + project memory files
+// memory: the bodies are in `app_core::commands::memory` (ADR 0013, §9 row 1)
 // ---------------------------------------------------------------------------
 
+/// The memory file for `scope` (`"global"` or `"project"`). File work, so on
+/// the blocking pool. See [`app_core::commands::memory::read_memory`].
 #[tauri::command]
-pub async fn read_memory(state: State<'_, Workspace>, scope: String) -> CmdResult<String> {
-    let store = state.memory_handle().ok_or(CommandError::NoMemory)?;
-    let scope = memory::Scope::parse(&scope).ok_or(CommandError::InvalidMemoryScope(scope))?;
-    Ok(store.read(scope).map_err(CommandError::from)?)
+pub async fn read_memory<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
+    scope: String,
+) -> CmdResult<String> {
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::memory::read_memory(
+            state, &host, scope,
+        )?)
+    })
+    .await
 }
 
+/// Replace the memory file for `scope`. See
+/// [`app_core::commands::memory::write_memory`].
 #[tauri::command]
-pub async fn write_memory(
+pub async fn write_memory<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, Workspace>,
     scope: String,
     contents: String,
 ) -> CmdResult<()> {
-    let store = state.memory_handle().ok_or(CommandError::NoMemory)?;
-    let scope = memory::Scope::parse(&scope).ok_or(CommandError::InvalidMemoryScope(scope))?;
-    store.write(scope, &contents).map_err(CommandError::from)?;
-    Ok(())
+    let host = TauriHost::new(app);
+    blocking(&state, move |state| {
+        Ok(app_core::commands::memory::write_memory(
+            state, &host, scope, contents,
+        )?)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
