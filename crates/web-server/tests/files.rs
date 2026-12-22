@@ -840,3 +840,38 @@ async fn a_dropped_connection_holds_everything_until_its_import_ends() {
     })
     .await;
 }
+
+/// A decode that runs past its time is refused with a message that says
+/// what to do, and the upload gives back everything it held: the import
+/// slot, the workspace and its staging folder (#1250).
+#[tokio::test]
+async fn a_decode_past_its_time_is_refused_and_gives_everything_back() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        idle_ttl: Duration::ZERO,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-slow-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    state.max_decode_time = Duration::ZERO;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/slow.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let text = body["error"].as_str().expect("an error");
+    assert!(text.contains("convert it to WAV or FLAC"), "{text}");
+    assert_eq!(state.upload_slot.available_permits(), 1);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+    assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
+}

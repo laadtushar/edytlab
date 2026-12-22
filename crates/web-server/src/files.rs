@@ -450,10 +450,13 @@ pub async fn upload(
     // (so the sweeper cannot evict it, nor a project or account delete go
     // ahead) and the space reserved are let go when the import really ends,
     // not while it is still writing into the project (#1250).
+    let max_decode_time = state.max_decode_time;
     let finished = tokio::spawn(async move {
-        let outcome = tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
-            .await
-            .unwrap_or_else(|_| Err(internal("the import stopped")));
+        let outcome = tokio::task::spawn_blocking(move || {
+            import(&project, &staged, max_samples, max_decode_time)
+        })
+        .await
+        .unwrap_or_else(|_| Err(internal("the import stopped")));
         // Best effort: a leftover staging folder holds nothing a clip names.
         staging.remove().await;
         // The workspace may idle again: the import is in.
@@ -554,12 +557,51 @@ pub fn decoded_limit(bytes: u64, max_bytes: u64) -> usize {
     usize::try_from(samples).unwrap_or(usize::MAX)
 }
 
-/// The header first (rate, without decoding a packet), then the decode,
-/// stopped at `max_samples`, then the store's copy.
-fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, Response> {
+/// The longest any upload's decode may run. The import task holds the
+/// process's one import slot and the user's workspace until the decode ends
+/// (#1250), so a decode that never ends would hold both until a restart.
+/// Two hours covers the longest audio an upload may hold
+/// ([`decoded_limit`]: about 46 minutes of 48 kHz stereo) at
+/// [`DECODE_SECONDS_PER_AUDIO_SECOND`].
+pub const MAX_DECODE_TIME: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// What every decode gets before its length counts: opening the file and the
+/// first packets.
+pub const DECODE_BASE_TIME: Duration = Duration::from_secs(60);
+
+/// Decode time allowed per second of audio the upload may hold. Opus is the
+/// slowest format here by far: 0.54 s per audio second on one x86-64 core
+/// (5 minutes of 48 kHz stereo in 162 s; FLAC, MP3 and WAV take under 0.4 s
+/// for the same 5 minutes). Allowing twice that again over 1.08 s covers a
+/// slower Arm core and a heavy job beside it.
+pub const DECODE_SECONDS_PER_AUDIO_SECOND: u64 = 2;
+
+/// How long a decode of at most `max_samples` samples of `rate` Hz audio in
+/// `channels` channels may run: [`DECODE_BASE_TIME`] plus
+/// [`DECODE_SECONDS_PER_AUDIO_SECOND`] for each second it could hold, at
+/// most `ceiling`.
+pub fn decode_budget(max_samples: usize, rate: u32, channels: u16, ceiling: Duration) -> Duration {
+    let per_second = u64::from(rate.max(1)) * u64::from(channels.max(1));
+    let audio_seconds = (max_samples as u64).div_ceil(per_second);
+    let budget = DECODE_BASE_TIME.saturating_add(Duration::from_secs(
+        audio_seconds.saturating_mul(DECODE_SECONDS_PER_AUDIO_SECOND),
+    ));
+    budget.min(ceiling)
+}
+
+/// The header first (rate and, where it says, channels, without decoding a
+/// packet), then the decode, stopped at `max_samples` or at its
+/// [`decode_budget`], then the store's copy.
+fn import(
+    project: &Path,
+    staged: &Path,
+    max_samples: usize,
+    max_decode_time: Duration,
+) -> Result<PathBuf, Response> {
     let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
-    let rate = audio_decoder::probe_sample_rate(staged)
+    let layout = audio_decoder::probe_layout(staged)
         .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    let rate = layout.sample_rate;
     if !UPLOAD_RATES.contains(&rate) {
         return Err(refuse(format!(
             "a sample rate of {rate} Hz is outside {} to {} Hz",
@@ -567,14 +609,32 @@ fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, 
             UPLOAD_RATES.end()
         )));
     }
-    let decoded = audio_decoder::decode_file_within(staged, max_samples).map_err(|e| match e {
-        audio_decoder::DecodeError::TooLong { .. } => error_body(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "the audio decodes to more than an upload may hold",
-        )
-        .into_response(),
-        e => refuse(format!("not audio this app reads: {e}")),
-    })?;
+    // Unknown channels count as one, which allows the most time.
+    let budget = decode_budget(
+        max_samples,
+        rate,
+        layout.channels.unwrap_or(1),
+        max_decode_time,
+    );
+    let deadline = std::time::Instant::now() + budget;
+    let decoded =
+        audio_decoder::decode_file_until(staged, max_samples, deadline).map_err(|e| match e {
+            audio_decoder::DecodeError::TooLong { .. } => error_body(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "the audio decodes to more than an upload may hold",
+            )
+            .into_response(),
+            audio_decoder::DecodeError::TooSlow => error_body(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &format!(
+                    "this file took longer than {} minutes to read, so it was not added; \
+                 convert it to WAV or FLAC and upload that",
+                    budget.as_secs().div_ceil(60)
+                ),
+            )
+            .into_response(),
+            e => refuse(format!("not audio this app reads: {e}")),
+        })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
         return Err(refuse(format!(
             "{} channels and {} samples: an upload has 1 to {} channels and some audio",
@@ -590,6 +650,29 @@ fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decode_gets_time_for_the_audio_it_may_hold_up_to_the_ceiling() {
+        let hour = Duration::from_secs(3600);
+        // Ten seconds of 48 kHz stereo: the base and two seconds per second.
+        assert_eq!(
+            decode_budget(960_000, 48_000, 2, hour),
+            DECODE_BASE_TIME + Duration::from_secs(20)
+        );
+        // Unknown channels count as one: twice the time.
+        assert_eq!(
+            decode_budget(960_000, 48_000, 1, hour),
+            DECODE_BASE_TIME + Duration::from_secs(40)
+        );
+        // The largest upload, as mono, is capped.
+        let most = decoded_limit(MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES);
+        assert_eq!(
+            decode_budget(most, 8_000, 1, MAX_DECODE_TIME),
+            MAX_DECODE_TIME
+        );
+        // The longest 48 kHz stereo upload fits under the ceiling.
+        assert!(decode_budget(most, 48_000, 2, MAX_DECODE_TIME) < MAX_DECODE_TIME);
+    }
 
     #[test]
     fn a_plain_name_is_one_file_name_and_nothing_else() {

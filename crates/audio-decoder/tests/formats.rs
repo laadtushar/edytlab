@@ -419,6 +419,23 @@ fn a_limited_decode_refuses_audio_past_its_limit() {
     assert_eq!(within.samples, whole.samples);
 }
 
+/// A decode with a deadline stops once it passes: one already past is
+/// refused as too slow, and one with time to spare decodes the same samples
+/// as without one (#1250).
+#[test]
+fn a_decode_past_its_deadline_is_refused_as_too_slow() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let whole = decode_file(&path).expect("decodes");
+    let n = whole.samples.len();
+    match audio_decoder::decode_file_until(&path, n, std::time::Instant::now()) {
+        Err(audio_decoder::DecodeError::TooSlow) => {}
+        other => panic!("expected TooSlow, got {other:?}"),
+    }
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let in_time = audio_decoder::decode_file_until(&path, n, later).expect("in time");
+    assert_eq!(in_time.samples, whole.samples);
+}
+
 /// The header says the rate and, for a FLAC, the channels, without a decode.
 #[test]
 fn a_layout_is_read_from_the_header() {
