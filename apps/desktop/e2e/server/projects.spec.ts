@@ -28,6 +28,9 @@ test("a project made in the picker opens, and is listed by its name after a relo
   await page.getByRole("button", { name: "Open project…" }).first().click();
   await expect(page.getByRole("list", { name: "Your projects" })).toContainText("First song");
   await page.getByRole("button", { name: "Cancel" }).click();
+  // Let the picker finish leaving before opening it again: reopening it
+  // mid-exit can lose the dialog (#1306, seen on CI).
+  await expect(page.getByRole("list", { name: "Your projects" })).toHaveCount(0);
   await openProject(page, "First song");
 });
 
