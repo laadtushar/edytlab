@@ -1019,7 +1019,15 @@ pub(crate) fn flatten_clips(
         .iter()
         .map(|c| c.start_in_track.saturating_add(c.length))
         .max()
-        .unwrap_or(0) as usize;
+        .unwrap_or(0);
+    // The window is as long as the furthest clip end, which a chain of
+    // allowed edits (paste after paste, a clip moved far out) can push past
+    // anything memory holds: checked before it is allocated.
+    let total_frames = if decoded_clips.is_empty() {
+        0
+    } else {
+        crate::output_size::check_frames(total_frames, stride, sample_rate)?.frames as usize
+    };
     let mut window = vec![0.0f32; total_frames * stride];
 
     for (clip, decoded) in &decoded_clips {
@@ -1091,41 +1099,14 @@ where
 {
     // Almost every edit keeps the sample rate it was handed, so the
     // three-argument closure stays the common case and the rate is
-    // simply passed back through.
-    destructive_edit_resample(
+    // simply passed back through. These edits cannot fail.
+    destructive_edit_then(
         ctx,
         track_idx,
         |samples, sample_rate, channels| {
             let channels_out = edit_fn(samples, sample_rate, channels);
-            (sample_rate, channels_out)
+            Ok((sample_rate, channels_out))
         },
-        label,
-    )
-}
-
-/// [`destructive_edit_rechannel`] for edits that change the sample rate.
-///
-/// The closure returns the rate *and* the channel count its buffer now
-/// has, and both go into the WAV header. `resample_track` is the one
-/// tool that needs this: it writes a file at a rate the source never
-/// had, which is why it carried its own copy of this function — and why
-/// that copy went on editing `clips[0]` alone after the shared path
-/// learned to flatten a split track.
-pub(crate) fn destructive_edit_resample<F>(
-    ctx: &mut ToolContext,
-    track_idx: usize,
-    edit_fn: F,
-    label: impl Into<String>,
-) -> ToolResult
-where
-    F: FnOnce(&mut Vec<f32>, u32, u16) -> (u32, u16),
-{
-    // These edits cannot fail, so they opt out of the abort path by
-    // always succeeding.
-    destructive_edit_then(
-        ctx,
-        track_idx,
-        |samples, rate, channels| Ok(edit_fn(samples, rate, channels)),
         |_, _| serde_json::Map::default(),
         label,
     )
@@ -1185,7 +1166,7 @@ pub(crate) fn merge_clip_envelopes(
     points
 }
 
-/// [`destructive_edit_resample`] with a hook that sees the whole state
+/// [`destructive_edit_rechannel`] with a hook that sees the whole state
 /// after the edited track has been rewritten and before the node is
 /// appended.
 ///
@@ -1259,6 +1240,14 @@ where
     let rate_out = rate_out.max(1);
     let channels_out = channels_out.max(1);
     let stride_out = channels_out as usize;
+    // The backstop for edits whose growth is bounded per call but not per
+    // chain (an echo's tail, again and again): nothing past the ceiling is
+    // written, so the next edit never decodes it.
+    if let Err(msg) =
+        crate::output_size::check_frames((window.len() / stride_out) as u64, stride_out, rate_out)
+    {
+        return ToolResult::Error(msg);
+    }
 
     // An edit that changed the sample rate has invalidated the session's.
     //
@@ -1450,6 +1439,33 @@ impl EffectEdit {
             ctx,
             self.track,
             move |samples, sample_rate| effect(samples, sample_rate, channels),
+            label,
+        )
+    }
+
+    /// [`EffectEdit::run`] for an effect that can refuse (one that checks its
+    /// result's size first): an `Err` ends the edit with the session untouched.
+    pub(crate) fn try_run<F>(
+        self,
+        ctx: &mut ToolContext,
+        label: impl Into<String>,
+        effect: F,
+    ) -> ToolResult
+    where
+        F: FnOnce(&mut Vec<f32>, u32, usize) -> Result<(), String>,
+    {
+        let channels = match self.channels(ctx) {
+            Ok(c) => c,
+            Err(e) => return ToolResult::Error(e),
+        };
+        destructive_edit_then(
+            ctx,
+            self.track,
+            move |samples, sample_rate, chans| {
+                effect(samples, sample_rate, channels)?;
+                Ok((sample_rate, chans))
+            },
+            |_, _| serde_json::Map::default(),
             label,
         )
     }

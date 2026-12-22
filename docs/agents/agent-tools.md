@@ -1,6 +1,6 @@
 # Agent tools
 
-Read before adding or changing an agent tool: off-lock dispatch, and the marker tools.
+Read before adding or changing an agent tool: off-lock dispatch, result sizes, and the marker tools.
 
 A tool added, renamed or removed also updates its copies (the tool trigger of the Staleness sweep in `CLAUDE.md`) and moves the request-size numbers (`crates/ai/tests/request_size.rs`, `docs/agents/providers.md`).
 
@@ -9,6 +9,13 @@ A tool added, renamed or removed also updates its copies (the tool trigger of th
 - Agent tools run off the store lock when `Tool::runs_off_the_lock()` is true (#421): `tools::Shared::dispatch` runs them on a `Store::stage()` handle and commits only if the head is unchanged. A lost race re-runs the tool on the new head, at most one re-run (two off-lock runs in all), and if both lose, a third run is made under the locks. A re-run is refused, with a `ToolResult::Error` for the model, when the user's edit changed a track the call names by position (a removal, or an undo that brings one back) or that track's clips, because the arguments no longer describe the session. The default is false, and `crates/tools/tests/off_lock_tools.rs` pins the list, so opting a tool in is a reviewed change. An off-lock tool reports no `progress` unless that file's `ALLOWED` list names the spelling, with its reason (`select_region`'s selection; `transcribe`'s windows, #384).
 
 - **A read-only store runs every tool under the locks (ADR 0010, stage 1).** `Store::open_read_only` cannot be staged, so `Shared::dispatch` skips the off-lock path for it and runs the tool locked: nothing can move that store's head, so there is no user edit to race. `edytlab-mcp --mode read` opens the project that way for every call, and six of its thirteen tools (`analyze_track`, `diarize`, `measure`, `plot_spectrum`, `select_region`, `silence_finder`) are off-lock. `crates/mcp-server/tests/read_only_dispatch.rs` pins it.
+
+## Result sizes
+
+- **A tool that sizes its result from an argument checks the size before it allocates (`crates/tools/src/output_size.rs`).** The rule: no tool makes a track, a clip timeline or a generated buffer longer than the track ceiling, and it learns that from its input length and its arguments in `f64` seconds, before any `usize` product. Call `output_size::admit(frames, channels, rate)` first thing in the edit closure and keep the returned hold until the result exists: it refuses a result past the ceiling with one sentence, and on a server also holds the result's `f32` size on the memory budget (`audio_budget`). A position that moves a clip (`move_clip`, `time_shift`, `align_end_to_end`) calls `output_size::check_end`, because the next edit lays the track out to that end. The ceiling is 24 hours on the desktop (`DESKTOP_MAX_SECONDS`, only there to turn a mistyped value into a refusal instead of an allocator abort) and `edytlab-server --max-track-minutes` (default 60) on a server.
+- **Two backstops cover chains of allowed edits.** `flatten_clips` checks the timeline before it allocates the window, and `destructive_edit_then` refuses to write a result past the ceiling, so copy and paste again and again, or an echo on an echo, stops at the ceiling with nothing written.
+- **Limits that were already lower stay:** `paulstretch` and a ramped `time_stretch` (1,200 s, `MAX_OUTPUT_SEC`), the `generate_*` tools built on `generated_audio::frame_count` (600 s), echo's delay and taps. Every check runs in the order the hosted server admits work: arguments and the ceiling, then the disk mark and quota, then the memory budget, then daily minutes; a refusal gives back what earlier checks held.
+- **Tests:** a tool that grows audio gets a refusal test (an absurd value, and the history unchanged) and an edge test at a lowered ceiling (`output_size::with_ceiling`, this thread only) in `crates/tools/tests/output_size_limits.rs`.
 
 ## Tools that shift time
 

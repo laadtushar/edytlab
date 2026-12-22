@@ -186,6 +186,34 @@ struct Args {
     /// there. Firewall the port so only the proxy reaches it.
     #[arg(long, default_value_t = 0)]
     proxy_hops: usize,
+    /// The longest track, in minutes, an edit may make (insert silence,
+    /// repeat, slow down, paste, generate); longer results are refused before
+    /// they are allocated. The desktop's ceiling is 24 hours.
+    #[arg(long, default_value_t = DEFAULT_MAX_TRACK_MINUTES)]
+    max_track_minutes: u32,
+}
+
+/// `--max-track-minutes` unless set: an hour of 48 kHz stereo is 1.3 GiB as
+/// samples, and an edit holds its input and its result, so two such edits fit
+/// the memory budget of a 12 GB server beside an upload.
+const DEFAULT_MAX_TRACK_MINUTES: u32 = 60;
+
+/// The track ceiling (`tools::output_size`) from `--max-track-minutes`.
+fn configure_track_ceiling(args: &Args) -> Result<(), String> {
+    let seconds = f64::from(args.max_track_minutes) * 60.0;
+    if args.max_track_minutes == 0 || seconds > tools::output_size::DESKTOP_MAX_SECONDS {
+        return Err(format!(
+            "--max-track-minutes must be between 1 and {}; got {}",
+            tools::output_size::DESKTOP_MAX_SECONDS / 60.0,
+            args.max_track_minutes
+        ));
+    }
+    tools::output_size::configure(seconds);
+    eprintln!(
+        "edytlab-server: an edit may make a track up to {} minutes long",
+        args.max_track_minutes
+    );
+    Ok(())
 }
 
 /// `--rewrap-secrets`: reports each user rewrapped or not opened, and exits
@@ -292,6 +320,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     };
     tools::ml_permit::configure_server(limits);
     configure_audio_budget(args);
+    configure_track_ceiling(args)?;
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \

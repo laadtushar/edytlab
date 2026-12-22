@@ -107,6 +107,12 @@ impl Tool for GenerateNoiseTool {
             Err(e) => return Ok(ToolResult::Error(e)),
         };
         let sr = state.sample_rate;
+        // A mono buffer of the asked length: checked before it is made.
+        let frames = f64::from(sr) * f64::from(args.duration_sec);
+        let _held = match crate::output_size::admit(frames, 1, sr) {
+            Ok(held) => held,
+            Err(e) => return Ok(ToolResult::Error(e)),
+        };
         let samples = generate_noise_samples(sr, args.duration_sec, amp, &noise);
 
         // Named for the rate and channel count too (#620): the session rate

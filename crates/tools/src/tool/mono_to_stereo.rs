@@ -1,5 +1,5 @@
 use crate::schema::anthropic_tool;
-use crate::tool::util::{destructive_edit_rechannel, parse_args};
+use crate::tool::util::{destructive_edit_then, parse_args};
 use crate::{Tool, ToolContext, ToolResult};
 use serde::Deserialize;
 use serde_json::Value;
@@ -48,16 +48,26 @@ impl Tool for MonoToStereoTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
-        Ok(destructive_edit_rechannel(
+        Ok(destructive_edit_then(
             ctx,
             args.track,
-            |samples, _sr, _ch| {
+            |samples, sr, ch| {
+                // Only a mono track: duplicating every sample of a track that
+                // already has two channels doubled its length on each call,
+                // and a few calls in a row asked for more memory than there is.
+                if ch != 1 {
+                    return Err(format!(
+                        "mono_to_stereo needs a mono track; this one has {ch} channels"
+                    ));
+                }
+                let _held = crate::output_size::admit(samples.len() as f64, 2, sr)?;
                 let stereo = apply_mono_to_stereo(samples);
                 *samples = stereo;
                 // Two channels now — writing a mono header here would
                 // stretch the track to twice its length, an octave low.
-                2
+                Ok((sr, 2))
             },
+            |_, _| serde_json::Map::default(),
             format!("mono_to_stereo track {}", args.track),
         ))
     }
