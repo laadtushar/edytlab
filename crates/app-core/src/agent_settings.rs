@@ -437,6 +437,18 @@ fn validate(change: &SettingsChange) -> Result<Validated, String> {
     })
 }
 
+/// `text` with every copy of `key` taken out, for an answer that carries a
+/// provider's own words: some quote the key they were sent. A key shorter
+/// than 8 characters is no secret worth the edit, and would cut ordinary
+/// words.
+pub fn without_key(text: String, key: &str) -> String {
+    let key = key.trim();
+    if key.len() < 8 || !text.contains(key) {
+        return text;
+    }
+    text.replace(key, "[the key]")
+}
+
 /// Whether `provider` is reached only at its own public address with a key:
 /// not the ChatGPT plan (a desktop sign-in) and not a keyless local daemon.
 fn provider_has_fixed_host(provider: &str) -> bool {
@@ -3222,6 +3234,24 @@ mod tests {
             .agent_settings
             .check_offered("ollama", Some("http://localhost:11434"))
             .is_ok());
+    }
+
+    /// A provider's error text that quotes the key loses it; a short "key"
+    /// does not cut ordinary words.
+    #[test]
+    fn without_key_takes_the_key_out_of_a_providers_words() {
+        assert_eq!(
+            without_key(
+                "401 Incorrect API key provided: sk-abc12345xyz.".into(),
+                " sk-abc12345xyz "
+            ),
+            "401 Incorrect API key provided: [the key]."
+        );
+        assert_eq!(
+            without_key("401 invalid key".into(), "key"),
+            "401 invalid key"
+        );
+        assert_eq!(without_key("401 nope".into(), "sk-abc12345xyz"), "401 nope");
     }
 
     fn change(provider: &str) -> SettingsChange {
