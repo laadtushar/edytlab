@@ -86,10 +86,10 @@ impl Tool for CreateBusTool {
         // Checked, but kept as given: a bus is addressed by its exact name
         // (`effects::find_bus`), so trimming it here would break a recipe that
         // created " Reverb " and then addressed it so (#1264).
-        if let Err(e) = crate::names::checked_name("the bus name", &args.name) {
-            return Ok(ToolResult::Error(e));
-        }
-        let name = args.name.clone();
+        let name = match crate::names::checked_exact("the bus name", &args.name) {
+            Ok(n) => n,
+            Err(e) => return Ok(ToolResult::Error(e)),
+        };
 
         let id = Uuid::new_v4();
         state.bus_routing.buses.push(Bus {

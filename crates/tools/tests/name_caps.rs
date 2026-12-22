@@ -163,3 +163,53 @@ fn a_bus_named_with_spaces_is_still_found_by_that_spelling() {
     assert_eq!(bus.name, " Reverb ", "a bus name is kept as given");
     assert_eq!(bus.effects.len(), 1);
 }
+
+#[test]
+fn split_by_speaker_holds_every_new_track_name_to_the_rule() {
+    let mut s = one_track();
+    let head = s.store.head().unwrap();
+    let seg = |speaker: &str| json!([{ "start_sec": 0.0, "end_sec": 0.2, "speaker": speaker }]);
+    assert!(s
+        .err(
+            "split_by_speaker",
+            json!({ "track": 0, "segments": seg("A\nB") })
+        )
+        .contains("control characters"));
+    assert!(s
+        .err(
+            "split_by_speaker",
+            json!({ "track": 0, "segments": seg(&too_long()) })
+        )
+        .starts_with("a speaker name is longer"));
+    assert!(s
+        .err(
+            "split_by_speaker",
+            json!({ "track": 0, "segments": seg("A"), "unassigned_name": too_long() })
+        )
+        .starts_with("unassigned_name is longer"));
+    assert_eq!(s.store.head().unwrap(), head, "a refusal adds no node");
+    s.ok(
+        "split_by_speaker",
+        json!({ "track": 0, "segments": seg(" Host ") }),
+    );
+    assert!(s.state().tracks.iter().any(|t| t.name == " Host "));
+}
+
+#[test]
+fn a_padded_or_multi_line_bus_name_is_refused_even_though_it_is_kept_as_given() {
+    let mut s = one_track();
+    let padded = format!("x{}", " ".repeat(MAX_NAME_CHARS));
+    assert!(s
+        .err("create_bus", json!({ "name": padded }))
+        .starts_with("the bus name is longer"));
+    assert!(s
+        .err("create_bus", json!({ "name": "Reverb\n" }))
+        .contains("control characters"));
+}
+
+#[test]
+fn a_blank_name_still_means_the_default() {
+    let mut s = one_track();
+    s.ok("add_track", json!({ "name": "  " }));
+    assert_eq!(s.state().tracks.last().unwrap().name, "track 1");
+}

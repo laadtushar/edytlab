@@ -49,11 +49,14 @@ impl Tool for AddTrackTool {
 
         let new_index = state.tracks.len();
         let name = match args.name {
-            Some(n) => match crate::names::checked_name("the track name", &n) {
-                Ok(n) => n,
-                Err(e) => return Ok(ToolResult::Error(e)),
-            },
-            None => format!("track {new_index}"),
+            // A blank name means the default, as `load` reads it.
+            Some(n) if !n.trim().is_empty() => {
+                match crate::names::checked_name("the track name", &n) {
+                    Ok(n) => n,
+                    Err(e) => return Ok(ToolResult::Error(e)),
+                }
+            }
+            _ => format!("track {new_index}"),
         };
         state.tracks.push(Track {
             id: TrackId::new(),

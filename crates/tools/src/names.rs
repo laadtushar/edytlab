@@ -29,9 +29,29 @@ pub fn checked_name(what: &str, value: &str) -> Result<String, String> {
     checked_line(what, value, MAX_NAME_CHARS)
 }
 
+/// `value` exactly as given, if it is not blank and is at most
+/// [`MAX_NAME_CHARS`] characters with no control characters, spaces
+/// included. For a name that is matched by its exact spelling later (a
+/// bus, a speaker), so it is checked without being trimmed.
+pub fn checked_exact(what: &str, value: &str) -> Result<String, String> {
+    if value.trim().is_empty() {
+        return Err(format!("{what} cannot be empty"));
+    }
+    checked_line(what, value, MAX_NAME_CHARS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exact_name_counts_and_checks_its_spaces_too() {
+        assert_eq!(checked_exact("n", " Reverb ").unwrap(), " Reverb ");
+        assert!(checked_exact("n", "Reverb\n").is_err());
+        assert!(checked_exact("n", "\tReverb").is_err());
+        assert!(checked_exact("n", &format!("x{}", " ".repeat(MAX_NAME_CHARS))).is_err());
+        assert!(checked_exact("n", "   ").is_err());
+    }
 
     #[test]
     fn a_name_is_trimmed_and_unicode_passes() {

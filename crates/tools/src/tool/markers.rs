@@ -173,7 +173,7 @@ fn find_index(state: &SessionState, id: AnnotationId, text: &str) -> Result<usiz
         })
 }
 
-pub(crate) fn check_name(name: &str) -> Result<(), String> {
+fn check_name(name: &str) -> Result<(), String> {
     let len = name.chars().count();
     if len > MAX_NAME_CHARS {
         return Err(format!(

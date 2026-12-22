@@ -68,11 +68,14 @@ impl Tool for MixToNewTrackTool {
 
         // Checked before the render, so a bad name costs no work (#1264).
         let name = match args.name {
-            Some(n) => match crate::names::checked_name("the track name", &n) {
-                Ok(n) => n,
-                Err(e) => return Ok(ToolResult::Error(e)),
-            },
-            None => "mix".to_string(),
+            // A blank name means the default, as `load` reads it.
+            Some(n) if !n.trim().is_empty() => {
+                match crate::names::checked_name("the track name", &n) {
+                    Ok(n) => n,
+                    Err(e) => return Ok(ToolResult::Error(e)),
+                }
+            }
+            _ => "mix".to_string(),
         };
 
         let state = match load_head_state(ctx) {

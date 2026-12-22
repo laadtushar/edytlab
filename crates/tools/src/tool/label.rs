@@ -48,10 +48,6 @@ impl Tool for LabelTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
-        // The same cap the marker tools hold a name to (#1264).
-        if let Err(e) = crate::tool::markers::check_name(&parsed.name) {
-            return Ok(ToolResult::Error(e));
-        }
 
         let kind = match (parsed.time, parsed.start, parsed.end) {
             (Some(t), _, _) => AnnotationKind::Marker { time_sec: t },
