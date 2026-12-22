@@ -31,6 +31,7 @@ const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
     "the agent waits for its file confinement and the server's key store (#1191, #1185)";
+const NOT_REVIEWED: &str = "this command has not been reviewed for the web yet";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -122,6 +123,9 @@ pub const OFF: &[(&str, &str)] = &[
     ("approve_plan", AGENT),
     ("set_selection_context", AGENT),
     ("cancel_long_running_tool", AGENT),
+    // Moved by #1207 after this list was written; off until the security
+    // review has looked at what it reads on the web.
+    ("get_lane_peaks", NOT_REVIEWED),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only

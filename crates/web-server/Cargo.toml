@@ -25,9 +25,14 @@ path = "src/main.rs"
 app-core = { path = "../app-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive"] }
+# The models folder and the ONNX Runtime the operator provides (never the
+# downloader: no `download` feature), and the heavy-job limits (#1188).
+ml-pipeline = { path = "../ml-pipeline" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
 thiserror = "2"
+# The agent's path guard: the projects folder a user's workspace is confined to.
+tools = { path = "../tools" }
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
