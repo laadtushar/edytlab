@@ -18,7 +18,13 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { nextRecordingName, scheduledTake, startTake, stopTake } from "../lib/recording";
+import {
+  nextRecordingName,
+  scheduledTake,
+  startTake,
+  stopTake,
+  takeWarning,
+} from "../lib/recording";
 
 describe("starting a take", () => {
   it("reports recording when the device opens", async () => {
@@ -139,6 +145,44 @@ describe("a scheduled take that was cancelled (#1201)", () => {
     expect(load).not.toHaveBeenCalled();
     expect(outcome.kind).toBe("failed");
     expect(outcome.kind === "failed" && outcome.message).toContain("disk full");
+  });
+});
+
+describe("a take with audio missing (#1203)", () => {
+  const load = vi.fn(async () => ({ last_node_id: "n1" }));
+
+  it("says nothing about a good take", () => {
+    expect(takeWarning({ lost_sec: 0, device_error: false })).toBeUndefined();
+    expect(takeWarning({})).toBeUndefined();
+  });
+
+  it("names how much was lost", () => {
+    expect(takeWarning({ lost_sec: 1.25 })).toContain("1.3 s");
+    expect(takeWarning({ lost_sec: 0.02 })).toContain("less than 0.1 s");
+  });
+
+  it("names a take that reached the file size limit", () => {
+    expect(takeWarning({ too_long: true })).toContain("longest a recording file can hold");
+  });
+
+  it("names a device error", () => {
+    expect(takeWarning({ device_error: true })).toContain("microphone reported an error");
+  });
+
+  it("is loaded and warned about on Stop", async () => {
+    load.mockClear();
+    const stop = async () => ({ path: "/p/take.wav", lost_sec: 2, device_error: false });
+    const outcome = await stopTake(stop, load);
+    expect(load).toHaveBeenCalledWith(["/p/take.wav"]);
+    expect(outcome.kind).toBe("loaded");
+    expect(outcome.kind === "loaded" && outcome.warning).toContain("2.0 s");
+  });
+
+  it("is loaded and warned about from a timer", async () => {
+    load.mockClear();
+    const record = async () => ({ cancelled: false, path: "/p/take.wav", lost_sec: 0.5 });
+    const outcome = await scheduledTake(record, load);
+    expect(outcome.kind === "loaded" && outcome.warning).toContain("0.5 s");
   });
 });
 

@@ -1423,6 +1423,12 @@ export interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds of the take that could not be written in time (#1203); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take. */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds; the rest was not recorded. */
+  too_long: boolean;
 }
 
 export const startRecording = (): Promise<string> =>

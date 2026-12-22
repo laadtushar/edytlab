@@ -1317,6 +1317,13 @@ const CROSSFADE_MS = 60;
  */
 const MIX_MEDIA_RETRIES = 3;
 
+/**
+ * What the mix players are given as peaks, so WaveSurfer streams the mix
+ * instead of fetching and decoding all of it (#1220). A 60-minute stereo
+ * mix decoded that way held over a gigabyte and peaked at 4.4 GB.
+ */
+const MIX_PEAKS = [[0]];
+
 /** A media element's error as one line: its code, and its message if any. */
 function describeMediaError(error: MediaError): string {
   const message = error.message ? `: ${error.message}` : "";
@@ -1685,16 +1692,18 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
        * `ws.on("error", fail)` in the lane effect); WaveSurfer's `error`
        * event, which forwards the element's, is the only signal.
        *
-       * Only an error the element itself holds is handled here. A fetch
-       * that fails rejects `load()` and emits `error` too, and the `catch`
-       * below owns that case, the missing-file render (#607) included.
+       * The mix streams from a URL (#1220), so WaveSurfer fetches nothing
+       * and a file that is gone shows up here too, as the element's error
+       * for the server's 404, not as a failed fetch. Once the retries are
+       * spent, the mix is asked for again, once for this path, as the
+       * `catch` below does for a fetch (#607); an error that outlasts that
+       * is shown.
        *
-       * The element is reloaded first: on WebKitGTK a fresh preview's blob
+       * The element is reloaded first: on WebKitGTK a fresh preview's
        * source can fail on a file that is fine, and `media.load()` on the
        * same element usually recovers it. The source is unchanged, so the
        * `loadedmetadata` that WaveSurfer is still waiting for comes from
-       * the reload and the load goes on as if nothing had happened. A
-       * failure that outlasts the retries is shown.
+       * the reload and the load goes on as if nothing had happened.
        */
       const onMediaError = () => {
         const error = toMedia?.error;
@@ -1704,54 +1713,64 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
           toMedia.load();
           return;
         }
+        const ask = onMixMissingRef.current;
+        if (ask && askedForMixRef.current !== mixPath) {
+          askForMix(ask, describeMediaError(error));
+          return;
+        }
         failed(describeMediaError(error));
       };
       to.on("error", onMediaError);
 
-      try {
-        void to
-          .load(transport.fileUrl(mixPath))
-          .then(() => {
-            if (superseded) return;
-            // Where the outgoing side is *now*, not where it was when the
-            // switch began: it kept playing while this side loaded, and
-            // the point of an A/B switch is to hear the same moment on
-            // both (#246).
-            const at = from.getCurrentTime();
-            const duration = to.getDuration() || 0;
-            if (at > 0 && duration > 0) to.setTime(Math.min(at, duration));
+      // Streamed, never decoded (#1220): the peaks stand-in tells
+      // WaveSurfer it has nothing to draw, so it neither fetches the file
+      // into a blob nor decodes it, and the element reads the file in
+      // byte ranges as it plays. The mix players are never drawn (height
+      // 1, transparent), so a flat line costs nothing; the duration is
+      // the element's own, from `loadedmetadata`.
+      // Started inside a promise so that a path the webview cannot
+      // convert, even one refused before any await, lands in the `.catch`
+      // below: the lanes still draw, so without it the app would simply be
+      // mute.
+      void Promise.resolve()
+        .then(() => transport.mediaUrl(mixPath))
+        .then((url) => (superseded ? false : to.load(url, MIX_PEAKS).then(() => true)))
+        .then((loaded) => {
+          if (!loaded || superseded) return;
+          // Where the outgoing side is *now*, not where it was when the
+          // switch began: it kept playing while this side loaded, and
+          // the point of an A/B switch is to hear the same moment on
+          // both (#246).
+          const at = from.getCurrentTime();
+          const duration = to.getDuration() || 0;
+          if (at > 0 && duration > 0) to.setTime(Math.min(at, duration));
 
-            activeMixRef.current = toIndex;
-            setTransportSec(to.getCurrentTime());
-            setTransportDuration(duration);
-            setLoadedMixPath(mixPath);
-            askedForMixRef.current = null;
-            if (!from.isPlaying()) {
-              to.setVolume(1);
-              return;
-            }
-            to.setVolume(0);
-            void to.play().catch(() => undefined);
-            fade = crossfade(from, to, CROSSFADE_MS);
-          })
-          .catch((err: unknown) => {
-            // A rapid A/B toggle aborts the previous load. That is the
-            // system working, not a failure to report — and it is the
-            // likely reason the blanket `.catch` was written in the
-            // first place.
-            if (superseded || isAbort(err)) return;
-            const ask = onMixMissingRef.current;
-            if (ask && isMissingFileError(err) && askedForMixRef.current !== mixPath) {
-              askForMix(ask, err);
-              return;
-            }
-            failed(err);
-          });
-      } catch (err) {
-        // A path the webview cannot convert. The lanes still draw, so
-        // without this the app would simply be mute.
-        failed(err);
-      }
+          activeMixRef.current = toIndex;
+          setTransportSec(to.getCurrentTime());
+          setTransportDuration(duration);
+          setLoadedMixPath(mixPath);
+          askedForMixRef.current = null;
+          if (!from.isPlaying()) {
+            to.setVolume(1);
+            return;
+          }
+          to.setVolume(0);
+          void to.play().catch(() => undefined);
+          fade = crossfade(from, to, CROSSFADE_MS);
+        })
+        .catch((err: unknown) => {
+          // A rapid A/B toggle aborts the previous load. That is the
+          // system working, not a failure to report — and it is the
+          // likely reason the blanket `.catch` was written in the
+          // first place.
+          if (superseded || isAbort(err)) return;
+          const ask = onMixMissingRef.current;
+          if (ask && isMissingFileError(err) && askedForMixRef.current !== mixPath) {
+            askForMix(ask, err);
+            return;
+          }
+          failed(err);
+        });
 
       return () => {
         superseded = true;

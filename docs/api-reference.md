@@ -764,6 +764,20 @@ window shows it as the export's error.
 const { warnings } = await bridge.renderRange(nodeId, 10.0, 45.5, "/Users/alice/export.wav");
 ```
 
+### The mix player's media server: `media_server_url` → `string`
+
+The command behind `transport.mediaUrl(path)` on the desktop; it has no bridge
+export. The first call starts a loopback HTTP server on `127.0.0.1`, on a port
+the OS picks, and every call answers `http://127.0.0.1:<port>/<token>` (the
+token is 244 random bits, made at start). The mix player streams
+`<base>/file?p=<percent-encoded path>` with byte ranges, so the window never
+holds the whole mix (#1220). It serves only files the asset protocol scope
+allows, `GET` and `HEAD` only, only for a `Host` of `127.0.0.1:<port>`, and
+sends no CORS headers. It is the desktop's own transport: the hosted web server
+does not serve it (`not_moved!` in `crates/app-core/src/registry.rs`).
+
+**Errors:** rejects when the server cannot be started.
+
 ### `prepareCompare(a: NodeId, b: NodeId) → PreparedCompare`
 
 Pre-render two nodes for A/B comparison. Returns paths to both rendered WAV
@@ -1188,6 +1202,9 @@ neighbour does not need the caller to reorder first.
 ### `startRecording() → string`
 
 Open the default input device and start capturing. Resolves to a status string.
+The take streams to its file while it runs (#1203): the file is created in the
+open project now (see `stopRecording`), so a long take holds a few seconds of
+audio in memory, not the whole take.
 
 **Errors:** no input device; permission denied; the device is in use; a latency
 measurement or a punch-in is running (`calibrateRecordingLatency`,
@@ -1198,8 +1215,10 @@ other by the caller, so surface the message rather than a generic failure.
 
 ### `stopRecording() → RecordingResult`
 
-Stop capturing and write the take into the open project (#1201). The backend
-chooses where: the project's `.audiograph/clipboard/` folder, under the name of
+Stop capturing and put the take in the open project (#1201). The take has been
+written as it ran (#1203); stopping lets the writer finish the last few seconds
+and closes the file, off the window's thread. The backend chooses where, when
+the take starts: the project's `.audiograph/clipboard/` folder, under the name of
 the file's bytes, written to a staging file there and renamed into place, as a
 punch-in's take is. With no project open it goes to the system's temporary
 folder. `path` is always absolute. (It used to take an `outputPath`, and the
@@ -1212,8 +1231,19 @@ interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds the writer fell too far behind to keep (more than 10 s behind); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take (it may have been unplugged). */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds (4 GiB of samples, about 3 h at 48 kHz stereo); the rest was not recorded. */
+  too_long: boolean;
 }
 ```
+
+A take with `lost_sec` above 0, `device_error` or `too_long` is still written and should
+still be loaded; the window loads it and says what is missing. If the write
+fails mid-take (the disk filled), the error names the file, which reads back to
+about a second before the failure.
 
 The WAV is written but **not** added to the session — call `batchLoad([path])`
 to import it; the clip then uses that file where it is. The two steps fail separately, and the distinction matters: a
@@ -1225,7 +1255,8 @@ at the path this returned.
 ### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
 
 Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
-is written where `stopRecording` writes it.
+is written where `stopRecording` writes it, and a finished take answers the same
+fields (`sample_rate`, `channels`, `lost_sec`, `device_error`, `too_long`), a take cancelled mid-way included.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
