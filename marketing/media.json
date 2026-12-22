@@ -1213,6 +1213,11 @@
    "sha256": "712663b1571cb80ca4defbc02ca20b59951bc1f445257cfb2912bf4568cb7da9"
   },
   {
+   "path": "marketing/archive/linkedin/2026-12-31-v0.12.0/out/post-5-help-wanted.png",
+   "size": 244438,
+   "sha256": "55b5e192360f6c472b168e832cbef39a65c17457bb2455f132a63c38c82c6126"
+  },
+  {
    "path": "marketing/archive/promo-v0.7.0/2026-10-22-scripted/footage/s1-describe-it-happens.mp4",
    "size": 2364554,
    "sha256": "a696d7086f57f7f34edf2f00df86ec0ef3005f7886b7c7428b8a460e243d4465"
@@ -4064,8 +4069,8 @@
   },
   {
    "path": "marketing/social-kit/linkedin/out/post-5-help-wanted.png",
-   "size": 244438,
-   "sha256": "55b5e192360f6c472b168e832cbef39a65c17457bb2455f132a63c38c82c6126"
+   "size": 277735,
+   "sha256": "b90d288d9898d5ccda2983ec57bf4318c46c31ba8eacf943e2eb8fdf80f03647"
   },
   {
    "path": "marketing/social-kit/linkedin/shots/chat.png",
