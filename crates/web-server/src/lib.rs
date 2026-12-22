@@ -26,6 +26,8 @@ pub mod cmd;
 pub mod host;
 /// Per-user rate limits and work in flight.
 pub mod limits;
+/// Which commands the web serves (§8); refuses by default.
+pub mod policy;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.

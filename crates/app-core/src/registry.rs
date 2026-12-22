@@ -23,8 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::skill_library;
-use crate::commands::{history, markers};
+use crate::commands::{history, markers, skill_library, tracks};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -106,9 +105,26 @@ pub async fn call(
     let command = find(name).ok_or_else(|| CallError::Unknown(name.to_owned()))?;
     match command.body {
         Body::NotMoved => Err(CallError::NotServed(NOT_MOVED)),
-        Body::Blocking(body) => tokio::task::spawn_blocking(move || body(&ws, &*host, args))
+        Body::Blocking(body) => tokio::task::spawn_blocking(move || run(body, &ws, &*host, args))
             .await
             .map_err(|e| CallError::Failed(CommandError::TaskFailed(e.to_string())))?,
+    }
+}
+
+/// Runs a blocking body on the calling thread. A body that runs a tool or
+/// rebuilds history with a dispatcher of its own (`rederive`) does so under
+/// the workspace's path guard, if it has one (the web server's,
+/// [`Workspace::confine_tools`], ADR 0013 §7).
+fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
+    let guard = ws
+        .dispatcher
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .guard()
+        .cloned();
+    match guard {
+        Some(guard) => tools::confine::scoped(&guard, || body(ws, host, args)),
+        None => body(ws, host, args),
     }
 }
 
@@ -208,13 +224,13 @@ static COMMANDS: &[Command] = &[
     blocking!(list_markers = markers()),
     not_moved!(get_transcript),
     not_moved!(cut_transcript_words),
-    not_moved!(list_tracks),
-    not_moved!(set_track_gain),
-    not_moved!(set_track_pan),
-    not_moved!(set_track_muted),
-    not_moved!(rename_track),
-    not_moved!(remove_track),
-    not_moved!(duplicate_track),
+    blocking!(list_tracks = tracks()),
+    blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
+    blocking!(set_track_pan = tracks(track: usize, pan: f32)),
+    blocking!(set_track_muted = tracks(track: usize, muted: bool)),
+    blocking!(rename_track = tracks(track: usize, name: String)),
+    blocking!(remove_track = tracks(track: usize)),
+    blocking!(duplicate_track = tracks(track: usize)),
     not_moved!(get_project_meta),
     not_moved!(set_project_meta),
     not_moved!(get_view_state),
@@ -224,12 +240,12 @@ static COMMANDS: &[Command] = &[
     not_moved!(save_project_as),
     not_moved!(list_recent_projects),
     not_moved!(forget_recent_project),
-    not_moved!(set_track_soloed),
-    not_moved!(set_sync_lock),
-    not_moved!(get_sync_lock),
-    not_moved!(set_clip_envelope),
-    not_moved!(move_clip),
-    not_moved!(remove_clip),
+    blocking!(set_track_soloed = tracks(track: usize, soloed: bool)),
+    blocking!(set_sync_lock = tracks(enabled: bool)),
+    blocking!(get_sync_lock = tracks()),
+    blocking!(set_clip_envelope = tracks(track: usize, clip: usize, points: Vec<tracks::EnvelopePointSummary>)),
+    blocking!(move_clip = tracks(track: usize, clip: usize, start_sec: f64)),
+    blocking!(remove_clip = tracks(track: usize, clip: usize)),
     blocking!(set_head_to = history(node_id: String)),
     blocking!(rename_node = history(node_id: String, label: String)),
     blocking!(list_capabilities = skill_library()),
@@ -280,6 +296,31 @@ mod tests {
 
     use super::*;
     use crate::host::test_support::CollectingHost;
+
+    #[test]
+    fn a_body_runs_under_the_workspaces_path_guard_and_only_then() {
+        fn in_scope(_: &Workspace, _: &dyn Host, _: Value) -> Result<Value, CallError> {
+            Ok(Value::Bool(tools::confine::current().is_some()))
+        }
+        let host = CollectingHost::default();
+        let plain = Workspace::new();
+        assert_eq!(
+            run(in_scope, &plain, &host, Value::Null).unwrap(),
+            json!(false)
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let web = Workspace::new();
+        web.confine_tools(dir.path(), &[]).expect("confine");
+        assert_eq!(
+            run(in_scope, &web, &host, Value::Null).unwrap(),
+            json!(true)
+        );
+        assert!(
+            tools::confine::current().is_none(),
+            "the scope ends with the body"
+        );
+    }
 
     /// A project whose head is one empty ten-second node, opened.
     fn opened() -> (tempfile::TempDir, Workspace) {
