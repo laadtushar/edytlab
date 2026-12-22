@@ -30,7 +30,8 @@ fn every_moved_command_is_classified() {
 
 /// The commands that take a raw server path are refused whatever moves: the
 /// web opens, saves and renders by project id (#1187), never by a path the
-/// page names. Moving one into SERVED fails here.
+/// page names. Moving one of these into SERVED fails here. (`batch_load`
+/// takes paths too, but only through `policy::check_args`.)
 #[test]
 fn the_raw_path_commands_are_never_served() {
     for name in [
@@ -57,6 +58,18 @@ fn the_lists_name_registry_commands_once() {
         assert!(
             !OFF.iter().any(|(o, _)| o == name),
             "{name} is on both lists"
+        );
+        assert_eq!(
+            SERVED.iter().filter(|s| *s == name).count(),
+            1,
+            "{name} is on SERVED twice"
+        );
+    }
+    for (name, _) in OFF {
+        assert_eq!(
+            OFF.iter().filter(|(o, _)| o == name).count(),
+            1,
+            "{name} is on OFF twice"
         );
     }
 }
