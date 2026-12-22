@@ -181,7 +181,7 @@ pub async fn invoke(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let args = match arguments(&headers, &body) {
+    let mut args = match arguments(&headers, &body) {
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
@@ -234,7 +234,7 @@ pub async fn invoke(
         let body = json!({ "error": text, "reload": true });
         return (StatusCode::CONFLICT, Json(body)).into_response();
     }
-    if let Err(why) = check_args(&name, &args, open.as_deref()) {
+    if let Err(why) = check_args(&name, &mut args, open.as_deref()) {
         return error_body(StatusCode::BAD_REQUEST, &why).into_response();
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {

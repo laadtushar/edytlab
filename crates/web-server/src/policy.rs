@@ -28,6 +28,7 @@ const CRASH_REPORTS: &str = "crash reports are kept by the server, not written p
 const PATHS: &str = "this command takes a path on the server; the web uses project ids";
 const BASE_URL: &str = "provider settings with a base URL are not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
+const COMPARE: &str = "A/B compare renders are not metered on the web yet (#1215)";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
     "the agent waits for its file confinement and the server's key store (#1191, #1185)";
@@ -112,6 +113,12 @@ pub const SERVED: &[&str] = &[
     // import: only files already uploaded into the open project; see
     // [`check_args`].
     "batch_load",
+    // render: the transport's preview, its warnings, and an export, which
+    // writes only into the open project's exports folder; see
+    // [`check_args`].
+    "render_preview",
+    "get_render_warnings",
+    "render_range",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The commands that take
@@ -145,9 +152,11 @@ pub const OFF: &[(&str, &str)] = &[
     ("report_webview_error", CRASH_REPORTS),
     ("open_project", PATHS),
     ("save_project_as", PATHS),
+    ("prepare_compare", COMPARE),
+    ("end_compare", COMPARE),
+    ("accept_b", COMPARE),
     ("forget_recent_project", PATHS),
     ("list_recent_projects", PATHS),
-    ("render_range", PATHS),
     ("save_provider_settings", BASE_URL),
     ("test_api_key_for", BASE_URL),
     ("list_models_for", BASE_URL),
@@ -184,10 +193,14 @@ pub fn policy(name: &str) -> Policy {
 pub const UPLOADED: &str = ".audiograph/derived";
 
 /// Why the web refuses a served command's arguments (`400` with this text),
-/// checked before the registry runs it. Only `batch_load` takes paths among
-/// the served commands: every path must be a file the page uploaded into
-/// the open project (ADR 0013 §5, "staged upload paths only"), so a request
-/// cannot load another user's audio, the data root or any other server file.
+/// checked before the registry runs it, and the place a served command's
+/// path is narrowed. Two served commands take a path. `batch_load` reads:
+/// every path must be a file the page uploaded into the open project (ADR
+/// 0013 §5, "staged upload paths only"), so a request cannot load another
+/// user's audio, the data root or any other server file. `render_range`
+/// writes: its path becomes a file in the open project's exports folder
+/// (see `export_only`). A new served command that takes a path gets its
+/// arm here.
 ///
 /// The check holds only while the server is the single writer of every
 /// store folder (ADR 0013 §7.4): a clip keeps the store path it loaded
@@ -198,12 +211,74 @@ pub const UPLOADED: &str = ".audiograph/derived";
 /// can write the store, and no command or tool makes a link in it.
 pub fn check_args(
     name: &str,
+    args: &mut serde_json::Value,
+    project: Option<&std::path::Path>,
+) -> Result<(), String> {
+    match name {
+        "batch_load" => uploaded_only(args, project),
+        "render_range" => export_only(args, project),
+        _ => Ok(()),
+    }
+}
+
+/// The folder an export is written to and downloaded from
+/// (`GET /api/exports/{name}`), under the open project.
+pub const EXPORTS: &str = "exports";
+
+/// `render_range` writes `outPath`. The page's save dialog names
+/// `exports/<file name>` (ADR 0013 §2, `transport.saveDialog`); that
+/// spelling, and only that, is turned into the open project's exports
+/// folder here, so an export cannot write anywhere else on the server.
+fn export_only(
+    args: &mut serde_json::Value,
+    project: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let refused = || "an export is saved as exports/<file name>".to_owned();
+    let Some(project) = project else {
+        return Err("open a project first".into());
+    };
+    let wanted = args
+        .get("outPath")
+        .and_then(|p| p.as_str())
+        .ok_or_else(refused)?;
+    let name = wanted
+        .strip_prefix("exports/")
+        .and_then(plain_name)
+        .ok_or_else(refused)?;
+    let folder = project.join(EXPORTS);
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("could not make the exports folder: {e}"))?;
+    // The folder itself must not lead out of the project (a link put
+    // there by hand on a desktop-made project, say).
+    let real = folder.canonicalize().map_err(|_| refused())?;
+    let root = project.canonicalize().map_err(|_| refused())?;
+    if real.parent() != Some(root.as_path()) {
+        return Err(refused());
+    }
+    let out = real.join(name);
+    if out.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+        return Err(format!("{wanted} is not a file that can be replaced"));
+    }
+    args["outPath"] = serde_json::Value::String(out.to_string_lossy().into_owned());
+    Ok(())
+}
+
+/// `name` if it is one plain file name: no folder, no `.` or `..`, no NUL
+/// or separator of either platform, at most 255 bytes.
+fn plain_name(name: &str) -> Option<&str> {
+    let ok = !name.is_empty()
+        && name.len() <= 255
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0', ':']);
+    ok.then_some(name)
+}
+
+/// `batch_load`'s paths: see [`check_args`].
+fn uploaded_only(
     args: &serde_json::Value,
     project: Option<&std::path::Path>,
 ) -> Result<(), String> {
-    if name != "batch_load" {
-        return Ok(());
-    }
     let Some(project) = project else {
         return Err("open a project first".into());
     };
