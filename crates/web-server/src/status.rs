@@ -17,12 +17,16 @@
 //!   "jobs": [{"job": "…", "command": "render_range", "seconds": 7,
 //!             "queue": {"kind": "render", "position": 1}}],
 //!   "renderLine": {"waiting": 2},
+//!   "aiAudioLine": {"running": 1, "waiting": 0},
 //!   "usage": {"render": {"used": 300.0, "left": 6900.0, "budget": 7200.0}, …}
 //! }
 //! ```
 //!
 //! `queue.position` is 0 once the job runs; `usage` is in seconds of audio,
-//! `left` and `budget` null for a meter with no limit.
+//! `left` and `budget` null for a meter with no limit. `aiAudioLine` is the
+//! process's one line for stems, transcription and diarization
+//! (`tools::ml_permit`, #1188), shared by every user; null before the
+//! server configures it.
 
 use serde_json::{json, Value};
 
@@ -55,6 +59,8 @@ pub fn workspace_status(state: &AppState, user: &str) -> Value {
         "planWaiting": plan_waiting,
         "jobs": jobs,
         "renderLine": {"waiting": state.renders.waiting()},
+        "aiAudioLine": tools::ml_permit::queue_state()
+            .map(|q| json!({"running": q.running, "waiting": q.waiting})),
         "usage": state.usage.status(user),
     })
 }
