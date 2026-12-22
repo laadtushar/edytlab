@@ -11,7 +11,9 @@
 //! `GET /api/exports/{name}`. Row 8 adds tenancy: each signed-in user gets
 //! their own workspace from the [`WorkspaceRegistry`], which evicts idle ones
 //! and enforces the storage quota ([`quota`]), and limits each user's request
-//! rate and work in flight ([`limits`]).
+//! rate and work in flight ([`limits`]). Each user's API keys and provider
+//! settings are sealed in their config folder under the server's key file
+//! ([`secrets`], #1185).
 //!
 //! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
 //! the browser's Supabase access token ([`supabase`]) and starts a session
@@ -44,6 +46,8 @@ pub mod quota;
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// Each user's API keys and provider settings, sealed under the server's key file.
+pub mod secrets;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
 /// Supabase Auth access tokens, verified locally.

@@ -21,6 +21,7 @@ use std::time::Duration;
 use clap::Parser;
 use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::Supabase;
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -78,6 +79,16 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
+    /// The key file that seals users' API keys (#1185): outside the data
+    /// volume, owner-only, one `<key-id> <base64 of 32 bytes>` per line, the
+    /// first one used for new wraps. Without it, dev mode keeps keys in
+    /// clear in each user's `cfg/secrets.dev.json`.
+    #[arg(long)]
+    secrets_key_file: Option<PathBuf>,
+    /// Rewrap every user's data key with the key file's first key, then
+    /// exit: the step between adding a new key and removing the old one.
+    #[arg(long, requires_all = ["secrets_key_file", "data_root"])]
+    rewrap_secrets: bool,
     /// The folder holding the models the tools may use, laid out as the
     /// desktop keeps them (`<models>/whisper-base/...`, each file checked
     /// against its pinned SHA-256). Without it every model tool answers that
@@ -107,6 +118,43 @@ struct Args {
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+}
+
+/// `--rewrap-secrets`: reports each user rewrapped or not opened, and exits
+/// 1 if any was not.
+fn rewrap(args: &Args) -> ExitCode {
+    let (Some(file), Some(root)) = (&args.secrets_key_file, &args.data_root) else {
+        return refuse("--rewrap-secrets needs --secrets-key-file and --data-root");
+    };
+    let keys = match MasterKeys::load(file, Some(root)) {
+        Ok(keys) => keys,
+        Err(e) => return refuse(&e.to_string()),
+    };
+    let report = match web_server::secrets::rewrap_all(&keys, root) {
+        Ok(report) => report,
+        Err(e) => return refuse(&format!("{}: {e}", root.display())),
+    };
+    for user in &report.rewrapped {
+        eprintln!(
+            "edytlab-server: rewrapped {user} with key {}",
+            keys.primary_id()
+        );
+    }
+    for (user, why) in &report.failed {
+        eprintln!("edytlab-server: {user}: {why}");
+    }
+    eprintln!(
+        "edytlab-server: {} rewrapped, {} already on key {}, {} not opened",
+        report.rewrapped.len(),
+        report.current,
+        keys.primary_id(),
+        report.failed.len()
+    );
+    if report.failed.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Configure where the models come from and how heavy jobs run, or say why
@@ -151,6 +199,22 @@ fn refuse(why: &str) -> ExitCode {
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
+    if args.rewrap_secrets {
+        return rewrap(&args);
+    }
+    let backend = match web_server::secrets::backend_for(
+        args.dev_user.is_some(),
+        args.secrets_key_file.as_deref(),
+        args.data_root.as_deref(),
+    ) {
+        Ok(backend) => backend,
+        Err(why) => return refuse(&why),
+    };
+    if matches!(backend, Some(SecretsBackend::DevPlain)) {
+        eprintln!(
+            "edytlab-server: no --secrets-key-file, so users' API keys are kept in clear (dev mode only)"
+        );
+    }
     let dev_user =
         match (args.dev_user.clone(), &args.supabase_url) {
             (Some(_), Some(_)) => {
@@ -233,6 +297,9 @@ async fn main() -> ExitCode {
     let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
+    }
+    if let Some(backend) = backend {
+        registry = registry.with_secrets(Arc::new(Secrets::new(backend)));
     }
     let registry = Arc::new(registry);
     if let (Some(dir), Some(user)) = (args.project, &dev_user) {
