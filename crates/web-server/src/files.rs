@@ -581,7 +581,12 @@ pub const DECODE_SECONDS_PER_AUDIO_SECOND: u64 = 2;
 /// [`DECODE_SECONDS_PER_AUDIO_SECOND`] for each second it could hold, at
 /// most `ceiling`.
 pub fn decode_budget(max_samples: usize, rate: u32, channels: u16, ceiling: Duration) -> Duration {
-    let per_second = u64::from(rate.max(1)) * u64::from(channels.max(1));
+    // A header's own figures, clamped to what an upload may have: a file
+    // claiming 1 Hz is sized as 8 kHz, not given the ceiling. (`import`
+    // refuses rates and channels outside these before it gets here.)
+    let rate = rate.clamp(*UPLOAD_RATES.start(), *UPLOAD_RATES.end());
+    let channels = channels.clamp(*UPLOAD_CHANNELS.start(), *UPLOAD_CHANNELS.end());
+    let per_second = u64::from(rate) * u64::from(channels);
     let audio_seconds = (max_samples as u64).div_ceil(per_second);
     let budget = DECODE_BASE_TIME.saturating_add(Duration::from_secs(
         audio_seconds.saturating_mul(DECODE_SECONDS_PER_AUDIO_SECOND),
@@ -672,6 +677,16 @@ mod tests {
         );
         // The longest 48 kHz stereo upload fits under the ceiling.
         assert!(decode_budget(most, 48_000, 2, MAX_DECODE_TIME) < MAX_DECODE_TIME);
+        // A header claiming 1 Hz or no channels is sized as the smallest
+        // upload may be, not given the ceiling.
+        assert_eq!(
+            decode_budget(960_000, 1, 0, hour),
+            decode_budget(960_000, 8_000, 1, hour)
+        );
+        assert_eq!(
+            decode_budget(960_000, 8_000, 1, hour),
+            DECODE_BASE_TIME + Duration::from_secs(240)
+        );
     }
 
     #[test]
