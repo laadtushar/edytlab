@@ -2082,7 +2082,7 @@ the copyright.
 
 Licences in use
 ---------------
-465 x MIT License (MIT)
+464 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
