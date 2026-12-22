@@ -125,7 +125,11 @@ pub struct AppState {
     /// ([`files::decoded_limit`]).
     pub max_upload_bytes: u64,
     /// One upload decodes and imports at a time in the process; another
-    /// waits its turn once its body is staged.
+    /// waits its turn once its body is staged. Keep it at one permit: the
+    /// daily import allowance (#1286) reads a user's time left when their
+    /// import starts and records what it used afterwards, which is exact only
+    /// while one user's imports run one after another. With more permits,
+    /// reserve the allowance when the slot is taken instead.
     pub upload_slot: Arc<tokio::sync::Semaphore>,
     /// [`files::UPLOAD_IDLE`], shorter in tests.
     pub upload_idle: Duration,

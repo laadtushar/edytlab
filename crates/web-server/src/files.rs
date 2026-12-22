@@ -30,6 +30,7 @@ use crate::auth::User;
 use crate::cmd::{error_body, refusal_status};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{Entry, Lease};
+use crate::usage::{Meter, OverBudget, UsageLedger};
 use crate::AppState;
 
 /// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
@@ -324,6 +325,10 @@ pub async fn upload(
         )
         .into_response();
     }
+    // Out of import time today: refused before the body is read (#1286).
+    if let Err(over) = state.usage.check(&user, Meter::Import) {
+        return over_import_time(&state.usage, &user, &over);
+    }
     // Held busy until the import is in, so the sweeper cannot evict the
     // workspace, nor a project or account delete go ahead, while the file is
     // on its way into the project.
@@ -450,13 +455,38 @@ pub async fn upload(
     // (so the sweeper cannot evict it, nor a project or account delete go
     // ahead) and the space reserved are let go when the import really ends,
     // not while it is still writing into the project (#1250).
+    // The import may hold the slot no longer than the user's import time
+    // left today (#1286), so one user cannot keep everyone else's uploads
+    // waiting for more than their day's allowance. Checked again now: another
+    // of their uploads may have used it up while this one waited its turn.
+    if let Err(over) = state.usage.check(&user, Meter::Import) {
+        staging.remove().await;
+        return over_import_time(&state.usage, &user, &over);
+    }
+    let allowance = state
+        .usage
+        .left(&user, Meter::Import)
+        .map(Duration::from_secs_f64);
     let max_decode_time = state.max_decode_time;
+    let usage = std::sync::Arc::clone(&state.usage);
     let finished = tokio::spawn(async move {
-        let outcome = tokio::task::spawn_blocking(move || {
-            import(&project, &staged, max_samples, max_decode_time)
+        let started = std::time::Instant::now();
+        let imported = tokio::task::spawn_blocking(move || {
+            import(&project, &staged, max_samples, max_decode_time, allowance)
         })
-        .await
-        .unwrap_or_else(|_| Err(internal("the import stopped")));
+        .await;
+        // Every second the slot was held counts, the import refused or not.
+        usage.record(&user, Meter::Import, started.elapsed().as_secs_f64());
+        let outcome = match imported {
+            Ok(Ok(path)) => Ok(path),
+            Ok(Err(Refused::Answer(refused))) => Err(refused),
+            Ok(Err(Refused::OutOfImportTime)) => Err(match usage.check(&user, Meter::Import) {
+                Err(over) => over_import_time(&usage, &user, &over),
+                // Not expected: the allowance was what stopped it.
+                Ok(()) => internal("the import ran out of time"),
+            }),
+            Err(_) => Err(internal("the import stopped")),
+        };
         // Best effort: a leftover staging folder holds nothing a clip names.
         staging.remove().await;
         // The workspace may idle again: the import is in.
@@ -602,8 +632,11 @@ fn import(
     staged: &Path,
     max_samples: usize,
     max_decode_time: Duration,
-) -> Result<PathBuf, Response> {
-    let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
+    allowance: Option<Duration>,
+) -> Result<PathBuf, Refused> {
+    let refuse = |text: String| -> Refused {
+        Refused::Answer(error_body(StatusCode::BAD_REQUEST, &text).into_response())
+    };
     let layout = audio_decoder::probe_layout(staged)
         .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
     let rate = layout.sample_rate;
@@ -621,23 +654,31 @@ fn import(
         layout.channels.unwrap_or(1),
         max_decode_time,
     );
+    // The user's import time left today may cut it shorter (#1286).
+    let cut_short = allowance.is_some_and(|left| left < budget);
+    let budget = allowance.map_or(budget, |left| budget.min(left));
     let deadline = std::time::Instant::now() + budget;
     let decoded =
         audio_decoder::decode_file_until(staged, max_samples, deadline).map_err(|e| match e {
-            audio_decoder::DecodeError::TooLong { .. } => error_body(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "the audio decodes to more than an upload may hold",
-            )
-            .into_response(),
-            audio_decoder::DecodeError::TooSlow => error_body(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                &format!(
-                    "this file took longer than {} minutes to read, so it was not added; \
-                 convert it to WAV or FLAC and upload that",
-                    budget.as_secs().div_ceil(60)
-                ),
-            )
-            .into_response(),
+            audio_decoder::DecodeError::TooLong { .. } => Refused::Answer(
+                error_body(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "the audio decodes to more than an upload may hold",
+                )
+                .into_response(),
+            ),
+            audio_decoder::DecodeError::TooSlow if cut_short => Refused::OutOfImportTime,
+            audio_decoder::DecodeError::TooSlow => Refused::Answer(
+                error_body(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    &format!(
+                        "this file took longer than {} minutes to read, so it was not added; \
+                         convert it to WAV or FLAC and upload that",
+                        budget.as_secs().div_ceil(60)
+                    ),
+                )
+                .into_response(),
+            ),
             e => refuse(format!("not audio this app reads: {e}")),
         })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
@@ -649,7 +690,25 @@ fn import(
         )));
     }
     tools::tool::load::import_into_project(project, staged, &decoded)
-        .map_err(|e| internal(&format!("could not import the upload: {e}")))
+        .map_err(|e| Refused::Answer(internal(&format!("could not import the upload: {e}"))))
+}
+
+/// Why [`import`] did not import.
+enum Refused {
+    /// The answer to give.
+    Answer(Response),
+    /// The decode ran into the end of the user's import time for today.
+    OutOfImportTime,
+}
+
+/// The daily-limit answer (429, no `Retry-After`) for a user out of import
+/// time (#1286).
+fn over_import_time(usage: &UsageLedger, user: &str, over: &OverBudget) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(usage.refusal_body(user, over)),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

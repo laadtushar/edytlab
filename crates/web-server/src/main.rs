@@ -31,8 +31,8 @@ use web_server::registry::{
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::{read_secret_key_file, Supabase};
 use web_server::usage::{
-    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES,
-    DEFAULT_TRANSCRIBE_MINUTES,
+    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_IMPORT_MINUTES, DEFAULT_RENDER_MINUTES,
+    DEFAULT_STEMS_MINUTES, DEFAULT_TRANSCRIBE_MINUTES,
 };
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -106,6 +106,10 @@ struct Args {
     /// limit.
     #[arg(long, default_value_t = DEFAULT_DIARIZE_MINUTES)]
     diarize_minutes_per_day: u32,
+    /// Minutes one user's uploads may spend importing a day (UTC), the time
+    /// they hold the one import slot; 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_IMPORT_MINUTES)]
+    import_minutes_per_day: u32,
     /// The browser build to serve at `/` (the output folder of
     /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
     #[arg(long)]
@@ -417,6 +421,7 @@ async fn main() -> ExitCode {
         stems: per_day(args.stems_minutes_per_day),
         transcribe: per_day(args.transcribe_minutes_per_day),
         diarize: per_day(args.diarize_minutes_per_day),
+        import: per_day(args.import_minutes_per_day),
     };
     let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
     let mut registry = WorkspaceRegistry::new(limits, data)
