@@ -98,6 +98,10 @@ struct Args {
     /// audio is refused (stems on 15 minutes of audio at the default).
     #[arg(long, default_value_t = 10)]
     ml_max_job_minutes: u64,
+    /// Model jobs that may wait for their turn at once; one more is refused
+    /// at once with "the server is busy".
+    #[arg(long, default_value_t = tools::ml_permit::DEFAULT_MAX_WAITING)]
+    ml_max_waiting: usize,
     /// Start model jobs whatever memory is free (a developer's machine). By
     /// default stem separation needs 4 GiB free, transcription 1 GiB and
     /// diarization 512 MiB.
@@ -121,6 +125,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     let limits = tools::ml_permit::ServerLimits {
         max_wait: Duration::from_secs(args.ml_max_wait_minutes.saturating_mul(60)),
         max_job: Duration::from_secs(args.ml_max_job_minutes.saturating_mul(60)),
+        max_waiting: args.ml_max_waiting,
         memory_floor: if args.no_ml_memory_floor {
             None
         } else {
@@ -132,7 +137,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
-             so it is off"
+             so it is off and not offered"
         );
     }
     Ok(())
