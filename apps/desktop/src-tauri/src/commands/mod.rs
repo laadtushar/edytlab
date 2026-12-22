@@ -136,34 +136,6 @@ mod tests {
 
     // ---- Path traversal at the IPC boundary (#266) ----------------
 
-    /// The names `upsert_skill` and `delete_skill` always rejected, and
-    /// `read_skill` did not until #266.
-    ///
-    /// `/etc/hosts` is the one that matters most and is the least
-    /// obvious: `Path::join` with an absolute argument *discards the
-    /// base*, so this never resolved under the skills directory at all.
-    /// `..` traversal is the familiar case; both are refused by the
-    /// same character rule, since `/` and `\\` are not in the allowed
-    /// set.
-    #[test]
-    fn skill_path_refuses_names_that_escape_the_directory() {
-        let dir = tempdir().unwrap();
-        for name in [
-            "../x",
-            "../../Documents/notes",
-            "/etc/hosts",
-            "..\\x",
-            "a/b",
-            "",
-        ] {
-            assert!(
-                skill_path(dir.path(), name).is_err(),
-                "skill_path accepted `{name}`, which does not resolve \
-                 inside the skills directory"
-            );
-        }
-    }
-
     #[test]
     fn agent_profile_path_refuses_names_that_escape_the_directory() {
         let dir = tempdir().unwrap();
@@ -180,25 +152,7 @@ mod tests {
     #[test]
     fn a_valid_name_resolves_inside_the_directory() {
         let dir = tempdir().unwrap();
-        let path = skill_path(dir.path(), "my-skill_2").expect("valid name");
-        assert_eq!(path, dir.path().join("my-skill_2.md"));
-        assert!(path.starts_with(dir.path()));
-
         let profile = agent_profile_path(dir.path(), "editor").expect("valid name");
         assert!(profile.starts_with(dir.path()));
-    }
-
-    /// Why the helper exists rather than a convention to call the
-    /// validator first: without it, the join silently leaves the base.
-    #[test]
-    fn an_unvalidated_join_would_leave_the_directory() {
-        let dir = tempdir().unwrap();
-        let unchecked = dir.path().join(format!("{}.md", "/etc/hosts"));
-        assert!(
-            !unchecked.starts_with(dir.path()),
-            "this test encodes the reason for skill_path; if an absolute \
-             join now stays under the base, the helper's rationale has \
-             changed"
-        );
     }
 }

@@ -100,7 +100,7 @@ use std::sync::{Arc, Mutex};
 
 use session::{LiveStore, NodeId, SessionNode, Store};
 
-use crate::error::{edytlab_home, lock_std, CmdResult, CommandError};
+use crate::error::{lock_std, CmdResult, CommandError};
 use crate::state::Workspace;
 use crate::support::{
     render_warnings, sweep_orphaned_audio, sweep_orphaned_audio_listed, BatchLoadFailure,
@@ -262,8 +262,8 @@ pub fn open_project_with(
     // folder still has readable audio in it.
     let now = chrono::Utc::now().to_rfc3339();
     let meta = crate::project::touch_opened(&path, &now);
-    let _ = crate::project::push_recent(
-        &edytlab_home(),
+    let _ = crate::project::push_recent_in(
+        &state.config_dir(),
         crate::project::RecentProject {
             path: path_str.clone(),
             name: meta.name,

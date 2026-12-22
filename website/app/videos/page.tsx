@@ -14,6 +14,7 @@ import {
   videosHubJsonLd,
 } from "@/lib/seo";
 import {
+  clips,
   demoVideos,
   formatDuration,
   hubReels,
@@ -101,6 +102,15 @@ export default function VideosPage() {
         <div className="grid gap-4 md:grid-cols-2 md:gap-5">
           {demoVideos.map((video) => (
             <VideoLinkCard key={video.slug} video={video} disclosure={false} />
+          ))}
+        </div>
+      </VideoSection>
+
+      <VideoSection id="videos-features" title="One feature at a time" lead="Short landscape videos, each of one thing the app does.">
+        {/* One card per row, its poster beside its words from `md`, so a single clip is not alone in a grid. */}
+        <div className="grid gap-4 md:gap-5">
+          {clips.map((video) => (
+            <VideoLinkCard key={video.slug} video={video} row />
           ))}
         </div>
       </VideoSection>
