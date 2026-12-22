@@ -304,6 +304,30 @@ fn lock_takers_except(sources: &[(String, String)], except: &[&str]) -> BTreeSet
     }
 }
 
+/// [`lock_takers_except`] with [`HANDLE_ONLY`] left out, for the worker
+/// question: what a function waits on inside its own `blocking(..)` calls
+/// waits on the blocking pool wherever that function is, so each body is read
+/// with those calls cut out ([`outside_blocking`]). A command whose body moved
+/// into `app_core::commands` (ADR 0013 §9 row 1) keeps its waits inside
+/// `blocking(..)` there, and its desktop shim, which only awaits it, is read
+/// as the command was. Owner-approved (decision card, 2026-12-21).
+fn worker_lock_takers(sources: &[(String, String)]) -> BTreeSet<Callee> {
+    let cut: Vec<(String, String)> = sources
+        .iter()
+        .map(|(file, src)| {
+            let mut text = src.clone();
+            for f in functions_in(src) {
+                let outside = outside_blocking(&f.body);
+                if outside.len() < f.body.len() {
+                    text = text.replacen(&f.body, &outside, 1);
+                }
+            }
+            (file.clone(), text)
+        })
+        .collect();
+    lock_takers_except(&cut, &HANDLE_ONLY)
+}
+
 /// Every `#[tauri::command]` in `sources`, as (file, name, attribute,
 /// is_async_fn, body).
 fn commands_in(sources: &[(String, String)]) -> Vec<(String, String, String, bool, String)> {
@@ -473,7 +497,7 @@ fn outside_blocking(body: &str) -> String {
 /// runtime's worker: those that take one, or call what does, outside any
 /// `blocking(..)`, as "file: name".
 fn worker_offenders(sources: &[(String, String)]) -> Vec<String> {
-    let takers = lock_takers_except(sources, &HANDLE_ONLY);
+    let takers = worker_lock_takers(sources);
     commands_in(sources)
         .iter()
         .filter(|(_, _, attr, is_async, _)| *is_async || attr.contains("async"))

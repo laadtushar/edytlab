@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import type { RenderWarning, TrackSummary } from "../src/lib/tauri-bridge";
 
 import { fixturePath, fixtureSeconds } from "./audio-fixtures";
+import { MEDIA_ROUTE } from "./routes";
 
 /**
  * One command's answer: its result, the string it fails with, or — for
@@ -509,6 +510,11 @@ function providerCommands(): Backend {
       state: "missing",
       searched: ["/usr/lib/edytlab/libonnxruntime.so", "/usr/bin/libonnxruntime.so"],
     }),
+    // `media_server_url` (`commands/media.rs`): the loopback media server's
+    // `http://127.0.0.1:<port>/<token>`, started on the first call. The
+    // harness's stand-in is a path on its own origin that the fixture server
+    // answers the same way (`e2e/vite.config.ts`).
+    media_server_url: ok(MEDIA_ROUTE),
     // `third_party_notices` (`commands/diagnostics.rs`): the text of
     // `licenses/THIRD_PARTY_NOTICES.txt` from the resource directory, asked
     // for only when Show is pressed in the "Open source licences" row. The

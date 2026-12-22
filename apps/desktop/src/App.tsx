@@ -1247,6 +1247,8 @@ function AppSession() {
     // Adopting it again here would be outside any turn, and could put the
     // head back to a node a later edit has left.
     if (outcome.kind !== "loaded") setRenderError(outcome.message);
+    // A take with a gap in it (#1203) is added, and says so.
+    else if (outcome.warning) setRenderError(outcome.warning);
   }, [loadTake]);
 
   /**
@@ -1273,6 +1275,8 @@ function AppSession() {
         if (outcome.kind !== "loaded" && outcome.kind !== "cancelled") {
           // Cancelling is the user's own doing and needs no banner.
           setRenderError(outcome.message);
+        } else if (outcome.kind === "loaded" && outcome.warning) {
+          setRenderError(outcome.warning);
         }
       });
     },

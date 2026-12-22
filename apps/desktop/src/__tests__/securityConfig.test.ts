@@ -81,6 +81,21 @@ describe("the shipped Content Security Policy", () => {
     }
   });
 
+  it("plays media only from the app, its assets, blobs and the loopback media server", () => {
+    // http://127.0.0.1:* is the mix player's media server (#1220): WebKitGTK
+    // cannot stream from asset:, so the mix plays over loopback HTTP. The
+    // server binds 127.0.0.1 only and every URL carries a per-run token.
+    for (const source of sources("media-src")) {
+      const local =
+        source === "'self'" ||
+        source === "asset:" ||
+        source === "http://asset.localhost" ||
+        source === "blob:" ||
+        source === "http://127.0.0.1:*";
+      expect(local, `media-src allows ${source}`).toBe(true);
+    }
+  });
+
   it("allows no plugins, and no rebasing or form posts", () => {
     expect(sources("object-src")).toEqual(["'none'"]);
     expect(sources("base-uri")).toEqual(["'self'"]);
