@@ -22,11 +22,14 @@
 //!
 //! The pure store logic (fallback, moving a kernel-keyring copy across,
 //! clearing, the migration, the cache) is covered by the unit tests in
-//! `src/keychain.rs` and `src/keychain_layout_tests.rs`, which need none of
+//! `src/keychain/os.rs` and `src/keychain/layout_tests.rs`, which need none of
 //! this. (A test here cannot seed a kernel-keyring copy behind the store's
 //! back and expect to see it: the item is read once per process and cached.)
 //! The model, effort and base-URL tests touch no keychain, so they are not
 //! ignored.
+
+// The OS keychain is behind `ai`'s `os-keychain` feature, on by default.
+#![cfg(feature = "os-keychain")]
 
 use ai::anthropic::Effort;
 use ai::keychain;

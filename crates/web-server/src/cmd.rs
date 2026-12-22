@@ -24,6 +24,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::auth::User;
+use crate::limits::{Limited, TOO_MANY};
 use crate::policy::{policy, Policy};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
@@ -141,7 +142,10 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
 /// The command route. The command runs on the caller's own workspace, which
 /// it holds busy until it finishes, even when the request was answered 202.
 /// Over the storage quota only commands that read or delete run (507
-/// otherwise), and the folder is summed again after each command.
+/// otherwise), and the folder is summed again after each command. Over the
+/// user's request rate it is 429 with `Retry-After`, and a second turn or
+/// render while one runs is 409. A command the web does not serve (§8)
+/// answers 501 before any of these, so it never costs the rate.
 pub async fn invoke(
     State(state): State<AppState>,
     Extension(User(user)): Extension<User>,
@@ -153,13 +157,30 @@ pub async fn invoke(
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
     };
-    // Refused before the registry runs it unless the web serves it (§8).
-    // An unknown name falls through to the registry's 404.
-    if registry::find(&name).is_some() {
-        if let Policy::Off(reason) = policy(&name) {
-            return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
+    // An unknown, unserved or not-yet-moved name answers before the rate is
+    // charged: the answer costs a table lookup, and the app's boot still asks
+    // for commands this server does not serve, which must not eat a reload's
+    // tokens.
+    match registry::find(&name) {
+        None => {
+            let err = CallError::Unknown(name);
+            return error_body(status_of(&err), &err.to_string()).into_response();
+        }
+        Some(command) => {
+            // Refused unless the web serves it (§8), moved or not.
+            if let Policy::Off(reason) = policy(&name) {
+                return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
+            }
+            if matches!(command.body, registry::Body::NotMoved) {
+                let err = CallError::NotServed(registry::NOT_MOVED);
+                return error_body(status_of(&err), &err.to_string()).into_response();
+            }
         }
     }
+    let slot = match state.limits.admit(&user, &name) {
+        Ok(slot) => slot,
+        Err(limited) => return limited_answer(&state, &user, limited),
+    };
     let lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
         Err(refusal) => {
@@ -173,6 +194,7 @@ pub async fn invoke(
     let (ws, call_host) = (lease.workspace().clone(), Arc::clone(&host));
     let work = async move {
         let result = registry::call(&name, ws, call_host, args).await;
+        drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
         // not wait for. The lease is let go first: a count in flight must
@@ -186,6 +208,21 @@ pub async fn invoke(
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => error_body(status_of(&err), &err.to_string()).into_response(),
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
+    }
+}
+
+/// The answer to a request the rate limits refused: 429 with `Retry-After`
+/// when over the rate, 409 when the same kind of work is already running.
+pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
+    match limited {
+        Limited::Rate => {
+            let wait = state.limits.retry_after(user).as_secs().max(1);
+            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            res
+        }
+        Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
     }
 }
 
