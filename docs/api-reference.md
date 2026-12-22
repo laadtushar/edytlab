@@ -1263,6 +1263,51 @@ at the path this returned.
 
 ---
 
+### `interruptedTakes() → InterruptedTake[]`
+
+The takes the open project holds that a recording left behind when the app
+stopped mid-take (a crash, a kill, a power cut), oldest first (#1240). A take
+streams into a staging file in the project's `.audiograph/clipboard/` folder
+(`.take-*.wav.part`) as it runs; if the app stops before the take is finished,
+that file stays. The window asks for these at launch and whenever a project
+opens, and offers each one back. No sweep removes a take with audio in it: it
+goes only when the person discards it.
+
+**Returns:**
+```typescript
+interface InterruptedTake {
+  /** Its staging file's name, which `resolveInterruptedTake` takes. */
+  file: string;
+  /** How long it is, read from the file's size: up to a second more than its last header said. */
+  duration_sec: number;
+  sample_rate: number;
+  channels: number;
+  /** When it was last written, about when the app stopped (milliseconds since the Unix epoch). */
+  stopped_at_ms: number;
+}
+```
+
+Empty with no project open. A take written in the last ten seconds is left out
+(it may be one being recorded), and so is a take being recorded or finished
+now.
+
+---
+
+### `resolveInterruptedTake(file: string, action: "add" | "discard") → { path: string } | { discarded: true }`
+
+What the person chose for an interrupted take, `file` being a name
+`interruptedTakes` gave. `"add"` makes its header say how much audio the file
+holds (whole frames), names it by its bytes and renames it into place in
+`clipboard/`, as `stopRecording` puts a finished take, and answers its absolute
+`path`; load it with `batchLoad([path])`. `"discard"` deletes it.
+
+**Errors:** the take is being recorded now; `file` is not an interrupted take
+of the open project; no project is open; the file could not be read or put in
+place (it stays, and is offered again); for a discard, an edit or a copy holds
+the project's audio (it stays, try again); an action other than the two.
+
+---
+
 ### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
 
 Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take

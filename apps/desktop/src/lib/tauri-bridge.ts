@@ -24,6 +24,7 @@ type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
 import type { TimerRecordResult } from "./recording";
+import type { InterruptedTake } from "./interruptedTakes";
 
 export type { SavedTrail };
 
@@ -1448,6 +1449,27 @@ export const startRecording = (): Promise<string> =>
  */
 export const stopRecording = (): Promise<RecordingResult> =>
   invoke<RecordingResult>("stop_recording");
+
+/**
+ * The takes a crash cut off in the open project, oldest first (#1240).
+ * Empty with no project open.
+ */
+export const interruptedTakes = (): Promise<InterruptedTake[]> =>
+  invoke<InterruptedTake[]>("interrupted_takes");
+
+/**
+ * What the person chose for an interrupted take: `"add"` puts it in place in
+ * the project and answers its `path`, ready for `batchLoad`; `"discard"`
+ * deletes it.
+ */
+export function resolveInterruptedTake(file: string, action: "add"): Promise<{ path: string }>;
+export function resolveInterruptedTake(file: string, action: "discard"): Promise<{ discarded: true }>;
+export function resolveInterruptedTake(
+  file: string,
+  action: "add" | "discard",
+): Promise<{ path: string } | { discarded: true }> {
+  return invoke("resolve_interrupted_take", { file, action });
+}
 
 // -----------------------------------------------------------------------------
 // Recording latency (#203)

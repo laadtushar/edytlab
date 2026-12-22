@@ -36,6 +36,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { AppHeader } from "./components/AppHeader";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorBanner } from "./components/ErrorBanner";
+import { InterruptedTakeNotice } from "./components/InterruptedTakeNotice";
 import { RenderWarningsNotice } from "./components/RenderWarningsNotice";
 import { GraphView } from "./components/GraphView";
 import { Settings } from "./components/Settings";
@@ -45,6 +46,7 @@ import {
   type Selection,
   type TimelineHandle,
 } from "./components/Timeline";
+import { useInterruptedTakes } from "./hooks/useInterruptedTakes";
 import { useMarkers } from "./hooks/useMarkers";
 import { useSession, type EditArgs, type EditName, type HeldInput } from "./hooks/useSession";
 import { useTranscript } from "./hooks/useTranscript";
@@ -325,6 +327,9 @@ function AppSession() {
   // A punch runs outside the edit queue. A successful open or Save As may
   // therefore have installed another project before its answer arrives.
   const projectGenerationRef = useRef(0);
+  // Bumped when a project is opened, so what is asked of each project as
+  // it opens (the takes a crash cut off, #1240) is asked again.
+  const [projectOpens, setProjectOpens] = useState(0);
   // A scheduled recording is armed (waiting or recording), which `isRecording`
   // also covers; named apart so the Punch control can say which it is.
   const [timerArmed, setTimerArmed] = useState(false);
@@ -565,6 +570,9 @@ function AppSession() {
     (paths: string[]) => loadInOrder(paths, paths.map(() => nextRecordingName(tracksRef.current))),
     [loadInOrder],
   );
+
+  /** Takes a crash cut off, offered back as the project opens (#1240). */
+  const interrupted = useInterruptedTakes(projectOpens, loadTake, setRenderError);
 
   /**
    * Load whatever arrived — from the picker, the menu or a drop — one
@@ -846,6 +854,7 @@ function AppSession() {
             return restoreView();
           },
         });
+        setProjectOpens((n) => n + 1);
         setRecents(await listRecentProjects());
       } catch (e) {
         setRenderError(String(e));
@@ -1587,6 +1596,13 @@ function AppSession() {
               onDismiss={() => setRenderError(null)}
             />
           ) : null}
+          <InterruptedTakeNotice
+            takes={interrupted.takes}
+            busy={interrupted.busy}
+            onAdd={(file) => void interrupted.add(file)}
+            onDiscard={(file) => void interrupted.discard(file)}
+            onLater={interrupted.later}
+          />
           {punchNotice ? (
             <ErrorBanner
               tone="info"
