@@ -89,6 +89,12 @@ pub enum CommandError {
     #[error("{0}")]
     EditFailed(String),
 
+    /// A batch import could not start: no files were given, or the project's
+    /// store could not be opened. A file the load tool refuses is not this;
+    /// it is reported in the answer's `failures`.
+    #[error("{0}")]
+    ImportFailed(String),
+
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
 

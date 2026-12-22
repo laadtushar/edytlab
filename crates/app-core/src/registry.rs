@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{history, markers, skill_library, tracks};
+use crate::commands::{history, import, markers, skill_library, tracks};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -178,7 +178,7 @@ macro_rules! not_moved {
 
 static COMMANDS: &[Command] = &[
     not_moved!(open_project),
-    not_moved!(batch_load),
+    blocking!(batch_load = import(paths: Vec<String>)),
     not_moved!(send_message),
     not_moved!(save_provider_settings),
     not_moved!(get_base_url_for),

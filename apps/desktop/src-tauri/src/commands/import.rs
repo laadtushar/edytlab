@@ -1,5 +1,11 @@
 //! Importing several files into a multi-track session in one call.
+//!
+//! The body is in [`app_core::commands::import`]; this is the window's door
+//! to it.
 
+use tauri::{AppHandle, Runtime, State};
+
+use crate::host::TauriHost;
 use crate::state::Workspace;
 
 use super::*;
@@ -8,32 +14,22 @@ use super::*;
 // batch_load — import multiple files into a multi-track session in one call.
 // ---------------------------------------------------------------------------
 
-pub use app_core::support::{BatchLoadFailure, BatchLoadResult};
+use app_core::commands::import;
+pub use app_core::commands::import::{BatchLoadFailure, BatchLoadResult};
 
-/// Load multiple audio files into the session in sequence, creating one track
-/// per file. Each file goes through the same `"load"` tool the agent uses,
-/// so the session DAG gets a node per file with the same invariants as
-/// single-file loads.
-///
-/// A file the tool refuses (not audio, missing, unreadable) is reported in
-/// `failures` and does not stop the others: someone who drops five files
-/// expects the four good ones to load. The tool refuses before it writes
-/// anything, so a failed file leaves no node behind. This used to treat
-/// every `Ok` from the dispatcher as a load, but a refusal is
-/// `Ok(ToolResult::Error(..))` — so a file that does not exist was counted
-/// as a track and the UI showed neither the file nor an error.
-///
-/// Returns the outcome so the frontend can refresh the track list and
-/// waveform without a second round trip, and name what failed.
+/// Load several audio files into the session, one track each; see
+/// [`import::batch_load`]. Decoding each file with the store and dispatcher
+/// locks held is the longest wait of any command here, so it runs on the
+/// blocking pool.
 #[tauri::command]
-pub async fn batch_load(
-    state: tauri::State<'_, Workspace>,
+pub async fn batch_load<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
     paths: Vec<String>,
 ) -> CmdResult<BatchLoadResult> {
-    // Decoding each file with the store and dispatcher locks held
-    // is the longest wait of any command here; it is on the blocking pool.
+    let host = TauriHost::new(app);
     blocking(&state, move |state| {
-        crate::open_project::load_files(state, &paths)
+        Ok(import::batch_load(state, &host, paths)?)
     })
     .await
 }
