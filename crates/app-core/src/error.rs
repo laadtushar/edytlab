@@ -89,11 +89,19 @@ pub enum CommandError {
     #[error("{0}")]
     EditFailed(String),
 
+    /// A batch import could not start: no files were given, or the project's
+    /// store could not be opened. A file the load tool refuses is not this;
+    /// it is reported in the answer's `failures`.
+    #[error("{0}")]
+    ImportFailed(String),
     /// A turn on the ChatGPT plan failed in a way the window tells apart
     /// (usage limit, session ended); the text is in the form the window
     /// parses ([`crate::chatgpt::plan_usage_text`]).
     #[error("{0}")]
     PlanUsage(String),
+    /// A render, compare or export failed; the text is what the window shows.
+    #[error("{0}")]
+    RenderFailed(String),
     /// A project name or detail the window cannot keep: blank, too long or
     /// holding a control character. The text says which.
     #[error("{0}")]

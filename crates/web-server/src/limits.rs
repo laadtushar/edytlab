@@ -5,7 +5,7 @@
 //! - **Request rate**: a token bucket of [`RateLimits::burst`] requests that
 //!   refills at [`RateLimits::per_minute`]; past it a request is answered 429.
 //! - **One at a time**: one turn (`send_message`) and one render
-//!   (`render_preview`, `render_range`) in flight; a second is answered 409,
+//!   (`render_preview`, `render_range`, `prepare_compare`) in flight; a second is answered 409,
 //!   so a user cannot queue work behind their own (saas-eval §7). ML jobs run
 //!   inside a turn on the server, so the turn rule covers them. Uploads
 //!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
@@ -14,9 +14,8 @@
 //!   (`test_api_key`, `test_api_key_for`), so the server is no free checker
 //!   for keys taken from someone else; past it a test is answered 429.
 //!
-//! Values are settings. The per-IP limit before sign-in is not needed yet:
-//! the only public routes are the health check and the loopback-only dev
-//! sign-in.
+//! Values are settings. The same buckets, keyed by client address, limit
+//! `POST /auth/session` before sign-in ([`crate::admission`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -34,6 +33,10 @@ pub const MAX_UPLOADS_PER_USER: usize = 2;
 pub const DEFAULT_BURST: u32 = 120;
 /// Requests a minute a user's bucket refills by, by default.
 pub const DEFAULT_PER_MINUTE: u32 = 240;
+
+/// Buckets kept before full ones are dropped: the sign-in limit keys them
+/// by client address, which anyone can vary.
+const PRUNE_ABOVE: usize = 10_000;
 
 /// The text a request over the rate answers with.
 pub const TOO_MANY: &str = "too many requests; slow down and try again";
@@ -68,7 +71,7 @@ impl Exclusive {
     pub fn of(command: &str) -> Option<Self> {
         match command {
             "send_message" => Some(Self::Turn),
-            "render_preview" | "render_range" => Some(Self::Render),
+            "render_preview" | "render_range" | "prepare_compare" => Some(Self::Render),
             "upload" => Some(Self::Upload),
             _ => None,
         }
@@ -185,6 +188,12 @@ impl RateLimits {
         let burst = f64::from(self.burst.max(1));
         let rate = f64::from(self.per_minute) / 60.0;
         let mut buckets = lock(&self.buckets);
+        if buckets.len() > PRUNE_ABOVE {
+            // A bucket that has refilled is the same as no bucket.
+            buckets.retain(|_, b| {
+                b.tokens + now.saturating_duration_since(b.at).as_secs_f64() * rate < burst
+            });
+        }
         let bucket = buckets.entry(user.to_owned()).or_insert(Bucket {
             tokens: burst,
             at: now,
@@ -222,6 +231,11 @@ impl RateLimits {
             }
             _ => Duration::ZERO,
         }
+    }
+
+    /// Whether `user` has a turn, a render or an upload in flight.
+    pub fn in_flight(&self, user: &str) -> bool {
+        lock(&self.running).keys().any(|(u, _)| u == user)
     }
 
     /// How long until `user` may send one more request; zero if now.
@@ -359,6 +373,31 @@ mod tests {
             limits.admit("dana", "upload").is_ok(),
             "a finished upload frees its place"
         );
+    }
+
+    #[test]
+    fn full_buckets_are_dropped_when_there_are_too_many() {
+        let clock = Arc::new(Fake::default());
+        let limits = RateLimits::with_clock(2, 60, clock.clone());
+        for i in 0..=PRUNE_ABOVE {
+            drop(limits.admit(&format!("ip:{i}"), "sign_in"));
+        }
+        drop(limits.admit("ip:x", "sign_in"));
+        drop(limits.admit("ip:x", "sign_in"));
+        clock.advance(Duration::from_secs(2));
+        drop(limits.admit("ip:y", "sign_in"));
+        assert!(lock(&limits.buckets).len() <= 2, "refilled buckets went");
+    }
+
+    #[test]
+    fn work_in_flight_is_seen_until_its_slot_drops() {
+        let limits = RateLimits::new(100, 100);
+        assert!(!limits.in_flight("dana"));
+        let upload = limits.admit("dana", "upload").expect("upload");
+        assert!(limits.in_flight("dana"));
+        assert!(!limits.in_flight("eve"));
+        drop(upload);
+        assert!(!limits.in_flight("dana"));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use axum::middleware;
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::Router;
 
-use crate::{auth, cmd, events, files, security, web, AppState};
+use crate::{account, auth, cmd, events, files, security, web, AppState};
 
 /// One route: method, path (axum syntax) and whether it needs no session.
 #[derive(Debug, Clone, Copy)]
@@ -81,6 +81,16 @@ pub const ROUTES: &[Route] = &[
         path: "/api/exports/{name}",
         public: false,
     },
+    Route {
+        method: "GET",
+        path: "/api/account",
+        public: false,
+    },
+    Route {
+        method: "POST",
+        path: "/api/account/delete",
+        public: false,
+    },
 ];
 
 async fn healthz() -> StatusCode {
@@ -107,6 +117,8 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
         "/api/file" => on(filter, files::file),
         "/api/uploads/{name}" => on(filter, files::upload),
         "/api/exports/{name}" => on(filter, files::export),
+        "/api/account" => on(filter, account::status),
+        "/api/account/delete" => on(filter, account::delete),
         other => unreachable!("ROUTES names a path with no handler: {other}"),
     }
 }

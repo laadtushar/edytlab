@@ -34,6 +34,11 @@
 //! [`JWKS_REFETCH_INTERVAL`] ago, so a stream of bad tokens cannot make the
 //! server hammer Supabase. A key set that cannot be fetched is
 //! [`Refused::KeysUnavailable`] (503), not a 401.
+//!
+//! With the project's secret key ([`Supabase::with_secret_key`]) the server
+//! can also delete a user through the Auth Admin API, for account deletion
+//! (#1195): `DELETE <project>/auth/v1/admin/users/<id>`
+//! (<https://supabase.com/docs/reference/api/auth-admin-delete-user>).
 
 use std::fmt;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -112,6 +117,11 @@ pub struct Verified {
     pub user: String,
     /// `exp`, Unix seconds: the server's session ends then too.
     pub expires_at: u64,
+    /// When the user last proved they own the account (clicked an email
+    /// link), Unix seconds: the newest `amr` entry that is not a token
+    /// refresh. `None` when the token carries no such entry. Account
+    /// deletion asks for a recent one.
+    pub signed_in_at: Option<u64>,
 }
 
 impl fmt::Debug for Verified {
@@ -119,6 +129,7 @@ impl fmt::Debug for Verified {
         f.debug_struct("Verified")
             .field("user", &self.user)
             .field("expires_at", &self.expires_at)
+            .field("signed_in_at", &self.signed_in_at)
             .finish()
     }
 }
@@ -194,6 +205,21 @@ pub struct Supabase {
     jwks_url: url::Url,
     keys: Mutex<KeyCache>,
     refetch_interval: Duration,
+    /// `<project>/auth/v1/admin/users/`.
+    admin_users_url: url::Url,
+    /// The project's secret key, for the Admin API; never logged.
+    secret_key: Option<String>,
+}
+
+/// Why a user could not be deleted at Supabase.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AdminError {
+    /// The server was started without the project's secret key.
+    #[error("no secret key for the Supabase Admin API")]
+    NoSecretKey,
+    /// Supabase could not be reached, or answered with this status.
+    #[error("the Supabase Admin API failed: {0}")]
+    Failed(String),
 }
 
 impl fmt::Debug for Supabase {
@@ -232,6 +258,7 @@ impl Supabase {
         let origin = project_url.trim_end_matches('/');
         let issuer = format!("{origin}/auth/v1");
         let jwks_url = url::Url::parse(&format!("{issuer}/.well-known/jwks.json"))?;
+        let admin_users_url = url::Url::parse(&format!("{issuer}/admin/users/"))?;
         let http = reqwest::Client::builder()
             .timeout(FETCH_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -242,7 +269,59 @@ impl Supabase {
             jwks_url,
             keys: Mutex::new(KeyCache::default()),
             refetch_interval: JWKS_REFETCH_INTERVAL,
+            admin_users_url,
+            secret_key: None,
         })
+    }
+
+    /// Lets the server delete users through the Admin API with the
+    /// project's secret key (`sb_secret_...`, or the legacy `service_role`
+    /// key). Read it from a file, never the command line.
+    pub fn with_secret_key(mut self, key: String) -> Self {
+        self.secret_key = Some(key);
+        self
+    }
+
+    /// Whether [`Self::delete_user`] can work: a secret key was given.
+    pub fn can_delete_users(&self) -> bool {
+        self.secret_key.is_some()
+    }
+
+    /// Deletes `user` (a verified user id) from the project's Auth users,
+    /// so they cannot sign in again and their email is forgotten there. A
+    /// user Supabase does not know counts as deleted. Tried twice: Supabase
+    /// has answered the Admin API's secret-key calls intermittently
+    /// (supabase/supabase#48272).
+    pub async fn delete_user(&self, user: &str) -> Result<(), AdminError> {
+        let key = self.secret_key.as_deref().ok_or(AdminError::NoSecretKey)?;
+        let id = uuid::Uuid::parse_str(user)
+            .map_err(|_| AdminError::Failed("not a user id".into()))?
+            .hyphenated()
+            .to_string();
+        let url = self
+            .admin_users_url
+            .join(&id)
+            .map_err(|e| AdminError::Failed(e.to_string()))?;
+        let mut last = String::new();
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            let sent = self
+                .http
+                .delete(url.clone())
+                .header("apikey", key)
+                .bearer_auth(key)
+                .send()
+                .await;
+            match sent {
+                Ok(res) if res.status().is_success() => return Ok(()),
+                Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => return Ok(()),
+                Ok(res) => last = format!("HTTP {}", res.status().as_u16()),
+                Err(e) => last = e.without_url().to_string(),
+            }
+        }
+        Err(AdminError::Failed(last))
     }
 
     /// Sets the least time between refetches for an unknown `kid` (tests).
@@ -471,6 +550,19 @@ struct RawClaims {
     nbf: Option<f64>,
     #[serde(default)]
     is_anonymous: Option<bool>,
+    /// Read leniently: an odd `amr` only means no sign-in time is known.
+    #[serde(default)]
+    amr: Option<Value>,
+}
+
+/// The newest `amr` timestamp that records a sign-in rather than a token
+/// refresh.
+fn signed_in_at(amr: Option<&Value>) -> Option<u64> {
+    amr?.as_array()?
+        .iter()
+        .filter(|entry| entry.get("method").and_then(Value::as_str) != Some("token_refresh"))
+        .filter_map(|entry| entry.get("timestamp")?.as_u64())
+        .max()
 }
 
 /// A JSON number of seconds since the epoch: not a string, not negative.
@@ -521,12 +613,71 @@ fn check_claims(payload: &[u8], issuer: &str, now: SystemTime) -> Result<Verifie
         user,
         // Within u64 and not negative: numeric_date checked it.
         expires_at: raw.exp as u64,
+        signed_in_at: signed_in_at(raw.amr.as_ref()),
     })
+}
+
+/// Reads the Supabase secret key from `file`, refusing a file the key
+/// should not be kept in: one that others on the machine can read (group or
+/// other permission bits, on unix), or one inside `data_root`, which is
+/// backed up and holds users' files. The key can delete any user, so it
+/// stays out of the data volume and its backups.
+pub fn read_secret_key_file(
+    file: &std::path::Path,
+    data_root: Option<&std::path::Path>,
+) -> Result<String, String> {
+    let shown = file.display();
+    let meta = std::fs::metadata(file).map_err(|e| format!("{shown}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{shown} is not a file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = meta.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "{shown} can be read by other users (mode {:o}); run chmod 600 on it",
+                mode & 0o777
+            ));
+        }
+    }
+    if let Some(root) = data_root {
+        let canon = |p: &std::path::Path| {
+            std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))
+        };
+        if canon(file)?.starts_with(canon(root)?) {
+            return Err(format!(
+                "{shown} is inside --data-root; keep the secret key outside the data \
+                 volume and its backups"
+            ));
+        }
+    }
+    let key = std::fs::read_to_string(file).map_err(|e| format!("{shown}: {e}"))?;
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(format!("{shown} is empty"));
+    }
+    Ok(key.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sign_in_time_is_the_newest_amr_entry_that_is_not_a_refresh() {
+        let amr = serde_json::json!([
+            {"method": "otp", "timestamp": 100},
+            {"method": "token_refresh", "timestamp": 900},
+            {"method": "magiclink", "timestamp": 300},
+        ]);
+        assert_eq!(signed_in_at(Some(&amr)), Some(300));
+        assert_eq!(signed_in_at(None), None);
+        assert_eq!(signed_in_at(Some(&serde_json::json!("otp"))), None);
+        let refresh_only = serde_json::json!([{"method": "token_refresh", "timestamp": 9}]);
+        assert_eq!(signed_in_at(Some(&refresh_only)), None);
+    }
 
     #[test]
     fn the_project_url_must_be_an_https_origin() {
@@ -654,13 +805,65 @@ mod tests {
             "{shown}"
         );
         assert!(!shown.contains("jwks"), "{shown}");
+        let with_key = supabase.with_secret_key("sb_secret_hidden".into());
+        assert!(
+            !format!("{with_key:?}").contains("sb_secret"),
+            "the secret key"
+        );
         let verified = Verified {
             user: "u".into(),
             expires_at: 1,
+            signed_in_at: Some(0),
         };
         assert_eq!(
             format!("{verified:?}"),
-            r#"Verified { user: "u", expires_at: 1 }"#
+            r#"Verified { user: "u", expires_at: 1, signed_in_at: Some(0) }"#
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_secret_key_file_must_be_private_and_outside_the_data_root() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tmp");
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).expect("mkdir");
+        let set = |p: &std::path::Path, mode: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("chmod")
+        };
+
+        let key = dir.path().join("key");
+        std::fs::write(&key, "sb_secret_x\n").expect("write");
+        set(&key, 0o644);
+        let err = read_secret_key_file(&key, Some(&data)).expect_err("readable by others");
+        assert!(err.contains("chmod 600"), "{err}");
+        set(&key, 0o640);
+        assert!(
+            read_secret_key_file(&key, Some(&data)).is_err(),
+            "group bits"
+        );
+        set(&key, 0o600);
+        assert_eq!(
+            read_secret_key_file(&key, Some(&data)).as_deref(),
+            Ok("sb_secret_x")
+        );
+
+        let inside = data.join("key");
+        std::fs::write(&inside, "sb_secret_x").expect("write");
+        set(&inside, 0o600);
+        let err = read_secret_key_file(&inside, Some(&data)).expect_err("in the data root");
+        assert!(err.contains("--data-root"), "{err}");
+        let through_link = dir.path().join("link");
+        std::os::unix::fs::symlink(&inside, &through_link).expect("symlink");
+        assert!(
+            read_secret_key_file(&through_link, Some(&data)).is_err(),
+            "a link into the data root is refused too"
+        );
+
+        let empty = dir.path().join("empty");
+        std::fs::write(&empty, "  \n").expect("write");
+        set(&empty, 0o600);
+        assert!(read_secret_key_file(&empty, None).is_err());
+        assert!(read_secret_key_file(dir.path(), None).is_err(), "a folder");
     }
 }

@@ -283,7 +283,7 @@ describe("SignInGate", () => {
   it("names a delete the server refuses and deletes nothing", async () => {
     const { auth, token } = fakeAuth();
     const server = fakeServer();
-    server.deletes = ["your other project is still working; wait for it to finish"];
+    server.deletes = ["something is still running in your account; wait for it to finish, then delete your account"];
     gate(auth, server);
     token("t1");
     await screen.findByText("the app");
@@ -291,7 +291,7 @@ describe("SignInGate", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete account…" }));
     await userEvent.type(screen.getByLabelText("Type delete to confirm"), "delete");
     await userEvent.click(screen.getByRole("button", { name: "Delete my account" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("still working");
+    expect((await screen.findByRole("alert")).textContent).toContain("still running");
     expect(auth.signOut).not.toHaveBeenCalled();
     expect(screen.getByText("the app")).toBeTruthy();
   });

@@ -27,8 +27,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::commands::{
-    agent, agent_profiles, diagnostics, history, markers, mcp_servers, memory, project, settings,
-    skill_library, templates, tracks, transcript,
+    agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, project,
+    render, settings, skill_library, templates, tracks, transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -142,9 +142,10 @@ pub async fn call(
 /// thread for that scope: the tools a chat turn calls go through the
 /// workspace's dispatcher, which carries the guard itself, and the work it
 /// puts on the blocking pool runs under the scope there
-/// (`commands::agent`'s `blocking`).
+/// (`commands::agent`'s `blocking`). A render the body makes is counted by
+/// the workspace's render meter the same way, if it has one (#1215).
 fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
-    ws.in_tool_guard(|| body(ws, host, args))
+    ws.in_command_scope(|| body(ws, host, args))
 }
 
 /// Reads a command's arguments; `null` is no arguments.
@@ -220,7 +221,7 @@ macro_rules! not_moved {
 
 static COMMANDS: &[Command] = &[
     blocking!(open_project = project(path: String)),
-    not_moved!(batch_load),
+    blocking!(batch_load = import(paths: Vec<String>, names: Option<Vec<String>>)),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
     async_body!(
@@ -268,12 +269,12 @@ static COMMANDS: &[Command] = &[
     blocking!(get_session_head = history()),
     blocking!(get_node = history(id: String)),
     blocking!(get_graph = history()),
-    not_moved!(render_preview),
-    not_moved!(get_render_warnings),
-    not_moved!(render_range),
-    not_moved!(prepare_compare),
-    not_moved!(end_compare),
-    not_moved!(accept_b),
+    blocking!(render_preview = render(node: String)),
+    blocking!(get_render_warnings = render(node: String)),
+    blocking!(render_range = render(node_id: String, start_sec: f64, end_sec: f64, out_path: String)),
+    blocking!(prepare_compare = render(a: String, b: String)),
+    blocking!(end_compare = render(compare_id: u64)),
+    blocking!(accept_b = render(b: String)),
     blocking!(approve_plan = agent(steps: Option<Vec<agent::EditedStep>>)),
     blocking!(set_selection_context = agent(range: Option<tools::Range>)),
     blocking!(add_marker = markers(time: f64, name: String)),
@@ -449,11 +450,11 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_body_has_not_moved_is_not_served() {
         assert!(matches!(
-            find("batch_load").map(|c| c.body),
+            find("get_crash_reports").map(|c| c.body),
             Some(Body::NotMoved)
         ));
         let err = call(
-            "batch_load",
+            "get_crash_reports",
             Workspace::new(),
             Arc::new(CollectingHost::default()),
             json!({}),

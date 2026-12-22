@@ -22,11 +22,14 @@ use axum::response::Response;
 const TAURI_CONF: &str = include_str!("../../../apps/desktop/src-tauri/tauri.conf.json");
 
 /// Sources that exist only inside the Tauri webview.
-const DESKTOP_ONLY: [&str; 4] = [
+const DESKTOP_ONLY: [&str; 5] = [
     "asset:",
     "http://asset.localhost",
     "ipc:",
     "http://ipc.localhost",
+    // The desktop's loopback media server (#1220); the browser streams from
+    // `/api/file`, which is 'self'.
+    "http://127.0.0.1:*",
 ];
 
 /// HSTS: two years, subdomains included, not preloaded (see the module docs).

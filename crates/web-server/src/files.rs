@@ -68,7 +68,7 @@ fn content_named(real: &Path) -> bool {
 /// [`readable_store_folders`]. Judged by where the path lands, so `..`, an
 /// encoded dot and a link out are refused by the same check.
 pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
-    if !path.is_absolute() {
+    if !path.is_absolute() || tools::confine::spelled_as_folder(&path.to_string_lossy()) {
         return None;
     }
     let real = path.canonicalize().ok()?;
@@ -259,7 +259,13 @@ pub async fn export(
     let wanted = exports.join(name);
     // Canonicalising touches the disk: off the async workers.
     let found = tokio::task::spawn_blocking(move || {
+        // The folder itself must be the project's own, as `export_only`
+        // requires when it writes there: a link to elsewhere reads nothing.
+        let home = project.canonicalize().ok()?;
         let root = exports.canonicalize().ok()?;
+        if root.parent() != Some(home.as_path()) {
+            return None;
+        }
         let real = wanted.canonicalize().ok()?;
         (real.starts_with(&root) && real.is_file()).then_some(real)
     })
@@ -309,6 +315,15 @@ pub async fn upload(
         Ok(slot) => slot,
         Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
     };
+    // Past the server's disk high-water mark nothing new is written (#1194),
+    // checked before a byte of the body is read.
+    if !state.registry.admission().disk_ok() {
+        return error_body(
+            StatusCode::INSUFFICIENT_STORAGE,
+            crate::admission::DISK_FULL,
+        )
+        .into_response();
+    }
     // Held busy until the import is in, so the sweeper cannot evict the
     // workspace, nor a project or account delete go ahead, while the file is
     // on its way into the project.
