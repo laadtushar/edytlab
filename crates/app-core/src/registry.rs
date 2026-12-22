@@ -141,9 +141,10 @@ pub async fn call(
 /// thread for that scope: the tools a chat turn calls go through the
 /// workspace's dispatcher, which carries the guard itself, and the work it
 /// puts on the blocking pool runs under the scope there
-/// (`commands::agent`'s `blocking`).
+/// (`commands::agent`'s `blocking`). A render the body makes is counted by
+/// the workspace's render meter the same way, if it has one (#1215).
 fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
-    ws.in_tool_guard(|| body(ws, host, args))
+    ws.in_command_scope(|| body(ws, host, args))
 }
 
 /// Reads a command's arguments; `null` is no arguments.

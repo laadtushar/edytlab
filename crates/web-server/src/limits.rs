@@ -5,7 +5,7 @@
 //! - **Request rate**: a token bucket of [`RateLimits::burst`] requests that
 //!   refills at [`RateLimits::per_minute`]; past it a request is answered 429.
 //! - **One at a time**: one turn (`send_message`) and one render
-//!   (`render_preview`, `render_range`) in flight; a second is answered 409,
+//!   (`render_preview`, `render_range`, `prepare_compare`) in flight; a second is answered 409,
 //!   so a user cannot queue work behind their own (saas-eval §7). ML jobs run
 //!   inside a turn on the server, so the turn rule covers them. Uploads
 //!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
@@ -52,7 +52,7 @@ impl Exclusive {
     pub fn of(command: &str) -> Option<Self> {
         match command {
             "send_message" => Some(Self::Turn),
-            "render_preview" | "render_range" => Some(Self::Render),
+            "render_preview" | "render_range" | "prepare_compare" => Some(Self::Render),
             "upload" => Some(Self::Upload),
             _ => None,
         }

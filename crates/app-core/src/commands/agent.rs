@@ -10,7 +10,7 @@ use crate::{agent_settings, chatgpt, events};
 /// Runs `body` on Tokio's blocking pool and waits for it, as the desktop's
 /// `blocking` helper does: a lock a running tool holds is waited on there,
 /// not on one of the runtime's workers (#498). It runs under the
-/// workspace's path guard ([`Workspace::in_tool_guard`]), as a blocking
+/// workspace's path guard ([`Workspace::in_command_scope`], which also counts its renders), as a blocking
 /// body behind the registry does. A panic in `body` comes back as
 /// [`CommandError::TaskFailed`].
 async fn blocking<T, F>(ws: &Workspace, body: F) -> Result<T, CommandError>
@@ -19,7 +19,7 @@ where
     F: FnOnce(&Workspace) -> Result<T, CommandError> + Send + 'static,
 {
     let ws = ws.clone();
-    tokio::task::spawn_blocking(move || ws.in_tool_guard(|| body(&ws)))
+    tokio::task::spawn_blocking(move || ws.in_command_scope(|| body(&ws)))
         .await
         .map_err(|e| CommandError::TaskFailed(e.to_string()))?
 }

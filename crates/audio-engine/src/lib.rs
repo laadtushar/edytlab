@@ -7,6 +7,7 @@ pub mod effect_chain;
 pub mod encode;
 pub mod graph;
 pub mod metadata;
+pub mod meter;
 pub mod mixer;
 pub mod ogg_opus;
 pub mod render;
@@ -49,6 +50,10 @@ pub enum Error {
     Encode(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+    /// The [`meter::RenderMeter`] in scope refused the render; the text is
+    /// its sentence.
+    #[error("{0}")]
+    OverBudget(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -95,7 +100,10 @@ pub fn render_state_to_wav(
     out: &Path,
     range: Option<TimeRange>,
 ) -> Result<RenderReport> {
-    render::render(state, out, range)
+    let charge = meter::Charge::take(state, range)?;
+    let report = render::render(state, out, range);
+    charge.settle(report.is_ok());
+    report
 }
 
 /// Render a range to 16-bit PCM WAV, checking `cancel` before setup,
@@ -115,5 +123,8 @@ pub fn render_state_range_to_wav_cancellable(
     range: TimeRange,
     cancel: &dyn Fn() -> bool,
 ) -> Result<RenderOutcome> {
-    render::render_range_cancellable(state, out, range, cancel)
+    let charge = meter::Charge::take(state, Some(range))?;
+    let outcome = render::render_range_cancellable(state, out, range, cancel);
+    charge.settle(matches!(outcome, Ok(RenderOutcome::Complete(_))));
+    outcome
 }
