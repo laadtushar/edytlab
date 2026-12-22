@@ -413,6 +413,11 @@ impl Tool for DiarizeTool {
         false
     }
 
+    // Writes a file all the same: its answer goes into the inference cache in the project folder.
+    fn writes_files(&self) -> bool {
+        true
+    }
+
     // A run takes a fraction of the audio's length and holds the store's lock
     // for none of it (#421). The module docs say why that is safe.
     fn runs_off_the_lock(&self) -> bool {

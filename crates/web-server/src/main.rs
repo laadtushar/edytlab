@@ -53,7 +53,8 @@ struct Args {
     project: Option<PathBuf>,
     /// An origin the page may connect to besides this server, such as the
     /// Supabase project (`https://<ref>.supabase.co`); repeatable. It joins
-    /// the CSP's `connect-src`.
+    /// the CSP's `connect-src`. `--supabase-url`'s origin joins it without
+    /// being named here.
     #[arg(long = "connect-src")]
     connect_src: Vec<String>,
     /// Where users' folders live (`<data-root>/u/<user>/`); the storage
@@ -509,9 +510,12 @@ async fn main() -> ExitCode {
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }
-    state.security = match web_server::security::Headers::new(&args.connect_src) {
+    state.security = match web_server::security::Headers::with_sign_in(
+        &args.connect_src,
+        args.supabase_url.as_deref(),
+    ) {
         Ok(headers) => headers,
-        Err(e) => return refuse(&format!("--connect-src: {e}")),
+        Err(e) => return refuse(&e),
     };
     if let Some(root) = args.web_root {
         if !root.join("index.html").is_file() {

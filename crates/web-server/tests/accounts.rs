@@ -23,6 +23,7 @@ use web_server::account::STILL_RUNNING;
 use web_server::admission::{Admission, AdmissionSettings, Disk, DiskUsage};
 use web_server::registry::{DataRoot, Limits, SystemClock};
 use web_server::supabase::Supabase;
+use web_server::usage::Meter;
 use web_server::{router, AppState, WorkspaceRegistry};
 use wiremock::matchers::{header as has_header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -275,6 +276,9 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
     std::fs::create_dir_all(&staged).expect("mkdir");
     std::fs::write(staged.join("take.wav"), b"RIFF").expect("write");
     let registry = state.registry.clone();
+    let usage = state.usage.clone();
+    usage.record(ANN, Meter::Render, 30.0);
+    usage.record(BOB, Meter::Render, 30.0);
     let app = router(state);
     let ann_token = token(&server, ANN, now() - 60);
     let (status, ann) = sign_in(&app, &ann_token).await;
@@ -314,6 +318,8 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
         "the day's usage counts go too (#1262)"
     );
     assert!(data.usage_file(BOB).exists(), "another user's counts stay");
+    assert_eq!(usage.used(ANN, Meter::Render), 0.0, "and none in memory");
+    assert_eq!(usage.used(BOB, Meter::Render), 30.0);
     // Nothing named for the deleted user is left under the data root, but
     // the tombstone that keeps their old tokens refused.
     let left: Vec<_> = files_under(root.path())
