@@ -30,8 +30,6 @@ const BASE_URL: &str =
     "listing a provider's models reads its stored base URL; not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
-const AGENT: &str =
-    "the agent waits for its file confinement and the server's key store (#1191, #1185)";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -85,6 +83,17 @@ pub const SERVED: &[&str] = &[
     "save_view_state",
     "get_head_trail",
     "save_head_trail",
+    // chat: the turn and its plan card, selection and cancel act on the
+    // caller's own workspace; the agent runs on the user's own key against
+    // the provider's fixed host (#1185) and its tools go through the
+    // confined dispatcher (#1191)
+    "send_message",
+    "set_plan_first",
+    "get_plan_first",
+    "reject_plan",
+    "approve_plan",
+    "set_selection_context",
+    "cancel_long_running_tool",
     // MCP servers: the user's own registration file, kept per user. Adding
     // or restarting one stays off (`STDIO_MCP`); listing, reading and
     // removing an entry start nothing.
@@ -181,13 +190,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
     ("install_bundled_skills", BUNDLED_SKILLS),
-    ("send_message", AGENT),
-    ("set_plan_first", AGENT),
-    ("get_plan_first", AGENT),
-    ("reject_plan", AGENT),
-    ("approve_plan", AGENT),
-    ("set_selection_context", AGENT),
-    ("cancel_long_running_tool", AGENT),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only

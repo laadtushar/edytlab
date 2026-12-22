@@ -156,14 +156,8 @@ async fn two_users_get_separate_workspaces() {
     );
     assert_eq!(registry.users(), [support::OWNER, "eve"]);
 
-    // `cancel_long_running_tool` is not served on the web; it requests a cancel on
-    // the caller's workspace progress, as this does.
-    registry
-        .lease("eve")
-        .expect("lease")
-        .workspace()
-        .progress
-        .request_cancel();
+    let (status, _) = support::invoke(&app, &eve, "cancel_long_running_tool", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
     let progress = |user: &str| {
         let lease = registry.lease(user).expect("lease");
         lease.workspace().progress.cancelled()
@@ -334,6 +328,96 @@ async fn unserved_names_do_not_use_up_the_rate() {
     assert_eq!(status, StatusCode::OK, "the one token is still there");
     let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// Two users chatting at once (§7): Plan first, the selection the agent
+/// sees and a cancel set by one user stay in that user's workspace, and an
+/// answer to one user's plan card does not reach the other's.
+#[tokio::test]
+async fn two_users_keep_their_own_chat_state() {
+    let (dana_dir, eve_dir) = (support::project(), support::project());
+    let state = support::state(web_server::registry::Limits {
+        max_workspaces_per_process: 2,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dana_dir.path());
+    support::open(&state, "eve", eve_dir.path());
+    let (dana, eve) = (
+        support::cookie_for(&state, support::OWNER),
+        support::cookie_for(&state, "eve"),
+    );
+    let registry = Arc::clone(&state.registry);
+    let app = router(state);
+
+    let plan_first = |cookie: String| {
+        let app = app.clone();
+        async move {
+            let (status, body) = support::invoke(&app, &cookie, "get_plan_first", json!({})).await;
+            assert_eq!(status, StatusCode::OK);
+            body
+        }
+    };
+    let before = plan_first(dana.clone()).await;
+    let (status, body) =
+        support::invoke(&app, &eve, "set_plan_first", json!({"enabled": true})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(plan_first(eve.clone()).await, json!(true));
+    assert_eq!(
+        plan_first(dana.clone()).await,
+        before,
+        "eve's choice is hers"
+    );
+
+    let (status, body) = support::invoke(
+        &app,
+        &eve,
+        "set_selection_context",
+        json!({"range": {"start_sec": 1.0, "end_sec": 2.5}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let selection = |user: &str| {
+        registry
+            .lease(user)
+            .expect("lease")
+            .workspace()
+            .selection_snapshot()
+    };
+    assert_eq!(
+        selection("eve"),
+        Some(tools::Range {
+            start_sec: 1.0,
+            end_sec: 2.5
+        })
+    );
+    assert_eq!(
+        selection(support::OWNER),
+        None,
+        "dana's agent sees no range"
+    );
+
+    let (status, _) = support::invoke(&app, &eve, "cancel_long_running_tool", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let cancelled = |user: &str| {
+        registry
+            .lease(user)
+            .expect("lease")
+            .workspace()
+            .progress
+            .cancelled()
+    };
+    assert!(cancelled("eve"));
+    assert!(
+        !cancelled(support::OWNER),
+        "eve's cancel does not reach dana"
+    );
+
+    // With no turn waiting, an answer to the plan card is a no-op for both,
+    // and neither user's answer is left for the other's next turn.
+    for (cookie, name) in [(&eve, "reject_plan"), (&dana, "approve_plan")] {
+        let (status, body) = support::invoke(&app, cookie, name, json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+    }
 }
 
 /// A second turn while one runs is refused with 409 (§7).
