@@ -170,7 +170,7 @@ async fn with_no_web_root_both_routes_are_404() {
     let project = support::project();
     let app = app(project.path(), None);
     for uri in ["/", "/assets/index-AbC123.js"] {
-        let (status, _, _) = get(&app, uri).await;
+        let (status, ..) = get(&app, uri).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
     }
 }
