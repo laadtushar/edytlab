@@ -10,8 +10,10 @@ name: Hosted e2e
 # a pull request touches what it tests, and a newer push cancels the older run.
 #
 # Cheap by design: one Linux job, a debug build of the server and the fixture
-# example only (`-p web-server`, never the workspace, no Tauri, no apt), the
-# runner image's Chrome libraries, and one Playwright worker.
+# example only (`-p web-server`, never the workspace, no Tauri), the runner
+# image's Chrome libraries, and one Playwright worker. The one system library
+# the server links is ALSA (alsa-sys, through cpal), which the runner image
+# lacks, so the job runs the shared Linux build-deps script with ci.yml's cap.
 on:
   pull_request:
     paths:
@@ -41,10 +43,16 @@ jobs:
   hosted:
     name: hosted e2e (chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # The same script and cap as ci.yml's Linux leg
+      # (scripts/ci/install-linux-build-deps.sh); it holds libasound2-dev.
+      - name: Install Linux build deps
+        timeout-minutes: 18
+        run: bash scripts/ci/install-linux-build-deps.sh
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
