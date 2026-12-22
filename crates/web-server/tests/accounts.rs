@@ -340,6 +340,34 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
 }
 
 #[tokio::test]
+async fn an_open_event_stream_ends_when_the_account_is_deleted() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(200).await;
+    let state = hosted(root.path(), &server, true);
+    let registry = state.registry.clone();
+    let app = router(state);
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now() - 60)).await;
+    let ann = ann.expect("cookie");
+    // A live workspace, as an open tab has.
+    drop(registry.lease(ANN).expect("lease"));
+    let req = Request::get("/api/events")
+        .header(header::COOKIE, ann.as_str())
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let mut stream = res.into_body();
+
+    let (status, body) = delete(&app, &ann).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while let Some(Ok(_)) = stream.frame().await {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the deleted user's event stream stayed open");
+}
+
+#[tokio::test]
 async fn deletion_needs_an_email_link_sign_in_from_the_last_ten_minutes() {
     let root = tempfile::tempdir().expect("tempdir");
     let server = project(200).await;
