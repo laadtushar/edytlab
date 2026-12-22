@@ -33,7 +33,6 @@ const COMPARE: &str = "A/B compare renders are not metered on the web yet (#1215
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
     "the agent waits for its file confinement and the server's key store (#1191, #1185)";
-const NOT_REVIEWED: &str = "this command has not been reviewed for the web yet";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -58,6 +57,11 @@ pub const SERVED: &[&str] = &[
     // tracks and clips: edits by track and clip index inside the open
     // project, no path argument
     "list_tracks",
+    // a lane's outline by track index: clips checked against the project's
+    // store, a new flattened copy charged to the render meter and refused
+    // over quota, WAV only, replies capped, no paths in errors (#1245); and
+    // list_tracks writes nothing, so the meter sees every flatten (#1281)
+    "get_lane_peaks",
     "set_track_gain",
     "set_track_pan",
     "set_track_muted",
@@ -183,9 +187,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("approve_plan", AGENT),
     ("set_selection_context", AGENT),
     ("cancel_long_running_tool", AGENT),
-    // Moved by #1207 after this list was written; off until the security
-    // review has looked at what it reads on the web.
-    ("get_lane_peaks", NOT_REVIEWED),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only
