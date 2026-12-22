@@ -112,6 +112,11 @@ pub const SERVED: &[&str] = &[
     "delete_agent_profile",
     "get_active_agent_profile",
     "set_active_agent_profile",
+    // The operator's read-only resources folder (`--resources-dir`): templates
+    // are found by the name inside each file, never by a path the page sends.
+    "list_templates",
+    "apply_template",
+    "third_party_notices",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
