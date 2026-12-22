@@ -309,7 +309,7 @@ const REACHABLE: &[&str] = &[
     // `audio_decoder` and each other, open no store, build no dispatcher,
     // spawn nothing and report no progress; they count bytes under a mutex
     // and, with no server configured, do nothing but check the 24 h ceiling.
-    // PENDING the owner's card.
+    // Owner-approved on a card, 2026-12-22.
     "audio_budget",
     "output_size",
     "schema",
