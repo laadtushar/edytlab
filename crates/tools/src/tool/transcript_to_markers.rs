@@ -141,6 +141,9 @@ impl Tool for TranscriptToMarkersTool {
                 .collect::<Vec<_>>()
                 .join(" ")
                 .chars()
+                // A label name holds no control characters (#1280); words
+                // split on whitespace already, this drops the rest (NUL, bell).
+                .filter(|c| !c.is_control())
                 .take(80)
                 .collect();
             let time_sec = cue.start_sec + applied_offset_sec;

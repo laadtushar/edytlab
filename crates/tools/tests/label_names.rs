@@ -54,3 +54,22 @@ fn label_add_markers_edit_markers_and_import_labels_refuse_a_bad_name() {
         json!({ "name": "é".repeat(session::MAX_NAME_CHARS), "time": 0.02 }),
     );
 }
+
+#[test]
+fn transcript_to_markers_drops_control_characters_from_a_name() {
+    let mut s = Session::empty();
+    let tone = harness::write_tone(&s.dir.path().join("t.wav"), 8_000, 4);
+    s.load(&tone);
+    s.with_track_transcript(0, &[("in\u{0}tro", 0.5, 1.0), ("ding\u{7}", 1.5, 2.0)]);
+    s.ok("transcript_to_markers", json!({ "mode": "segment" }));
+    let names: Vec<String> = s
+        .state()
+        .annotations
+        .iter()
+        .map(|a| a.name.clone())
+        .collect();
+    assert!(!names.is_empty());
+    for n in &names {
+        assert!(!n.chars().any(char::is_control), "{n:?}");
+    }
+}
