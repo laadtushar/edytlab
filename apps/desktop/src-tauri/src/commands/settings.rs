@@ -28,16 +28,10 @@ pub async fn save_provider_settings<R: Runtime>(
 ) -> CmdResult<KeychainPersistenceDto> {
     let host = TauriHost::new(app);
     let state = state.inner();
-    Ok(settings::save_provider_settings(
-        state,
-        &host,
-        provider,
-        key,
-        model,
-        base_url,
-        effort,
+    Ok(
+        settings::save_provider_settings(state, &host, provider, key, model, base_url, effort)
+            .await?,
     )
-    .await?)
 }
 
 /// Read a provider's base-URL override. See [`settings::get_base_url_for`].
