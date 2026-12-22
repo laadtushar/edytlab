@@ -1,4 +1,8 @@
 //! Microphone capture → WAV file writer.
+//!
+//! A plain take ([`Recorder`]) streams to its file while it runs: the input
+//! callback pushes into a lock-free [`ring`], and a writer thread
+//! ([`take`]) drains it to disk (#1203).
 
 pub mod calibration;
 pub mod duplex;
@@ -6,10 +10,14 @@ pub mod gate;
 pub mod identify;
 pub mod latency;
 pub mod punch;
+pub mod ring;
 pub mod store;
+pub mod take;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use thiserror::Error;
@@ -39,11 +47,46 @@ pub enum RecorderError {
     Wav(#[from] hound::Error),
 }
 
+/// Seconds of audio the ring between the callback and the writer holds. The
+/// writer drains it every 10 ms or so, so this is the stall it rides out (a
+/// slow disk, a busy machine) before frames are lost.
+pub const RING_SECONDS: usize = 10;
+
+/// A take being recorded: the input stream, and the writer thread streaming
+/// it to its file.
 pub struct Recorder {
-    samples: Arc<Mutex<Vec<f32>>>,
     stream: Option<cpal::Stream>,
+    writer: Option<JoinHandle<Result<take::Written, hound::Error>>>,
+    stop: Arc<AtomicBool>,
+    stream_failed: Arc<AtomicBool>,
+    lost: ring::LostFrames,
     sample_rate: u32,
     channels: u16,
+}
+
+/// A finished take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Take {
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// Frames in the file.
+    pub frames: u64,
+    /// Frames the callback captured that did not reach the file, because the
+    /// writer fell more than [`RING_SECONDS`] behind. Zero in a good take.
+    pub lost_frames: u64,
+    /// The device reported an error while the take ran (it may have been
+    /// unplugged); what was captured is in the file.
+    pub stream_failed: bool,
+    /// The take reached the longest a WAV file holds
+    /// ([`take::MAX_DATA_BYTES`]); what came after is not in the file.
+    pub too_long: bool,
+}
+
+impl Take {
+    /// Seconds of audio that were lost.
+    pub fn lost_sec(&self) -> f64 {
+        self.lost_frames as f64 / f64::from(self.sample_rate.max(1))
+    }
 }
 
 // The desktop holds a `Recorder` in a `Mutex<Option<Recorder>>`, which
@@ -103,7 +146,15 @@ pub(crate) fn stream_config(supported: &cpal::SupportedStreamConfig) -> cpal::St
 }
 
 impl Recorder {
-    pub fn start() -> Result<Self, RecorderError> {
+    /// Start recording from the default input device into a new 32-bit float
+    /// WAV at `path`, which is created (or truncated) now and written as the
+    /// take runs. The caller chooses `path` (the desktop stages it in the open
+    /// project, #1201).
+    ///
+    /// The callback only copies into a ring allocated here: it never locks,
+    /// allocates or logs, and its error callback only sets a flag
+    /// (`docs/agents/recording.md`).
+    pub fn start(path: &Path) -> Result<Self, RecorderError> {
         let host = host()?;
         let device = host.default_input_device().ok_or(RecorderError::NoDevice)?;
         let config = device
@@ -111,54 +162,97 @@ impl Recorder {
             .map_err(|e| RecorderError::Stream(e.to_string()))?;
         let sample_rate = config.sample_rate();
         let channels = config.channels();
-        let samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-        let samples_clone = Arc::clone(&samples);
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let writer = hound::WavWriter::create(path, spec)?;
+        let (mut producer, consumer) = ring::ring(sample_rate as usize * RING_SECONDS, channels);
+        let lost = consumer.lost();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stream_failed = Arc::new(AtomicBool::new(false));
+        let failed = Arc::clone(&stream_failed);
         let stream = device
             .build_input_stream(
                 stream_config(&config),
                 move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    if let Ok(mut s) = samples_clone.lock() {
-                        s.extend_from_slice(data);
-                    }
+                    producer.push(data);
                 },
-                |e| tracing::error!("stream error: {e}"),
+                move |_| failed.store(true, Ordering::Relaxed),
                 None,
             )
             .map_err(|e| RecorderError::Stream(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| RecorderError::Stream(e.to_string()))?;
-        Ok(Self {
-            samples,
+        let writer = take::spawn_writer(consumer, writer, sample_rate, Arc::clone(&stop))?;
+        let recorder = Self {
             stream: Some(stream),
+            writer: Some(writer),
+            stop,
+            stream_failed,
+            lost,
             sample_rate,
             channels,
-        })
-    }
-
-    /// Stop capturing and write the take to `path` as a 32-bit float WAV.
-    /// Answers its sample rate and channel count. The caller chooses `path`
-    /// (the desktop writes into the open project, #1201).
-    pub fn stop_and_save(mut self, path: &Path) -> Result<(u32, u16), RecorderError> {
-        drop(self.stream.take());
-        let samples = self.samples.lock().unwrap().clone();
-        let spec = hound::WavSpec {
-            channels: self.channels,
-            sample_rate: self.sample_rate,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
         };
-        let mut writer = hound::WavWriter::create(path, spec)?;
-        for s in &samples {
-            writer.write_sample(*s)?;
+        if let Some(stream) = &recorder.stream {
+            // On failure `recorder` drops here, which stops the writer.
+            stream
+                .play()
+                .map_err(|e| RecorderError::Stream(e.to_string()))?;
         }
-        writer.finalize()?;
-        Ok((self.sample_rate, self.channels))
+        Ok(recorder)
     }
 
-    pub fn duration_sec(&self) -> f64 {
-        let n = self.samples.lock().unwrap().len();
-        n as f64 / (self.sample_rate as f64 * self.channels as f64)
+    /// Stop capturing, let the writer drain the ring and finalize the file,
+    /// and say what was written. Blocks for the drain (at most
+    /// [`RING_SECONDS`] of audio to write), so call it off the UI thread.
+    pub fn stop(mut self) -> Result<Take, RecorderError> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> Result<Take, RecorderError> {
+        // Dropping the stream stops the callback (cpal joins its thread), so
+        // nothing is pushed after the writer is told to stop.
+        drop(self.stream.take());
+        self.stop.store(true, Ordering::Release);
+        let written = match self.writer.take() {
+            Some(handle) => handle
+                .join()
+                .map_err(|_| RecorderError::Stream("the take's writer panicked".into()))??,
+            None => take::Written {
+                frames: 0,
+                too_long: false,
+            },
+        };
+        if self.stream_failed.load(Ordering::Relaxed) {
+            tracing::error!("the input device reported an error during the take");
+        }
+        let take = Take {
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+            frames: written.frames,
+            lost_frames: self.lost.get(),
+            stream_failed: self.stream_failed.load(Ordering::Relaxed),
+            too_long: written.too_long,
+        };
+        if take.lost_frames > 0 {
+            tracing::warn!(
+                "the take lost {} frames ({:.2} s): the writer fell behind",
+                take.lost_frames,
+                take.lost_sec()
+            );
+        }
+        Ok(take)
+    }
+}
+
+impl Drop for Recorder {
+    /// A take dropped without [`stop`](Recorder::stop) (the window closed
+    /// mid-take) is still finalized: what was captured stays readable.
+    fn drop(&mut self) {
+        if self.writer.is_some() {
+            let _ = self.finish();
+        }
     }
 }
 

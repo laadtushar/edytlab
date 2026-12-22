@@ -1188,6 +1188,9 @@ neighbour does not need the caller to reorder first.
 ### `startRecording() → string`
 
 Open the default input device and start capturing. Resolves to a status string.
+The take streams to its file while it runs (#1203): the file is created in the
+open project now (see `stopRecording`), so a long take holds a few seconds of
+audio in memory, not the whole take.
 
 **Errors:** no input device; permission denied; the device is in use; a latency
 measurement or a punch-in is running (`calibrateRecordingLatency`,
@@ -1198,8 +1201,10 @@ other by the caller, so surface the message rather than a generic failure.
 
 ### `stopRecording() → RecordingResult`
 
-Stop capturing and write the take into the open project (#1201). The backend
-chooses where: the project's `.audiograph/clipboard/` folder, under the name of
+Stop capturing and put the take in the open project (#1201). The take has been
+written as it ran (#1203); stopping lets the writer finish the last few seconds
+and closes the file, off the window's thread. The backend chooses where, when
+the take starts: the project's `.audiograph/clipboard/` folder, under the name of
 the file's bytes, written to a staging file there and renamed into place, as a
 punch-in's take is. With no project open it goes to the system's temporary
 folder. `path` is always absolute. (It used to take an `outputPath`, and the
@@ -1212,8 +1217,19 @@ interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds the writer fell too far behind to keep (more than 10 s behind); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take (it may have been unplugged). */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds (4 GiB of samples, about 3 h at 48 kHz stereo); the rest was not recorded. */
+  too_long: boolean;
 }
 ```
+
+A take with `lost_sec` above 0, `device_error` or `too_long` is still written and should
+still be loaded; the window loads it and says what is missing. If the write
+fails mid-take (the disk filled), the error names the file, which reads back to
+about a second before the failure.
 
 The WAV is written but **not** added to the session — call `batchLoad([path])`
 to import it; the clip then uses that file where it is. The two steps fail separately, and the distinction matters: a
@@ -1225,7 +1241,8 @@ at the path this returned.
 ### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
 
 Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
-is written where `stopRecording` writes it.
+is written where `stopRecording` writes it, and a finished take answers the same
+fields (`sample_rate`, `channels`, `lost_sec`, `device_error`, `too_long`), a take cancelled mid-way included.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
