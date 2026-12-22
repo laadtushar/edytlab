@@ -24,6 +24,10 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | `edytlab-mcp`, the MCP server, in the installers (#762) | v0.10.0 |
 | ALAC import (#867) | v0.10.0 |
 | M4A offered on Linux, ALAC opens from the picker (#1120) | v0.10.1 |
+| Recordings offered back after a crash (#1240) | v0.11.0 |
+| Takes stream to disk and save inside the open project (#1201, #1203) | v0.11.0 |
+| Mix streamed from a loopback media server (#1220) | v0.11.0 |
+| Linux installers need glibc 2.39: Ubuntu 24.04, Debian 13 or newer (#1199) | v0.11.0 |
 
 ## CI
 

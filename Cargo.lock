@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "agent_profiles"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "skills",
  "tempfile",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "agent_profiles",
  "ai",
@@ -204,7 +204,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app-core"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "agent_profiles",
  "ai",
@@ -424,7 +424,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audio-analysis"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-decoder",
  "ebur128",
@@ -443,7 +443,7 @@ checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
 
 [[package]]
 name = "audio-decoder"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "hound",
  "objc2-audio-toolbox",
@@ -461,11 +461,11 @@ dependencies = [
 
 [[package]]
 name = "audio-dsp"
-version = "0.10.1"
+version = "0.11.0"
 
 [[package]]
 name = "audio-engine"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-decoder",
  "audio-dsp",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "audio-time"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "realfft",
  "thiserror 2.0.21",
@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "edytlab-cli"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "ai",
  "anyhow",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "edytlab-desktop"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "ai",
  "app-core",
@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "blake3",
  "reqwest 0.12.28",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-engine",
  "clap",
@@ -3247,7 +3247,7 @@ dependencies = [
 
 [[package]]
 name = "memory"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -3304,7 +3304,7 @@ dependencies = [
 
 [[package]]
 name = "ml-demucs"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-decoder",
  "hound",
@@ -3320,7 +3320,7 @@ dependencies = [
 
 [[package]]
 name = "ml-diarize"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "hound",
  "ml-pipeline",
@@ -3335,7 +3335,7 @@ dependencies = [
 
 [[package]]
 name = "ml-pipeline"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "blake3",
  "libc",
@@ -3355,7 +3355,7 @@ dependencies = [
 
 [[package]]
 name = "ml-whisper"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-decoder",
  "hound",
@@ -4534,7 +4534,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "cpal",
  "hound",
@@ -5366,7 +5366,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "assert_cmd",
  "blake3",
@@ -5484,7 +5484,7 @@ checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
 
 [[package]]
 name = "skills"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "regex",
  "serde",
@@ -6538,7 +6538,7 @@ checksum = "756daf9b1013ebe47a8776667b466417e2d4c5679d441c26230efd9ef78692db"
 
 [[package]]
 name = "tools"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "audio-analysis",
  "audio-decoder",
@@ -7081,7 +7081,7 @@ dependencies = [
 
 [[package]]
 name = "web-server"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "ai",
  "app-core",
