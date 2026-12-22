@@ -67,6 +67,11 @@ impl Tool for AnalyzeTrackTool {
         false
     }
 
+    // Writes a file all the same: a flattened track goes into the cache in the project folder.
+    fn writes_files(&self) -> bool {
+        true
+    }
+
     // Reads the head's audio and appends nothing (#421).
     fn runs_off_the_lock(&self) -> bool {
         true
