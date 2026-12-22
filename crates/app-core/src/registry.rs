@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks};
+use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks, transcript};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -263,8 +263,8 @@ static COMMANDS: &[Command] = &[
     blocking!(list_markers = markers()),
     // The loopback media server is the desktop window's own transport (#1220).
     not_moved!(media_server_url),
-    not_moved!(get_transcript),
-    not_moved!(cut_transcript_words),
+    blocking!(get_transcript = transcript()),
+    blocking!(cut_transcript_words = transcript(track: usize, from_word: usize, to_word: usize)),
     blocking!(list_tracks = tracks()),
     blocking!(get_lane_peaks = tracks(track: usize, per_sec: u32)),
     blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
