@@ -1613,6 +1613,7 @@ dependencies = [
  "mcp",
  "memory",
  "ml-pipeline",
+ "percent-encoding",
  "recorder",
  "regex",
  "reqwest 0.12.28",

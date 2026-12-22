@@ -764,6 +764,20 @@ window shows it as the export's error.
 const { warnings } = await bridge.renderRange(nodeId, 10.0, 45.5, "/Users/alice/export.wav");
 ```
 
+### The mix player's media server: `media_server_url` → `string`
+
+The command behind `transport.mediaUrl(path)` on the desktop; it has no bridge
+export. The first call starts a loopback HTTP server on `127.0.0.1`, on a port
+the OS picks, and every call answers `http://127.0.0.1:<port>/<token>` (the
+token is 244 random bits, made at start). The mix player streams
+`<base>/file?p=<percent-encoded path>` with byte ranges, so the window never
+holds the whole mix (#1220). It serves only files the asset protocol scope
+allows, `GET` and `HEAD` only, only for a `Host` of `127.0.0.1:<port>`, and
+sends no CORS headers. It is the desktop's own transport: the hosted web server
+does not serve it (`not_moved!` in `crates/app-core/src/registry.rs`).
+
+**Errors:** rejects when the server cannot be started.
+
 ### `prepareCompare(a: NodeId, b: NodeId) → PreparedCompare`
 
 Pre-render two nodes for A/B comparison. Returns paths to both rendered WAV

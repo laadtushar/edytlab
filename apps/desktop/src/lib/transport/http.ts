@@ -265,6 +265,9 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
 
     fileUrl: (path) => `${base}/api/file?${query({ p: path })}`,
 
+    // /api/file answers Range, so a media element streams it as it is.
+    mediaUrl: (path) => Promise.resolve(`${base}/api/file?${query({ p: path })}`),
+
     isNative: () => false,
 
     async openDialog(options) {
@@ -337,6 +340,7 @@ export const httpTransport: Transport = {
   invoke: (command, args) => browser().invoke(command, args),
   listen: (event, handler) => browser().listen(event, handler),
   fileUrl: (path) => browser().fileUrl(path),
+  mediaUrl: (path) => browser().mediaUrl(path),
   isNative: () => false,
   openDialog: (options) => browser().openDialog(options),
   saveDialog: (options) => browser().saveDialog(options),
