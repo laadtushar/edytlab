@@ -79,7 +79,7 @@ Each guide in `docs/agents/` holds one area's design notes and rules. Read it be
 - Touching which files import (decoders, M4A, Opus) → `docs/agents/formats.md`
 - Touching how project audio is named, written or deleted, a writer's destination, clip frames, envelopes or what a render reports → `docs/agents/audio-store.md`
 - Touching playback, recording, latency calibration or punch-in → `docs/agents/recording.md`
-- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer or dialogs → `docs/agents/frontend-state.md`
+- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer, dialogs or the browser sign-in's bot check → `docs/agents/frontend-state.md`
 - Adding or documenting a Tauri command, taking a lock, the plan gate, opening a store, thinking-block replay or bundled skills → `docs/agents/tauri-conventions.md`
 - Adding or changing an agent tool → `docs/agents/agent-tools.md`
 - Touching a workflow, a release, a dependency's notices, the ML workflow, the Mintlify docs, or whether a feature has shipped → `docs/agents/ci-release.md`

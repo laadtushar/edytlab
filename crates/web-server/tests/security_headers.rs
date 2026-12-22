@@ -121,3 +121,137 @@ fn without_extra_origins_the_page_connects_only_to_this_server() {
     let csp = AppState::new(std::sync::Arc::new(registry)).security;
     assert!(csp.csp().split("; ").any(|d| d == "connect-src 'self'"));
 }
+
+/// The bot-check page (Cloudflare Turnstile) is framed from its own origin,
+/// never the app's: `--frame-src` adds exactly that origin, and nothing else
+/// in the policy moves.
+#[test]
+fn a_frame_origin_becomes_frame_src_and_nothing_else_changes() {
+    let plain = Headers::new(&["https://abc.supabase.co".into()]).unwrap();
+    let framed = Headers::with_frames(
+        &["https://abc.supabase.co".into()],
+        &["https://check.edytlab.example".into()],
+        Some("https://edytlab.example"),
+    )
+    .unwrap();
+    let directives: Vec<&str> = framed.csp().split("; ").collect();
+    assert!(directives.contains(&"frame-src https://check.edytlab.example"));
+    assert!(directives.contains(&"script-src 'self'"));
+    assert!(!framed.csp().contains("challenges.cloudflare.com"));
+    let without: Vec<&str> = directives
+        .iter()
+        .copied()
+        .filter(|d| !d.starts_with("frame-src "))
+        .collect();
+    assert_eq!(without.join("; "), plain.csp());
+    assert!(!plain.csp().contains("frame-src"));
+}
+
+#[test]
+fn the_server_may_not_frame_its_own_origin_or_a_non_origin() {
+    for own in ["https://edytlab.example", "https://EDYTLAB.example/"] {
+        let err =
+            Headers::with_frames(&[], &["https://edytlab.example".into()], Some(own)).unwrap_err();
+        assert!(err.contains("own origin"), "{err}");
+    }
+    for bad in [
+        "http://check.edytlab.example",
+        "http://localhost.evil.example",
+        "http://127.0.0.1.evil.example",
+    ] {
+        let err = Headers::with_frames(&[], &[bad.into()], None).unwrap_err();
+        assert!(err.contains("https"), "{bad}: {err}");
+    }
+    for local in [
+        "http://localhost:8792",
+        "http://127.0.0.1:8792",
+        "http://localhost",
+    ] {
+        assert!(
+            Headers::with_frames(&[], &[local.into()], None).is_ok(),
+            "{local}"
+        );
+    }
+    for bad in [
+        "check.edytlab.example",
+        "https://check.edytlab.example/x",
+        "https://a.co; script-src *",
+    ] {
+        assert!(
+            Headers::with_frames(&[], &[bad.into()], None).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+/// A compromised check page is same-site with the app, so the browser sends
+/// it the session cookie: the exact-Origin check is what refuses its POSTs.
+#[tokio::test]
+async fn a_post_from_the_check_origin_is_refused() {
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.origin = Some("https://edytlab.example".into());
+    let app = router(state);
+    let cookie = support::sign_in(&app).await;
+    for (path, body) in [
+        ("/api/cmd/add_marker", r#"{"time":1,"name":"x"}"#),
+        ("/api/account/delete", "{}"),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(path)
+                    .header(header::COOKIE, &cookie)
+                    .header(header::ORIGIN, "https://check.edytlab.example")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
+        let body = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&body).contains("cross-origin request refused"),
+            "{path}: refused for another reason"
+        );
+    }
+}
+
+/// The flags together: `--supabase-url`'s origin joins `connect-src` by
+/// itself (PR 1300) and `--frame-src` adds the bot-check page, in one policy.
+#[test]
+fn the_policy_carries_both_the_sign_in_origin_and_the_check_frame() {
+    let headers = Headers::for_server(
+        &[],
+        Some("https://abcd.supabase.co/"),
+        &["https://check.edytlab.example".into()],
+        Some("https://edytlab.example"),
+    )
+    .unwrap();
+    let directives: Vec<&str> = headers.csp().split("; ").collect();
+    assert!(
+        directives.contains(&"connect-src 'self' https://abcd.supabase.co"),
+        "{}",
+        headers.csp()
+    );
+    assert!(
+        directives.contains(&"frame-src https://check.edytlab.example"),
+        "{}",
+        headers.csp()
+    );
+    assert!(directives.contains(&"script-src 'self'"));
+    let err = Headers::for_server(
+        &[],
+        Some("https://abcd.supabase.co"),
+        &["https://edytlab.example:443".into()],
+        Some("https://edytlab.example"),
+    )
+    .unwrap_err();
+    assert!(
+        err.starts_with("--frame-src:") && err.contains("own origin"),
+        "{err}"
+    );
+}
