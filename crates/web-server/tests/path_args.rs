@@ -103,6 +103,10 @@ fn skill(n: &str) -> Value {
     json!({ "name": n, "description": "traversal", "trigger": "always", "body": "x" })
 }
 
+fn profile(n: &str) -> Value {
+    json!({ "name": n, "description": "traversal", "model": null, "tools": null, "body": "x" })
+}
+
 const FILE_NAME_ARGS: &[FileNameArg] = &[
     FileNameArg {
         command: "upsert_skill",
@@ -118,6 +122,36 @@ const FILE_NAME_ARGS: &[FileNameArg] = &[
         command: "delete_skill",
         arg: "name",
         args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "upsert_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n, "content": profile(n) }),
+    },
+    FileNameArg {
+        command: "read_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "set_active_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "delete_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "write_memory",
+        arg: "scope",
+        args: |n| json!({ "scope": n, "contents": "x" }),
+    },
+    FileNameArg {
+        command: "read_memory",
+        arg: "scope",
+        args: |n| json!({ "scope": n }),
     },
 ];
 
@@ -143,8 +177,6 @@ enum Input {
     /// A path under a folder the server serves, in a `{*wildcard}` segment.
     /// A name that does not exist there may be answered with the app's page,
     /// so this is judged by what the answer holds, never by its status.
-    /// Used once the app's files are served (`GET /assets/{*file}`, #1192).
-    #[allow(dead_code)]
     ServedFile,
     /// No path, and why.
     NotAPath(&'static str),
@@ -161,6 +193,12 @@ const ROUTE_INPUTS: &[(&str, &str, Input)] = &[
     ("GET", "/api/file", Input::FilePath { query: "p" }),
     ("PUT", "/api/uploads/{name}", Input::FileName),
     ("GET", "/api/exports/{name}", Input::FileName),
+    ("GET", "/assets/{*file}", Input::ServedFile),
+    (
+        "GET",
+        "/",
+        Input::NotAPath("the app's page; reads only the request's headers"),
+    ),
     (
         "POST",
         "/auth/session",

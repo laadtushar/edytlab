@@ -9,8 +9,10 @@
 //!
 //! Heavy model jobs (transcription, speaker diarization, stem separation) run
 //! one at a time under `tools::ml_permit`'s server limits, configured here
-//! before anything is served (#1188). The models and the ONNX Runtime are the
-//! operator's: `--models-dir` and `--onnxruntime`, both checked at launch.
+//! before anything is served (#1188), and each user's audio minutes a day
+//! are charged to the usage ledger (#1189). The models and the ONNX Runtime
+//! are the operator's: `--models-dir` and `--onnxruntime`, both checked at
+//! launch.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -20,9 +22,15 @@ use std::time::Duration;
 
 use clap::Parser;
 use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
-use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::registry::{
+    DataRoot, Limits, DEFAULT_MAX_WORKSPACES, DEFAULT_QUOTA_BYTES, IDLE_TTL,
+};
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::Supabase;
+use web_server::usage::{
+    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES,
+    DEFAULT_TRANSCRIBE_MINUTES,
+};
 use web_server::{router, AppState, WorkspaceRegistry};
 
 /// Serve edytlab's commands over HTTP.
@@ -56,8 +64,10 @@ struct Args {
     /// Minutes a workspace may sit unused before it is evicted.
     #[arg(long, default_value_t = IDLE_TTL.as_secs() / 60)]
     idle_minutes: u64,
-    /// Live workspaces this process holds at most.
-    #[arg(long, default_value_t = 1)]
+    /// Live workspaces this process holds at most. Idle ones cost under a
+    /// MiB each (`docs/saas-evaluation.md`); heavy jobs are capped on their
+    /// own, so this bounds memory only loosely.
+    #[arg(long, default_value_t = DEFAULT_MAX_WORKSPACES)]
     max_workspaces: usize,
     /// Requests one user may send at once before the rate applies.
     #[arg(long, default_value_t = DEFAULT_BURST)]
@@ -79,6 +89,24 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
+    /// Minutes of audio one user may render a day (UTC); 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_RENDER_MINUTES)]
+    render_minutes_per_day: u32,
+    /// Minutes of audio one user may split into stems a day (UTC); 0 for no
+    /// limit.
+    #[arg(long, default_value_t = DEFAULT_STEMS_MINUTES)]
+    stems_minutes_per_day: u32,
+    /// Minutes of audio one user may transcribe a day (UTC); 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_TRANSCRIBE_MINUTES)]
+    transcribe_minutes_per_day: u32,
+    /// Minutes of audio one user may split by speaker a day (UTC); 0 for no
+    /// limit.
+    #[arg(long, default_value_t = DEFAULT_DIARIZE_MINUTES)]
+    diarize_minutes_per_day: u32,
+    /// The browser build to serve at `/` (the output folder of
+    /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
+    #[arg(long)]
+    web_root: Option<PathBuf>,
     /// The key file that seals users' API keys (#1185): outside the data
     /// volume, owner-only, one `<key-id> <base64 of 32 bytes>` per line, the
     /// first one used for new wraps. Without it, dev mode keeps keys in
@@ -191,6 +219,11 @@ fn configure_ml(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// A day's budget in seconds from a minutes flag; 0 means no limit.
+fn per_day(minutes: u32) -> Option<f64> {
+    (minutes > 0).then(|| f64::from(minutes) * 60.0)
+}
+
 fn refuse(why: &str) -> ExitCode {
     eprintln!("edytlab-server: {why}");
     ExitCode::from(2)
@@ -198,6 +231,11 @@ fn refuse(why: &str) -> ExitCode {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    private_files();
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing::Level::INFO)
+        .init();
     let args = Args::parse();
     if args.rewrap_secrets {
         return rewrap(&args);
@@ -294,7 +332,15 @@ async fn main() -> ExitCode {
         }
         None => None,
     };
-    let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
+    let data = args.data_root.map(DataRoot::new);
+    let budgets = Budgets {
+        render: per_day(args.render_minutes_per_day),
+        stems: per_day(args.stems_minutes_per_day),
+        transcribe: per_day(args.transcribe_minutes_per_day),
+        diarize: per_day(args.diarize_minutes_per_day),
+    };
+    let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
+    let mut registry = WorkspaceRegistry::new(limits, data).with_usage(Arc::clone(&usage));
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
     }
@@ -318,6 +364,7 @@ async fn main() -> ExitCode {
     state.supabase = supabase;
     state.origin = args.origin;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
+    state.usage = usage;
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }
@@ -325,6 +372,15 @@ async fn main() -> ExitCode {
         Ok(headers) => headers,
         Err(e) => return refuse(&format!("--connect-src: {e}")),
     };
+    if let Some(root) = args.web_root {
+        if !root.join("index.html").is_file() {
+            return refuse(&format!(
+                "--web-root {}: no index.html there; build the web app into it first",
+                root.display()
+            ));
+        }
+        state.web_root = Some(root);
+    }
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),
@@ -336,5 +392,19 @@ async fn main() -> ExitCode {
             eprintln!("edytlab-server: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Everything the server creates is readable and writable by its own user
+/// only: users' folders, projects, uploads and exports alike. Set before
+/// anything opens a file, and in the process itself because a distroless
+/// container has no shell or init to set it (ADR 0013 §7.4, a single
+/// writer). Folders the server makes private on purpose stay so either way.
+fn private_files() {
+    #[cfg(unix)]
+    // SAFETY: `umask` only sets the process's file creation mask and cannot
+    // fail; no other thread is creating files yet.
+    unsafe {
+        libc::umask(0o077);
     }
 }

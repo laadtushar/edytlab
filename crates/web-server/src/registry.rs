@@ -38,8 +38,12 @@ use std::time::{Duration, Instant};
 use app_core::host::Host;
 use app_core::state::Workspace;
 
+use tools::ml_permit::MlMeter;
+
+use crate::ml_meter::UserMeter;
 use crate::quota::Quota;
 use crate::secrets::Secrets;
+use crate::usage::UsageLedger;
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -73,6 +77,12 @@ impl Clock for SystemClock {
 }
 
 /// The settings eviction and the quota follow.
+/// `edytlab-server`'s default for [`Limits::max_workspaces_per_process`]
+/// (#1186): many users share one process now that each workspace has its
+/// own config folder, key store and agent confinement (#1183, #1185,
+/// #1191).
+pub const DEFAULT_MAX_WORKSPACES: usize = 20;
+
 #[derive(Debug, Clone)]
 pub struct Limits {
     /// Idle time before eviction ([`IDLE_TTL`]).
@@ -112,6 +122,13 @@ impl DataRoot {
     /// `user`'s config folder, which stands in for `~/.edytlab`.
     pub fn config_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("cfg")
+    }
+
+    /// The file `user`'s daily usage is counted in: `<root>/usage/<id>.json`,
+    /// outside every folder a user's commands can reach, so no command can
+    /// edit or delete the count (#1189).
+    pub fn usage_file(&self, user: &str) -> PathBuf {
+        self.0.join("usage").join(format!("{user}.json"))
     }
 
     /// Makes `user`'s folder and config folder, both private to the server
@@ -290,12 +307,40 @@ impl Drop for Subscriber {
     }
 }
 
+/// What [`WorkspaceRegistry::prepare`] found.
+pub enum Opening {
+    /// The user's workspace already has the project open: a lease on it.
+    Attached(Lease),
+    /// A new workspace to open the project on, then commit.
+    Fresh(Prepared),
+}
+
+/// A workspace being opened, not live yet: no request can reach it until
+/// [`WorkspaceRegistry::commit`]. Dropping it gives up the open.
+pub struct Prepared {
+    entry: Arc<Entry>,
+    dir: PathBuf,
+}
+
+impl Prepared {
+    /// The workspace to open the project on.
+    pub fn workspace(&self) -> &Workspace {
+        &self.entry.workspace
+    }
+
+    /// The host its open sends events through (no one listens yet).
+    pub fn host(&self) -> &Arc<ServerHost> {
+        &self.entry.host
+    }
+}
+
 /// Every live workspace in the process.
 pub struct WorkspaceRegistry {
     live: Mutex<HashMap<String, Arc<Entry>>>,
     limits: Limits,
     data: Option<DataRoot>,
     bundled_skills: Option<PathBuf>,
+    usage: Option<Arc<UsageLedger>>,
     secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
 }
@@ -314,6 +359,7 @@ impl WorkspaceRegistry {
             limits,
             data,
             bundled_skills: None,
+            usage: None,
             secrets: None,
             clock,
         }
@@ -324,6 +370,14 @@ impl WorkspaceRegistry {
     /// launch. The sync never overwrites a skill the user changed.
     pub fn with_bundled_skills(mut self, dir: PathBuf) -> Self {
         self.bundled_skills = Some(dir);
+        self
+    }
+
+    /// Charges each user's AI audio jobs (stems, transcription, diarization)
+    /// to `ledger`, so their daily allowance holds across workspaces,
+    /// evictions and restarts (#1189). Without one those jobs are uncounted.
+    pub fn with_usage(mut self, ledger: Arc<UsageLedger>) -> Self {
+        self.usage = Some(ledger);
         self
     }
 
@@ -349,18 +403,33 @@ impl WorkspaceRegistry {
 
     /// `user`'s workspace, made empty if they have none, held busy until the
     /// lease is dropped.
+    ///
+    /// The registry's lock is held only to look up and to insert: making a
+    /// workspace (its folder, the skill sync, the quota count) happens
+    /// outside it, so one user's slow start never stalls another's request.
     pub fn lease(&self, user: &str) -> Result<Lease, Refusal> {
-        let mut live = lock(&self.live);
-        let entry = match live.get(user) {
-            Some(entry) => Arc::clone(entry),
-            None => {
-                let ws = self.new_workspace(user)?;
-                self.insert(&mut live, user, ws)?
+        {
+            let live = lock(&self.live);
+            if let Some(entry) = live.get(user) {
+                return Ok(self.hold(Arc::clone(entry)));
+            }
+            self.check_room(&live)?;
+        }
+        let made = self.build_entry(user, self.new_workspace(user)?);
+        let (lease, evicted) = {
+            let mut live = lock(&self.live);
+            match live.get(user) {
+                // Another request made it meanwhile: use theirs.
+                Some(entry) => (self.hold(Arc::clone(entry)), Vec::new()),
+                None => {
+                    let evicted = self.make_room(&mut live)?;
+                    live.insert(user.to_owned(), Arc::clone(&made));
+                    (self.hold(made), evicted)
+                }
             }
         };
-        // Held before the lock is let go, so the sweeper cannot evict it in
-        // between.
-        Ok(self.hold(entry))
+        close_all(evicted);
+        Ok(lease)
     }
 
     /// `user`'s live workspace, held busy like [`Self::lease`], or
@@ -368,42 +437,111 @@ impl WorkspaceRegistry {
     /// cannot evict another user's workspace to make room.
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
         let live = lock(&self.live);
-        let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
-        Ok(self.hold(entry))
+        let entry = live.get(user).ok_or(Refusal::NotOpen)?;
+        Ok(self.hold(Arc::clone(entry)))
+    }
+
+    /// `user`'s live workspace, without holding or touching it: for a status
+    /// read, which must not keep an idle workspace alive.
+    pub fn peek(&self, user: &str) -> Option<Arc<Entry>> {
+        lock(&self.live).get(user).cloned()
     }
 
     /// Opens `dir` as `user`'s workspace with `open` (which opens the project
     /// on a new workspace) and leases it. If the user's workspace already has
     /// `dir` open, that one is leased; if it has another project and is busy,
     /// [`Refusal::Busy`] (§1: one live workspace per user); if idle, it is
-    /// evicted first.
+    /// evicted first. A sync wrapper over [`Self::prepare`] and
+    /// [`Self::commit`].
     pub fn open<E>(
         &self,
         user: &str,
         dir: &Path,
         open: impl FnOnce(&Workspace) -> Result<(), E>,
     ) -> Result<Result<Lease, E>, Refusal> {
-        let mut live = lock(&self.live);
-        if let Some(entry) = live.get(user) {
-            if entry.project_dir().as_deref() == Some(dir) {
-                let entry = Arc::clone(entry);
-                return Ok(Ok(self.hold(entry)));
-            }
-            if !entry.is_idle() {
-                return Err(Refusal::Busy);
-            }
-        }
-        let ws = self.new_workspace(user)?;
-        if let Err(e) = open(&ws) {
-            // The project the user had open stays open.
+        let prepared = match self.prepare(user, dir)? {
+            Opening::Attached(lease) => return Ok(Ok(lease)),
+            Opening::Fresh(prepared) => prepared,
+        };
+        if let Err(e) = open(prepared.workspace()) {
             return Ok(Err(e));
         }
-        if let Some(old) = live.remove(user) {
-            old.close();
+        self.commit(prepared).map(Ok)
+    }
+
+    /// The first half of opening `dir` for `user`: the checks [`Self::open`]
+    /// makes, then either a lease on the workspace that already has `dir`
+    /// open, or a new workspace that is not live yet. Open the project on
+    /// [`Prepared::workspace`] (an async body may), then [`Self::commit`] it;
+    /// to give up, drop it. The registry's lock is not held in between, so a
+    /// slow open never stalls another user.
+    pub fn prepare(&self, user: &str, dir: &Path) -> Result<Opening, Refusal> {
+        {
+            let live = lock(&self.live);
+            if let Some(entry) = live.get(user) {
+                if entry.project_dir().as_deref() == Some(dir) {
+                    return Ok(Opening::Attached(self.hold(Arc::clone(entry))));
+                }
+                if !entry.is_idle() {
+                    return Err(Refusal::Busy);
+                }
+            } else {
+                self.check_room(&live)?;
+            }
         }
-        let entry = self.insert(&mut live, user, ws)?;
-        app_core::host::grant_project_read(&*entry.host, dir);
-        Ok(Ok(self.hold(entry)))
+        let entry = self.build_entry(user, self.new_workspace(user)?);
+        Ok(Opening::Fresh(Prepared {
+            entry,
+            dir: dir.to_path_buf(),
+        }))
+    }
+
+    /// Makes a prepared workspace live and leases it, checking again: if a
+    /// request took the user's workspace meanwhile, theirs wins (a lease on
+    /// it when it has the same project, else [`Refusal::Busy`] while it
+    /// works), and the prepared one is dropped. An idle workspace the user
+    /// had is closed and replaced.
+    pub fn commit(&self, prepared: Prepared) -> Result<Lease, Refusal> {
+        let Prepared { entry: made, dir } = prepared;
+        let (lease, evicted) = {
+            let mut live = lock(&self.live);
+            let mut evicted = Vec::new();
+            if let Some(entry) = live.get(&made.user) {
+                if entry.project_dir().as_deref() == Some(dir.as_path()) {
+                    return Ok(self.hold(Arc::clone(entry)));
+                }
+                if !entry.is_idle() {
+                    return Err(Refusal::Busy);
+                }
+                evicted.extend(live.remove(&made.user));
+            }
+            evicted.extend(self.make_room(&mut live)?);
+            app_core::host::grant_project_read(&*made.host, &dir);
+            live.insert(made.user.clone(), Arc::clone(&made));
+            (self.hold(made), evicted)
+        };
+        close_all(evicted);
+        Ok(lease)
+    }
+
+    /// Closes `user`'s workspace if it has `dir` open (before the project is
+    /// deleted); [`Refusal::Busy`] while it works. Nothing to do if `dir` is
+    /// not their open project.
+    pub fn close_project(&self, user: &str, dir: &Path) -> Result<(), Refusal> {
+        let evicted = {
+            let mut live = lock(&self.live);
+            match live.get(user) {
+                Some(entry) if entry.project_dir().as_deref() == Some(dir) => {
+                    if !entry.is_idle() {
+                        return Err(Refusal::Busy);
+                    }
+                    live.remove(user).into_iter().collect()
+                }
+                _ => Vec::new(),
+            }
+        };
+        close_all(evicted);
+        Ok(())
     }
 
     /// `user`'s live workspace for an event stream, which keeps it from
@@ -436,11 +574,9 @@ impl WorkspaceRegistry {
             .map(|(user, _)| user.clone())
             .collect();
         gone.sort();
-        for user in &gone {
-            if let Some(entry) = live.remove(user) {
-                entry.close();
-            }
-        }
+        let evicted: Vec<_> = gone.iter().filter_map(|user| live.remove(user)).collect();
+        drop(live);
+        close_all(evicted);
         gone
     }
 
@@ -471,6 +607,11 @@ impl WorkspaceRegistry {
         let offered = |ws: Workspace| {
             if !tools::ml_permit::stems_possible() {
                 lock(&ws.dispatcher).unregister("separate_stems");
+            }
+            // Each user's AI audio minutes are charged to the ledger (#1189).
+            if let Some(ledger) = &self.usage {
+                let meter: Arc<dyn MlMeter> = Arc::new(UserMeter::new(Arc::clone(ledger), user));
+                lock(&ws.dispatcher).set_ml_meter(meter);
             }
             ws
         };
@@ -535,27 +676,41 @@ impl WorkspaceRegistry {
         }
     }
 
-    /// Adds `user`'s workspace, first evicting the oldest idle one if the
-    /// process is full.
-    fn insert(
+    /// Refuses a new workspace when the process is full of busy ones, so a
+    /// request does not make one only to throw it away.
+    fn check_room(&self, live: &HashMap<String, Arc<Entry>>) -> Result<(), Refusal> {
+        if live.len() >= self.max() && !live.values().any(|e| e.is_idle()) {
+            return Err(Refusal::Full);
+        }
+        Ok(())
+    }
+
+    /// Takes out the oldest idle workspace if the process is full, for the
+    /// caller to close once the lock is let go.
+    fn make_room(
         &self,
         live: &mut HashMap<String, Arc<Entry>>,
-        user: &str,
-        workspace: Workspace,
-    ) -> Result<Arc<Entry>, Refusal> {
-        if live.len() >= self.limits.max_workspaces_per_process.max(1) {
-            let oldest = live
-                .iter()
-                .filter(|(_, e)| e.is_idle())
-                .min_by_key(|(_, e)| e.idle_since())
-                .map(|(user, _)| user.clone())
-                .ok_or(Refusal::Full)?;
-            if let Some(entry) = live.remove(&oldest) {
-                entry.close();
-            }
+    ) -> Result<Vec<Arc<Entry>>, Refusal> {
+        if live.len() < self.max() {
+            return Ok(Vec::new());
         }
+        let oldest = live
+            .iter()
+            .filter(|(_, e)| e.is_idle())
+            .min_by_key(|(_, e)| e.idle_since())
+            .map(|(user, _)| user.clone())
+            .ok_or(Refusal::Full)?;
+        Ok(live.remove(&oldest).into_iter().collect())
+    }
+
+    fn max(&self) -> usize {
+        self.limits.max_workspaces_per_process.max(1)
+    }
+
+    /// `user`'s entry around `workspace`, counting their folder once.
+    fn build_entry(&self, user: &str, workspace: Workspace) -> Arc<Entry> {
         let dir = self.data.as_ref().map(|d| d.user_dir(user));
-        let entry = Arc::new(Entry {
+        Arc::new(Entry {
             user: user.to_owned(),
             workspace,
             host: Arc::new(ServerHost::default()),
@@ -563,9 +718,15 @@ impl WorkspaceRegistry {
             leases: AtomicUsize::new(0),
             subscribers: AtomicUsize::new(0),
             last_active: Mutex::new(self.clock.now()),
-        });
-        live.insert(user.to_owned(), Arc::clone(&entry));
-        Ok(entry)
+        })
+    }
+}
+
+/// Closes evicted workspaces, outside the registry's lock: closing lets go
+/// of a project's store.
+fn close_all(evicted: Vec<Arc<Entry>>) {
+    for entry in evicted {
+        entry.close();
     }
 }
 
@@ -703,6 +864,144 @@ mod tests {
         assert_eq!(reg.existing("eve").err(), Some(Refusal::NotOpen));
         assert_eq!(reg.users(), ["dana"], "dana's idle workspace stays");
         assert!(reg.existing("dana").is_ok());
+    }
+
+    #[test]
+    fn twenty_users_start_at_once_each_with_their_own_workspace() {
+        let (reg, _) = registry(20);
+        let reg = Arc::new(reg);
+        let leases: Vec<Lease> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..20)
+                .map(|i| {
+                    let reg = Arc::clone(&reg);
+                    scope.spawn(move || reg.lease(&format!("user{i:02}")).expect("room"))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("thread"))
+                .collect()
+        });
+        assert_eq!(reg.users().len(), 20);
+        for (i, a) in leases.iter().enumerate() {
+            for b in &leases[i + 1..] {
+                assert!(!Arc::ptr_eq(&a.entry, &b.entry));
+            }
+        }
+        assert_eq!(
+            reg.lease("user20").err(),
+            Some(Refusal::Full),
+            "all 20 busy"
+        );
+    }
+
+    #[test]
+    fn one_user_racing_gets_one_workspace() {
+        let (reg, _) = registry(20);
+        let reg = Arc::new(reg);
+        let leases: Vec<Lease> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..16)
+                .map(|_| {
+                    let reg = Arc::clone(&reg);
+                    scope.spawn(move || reg.lease("dana").expect("room"))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("thread"))
+                .collect()
+        });
+        assert_eq!(reg.users(), ["dana"]);
+        assert!(leases
+            .iter()
+            .all(|l| Arc::ptr_eq(&l.entry, &leases[0].entry)));
+    }
+
+    #[test]
+    fn a_slow_project_open_does_not_stall_other_users() {
+        let (reg, _) = registry(4);
+        let reg = Arc::new(reg);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (release, wait_release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let opening = {
+                let reg = Arc::clone(&reg);
+                let dir = dir.path().to_path_buf();
+                scope.spawn(move || {
+                    reg.open("dana", &dir, |ws| {
+                        started.send(()).expect("send");
+                        wait_release.recv().expect("release");
+                        *lock(&ws.project_dir) = Some(dir.clone());
+                        Ok::<(), ()>(())
+                    })
+                    .expect("room")
+                    .expect("open")
+                })
+            };
+            wait_started.recv().expect("dana's open started");
+            let eve = reg
+                .lease("eve")
+                .expect("eve is served while dana's project opens");
+            drop(eve);
+            release.send(()).expect("release");
+            drop(opening.join().expect("thread"));
+        });
+        assert_eq!(reg.users(), ["dana", "eve"]);
+    }
+
+    #[test]
+    fn a_prepared_open_loses_to_a_request_that_came_first() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        let b = tempfile::tempdir().expect("tempdir");
+        let Opening::Fresh(slow) = reg.prepare("dana", a.path()).expect("room") else {
+            panic!("nothing open yet");
+        };
+        *lock(&slow.workspace().project_dir) = Some(a.path().into());
+        let fast = reg
+            .open("dana", b.path(), opener(b.path()))
+            .expect("room")
+            .expect("open");
+        assert_eq!(
+            reg.commit(slow).err(),
+            Some(Refusal::Busy),
+            "dana's other project is working"
+        );
+        assert_eq!(
+            lock(&fast.workspace().project_dir).as_deref(),
+            Some(b.path())
+        );
+        assert_eq!(reg.users(), ["dana"]);
+    }
+
+    #[test]
+    fn a_dropped_prepare_leaves_nothing_live() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        drop(reg.prepare("dana", a.path()).expect("room"));
+        assert!(reg.users().is_empty());
+    }
+
+    #[test]
+    fn closing_a_project_closes_its_idle_workspace_and_refuses_a_busy_one() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        let other = tempfile::tempdir().expect("tempdir");
+        let lease = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        assert_eq!(reg.close_project("dana", a.path()), Err(Refusal::Busy));
+        drop(lease);
+        assert_eq!(
+            reg.close_project("dana", other.path()),
+            Ok(()),
+            "not open: nothing to do"
+        );
+        assert_eq!(reg.users(), ["dana"]);
+        assert_eq!(reg.close_project("dana", a.path()), Ok(()));
+        assert!(reg.users().is_empty());
     }
 
     #[test]
