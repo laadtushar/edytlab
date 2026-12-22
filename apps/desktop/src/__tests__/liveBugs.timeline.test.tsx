@@ -29,6 +29,12 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   convertFileSrc: (path: string) => `asset://${path}`,
 }));
 
+// Lanes ask the backend for their outline before they load (#1207).
+vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 3, peaks: [[0, 1]] })),
+}));
+
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, onDecode } = await import("./wavesurferStub");
   return {

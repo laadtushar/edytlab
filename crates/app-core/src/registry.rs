@@ -225,6 +225,7 @@ static COMMANDS: &[Command] = &[
     not_moved!(get_transcript),
     not_moved!(cut_transcript_words),
     blocking!(list_tracks = tracks()),
+    blocking!(get_lane_peaks = tracks(track: usize, per_sec: u32)),
     blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
     blocking!(set_track_pan = tracks(track: usize, pan: f32)),
     blocking!(set_track_muted = tracks(track: usize, muted: bool)),
