@@ -142,10 +142,7 @@ pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f
     let Some(max) = ml_permit::server_max_audio(job) else {
         return decode_input(path);
     };
-    let Some(max_samples) = sample_limit(path, max) else {
-        // The header cannot be read: the decode says why.
-        return decode_input(path);
-    };
+    let max_samples = sample_limit(path, max);
     match audio_decoder::decode_file_within(path, max_samples) {
         Ok(decoded) => {
             let frames = decoded.samples.len() / usize::from(decoded.channels.max(1));
@@ -159,16 +156,25 @@ pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f
     }
 }
 
+/// The highest rate the bound believes from a header: a header that claims
+/// more (or cannot be read) is bounded as this, so it cannot raise the bound.
+const MAX_RATE: u32 = 384_000;
+
 /// The samples `max` of `path`'s audio decodes to, from its header: one
-/// frame of slack so audio of exactly `max` passes.
-fn sample_limit(path: &Path, max: std::time::Duration) -> Option<usize> {
-    let layout = audio_decoder::probe_layout(path).ok()?;
+/// frame of slack so audio of exactly `max` passes. A header that cannot be
+/// read, or claims more than [`MAX_RATE`] or [`CHANNELS_IF_UNKNOWN`]
+/// channels, is bounded at those, so the decode is always bounded; a header
+/// that claims less only makes the refusal come sooner.
+fn sample_limit(path: &Path, max: std::time::Duration) -> usize {
+    let layout = audio_decoder::probe_layout(path).ok();
+    let rate = layout.map_or(MAX_RATE, |l| l.sample_rate.min(MAX_RATE));
     let channels = layout
-        .channels
-        .map(usize::from)
-        .unwrap_or(CHANNELS_IF_UNKNOWN);
-    let frames = (max.as_secs_f64() * f64::from(layout.sample_rate)).ceil() as usize + 1;
-    Some(frames.saturating_mul(channels))
+        .and_then(|l| l.channels)
+        .map_or(CHANNELS_IF_UNKNOWN, |c| {
+            usize::from(c).min(CHANNELS_IF_UNKNOWN)
+        });
+    let frames = (max.as_secs_f64() * f64::from(rate)).ceil() as usize + 1;
+    frames.saturating_mul(channels)
 }
 
 /// The cache key of a result: the audio (samples, rate and channels), the
