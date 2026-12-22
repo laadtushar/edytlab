@@ -124,6 +124,17 @@ async fn past_the_disk_mark_writes_stop_for_everyone_and_reads_go_on() {
         ),
         "no new account past the mark"
     );
+    let upload = Request::put("/api/uploads/take.wav")
+        .header(header::COOKIE, dana.as_str())
+        .header(header::CONTENT_LENGTH, "4")
+        .body(Body::from("RIFF"))
+        .expect("request");
+    let (status, body) = send(&app, upload).await;
+    assert_eq!(
+        status,
+        StatusCode::INSUFFICIENT_STORAGE,
+        "uploads stop too: {body}"
+    );
 }
 
 fn hosted(root: &Path, server: &MockServer) -> AppState {
