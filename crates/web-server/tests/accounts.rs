@@ -135,6 +135,13 @@ async fn past_the_disk_mark_writes_stop_for_everyone_and_reads_go_on() {
         StatusCode::INSUFFICIENT_STORAGE,
         "uploads stop too: {body}"
     );
+    for (name, args) in [
+        ("create_project", json!({"name": "new"})),
+        ("save_project_as", json!({"dest": "copy"})),
+    ] {
+        let (status, body) = support::invoke(&app, &dana, name, args).await;
+        assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE, "{name}: {body}");
+    }
 }
 
 fn hosted(root: &Path, server: &MockServer) -> AppState {
