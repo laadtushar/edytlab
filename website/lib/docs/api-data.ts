@@ -324,9 +324,9 @@ export const apiAreas: ApiArea[] = [
         title: "Tracks",
         items: [
           {
-            name: "batchLoad(paths)",
+            name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
@@ -417,14 +417,14 @@ export const apiAreas: ApiArea[] = [
             desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
           },
           {
-            name: "stopRecording(outputPath)",
+            name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take to a WAV file at outputPath. Resolves with { path, sample_rate, channels }. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels }, path absolute. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
-            name: "timerRecord(outputPath, schedule)",
+            name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early, and path may then be absent. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
           {
             name: "getRecordingLatency()",

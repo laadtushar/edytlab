@@ -23,6 +23,7 @@ const listen = transport.listen;
 type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
+import type { TimerRecordResult } from "./recording";
 
 export type { SavedTrail };
 
@@ -1156,11 +1157,9 @@ export const onToolProgress = (
  * stops it — during the countdown as well as during the take.
  */
 export const timerRecord = (
-  outputPath: string,
   schedule: { startAfterSec?: number; durationSec?: number },
-): Promise<{ path?: string; cancelled: boolean }> =>
+): Promise<TimerRecordResult> =>
   invoke("timer_record", {
-    outputPath,
     startAfterSec: schedule.startAfterSec ?? null,
     durationSec: schedule.durationSec ?? null,
   });
@@ -1429,8 +1428,12 @@ export interface RecordingResult {
 export const startRecording = (): Promise<string> =>
   invoke<string>("start_recording");
 
-export const stopRecording = (outputPath: string): Promise<RecordingResult> =>
-  invoke<RecordingResult>("stop_recording", { outputPath });
+/**
+ * Stop the take and write it into the open project (#1201). The backend
+ * chooses where; `path` is absolute, ready for `batchLoad`.
+ */
+export const stopRecording = (): Promise<RecordingResult> =>
+  invoke<RecordingResult>("stop_recording");
 
 // -----------------------------------------------------------------------------
 // Recording latency (#203)
