@@ -466,9 +466,12 @@ impl WorkspaceRegistry {
     /// A new workspace for `user`: with a data root, on their own config
     /// folder with the bundled skills synced into it.
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
-        // The machine is too small for stems ever to run: not offered, so
-        // the agent is not told about a tool that only says no.
+        // What the web does not offer. Stems, on a machine too small for them
+        // ever to run, so the agent is not told about a tool that only says
+        // no; and any provider address but the provider's own, so no user can
+        // point the server's requests at its own network (§8).
         let offered = |ws: Workspace| {
+            ws.agent_settings.offer_fixed_hosts_only();
             if !tools::ml_permit::stems_possible() {
                 lock(&ws.dispatcher).unregister("separate_stems");
             }

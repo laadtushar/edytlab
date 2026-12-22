@@ -129,6 +129,10 @@ pub struct AgentSettings {
     /// How many times an agent was (re)built from these settings. A save is
     /// one.
     rebuilds: Arc<AtomicUsize>,
+    /// Whether only providers at their own public address are offered: set
+    /// on the server ([`Self::offer_fixed_hosts_only`]), never on the
+    /// desktop.
+    fixed_hosts: Arc<AtomicBool>,
 }
 
 impl Default for AgentSettings {
@@ -151,7 +155,42 @@ impl AgentSettings {
             models: Arc::new(Mutex::new(HashMap::new())),
             saving: Arc::new(tokio::sync::Mutex::new(())),
             rebuilds: Arc::new(AtomicUsize::new(0)),
+            fixed_hosts: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Offer only the providers that take a key and are reached at their own
+    /// public address (ADR 0013 §8): no base-URL override, no keyless local
+    /// daemon (Ollama, whose address is the server's own machine) and no
+    /// ChatGPT plan (its sign-in is the desktop's). A request a user can
+    /// point anywhere would let them make the server fetch from its own
+    /// network. The server calls this on every user's workspace; the
+    /// desktop never does.
+    pub fn offer_fixed_hosts_only(&self) {
+        self.fixed_hosts.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`Self::offer_fixed_hosts_only`] was called.
+    pub fn fixed_hosts_only(&self) -> bool {
+        self.fixed_hosts.load(Ordering::SeqCst)
+    }
+
+    /// Refuses `provider`, or a non-empty `base_url`, that these settings do
+    /// not offer ([`Self::offer_fixed_hosts_only`]). Always `Ok` on the
+    /// desktop.
+    pub fn check_offered(&self, provider: &str, base_url: Option<&str>) -> Result<(), String> {
+        if !self.fixed_hosts_only() {
+            return Ok(());
+        }
+        if !provider_has_fixed_host(provider) {
+            return Err(format!("{provider} is not offered here"));
+        }
+        if base_url.is_some_and(|url| !url.trim().is_empty()) {
+            return Err(
+                "a custom base URL is not offered here: the provider's own address is used".into(),
+            );
+        }
+        Ok(())
     }
 
     pub fn keychain(&self) -> &dyn SecretStore {
@@ -398,6 +437,14 @@ fn validate(change: &SettingsChange) -> Result<Validated, String> {
     })
 }
 
+/// Whether `provider` is reached only at its own public address with a key:
+/// not the ChatGPT plan (a desktop sign-in) and not a keyless local daemon.
+fn provider_has_fixed_host(provider: &str) -> bool {
+    ai::SUPPORTED_PROVIDER_IDS.contains(&provider)
+        && !is_session_provider(provider)
+        && ai::validate::provider_for(provider).requires_api_key()
+}
+
 /// A base URL as it is stored: `None` for an empty one (clear the override),
 /// else the URL without a trailing slash, which turns `{base}/v1/models` into
 /// `{base}//v1/models` on some servers. Validated here rather than at request
@@ -498,6 +545,7 @@ async fn require_signed_in_session(state: &Workspace) -> CmdResult<()> {
 pub async fn save(state: &Workspace, change: SettingsChange) -> CmdResult<KeychainPersistenceDto> {
     let settings = &state.agent_settings;
     settings.startup_reads_settled().await;
+    settings.check_offered(&change.provider, change.base_url.as_deref())?;
     let change = validate(&change)?;
     // The ChatGPT plan can be the active provider only with a session to
     // build its agent from.
@@ -1324,7 +1372,16 @@ pub fn rebuild_agent_from(
     // its slots are not read), and with no address: the bearer goes to one
     // host. A signed-out or ended session builds none, and `send_message`
     // says there is no agent.
-    let cfg = if is_session_provider(&effective_provider_id) {
+    //
+    // Where only fixed hosts are offered (the server), a provider that is not
+    // (a profile can pin one) builds none, and no stored address is read.
+    let offered = state
+        .agent_settings
+        .check_offered(&effective_provider_id, None)
+        .is_ok();
+    let cfg = if !offered {
+        None
+    } else if is_session_provider(&effective_provider_id) {
         match (state.chatgpt.signed_in_session(), store_handle.is_some()) {
             (Some(session), true) => {
                 // Starts where the account's route is known to stand: the rung
@@ -1367,9 +1424,12 @@ pub fn rebuild_agent_from(
                 }
             }
             // Point at a local server, a gateway, or a proxy. Absent, the
-            // provider's own URL applies.
-            if let Some(base) = load_base_url(&effective_provider_id) {
-                cfg = cfg.with_base_url(base);
+            // provider's own URL applies; where only fixed hosts are offered,
+            // it always does.
+            if !state.agent_settings.fixed_hosts_only() {
+                if let Some(base) = load_base_url(&effective_provider_id) {
+                    cfg = cfg.with_base_url(base);
+                }
             }
             // Absent, the model's own default applies. A provider that cannot
             // take one drops it in `effective_effort`.
@@ -3114,6 +3174,54 @@ mod tests {
             agent_settings: AgentSettings::with_keychain(keychain.clone()),
             ..Workspace::default()
         }
+    }
+
+    /// Where only fixed hosts are offered (the server), a save naming a
+    /// keyless local daemon, the ChatGPT plan or an address of the user's own
+    /// is refused before anything is written, and a provider at its own
+    /// address with a key saves as on the desktop.
+    #[test]
+    fn fixed_hosts_refuse_an_address_ollama_and_the_plan_before_writing() {
+        let keychain = Arc::new(FakeKeychain::default());
+        let state = state_over(&keychain);
+        state.agent_settings.offer_fixed_hosts_only();
+        for (what, refused) in [
+            (
+                "an address",
+                SettingsChange {
+                    key: Some("sk-test-key".into()),
+                    base_url: Some("http://169.254.169.254/v1".into()),
+                    ..change("openai")
+                },
+            ),
+            ("ollama", change("ollama")),
+            ("the plan", change("chatgpt")),
+        ] {
+            let err = run(&state, refused).expect_err(what);
+            assert!(err.contains("not offered"), "{what}: {err}");
+            assert!(!err.contains("sk-test-key"), "{what} echoed the key: {err}");
+        }
+        assert!(keychain.wrote().is_empty(), "wrote {:?}", keychain.wrote());
+        assert_eq!(state.agent_settings.active_provider_id(), ai::ANTHROPIC_ID);
+
+        // An emptied address field is the provider's own address: allowed.
+        run(
+            &state,
+            SettingsChange {
+                key: Some("sk-test-key".into()),
+                base_url: Some("  ".into()),
+                ..change("openai")
+            },
+        )
+        .expect("a key for a provider at its own address saves");
+        assert_eq!(state.agent_settings.active_provider_id(), ai::OPENAI_ID);
+
+        // The desktop keeps every provider and its own addresses.
+        let desktop = state_over(&Arc::new(FakeKeychain::default()));
+        assert!(desktop
+            .agent_settings
+            .check_offered("ollama", Some("http://localhost:11434"))
+            .is_ok());
     }
 
     fn change(provider: &str) -> SettingsChange {
