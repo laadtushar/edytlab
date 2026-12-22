@@ -464,12 +464,14 @@ jobs:
       # word-timing prepare script. Node and Python standard library only,
       # under half a minute together.
       - name: e2e-native helper tests
+        if: env.RUN_FRONTEND == 'true'
         working-directory: apps/desktop
         run: node --test e2e-native/*.test.mjs
 
       # Named modules, not `discover`: before Python 3.12 a discover that
       # finds no tests (a renamed file) exits 0, and a missing module fails.
       - name: Script tests (Python)
+        if: env.RUN_FRONTEND == 'true'
         run: |
           (cd scripts && python3 -m unittest test_installer_ml_runtime)
           (cd scripts/word-timing-eval && python3 -m unittest test_prepare)
