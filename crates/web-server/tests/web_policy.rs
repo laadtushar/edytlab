@@ -29,15 +29,16 @@ fn every_moved_command_is_classified() {
 }
 
 /// The commands that take a raw server path are refused whatever moves: the
-/// web opens, saves and renders by project id (#1187), never by a path the
-/// page names. Moving one of these into SERVED fails here. (`batch_load`
-/// takes paths too, but only through `policy::check_args`.)
+/// web opens and saves by project id (#1187), never by a path the page
+/// names. Moving one of these into SERVED fails here. (`batch_load` and
+/// `render_range` take paths too, but only through `policy::check_args`:
+/// uploaded files, and `exports/<file name>`, with the traversal corpus run
+/// against both in `path_args.rs`.)
 #[test]
 fn the_raw_path_commands_are_never_served() {
     for name in [
         "open_project",
         "save_project_as",
-        "render_range",
         "forget_recent_project",
         "list_recent_projects",
     ] {
