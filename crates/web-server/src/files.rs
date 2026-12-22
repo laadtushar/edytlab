@@ -1,0 +1,540 @@
+//! Files over HTTP (ADR 0013 §2 "`fileUrl`" and "Dialogs and drops", §4
+//! "Uploads are imported, not referenced", §7 "Uploads").
+//!
+//! - `GET /api/file?p=<path>`: a file the workspace's commands named,
+//!   checked again at every request against the folders the workspace was
+//!   granted ([`readable`]), served with byte ranges for WaveSurfer and
+//!   `<audio>`.
+//! - `PUT /api/uploads/{name}`: the body is staged with a size count, its
+//!   header is read before any decode, and the audio is written into the
+//!   open project's audio store ([`tools::tool::load::import_into_project`]),
+//!   so the path handed back to `batch_load` is the store's own file.
+//! - `GET /api/exports/{name}`: a file in the open project's `exports/`, as
+//!   an attachment.
+
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::io::AsyncWriteExt;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+
+use crate::auth::User;
+use crate::cmd::{error_body, refusal_status};
+use crate::quota::OVER_QUOTA;
+use crate::registry::{Entry, Lease};
+use crate::AppState;
+
+/// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
+/// 16-bit WAV). A starting value to tune.
+pub const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The sample rates an upload may have (§7, "sensible").
+pub const UPLOAD_RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
+
+/// The channel counts an upload may have.
+pub const UPLOAD_CHANNELS: std::ops::RangeInclusive<u16> = 1..=8;
+
+/// The folders under a project's `.audiograph/` that the page may read: the
+/// audio store's (clips play from them) and the preview caches. Everything
+/// else there (the history, the head, locks, the model caches) is the
+/// server's.
+fn readable_store_folders() -> impl Iterator<Item = &'static str> {
+    session::audio_store::AudioFolder::ALL
+        .iter()
+        .map(|f| f.name())
+        .chain(tools::preview_cache::CACHE_DIRS)
+}
+
+/// Names whose bytes are a hash of their content, so a cached copy is never
+/// stale: the audio store's folders and the preview caches.
+fn content_named(real: &Path) -> bool {
+    real.components().any(|c| {
+        let name = c.as_os_str();
+        readable_store_folders().any(|f| name == f)
+    })
+}
+
+/// The real path of `path` if the page may read it: it canonicalises to a
+/// file under a folder in `granted` (or is a granted file), and if it lies
+/// in a project's `.audiograph/`, it is in one of
+/// [`readable_store_folders`]. Judged by where the path lands, so `..`, an
+/// encoded dot and a link out are refused by the same check.
+pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let real = path.canonicalize().ok()?;
+    let under = granted.iter().find_map(|root| {
+        let root = root.canonicalize().ok()?;
+        real.strip_prefix(&root)
+            .ok()
+            .map(|rest| (root.clone(), rest.to_path_buf()))
+    })?;
+    let (root, rest) = under;
+    // A `.audiograph` anywhere from the granted root down: only the
+    // store's audio and the caches. A root granted inside it (a preview
+    // cache) is already one of those.
+    let mut parts = root
+        .components()
+        .chain(rest.components())
+        .map(Component::as_os_str)
+        .skip_while(|c| *c != session::STORE_DIR);
+    if parts.next().is_some() {
+        let folder = parts.next()?;
+        if !readable_store_folders().any(|f| folder == f) {
+            return None;
+        }
+    }
+    real.is_file().then_some(real)
+}
+
+/// Whether `path` names something under a granted folder, by its spelling
+/// alone: a missing file there is a 404, anywhere else a 403, so the route
+/// says nothing about what exists outside the user's folders.
+fn spelled_under(granted: &[PathBuf], path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        && granted.iter().any(|root| path.starts_with(root))
+}
+
+/// The user's live workspace, held busy, without making one: a read or an
+/// upload needs a workspace a command already opened (`registry.existing`).
+fn lease_of(state: &AppState, user: &str) -> Result<Lease, Response> {
+    state.registry.existing(user).map_err(|refusal| {
+        error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
+    })
+}
+
+/// As [`lease_of`], let go at once: a read only needs the folders granted
+/// now, and a long download must not keep the user's next `open_project`
+/// or project delete waiting.
+fn entry_of(state: &AppState, user: &str) -> Result<std::sync::Arc<Entry>, Response> {
+    lease_of(state, user).map(|lease| lease.handle())
+}
+
+fn open_project_dir(entry: &Entry) -> Option<PathBuf> {
+    entry
+        .workspace()
+        .project_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// `?p=` of the file route.
+#[derive(Deserialize)]
+pub struct FileQuery {
+    p: String,
+}
+
+/// `GET /api/file?p=<path>`.
+pub async fn file(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    Query(FileQuery { p }): Query<FileQuery>,
+    req: Request,
+) -> Response {
+    let entry = match entry_of(&state, &user) {
+        Ok(entry) => entry,
+        Err(refused) => return refused,
+    };
+    if p.contains('\0') {
+        return error_body(StatusCode::BAD_REQUEST, "the path holds a NUL").into_response();
+    }
+    let granted = entry.host().granted();
+    drop(entry);
+    let path = PathBuf::from(&p);
+    // Canonicalising touches the disk: off the async workers.
+    let found = tokio::task::spawn_blocking(move || match readable(&granted, &path) {
+        Some(real) => Ok(real),
+        None if spelled_under(&granted, &path) && !path.exists() => Err(StatusCode::NOT_FOUND),
+        None => Err(StatusCode::FORBIDDEN),
+    })
+    .await
+    .unwrap_or(Err(StatusCode::INTERNAL_SERVER_ERROR));
+    let real = match found {
+        Ok(real) => real,
+        Err(StatusCode::NOT_FOUND) => {
+            return error_body(StatusCode::NOT_FOUND, "no such file").into_response()
+        }
+        Err(StatusCode::FORBIDDEN) => {
+            return error_body(StatusCode::FORBIDDEN, "this file is not in your projects")
+                .into_response()
+        }
+        Err(status) => return error_body(status, "the file lookup failed").into_response(),
+    };
+    let cache = if content_named(&real) {
+        "private, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    serve(&real, req, cache, None).await
+}
+
+/// Serves `real` for `req`, with its `Range` and `If-Range` honoured.
+///
+/// `ServeFile` answers `Range` (206, 416, `Accept-Ranges`) but ignores
+/// `If-Range`, so that is done here (RFC 9110 §13.1.5): the range is served
+/// only when the validator is the file's `Last-Modified` exactly; this route
+/// sends no `ETag`, so an entity tag never matches and the whole file is
+/// sent, which is what a client holding a stale copy needs.
+async fn serve(
+    real: &Path,
+    mut req: Request,
+    cache: &str,
+    disposition: Option<String>,
+) -> Response {
+    if let Some(validator) = req.headers().get(header::IF_RANGE).cloned() {
+        let current = tokio::fs::metadata(real)
+            .await
+            .and_then(|m| m.modified())
+            .map(httpdate::fmt_http_date)
+            .ok();
+        if current.as_deref() != validator.to_str().ok() {
+            req.headers_mut().remove(header::RANGE);
+        }
+    }
+    let res = match ServeFile::new(real).oneshot(req).await {
+        Ok(res) => res.map(Body::new),
+        Err(e) => match e {},
+    };
+    let mut res = res.into_response();
+    let headers = res.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_str(cache).expect("ascii"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if let Some(d) = disposition.and_then(|d| HeaderValue::from_str(&d).ok()) {
+        headers.insert(header::CONTENT_DISPOSITION, d);
+    }
+    res
+}
+
+/// `name` if it is one plain file name: no folder, no `.` or `..`, no NUL
+/// or separator of either platform, at most 255 bytes.
+pub fn plain_name(name: &str) -> Option<&str> {
+    let ok = !name.is_empty()
+        && name.len() <= 255
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0', ':']);
+    ok.then_some(name)
+}
+
+/// `GET /api/exports/{name}`: a file in the open project's `exports/`,
+/// downloaded (`transport.reveal` on the web, §2).
+pub async fn export(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    UrlPath(name): UrlPath<String>,
+    req: Request,
+) -> Response {
+    let entry = match entry_of(&state, &user) {
+        Ok(entry) => entry,
+        Err(refused) => return refused,
+    };
+    let Some(name) = plain_name(&name) else {
+        return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
+    };
+    let project = open_project_dir(&entry);
+    drop(entry);
+    let Some(project) = project else {
+        return error_body(StatusCode::CONFLICT, "open a project first").into_response();
+    };
+    let exports = project.join("exports");
+    let wanted = exports.join(name);
+    // Canonicalising touches the disk: off the async workers.
+    let found = tokio::task::spawn_blocking(move || {
+        let root = exports.canonicalize().ok()?;
+        let real = wanted.canonicalize().ok()?;
+        (real.starts_with(&root) && real.is_file()).then_some(real)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(real) = found else {
+        return error_body(StatusCode::NOT_FOUND, "no such export").into_response();
+    };
+    // The quoted form takes ASCII only; anything else becomes `_` there and
+    // is kept whole in the RFC 5987 form.
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
+    serve(&real, req, "no-cache", Some(disposition)).await
+}
+
+/// `PUT /api/uploads/{name}`: stage, check, import; answers `201
+/// {"path": <the store's file>}`.
+pub async fn upload(
+    State(state): State<AppState>,
+    Extension(User(user)): Extension<User>,
+    UrlPath(name): UrlPath<String>,
+    req: Request,
+) -> Response {
+    // Charged to the user's rate, and one of the few uploads a user may have
+    // in flight at once; held until the import is in.
+    let _slot = match state.limits.admit(&user, "upload") {
+        Ok(slot) => slot,
+        Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
+    };
+    // Held busy until the import is in, so the sweeper cannot evict the
+    // workspace, nor a project or account delete go ahead, while the file is
+    // on its way into the project.
+    let lease = match lease_of(&state, &user) {
+        Ok(lease) => lease,
+        Err(refused) => return refused,
+    };
+    // Outlives the lease, for the reservation and the recount after it.
+    let entry = lease.handle();
+    let Some(name) = plain_name(&name).map(str::to_owned) else {
+        return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
+    };
+    let Some(project) = open_project_dir(&entry) else {
+        return error_body(StatusCode::CONFLICT, "open a project first").into_response();
+    };
+    let limit = state.max_upload_bytes;
+    let too_big = || {
+        error_body(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!("an upload is at most {} MiB", limit / (1024 * 1024)),
+        )
+        .into_response()
+    };
+    let too_slow = || {
+        error_body(
+            StatusCode::REQUEST_TIMEOUT,
+            "the upload stalled or arrived too slowly; send it again",
+        )
+        .into_response()
+    };
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limit) {
+        return too_big();
+    }
+    // The upload holds the space it may take until the import is counted, so
+    // two uploads at once cannot each pass a check the pair would fail. With
+    // no Content-Length, it holds the most an upload may be.
+    let _held = match entry.quota().reserve(declared.unwrap_or(limit)) {
+        Ok(held) => held,
+        Err(_) => return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response(),
+    };
+
+    // One folder per upload, so two uploads of one name never meet, and the
+    // whole folder goes when the import is done or refused.
+    let Some(user_dir) = plain_name(&user) else {
+        return internal("this user's name cannot be a folder name");
+    };
+    let staging = state
+        .uploads_dir
+        .join(user_dir)
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    let staged = staging.join(&name);
+    let outcome = async {
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .map_err(|_| internal("could not stage the upload"))?;
+        // The staged file is closed at the end of this block, before the
+        // import opens it again.
+        let sent = {
+            let mut file = tokio::fs::File::create(&staged)
+                .await
+                .map_err(|_| internal("could not stage the upload"))?;
+            let mut stream = req.into_body().into_data_stream();
+            let mut count: u64 = 0;
+            let started = tokio::time::Instant::now();
+            use futures_util::StreamExt as _;
+            // A body that stalls, or trickles slower than MIN_UPLOAD_RATE, is
+            // dropped, so a connection cannot hold a staging folder open
+            // for ever.
+            loop {
+                let next = tokio::time::timeout(state.upload_idle, stream.next())
+                    .await
+                    .map_err(|_| too_slow())?;
+                let Some(chunk) = next else { break };
+                let chunk = chunk.map_err(|_| {
+                    error_body(StatusCode::BAD_REQUEST, "the upload was cut off").into_response()
+                })?;
+                count += chunk.len() as u64;
+                if count > limit {
+                    return Err(too_big());
+                }
+                if below_min_rate(started.elapsed(), count) {
+                    return Err(too_slow());
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|_| internal("could not stage the upload"))?;
+            }
+            file.flush()
+                .await
+                .map_err(|_| internal("could not stage the upload"))?;
+            count
+        };
+        let staged = staged.clone();
+        let max_samples = decoded_limit(sent, limit);
+        // One import at a time in the process: a decode can hold up to
+        // `max_samples` in memory, so parallel uploads must not multiply it.
+        // The slot is taken only now, after the body is on disk, so a slow
+        // sender holds nobody else up; waiters are served in order, and a
+        // decode's own time is bounded by `max_samples`.
+        let _slot = state
+            .upload_slot
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| internal("the import stopped"))?;
+        tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
+            .await
+            .map_err(|_| internal("the import stopped"))?
+    }
+    .await;
+    // Best effort: a leftover staging folder holds nothing a clip names.
+    let _ = tokio::fs::remove_dir_all(&staging).await;
+    // The workspace may idle again: the import is in.
+    drop(lease);
+    if outcome.is_ok() {
+        // Counted before the reservation is given back, so the new file is
+        // never in neither figure.
+        let counted = std::sync::Arc::clone(&entry);
+        let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+    }
+    match outcome {
+        Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
+        Err(refused) => refused,
+    }
+}
+
+/// How long an upload may go without sending a byte.
+pub const UPLOAD_IDLE: Duration = Duration::from_secs(30);
+
+/// The slowest an upload may arrive, on average, once [`RATE_GRACE`] has
+/// passed: 32 KiB/s, a quarter of a poor mobile link, so a 512 MiB upload
+/// has over four hours.
+pub const MIN_UPLOAD_RATE: u64 = 32 * 1024;
+
+/// How long an upload may run before [`MIN_UPLOAD_RATE`] applies.
+pub const RATE_GRACE: Duration = Duration::from_secs(30);
+
+/// Whether `count` bytes in `elapsed` is slower than [`MIN_UPLOAD_RATE`]
+/// after [`RATE_GRACE`].
+pub fn below_min_rate(elapsed: Duration, count: u64) -> bool {
+    let Some(after) = elapsed.checked_sub(RATE_GRACE) else {
+        return false;
+    };
+    let owed = after.as_secs().saturating_mul(MIN_UPLOAD_RATE);
+    count < owed
+}
+
+fn internal(text: &str) -> Response {
+    error_body(StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+}
+
+/// The most samples (frames times channels) one uploaded byte may decode
+/// to. Real codecs stay far below it: Opus at 6 kbps stereo is 128, MP3 and
+/// FLAC are under 10. Digital silence in FLAC is about 12 000, which is what
+/// this refuses.
+pub const SAMPLES_PER_BYTE: u64 = 256;
+
+/// The most samples an upload of `bytes` may decode to, when the limit is
+/// `max_bytes`: no more than `max_bytes` of 16-bit PCM holds, and no more
+/// than [`SAMPLES_PER_BYTE`] per byte sent. A compressed file of a few
+/// kilobytes can decode to gigabytes, so what an upload costs is bounded by
+/// its size, not by what it decodes to.
+pub fn decoded_limit(bytes: u64, max_bytes: u64) -> usize {
+    let samples = (max_bytes / 2).min(bytes.saturating_mul(SAMPLES_PER_BYTE));
+    usize::try_from(samples).unwrap_or(usize::MAX)
+}
+
+/// The header first (rate, without decoding a packet), then the decode,
+/// stopped at `max_samples`, then the store's copy.
+fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, Response> {
+    let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
+    let rate = audio_decoder::probe_sample_rate(staged)
+        .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    if !UPLOAD_RATES.contains(&rate) {
+        return Err(refuse(format!(
+            "a sample rate of {rate} Hz is outside {} to {} Hz",
+            UPLOAD_RATES.start(),
+            UPLOAD_RATES.end()
+        )));
+    }
+    let decoded = audio_decoder::decode_file_within(staged, max_samples).map_err(|e| match e {
+        audio_decoder::DecodeError::TooLong { .. } => error_body(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "the audio decodes to more than an upload may hold",
+        )
+        .into_response(),
+        e => refuse(format!("not audio this app reads: {e}")),
+    })?;
+    if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
+        return Err(refuse(format!(
+            "{} channels and {} samples: an upload has 1 to {} channels and some audio",
+            decoded.channels,
+            decoded.samples.len(),
+            UPLOAD_CHANNELS.end()
+        )));
+    }
+    tools::tool::load::import_into_project(project, staged, &decoded)
+        .map_err(|e| internal(&format!("could not import the upload: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_name_is_one_file_name_and_nothing_else() {
+        for ok in ["take.wav", "my take (2).flac", "été.mp3", "..x"] {
+            assert_eq!(plain_name(ok), Some(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "../x",
+            "a\0b",
+            "C:x",
+            &"a".repeat(256),
+        ] {
+            assert_eq!(plain_name(bad), None, "{bad:?}");
+        }
+    }
+}

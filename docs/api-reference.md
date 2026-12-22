@@ -241,11 +241,16 @@ Removes the row. Does not touch the project.
 
 ---
 
-### `batchLoad(paths: string[]) → BatchLoadResult`
+### `batchLoad(paths: string[], names?: string[]) → BatchLoadResult`
 
 Load several files in one call, each as its own track. Every file goes through
 the same `load` tool the agent uses, one after another, so each appends its own
 node: undo takes back one file at a time, not the whole batch.
+
+`names`, when given, names each new track, one entry per path (a blank entry
+keeps the file's name). The window names a recorded take "Recording N" this
+way, because the take is stored under the hash of its bytes (#1201). A `names`
+whose length differs from `paths` is refused before anything loads.
 
 **Returns:**
 ```typescript
@@ -1050,6 +1055,31 @@ see `isNoSession` below.
 
 ---
 
+### `getLanePeaks(track: number, perSec: number) → LanePeaks`
+
+The outline a timeline lane draws for track `track`: for each channel (at
+most two), the loudest absolute sample in each `1 / perSec` of a second,
+read from the track's audio on the session head. WAVs are read in batches,
+so a long file never sits whole in memory; other formats are decoded once.
+The window passes these to WaveSurfer with the duration, so a lane neither
+fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
+kept in a bounded cache keyed by file, size, modification time and
+`perSec`, and the cache is emptied when a project opens.
+
+**Returns:**
+```typescript
+interface LanePeaks {
+  duration_sec: number;
+  peaks: number[][];  // one array per channel, ceil(duration_sec * perSec) values in 0..1
+}
+```
+
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000 or a
+track the head does not have; `MissingAudio` for a track with no audio, or a
+file that cannot be read.
+
+---
+
 ### `isNoSession(err: unknown) → boolean`
 
 Whether a command failed with `CommandError::NoSession` — the project has no
@@ -1166,9 +1196,15 @@ other by the caller, so surface the message rather than a generic failure.
 
 ---
 
-### `stopRecording(outputPath: string) → RecordingResult`
+### `stopRecording() → RecordingResult`
 
-Stop capturing and write the take to `outputPath`.
+Stop capturing and write the take into the open project (#1201). The backend
+chooses where: the project's `.audiograph/clipboard/` folder, under the name of
+the file's bytes, written to a staging file there and renamed into place, as a
+punch-in's take is. With no project open it goes to the system's temporary
+folder. `path` is always absolute. (It used to take an `outputPath`, and the
+window passed a bare file name, which landed in the process's working
+directory: read-only for an app opened from the Finder, so the take was lost.)
 
 **Returns:**
 ```typescript
@@ -1180,19 +1216,23 @@ interface RecordingResult {
 ```
 
 The WAV is written but **not** added to the session — call `batchLoad([path])`
-to import it. The two steps fail separately, and the distinction matters: a
+to import it; the clip then uses that file where it is. The two steps fail separately, and the distinction matters: a
 failed write means the take is gone, while a failed import means it is on disk
 at the path this returned.
 
 ---
 
-### `timerRecord(outputPath: string, schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
+### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
 
-Record on a timer: wait `startAfterSec`, capture for `durationSec`.
+Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
+is written where `stopRecording` writes it.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
-`cancelLongRunningTool()` ended it early, in which case `path` may be absent.
+`cancelLongRunningTool()` ended it early. A take already under way when it is
+cancelled is still written, and `path` names it (`error` says why when that
+write failed; the window then loads it like any take); `path` is absent when it
+was cancelled during the countdown.
 
 **Errors:** a latency measurement or a punch-in is running. While a timer is
 armed (waiting or recording), `calibrateRecordingLatency` and `punchRecord` are
@@ -1397,7 +1437,7 @@ Returns the new head.
 
 ### `installPlugin(source: string) → PluginInstallResult`
 
-Install a plugin from a path or a URL.
+Install a plugin from `github:org/repo` (the repo's default branch) or `local:/path/to/dir`. Any other source is refused. The download and copies run off the main thread.
 
 **Returns:**
 ```typescript

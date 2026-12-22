@@ -1,0 +1,858 @@
+//! Heavy model jobs on a shared server: one at a time, in turn, with a
+//! memory floor (ADR 0013 §9 rows 9b and 9c).
+//!
+//! `transcribe`, `diarize` and `separate_stems` run a model on the CPU for
+//! seconds to minutes, and stem separation needs about 3 GB at its peak.
+//! On the desktop that is the user's own computer and nothing here applies:
+//! until a server calls [`configure_server`], [`MlPermit::acquire`] hands
+//! back a permit at once and checks nothing, so the desktop behaves exactly
+//! as it did.
+//!
+//! A server that hosts many users in one process configures it once at
+//! launch, and then every model run (a cache miss: a cache hit runs no
+//! model and takes no permit) first takes an [`MlPermit`]:
+//!
+//! 1. **Not too long.** A job whose estimated compute time, from the audio's
+//!    length and [`MlJob::seconds_per_audio_minute`], is over
+//!    [`ServerLimits::max_job`] is refused before it waits, with the longest
+//!    audio this server takes. That bounds how long one job holds the
+//!    permit, so one user cannot block everyone with a three-hour file.
+//! 2. **In turn.** At most [`ServerLimits::jobs_at_once`] run in the
+//!    process, and the rest wait first come, first served (a ticket queue,
+//!    not a free-for-all on a `Condvar`), so a user who starts job after job
+//!    still goes behind everyone already waiting. The waiter's progress strip
+//!    says how many jobs are ahead, the Cancel button stops the wait, and a
+//!    wait longer than [`ServerLimits::max_wait`] is refused with an answer
+//!    that tells the user to try later.
+//! 3. **Memory.** Once its turn comes, a job whose [`MemoryFloor`] is above
+//!    the memory free right now is refused rather than started (the job
+//!    before it has finished by then, so its memory is counted as free).
+//!    Free memory is the container's when the process runs under a cgroup v2
+//!    limit ([`available_bytes`]), because `/proc/meminfo` shows the host's.
+//!
+//! [`stems_possible`] says whether stem separation can ever run here (the
+//! machine's whole memory is under the stems floor), for the server to show
+//! it as off rather than let every call be refused.
+//!
+//! The numbers are measured, not guessed: the peaks in [`MemoryFloor`] and
+//! the speeds in [`MlJob::seconds_per_audio_minute`] come from the ML
+//! workflow on GitHub's 4 vCPU runner (`docs/agents/ml-models.md`, PR 1169
+//! and the slower second run), and a smaller server is slower, which is why
+//! the time limit is an estimate with room in it.
+//!
+//! Who supplies the models also changes on a server: there is no Settings
+//! row for a user to press Download on, so [`models_are_the_operators`] tells
+//! the tools to say the feature is not set up on this server instead.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+/// A heavy model job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MlJob {
+    /// `transcribe`: Whisper base.
+    Transcribe,
+    /// `diarize`: pyannote segmentation and WeSpeaker voiceprints.
+    Diarize,
+    /// `separate_stems`: HT-Demucs.
+    Stems,
+}
+
+impl MlJob {
+    /// What an answer calls it at the start of a sentence.
+    pub fn what(self) -> &'static str {
+        match self {
+            Self::Transcribe => "Transcription",
+            Self::Diarize => "Speaker diarization",
+            Self::Stems => "Stem separation",
+        }
+    }
+
+    /// The tool that runs it.
+    pub fn tool(self) -> &'static str {
+        match self {
+            Self::Transcribe => "transcribe",
+            Self::Diarize => "diarize",
+            Self::Stems => "separate_stems",
+        }
+    }
+
+    /// Seconds of compute per minute of audio, from the slower of two runs
+    /// on the 4 vCPU runner: transcription 3.67 and diarization 13.37 (the
+    /// first run measured 1.74 and 4.99), stem separation about 37 (1.6x
+    /// realtime, `docs/agents/ml-models.md`) rounded up to 40.
+    pub fn seconds_per_audio_minute(self) -> f64 {
+        match self {
+            Self::Transcribe => 3.67,
+            Self::Diarize => 13.37,
+            Self::Stems => 40.0,
+        }
+    }
+
+    /// How long a job on `audio_sec` of audio is expected to run.
+    pub fn estimate(self, audio_sec: f64) -> Duration {
+        Duration::from_secs_f64((audio_sec.max(0.0) / 60.0) * self.seconds_per_audio_minute())
+    }
+
+    /// The longest audio whose estimate fits in `budget`.
+    pub fn max_audio(self, budget: Duration) -> Duration {
+        Duration::from_secs_f64(budget.as_secs_f64() / self.seconds_per_audio_minute() * 60.0)
+    }
+}
+
+const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
+
+/// The free memory each job needs before it starts, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryFloor {
+    pub transcribe: u64,
+    pub diarize: u64,
+    pub stems: u64,
+}
+
+impl MemoryFloor {
+    /// The measured peaks with room: transcription peaked at 816 MiB and
+    /// diarization at 386 MiB (PR 1169), stem separation at 2.7 to 3.0 GB with
+    /// the track's own copy on top (`docs/agents/ml-models.md`, which says a
+    /// computer with less than about 4 GB free cannot run it).
+    pub const MEASURED: Self = Self {
+        transcribe: GIB,
+        diarize: 512 * MIB,
+        stems: 4 * GIB,
+    };
+
+    /// The floor for `job`.
+    pub fn of(&self, job: MlJob) -> u64 {
+        match job {
+            MlJob::Transcribe => self.transcribe,
+            MlJob::Diarize => self.diarize,
+            MlJob::Stems => self.stems,
+        }
+    }
+}
+
+/// How a server runs heavy jobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerLimits {
+    /// Jobs running at once in the process.
+    pub jobs_at_once: usize,
+    /// The longest a job waits for its turn before it is refused.
+    pub max_wait: Duration,
+    /// The longest a job may be expected to run; longer audio is refused.
+    pub max_job: Duration,
+    /// The free memory each job needs, or `None` to start jobs whatever is
+    /// free (a developer's server).
+    pub memory_floor: Option<MemoryFloor>,
+}
+
+impl Default for ServerLimits {
+    /// One job at a time: renders showed that two at once run no faster and
+    /// use twice the memory (ADR 0011), and the server is small. Ten minutes
+    /// to wait and ten minutes a job: at the measured speeds, stems from up
+    /// to 15 minutes of audio, diarization of 44 minutes, transcription of
+    /// over two hours.
+    fn default() -> Self {
+        Self {
+            jobs_at_once: 1,
+            max_wait: Duration::from_secs(10 * 60),
+            max_job: Duration::from_secs(10 * 60),
+            memory_floor: Some(MemoryFloor::MEASURED),
+        }
+    }
+}
+
+/// Why a job was not started. Nothing was changed in any of these cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The audio is longer than this server takes for the job.
+    TooLong {
+        audio: Duration,
+        max_audio: Duration,
+    },
+    /// Other jobs held every place for the whole wait.
+    Busy { waited: Duration },
+    /// Less memory is free than the job needs.
+    LowMemory { needed: u64, available: u64 },
+    /// The user pressed Cancel while the job waited.
+    Cancelled,
+}
+
+impl Refusal {
+    /// What the agent is told. It names no path and gives the user something
+    /// to do; the agent is told not to retry on its own, because a retry loop
+    /// is exactly what a busy server does not need.
+    pub fn answer(&self, job: MlJob) -> String {
+        let (what, tool) = (job.what(), job.tool());
+        match self {
+            Self::TooLong { audio, max_audio } => format!(
+                "{what} on this server takes up to {} of audio at a time, and this audio is {}. \
+                 Nothing was changed. Tell the user, and offer to run it on a shorter section \
+                 instead; do not call {tool} on the whole audio again.",
+                minutes(max_audio.as_secs_f64()),
+                minutes(audio.as_secs_f64()),
+            ),
+            Self::Busy { waited } => format!(
+                "{what} did not start: this server runs one audio job at a time, and other jobs \
+                 kept it busy for the {} it waited. Nothing was changed. Tell the user the server \
+                 is busy and to try again in a few minutes; do not call {tool} again until they \
+                 ask.",
+                minutes(waited.as_secs_f64()),
+            ),
+            Self::LowMemory { needed, available } => format!(
+                "{what} did not start: it needs about {} of free memory, and the server has {} \
+                 free right now. Nothing was changed. Tell the user the server is short of memory \
+                 and to try again later; do not call {tool} again until they ask.",
+                gigabytes(*needed),
+                gigabytes(*available),
+            ),
+            Self::Cancelled => format!(
+                "{what} was cancelled by the user while it waited for its turn on the server. \
+                 Nothing was changed. Do not run it again unless they ask."
+            ),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLong { .. } => f.write_str("the audio is too long for this server"),
+            Self::Busy { .. } => f.write_str("the server was busy"),
+            Self::LowMemory { .. } => f.write_str("the server is short of memory"),
+            Self::Cancelled => f.write_str("cancelled while waiting"),
+        }
+    }
+}
+
+/// `sec` as whole minutes, or seconds under two minutes.
+fn minutes(sec: f64) -> String {
+    if sec < 120.0 {
+        format!("{} seconds", sec.round() as u64)
+    } else {
+        format!("{} minutes", (sec / 60.0).floor() as u64)
+    }
+}
+
+/// `bytes` in gigabytes, one decimal.
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / GIB as f64)
+}
+
+// ---------------------------------------------------------------------
+// The gate
+// ---------------------------------------------------------------------
+
+/// The free memory now, in bytes, or `None` where it cannot be read.
+pub type ReadAvailable = fn() -> Option<u64>;
+
+#[derive(Debug, Default)]
+struct Queue {
+    /// Jobs holding a place.
+    running: usize,
+    /// Tickets waiting, first come first.
+    waiting: VecDeque<u64>,
+    next_ticket: u64,
+}
+
+struct Inner {
+    limits: ServerLimits,
+    available: ReadAvailable,
+    queue: Mutex<Queue>,
+    turn: Condvar,
+}
+
+/// The limits and the queue of one process. The server's is the one
+/// [`configure_server`] installs; tests make their own.
+#[derive(Clone)]
+pub struct MlGate(Arc<Inner>);
+
+impl fmt::Debug for MlGate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MlGate")
+            .field("limits", &self.0.limits)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The queue as it stands: jobs holding a place and jobs waiting for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueState {
+    pub running: usize,
+    pub waiting: usize,
+}
+
+/// How often a waiter wakes to read its Cancel switch and the clock.
+const POLL: Duration = Duration::from_millis(200);
+
+impl MlGate {
+    /// A gate with `limits`, reading free memory with `available`.
+    pub fn new(limits: ServerLimits, available: ReadAvailable) -> Self {
+        Self(Arc::new(Inner {
+            limits: ServerLimits {
+                jobs_at_once: limits.jobs_at_once.max(1),
+                ..limits
+            },
+            available,
+            queue: Mutex::new(Queue::default()),
+            turn: Condvar::new(),
+        }))
+    }
+
+    /// The limits it was made with.
+    pub fn limits(&self) -> ServerLimits {
+        self.0.limits
+    }
+
+    /// The queue as it stands now.
+    pub fn state(&self) -> QueueState {
+        let queue = self.lock();
+        QueueState {
+            running: queue.running,
+            waiting: queue.waiting.len(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        // The queue only changes under the lock: poisoning is ignored.
+        self.0.queue.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Wait for a place for `job` on `audio_sec` of audio. `cancelled` is read
+    /// while it waits; `waiting(ahead)` is told how many jobs are ahead each
+    /// time that changes, and not at all when the place is free at once.
+    pub fn acquire(
+        &self,
+        job: MlJob,
+        audio_sec: f64,
+        cancelled: &dyn Fn() -> bool,
+        waiting: &dyn Fn(usize),
+    ) -> Result<MlPermit, Refusal> {
+        let limits = self.0.limits;
+        if job.estimate(audio_sec) > limits.max_job {
+            return Err(Refusal::TooLong {
+                audio: Duration::from_secs_f64(audio_sec.max(0.0)),
+                max_audio: job.max_audio(limits.max_job),
+            });
+        }
+
+        let started = Instant::now();
+        let mut queue = self.lock();
+        let ticket = queue.next_ticket;
+        queue.next_ticket += 1;
+        queue.waiting.push_back(ticket);
+        let mut told: Option<usize> = None;
+        loop {
+            let position = queue
+                .waiting
+                .iter()
+                .position(|t| *t == ticket)
+                .expect("a waiting ticket stays in the queue until it leaves");
+            if position == 0 && queue.running < limits.jobs_at_once {
+                queue.waiting.pop_front();
+                queue.running += 1;
+                break;
+            }
+            let ahead = position + queue.running;
+            if told != Some(ahead) {
+                told = Some(ahead);
+                // Not under the lock: the callback reports progress.
+                drop(queue);
+                waiting(ahead);
+                queue = self.lock();
+                continue;
+            }
+            let waited = started.elapsed();
+            let refusal = if cancelled() {
+                Some(Refusal::Cancelled)
+            } else if waited >= limits.max_wait {
+                Some(Refusal::Busy { waited })
+            } else {
+                None
+            };
+            if let Some(refusal) = refusal {
+                queue.waiting.retain(|t| *t != ticket);
+                drop(queue);
+                // The job behind this one may be next now.
+                self.0.turn.notify_all();
+                return Err(refusal);
+            }
+            let wait = POLL.min(limits.max_wait - waited);
+            queue = self
+                .0
+                .turn
+                .wait_timeout(queue, wait)
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
+        }
+        drop(queue);
+        // This job's place is held, so nothing else of ours is running: what
+        // is free now is what it will have.
+        let permit = MlPermit(Some(self.clone()));
+        if let Some(floor) = limits.memory_floor {
+            let needed = floor.of(job);
+            match (self.0.available)() {
+                Some(available) if available < needed => {
+                    drop(permit);
+                    return Err(Refusal::LowMemory { needed, available });
+                }
+                Some(_) => {}
+                None => tracing::warn!(
+                    job = job.tool(),
+                    "free memory could not be read; starting the job without the memory floor"
+                ),
+            }
+        }
+        Ok(permit)
+    }
+
+    fn release(&self) {
+        let mut queue = self.lock();
+        queue.running = queue.running.saturating_sub(1);
+        drop(queue);
+        self.0.turn.notify_all();
+    }
+}
+
+/// A place to run one heavy job, released on drop (so also on a panic or an
+/// early return). On the desktop it holds nothing.
+#[derive(Debug)]
+#[must_use = "the place is released when this is dropped"]
+pub struct MlPermit(Option<MlGate>);
+
+impl MlPermit {
+    /// The place for `job` on `audio_sec` of audio under the server's limits,
+    /// or at once with no checks where no server configured any (the desktop,
+    /// the CLI, `edytlab-mcp`). See [`MlGate::acquire`].
+    pub fn acquire(
+        job: MlJob,
+        audio_sec: f64,
+        cancelled: &dyn Fn() -> bool,
+        waiting: &dyn Fn(usize),
+    ) -> Result<Self, Refusal> {
+        match SERVER.get() {
+            Some(gate) => gate.acquire(job, audio_sec, cancelled, waiting),
+            None => Ok(Self(None)),
+        }
+    }
+}
+
+impl Drop for MlPermit {
+    fn drop(&mut self) {
+        if let Some(gate) = self.0.take() {
+            gate.release();
+        }
+    }
+}
+
+static SERVER: OnceLock<MlGate> = OnceLock::new();
+
+/// Run heavy jobs under `limits` in this process, reading free memory with
+/// [`available_bytes`], and say that the models are the operator's
+/// ([`models_are_the_operators`]). Once, at launch, by the server only.
+/// Returns `false` if it was configured already, and keeps the first.
+pub fn configure_server(limits: ServerLimits) -> bool {
+    SERVER.set(MlGate::new(limits, available_bytes)).is_ok()
+}
+
+/// The server's queue as it stands, for a status report; `None` where no
+/// server configured limits (the desktop).
+pub fn queue_state() -> Option<QueueState> {
+    SERVER.get().map(MlGate::state)
+}
+
+/// Whether the models are provided by whoever runs this process (a server)
+/// rather than downloaded by its user in Settings (the desktop). The tools'
+/// answers for a missing or broken model follow it.
+pub fn models_are_the_operators() -> bool {
+    SERVER.get().is_some()
+}
+
+/// Whether stem separation can ever run in this process: always on the
+/// desktop; on a server, unless the machine's whole memory (the container's
+/// limit, when there is one) is under the stems floor. Read once.
+pub fn stems_possible() -> bool {
+    static POSSIBLE: OnceLock<bool> = OnceLock::new();
+    *POSSIBLE.get_or_init(|| {
+        let floor = SERVER
+            .get()
+            .and_then(|gate| gate.limits().memory_floor)
+            .map(|floor| floor.stems);
+        possible_with(floor, total_bytes())
+    })
+}
+
+/// [`stems_possible`] with its inputs passed in: no floor, or a total that
+/// cannot be read, does not rule it out.
+fn possible_with(floor: Option<u64>, total: Option<u64>) -> bool {
+    match (floor, total) {
+        (Some(floor), Some(total)) => total >= floor,
+        _ => true,
+    }
+}
+
+// ---------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------
+
+/// The memory free now, in bytes: the smaller of the system's `MemAvailable`
+/// and what the process's cgroup v2 limit leaves. `None` off Linux and where
+/// neither can be read.
+pub fn available_bytes() -> Option<u64> {
+    let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemAvailable"));
+    let cgroup = cgroup_dir().and_then(|dir| {
+        let max = read(&format!("{dir}/memory.max"))?;
+        let current = read(&format!("{dir}/memory.current"))?;
+        let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
+        cgroup_available(&max, &current, &stat)
+    });
+    smaller(system, cgroup)
+}
+
+/// The machine's whole memory, in bytes: the smaller of `MemTotal` and the
+/// cgroup v2 limit. `None` off Linux and where neither can be read.
+pub fn total_bytes() -> Option<u64> {
+    let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemTotal"));
+    let cgroup = cgroup_dir()
+        .and_then(|dir| read(&format!("{dir}/memory.max")))
+        .and_then(|max| cgroup_limit(&max));
+    smaller(system, cgroup)
+}
+
+fn smaller(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn read(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+/// The directory of this process's cgroup v2 under `/sys/fs/cgroup`, from
+/// the `0::<path>` line of `/proc/self/cgroup`.
+fn cgroup_dir() -> Option<String> {
+    let text = read("/proc/self/cgroup")?;
+    cgroup_dir_from(&text)
+}
+
+fn cgroup_dir_from(proc_self_cgroup: &str) -> Option<String> {
+    let path = proc_self_cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))?
+        .trim();
+    // Inside a cgroup namespace (a container) the path is "/", and the files
+    // are the container's own at the root.
+    Some(format!("/sys/fs/cgroup{}", path.trim_end_matches('/')))
+}
+
+/// A `<key>: <n> kB` line of `/proc/meminfo`, in bytes.
+fn meminfo_field(meminfo: &str, key: &str) -> Option<u64> {
+    meminfo.lines().find_map(|line| {
+        let rest = line.strip_prefix(key)?.strip_prefix(':')?;
+        let kb: u64 = rest.trim().strip_suffix("kB")?.trim().parse().ok()?;
+        Some(kb * 1024)
+    })
+}
+
+/// `memory.max` as bytes; `None` for `max` (no limit).
+fn cgroup_limit(max: &str) -> Option<u64> {
+    max.trim().parse().ok()
+}
+
+/// What a cgroup v2 limit leaves: `memory.max` less the working set, which is
+/// `memory.current` less the inactive file cache the kernel reclaims before
+/// it would kill anything (the same working set a kubelet evicts on).
+fn cgroup_available(max: &str, current: &str, stat: &str) -> Option<u64> {
+    let max = cgroup_limit(max)?;
+    let current: u64 = current.trim().parse().ok()?;
+    let inactive_file = stat
+        .lines()
+        .find_map(|line| line.strip_prefix("inactive_file "))
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    Some(max.saturating_sub(current.saturating_sub(inactive_file)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
+
+    fn plenty() -> Option<u64> {
+        Some(64 * GIB)
+    }
+
+    fn never() -> bool {
+        false
+    }
+
+    fn quiet(_: usize) {}
+
+    fn gate(limits: ServerLimits) -> MlGate {
+        MlGate::new(limits, plenty)
+    }
+
+    #[test]
+    fn the_desktop_takes_a_permit_at_once_and_checks_nothing() {
+        // No server configured in this test binary: a ten-hour file waits for
+        // nothing and is not refused.
+        assert!(!models_are_the_operators());
+        let permit = MlPermit::acquire(MlJob::Stems, 36_000.0, &never, &|_| {
+            panic!("the desktop never waits")
+        })
+        .unwrap();
+        assert!(permit.0.is_none());
+        assert_eq!(queue_state(), None);
+        assert!(stems_possible());
+    }
+
+    #[test]
+    fn a_job_estimated_past_the_limit_is_refused_before_it_waits() {
+        let gate = gate(ServerLimits::default());
+        // Ten minutes at 40 s an audio-minute is 15 minutes of audio.
+        let max = MlJob::Stems.max_audio(Duration::from_secs(600));
+        assert_eq!(max.as_secs(), 900, "{max:?}");
+        assert!(gate.acquire(MlJob::Stems, 899.0, &never, &quiet).is_ok());
+        let refused = gate
+            .acquire(MlJob::Stems, 1_200.0, &never, &quiet)
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            Refusal::TooLong {
+                audio: Duration::from_secs(1_200),
+                max_audio: max
+            }
+        );
+        let text = refused.answer(MlJob::Stems);
+        assert!(text.contains("15 minutes"), "{text}");
+        assert!(text.contains("20 minutes"), "{text}");
+        // The same audio is fine to transcribe.
+        assert!(gate
+            .acquire(MlJob::Transcribe, 1_200.0, &never, &quiet)
+            .is_ok());
+    }
+
+    #[test]
+    fn two_jobs_run_one_after_the_other() {
+        let gate = gate(ServerLimits::default());
+        let first = gate
+            .acquire(MlJob::Transcribe, 60.0, &never, &quiet)
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let g = gate.clone();
+        let second = std::thread::spawn(move || {
+            let told = std::sync::Mutex::new(Vec::new());
+            let permit = g
+                .acquire(MlJob::Diarize, 60.0, &never, &|ahead| {
+                    told.lock().unwrap().push(ahead)
+                })
+                .unwrap();
+            tx.send(()).unwrap();
+            drop(permit);
+            told.into_inner().unwrap()
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(500)).is_err(),
+            "the second job started while the first held the place"
+        );
+        assert_eq!(
+            gate.state(),
+            QueueState {
+                running: 1,
+                waiting: 1
+            }
+        );
+        drop(first);
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("the second job starts once the first is done");
+        assert_eq!(second.join().unwrap(), vec![1], "told one job was ahead");
+    }
+
+    #[test]
+    fn waiters_are_served_first_come_first_served() {
+        let gate = gate(ServerLimits::default());
+        let holder = gate
+            .acquire(MlJob::Transcribe, 60.0, &never, &quiet)
+            .unwrap();
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut handles = Vec::new();
+        for n in 0..4 {
+            let (g, order) = (gate.clone(), Arc::clone(&order));
+            let (queued_tx, queued_rx) = mpsc::channel();
+            handles.push(std::thread::spawn(move || {
+                let permit = g
+                    .acquire(MlJob::Transcribe, 60.0, &never, &|_| {
+                        let _ = queued_tx.send(());
+                    })
+                    .unwrap();
+                order.lock().unwrap().push(n);
+                std::thread::sleep(Duration::from_millis(20));
+                drop(permit);
+            }));
+            // Each waiter is in the queue before the next one arrives.
+            queued_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        drop(holder);
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_wait_past_the_limit_is_refused_and_lets_the_next_one_in() {
+        let gate = gate(ServerLimits {
+            max_wait: Duration::from_millis(300),
+            ..ServerLimits::default()
+        });
+        let holder = gate.acquire(MlJob::Stems, 60.0, &never, &quiet).unwrap();
+        let refused = gate
+            .acquire(MlJob::Stems, 60.0, &never, &quiet)
+            .unwrap_err();
+        let Refusal::Busy { waited } = refused else {
+            panic!("{refused:?}");
+        };
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+        assert!(refused
+            .answer(MlJob::Stems)
+            .contains("try again in a few minutes"));
+        drop(holder);
+        // The refused ticket left the queue, so the place is free again.
+        assert!(gate.acquire(MlJob::Stems, 60.0, &never, &quiet).is_ok());
+    }
+
+    #[test]
+    fn cancel_stops_a_wait() {
+        let gate = gate(ServerLimits::default());
+        let _holder = gate.acquire(MlJob::Stems, 60.0, &never, &quiet).unwrap();
+        let started = Instant::now();
+        let refused = gate
+            .acquire(
+                MlJob::Transcribe,
+                60.0,
+                &|| started.elapsed() > Duration::from_millis(250),
+                &quiet,
+            )
+            .unwrap_err();
+        assert_eq!(refused, Refusal::Cancelled);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    static FREE: AtomicU64 = AtomicU64::new(0);
+
+    fn fake_free() -> Option<u64> {
+        Some(FREE.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn under_four_gigabytes_free_stems_are_refused_and_transcription_is_not() {
+        let gate = MlGate::new(ServerLimits::default(), fake_free);
+        FREE.store(3 * GIB, Ordering::SeqCst);
+        let refused = gate
+            .acquire(MlJob::Stems, 60.0, &never, &quiet)
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            Refusal::LowMemory {
+                needed: 4 * GIB,
+                available: 3 * GIB
+            }
+        );
+        let text = refused.answer(MlJob::Stems);
+        assert!(text.contains("4.0 GB") && text.contains("3.0 GB"), "{text}");
+        // The refused job gave its place back.
+        assert!(gate
+            .acquire(MlJob::Transcribe, 60.0, &never, &quiet)
+            .is_ok());
+        assert!(gate.acquire(MlJob::Diarize, 60.0, &never, &quiet).is_ok());
+    }
+
+    #[test]
+    fn no_floor_or_unreadable_memory_starts_the_job() {
+        let no_floor = MlGate::new(
+            ServerLimits {
+                memory_floor: None,
+                ..ServerLimits::default()
+            },
+            || Some(0),
+        );
+        assert!(no_floor.acquire(MlJob::Stems, 60.0, &never, &quiet).is_ok());
+        let unreadable = MlGate::new(ServerLimits::default(), || None);
+        assert!(unreadable
+            .acquire(MlJob::Stems, 60.0, &never, &quiet)
+            .is_ok());
+    }
+
+    #[test]
+    fn stems_are_possible_unless_the_whole_machine_is_under_the_floor() {
+        assert!(possible_with(None, Some(GIB)));
+        assert!(possible_with(Some(4 * GIB), None));
+        assert!(possible_with(Some(4 * GIB), Some(8 * GIB)));
+        assert!(!possible_with(Some(4 * GIB), Some(2 * GIB)));
+    }
+
+    #[test]
+    fn no_answer_names_a_path_or_a_setup_marker() {
+        for refusal in [
+            Refusal::TooLong {
+                audio: Duration::from_secs(3_600),
+                max_audio: Duration::from_secs(900),
+            },
+            Refusal::Busy {
+                waited: Duration::from_secs(600),
+            },
+            Refusal::LowMemory {
+                needed: 4 * GIB,
+                available: GIB,
+            },
+            Refusal::Cancelled,
+        ] {
+            for job in [MlJob::Transcribe, MlJob::Diarize, MlJob::Stems] {
+                let text = refusal.answer(job);
+                assert!(text.contains(job.what()), "{text}");
+                assert!(text.contains("Nothing was changed"), "{text}");
+                assert!(!text.contains('/'), "{text}");
+                for m in crate::tool::transcribe::MARKERS {
+                    assert!(!text.contains(m), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn meminfo_and_cgroup_files_are_read_as_the_kernel_writes_them() {
+        let meminfo = "MemTotal:        8040252 kB\nMemFree:          302728 kB\n\
+                       MemAvailable:    5123456 kB\n";
+        assert_eq!(meminfo_field(meminfo, "MemTotal"), Some(8_040_252 * 1024));
+        assert_eq!(
+            meminfo_field(meminfo, "MemAvailable"),
+            Some(5_123_456 * 1024)
+        );
+        assert_eq!(meminfo_field(meminfo, "Missing"), None);
+
+        assert_eq!(cgroup_limit("max\n"), None);
+        assert_eq!(cgroup_limit("2147483648\n"), Some(2 * GIB));
+        let stat = "anon 900000000\nfile 300000000\ninactive_file 200000000\n";
+        assert_eq!(
+            cgroup_available("2147483648\n", "1200000000\n", stat),
+            Some(2_147_483_648 - 1_000_000_000)
+        );
+        assert_eq!(cgroup_available("max\n", "1200000000\n", stat), None);
+        // Over the limit is nothing free, not an overflow.
+        assert_eq!(cgroup_available("1000\n", "5000\n", ""), Some(0));
+
+        assert_eq!(cgroup_dir_from("0::/\n").as_deref(), Some("/sys/fs/cgroup"));
+        assert_eq!(
+            cgroup_dir_from("0::/system.slice/edytlab.service\n").as_deref(),
+            Some("/sys/fs/cgroup/system.slice/edytlab.service")
+        );
+        assert_eq!(cgroup_dir_from("12:memory:/docker/abc\n"), None);
+        assert_eq!(smaller(Some(3), Some(5)), Some(3));
+        assert_eq!(smaller(None, Some(5)), Some(5));
+    }
+}

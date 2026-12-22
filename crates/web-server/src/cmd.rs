@@ -178,16 +178,7 @@ pub async fn invoke(
     }
     let slot = match state.limits.admit(&user, &name) {
         Ok(slot) => slot,
-        Err(Limited::Rate) => {
-            let wait = state.limits.retry_after(&user).as_secs().max(1);
-            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
-            res.headers_mut()
-                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
-            return res;
-        }
-        Err(Limited::Busy(kind)) => {
-            return error_body(StatusCode::CONFLICT, kind.busy_text()).into_response()
-        }
+        Err(limited) => return limited_answer(&state, &user, limited),
     };
     let lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
@@ -216,6 +207,21 @@ pub async fn invoke(
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => error_body(status_of(&err), &err.to_string()).into_response(),
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
+    }
+}
+
+/// The answer to a request the rate limits refused: 429 with `Retry-After`
+/// when over the rate, 409 when the same kind of work is already running.
+pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
+    match limited {
+        Limited::Rate => {
+            let wait = state.limits.retry_after(user).as_secs().max(1);
+            let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
+            res
+        }
+        Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
     }
 }
 

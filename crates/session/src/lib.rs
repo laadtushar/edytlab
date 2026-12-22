@@ -26,7 +26,7 @@ pub use diff::{
     revert_to as revert_to_node, BusMeta, DiffOp, DiffTarget, EffectScope, SessionDiff,
 };
 pub use live::{FolderId, LiveStore, Opened, Registry};
-pub use node::{NodeId, NodeOp, SessionNode};
+pub use node::{NodeHeader, NodeId, NodeOp, SessionNode};
 pub use state::{
     Bus, BusGraph, Clip, EffectInstance, EnvelopeFrames, EnvelopePoint, KeyMap, KeySegment, Send,
     SessionState, TempoMap, TempoSegment, Track, TrackId, Transcript, TranscriptSource,
