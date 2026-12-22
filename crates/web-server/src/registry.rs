@@ -200,6 +200,15 @@ pub struct Lease {
     clock: Arc<dyn Clock>,
 }
 
+impl Lease {
+    /// A handle to the workspace that does not keep it busy: for work after
+    /// the answer (the quota's recount) that must not make the user's next
+    /// `open_project` or project delete see a busy workspace.
+    pub fn handle(&self) -> Arc<Entry> {
+        Arc::clone(&self.entry)
+    }
+}
+
 impl std::ops::Deref for Lease {
     type Target = Entry;
     fn deref(&self) -> &Entry {
