@@ -35,7 +35,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "http2"
 # users' key store's file encoding (#1185).
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
-# The UTC day the usage ledger counts by; already in the tree.
+# The UTC day the usage ledger counts by, and project times in project.json
+# (#1187); already in the tree.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 futures-util = "0.3"
 # The length of a fresh preview render, for the render budget; already in the tree.
@@ -50,8 +51,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Project times in project.json (#1187).
-chrono = "0.4"
 # The open scan reads clip paths and the store's folder names (#1187).
 session = { path = "../session" }
 thiserror = "2"
