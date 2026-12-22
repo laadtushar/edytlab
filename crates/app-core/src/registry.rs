@@ -266,6 +266,8 @@ static COMMANDS: &[Command] = &[
     blocking!(update_marker = markers(id: String, name: Option<String>, time: Option<f64>, start: Option<f64>, end: Option<f64>)),
     blocking!(cancel_long_running_tool = agent()),
     blocking!(list_markers = markers()),
+    // The loopback media server is the desktop window's own transport (#1220).
+    not_moved!(media_server_url),
     not_moved!(get_transcript),
     not_moved!(cut_transcript_words),
     blocking!(list_tracks = tracks()),

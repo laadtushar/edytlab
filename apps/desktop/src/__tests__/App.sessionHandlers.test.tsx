@@ -242,6 +242,27 @@ describe("a take that could not be kept", () => {
     expect(backend.count("batch_load")).toBe(0);
   });
 
+  it("adds a take with a gap in it, and says how much is missing (#1203)", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => ({
+      path: take,
+      sample_rate: 48000,
+      channels: 1,
+      lost_sec: 1.5,
+      device_error: false,
+    }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    expect(await banner()).toHaveTextContent("1.5 s");
+    expect(backend.count("batch_load")).toBe(1);
+  });
+
   it("says so when a scheduled take failed", async () => {
     backend.answers.set("timer_record", () => {
       throw "no microphone";

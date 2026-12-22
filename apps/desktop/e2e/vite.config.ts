@@ -18,7 +18,7 @@ import { defineConfig, mergeConfig, type Plugin, type UserConfig } from "vite";
 
 import appConfig from "../vite.config";
 import { FIXTURE_DIR } from "./audio-fixtures";
-import { FILE_ROUTE } from "./routes";
+import { FILE_ROUTE, MEDIA_ROUTE } from "./routes";
 
 /**
  * Tauri's asset protocol, stood in for.
@@ -40,8 +40,14 @@ function serveFixtures(): Plugin {
     name: "e2e-serve-fixtures",
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url?.startsWith(FILE_ROUTE)) return next();
-        const requested = resolve(decodeURIComponent(req.url.slice(FILE_ROUTE.length)));
+        // The asset protocol's URL, or the media server's (`<base>/file?p=`,
+        // commands/media.rs), which takes the same encoding in its query.
+        const media = `${MEDIA_ROUTE}/file?p=`;
+        let encoded: string;
+        if (req.url?.startsWith(FILE_ROUTE)) encoded = req.url.slice(FILE_ROUTE.length);
+        else if (req.url?.startsWith(media)) encoded = req.url.slice(media.length);
+        else return next();
+        const requested = resolve(decodeURIComponent(encoded));
         if (!requested.startsWith(root)) {
           res.statusCode = 403;
           res.end("outside the fixture directory");
@@ -64,6 +70,9 @@ function serveFixtures(): Plugin {
         // a failure the app, which gets `audio/x-wav` from `infer`'s
         // magic-byte sniffing, never has. Every fixture is a WAV.
         res.setHeader("Content-Type", "audio/x-wav");
+        // The media server sends `no-store` (commands/media.rs), so a mix
+        // the cache evicted is not played from the browser's HTTP cache.
+        if (encoded !== undefined && req.url?.startsWith(media)) res.setHeader("Cache-Control", "no-store");
         const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
         if (!req.headers.range) {
           res.setHeader("Content-Length", size);
