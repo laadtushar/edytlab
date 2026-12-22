@@ -46,12 +46,64 @@ pub fn get_project_meta(ws: &Workspace, _host: &dyn Host) -> Result<ProjectMeta,
     Ok(crate::project::read_meta(&dir))
 }
 
+/// The longest project name kept, in characters: the web's rule for a new
+/// project's name (`web_server::projects`), so a rename cannot exceed it.
+const MAX_NAME_CHARS: usize = 120;
+/// The longest artist or album kept, in characters.
+const MAX_DETAIL_CHARS: usize = 200;
+/// The longest year kept, in characters.
+const MAX_YEAR_CHARS: usize = 16;
+/// The longest notes kept, in characters.
+const MAX_NOTES_CHARS: usize = 10_000;
+
+/// `value` if it fits on one line of at most `max` characters with no control
+/// characters; otherwise the error the window shows, naming `field`.
+fn checked_line(field: &str, value: &str, max: usize) -> Result<String, CommandError> {
+    if value.chars().count() > max {
+        return Err(CommandError::InvalidProjectMeta(format!(
+            "the project {field} is longer than {max} characters"
+        )));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(CommandError::InvalidProjectMeta(format!(
+            "the project {field} cannot hold control characters"
+        )));
+    }
+    Ok(value.to_string())
+}
+
+/// The notes, which may span lines and use tabs, if they are at most
+/// [`MAX_NOTES_CHARS`] long and hold no other control character.
+fn checked_notes(notes: &str) -> Result<String, CommandError> {
+    if notes.chars().count() > MAX_NOTES_CHARS {
+        return Err(CommandError::InvalidProjectMeta(format!(
+            "the project notes are longer than {MAX_NOTES_CHARS} characters"
+        )));
+    }
+    if notes
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(CommandError::InvalidProjectMeta(
+            "the project notes cannot hold control characters other than line breaks and tabs"
+                .into(),
+        ));
+    }
+    Ok(notes.to_string())
+}
+
 /// Rename the open project and set its tags. The name is the project's own:
 /// a folder path is not a name, which is the gap #156 describes.
 ///
 /// Each `None` means "leave this one alone", which is what `notes` has always
 /// meant here: a caller editing the name should not have to resend the tag
 /// defaults to avoid clearing them.
+///
+/// The name is trimmed and must be 1 to 120 characters with no control
+/// character, the web's rule for a new project's name; artist, album and year
+/// are bounded the same way, and notes may hold line breaks and tabs.
+/// Anything else is refused with [`CommandError::InvalidProjectMeta`] and
+/// nothing is written.
 pub fn set_project_meta(
     ws: &Workspace,
     _host: &dyn Host,
@@ -62,24 +114,36 @@ pub fn set_project_meta(
     year: Option<String>,
 ) -> Result<ProjectMeta, CommandError> {
     let dir = open_project::project_dir(ws)?;
-    if name.trim().is_empty() {
-        return Err(CommandError::InvalidPath(
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CommandError::InvalidProjectMeta(
             "a project name cannot be empty".into(),
         ));
     }
+    let name = checked_line("name", name, MAX_NAME_CHARS)?;
+    let notes = notes.map(|n| checked_notes(&n)).transpose()?;
+    let artist = artist
+        .map(|v| checked_line("artist", v.trim(), MAX_DETAIL_CHARS))
+        .transpose()?;
+    let album = album
+        .map(|v| checked_line("album", v.trim(), MAX_DETAIL_CHARS))
+        .transpose()?;
+    let year = year
+        .map(|v| checked_line("year", v.trim(), MAX_YEAR_CHARS))
+        .transpose()?;
     let mut meta = crate::project::read_meta(&dir);
-    meta.name = name.trim().to_string();
+    meta.name = name;
     if let Some(n) = notes {
         meta.notes = n;
     }
     if let Some(v) = artist {
-        meta.artist = v.trim().to_string();
+        meta.artist = v;
     }
     if let Some(v) = album {
-        meta.album = v.trim().to_string();
+        meta.album = v;
     }
     if let Some(v) = year {
-        meta.year = v.trim().to_string();
+        meta.year = v;
     }
     crate::project::write_meta(&dir, &meta)?;
     // Keep the recents row in step, or the list shows the old name
@@ -222,6 +286,59 @@ pub fn forget_recent_project(
 mod tests {
     use super::*;
     use crate::host::test_support::{Call, CollectingHost};
+
+    fn opened() -> (tempfile::TempDir, Workspace) {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = Workspace::new();
+        open_project(
+            &ws,
+            &CollectingHost::default(),
+            tmp.path().to_string_lossy().into(),
+        )
+        .unwrap();
+        (tmp, ws)
+    }
+
+    /// A name past 120 characters, or with a control character, is refused
+    /// and the stored name is kept (security review, 2026-12-22).
+    #[test]
+    fn a_name_too_long_or_with_a_control_character_is_refused() {
+        let (_tmp, ws) = opened();
+        let host = CollectingHost::default();
+        let before = get_project_meta(&ws, &host).unwrap().name;
+        for bad in ["x".repeat(121), "bell\u{7}".into(), "line\nbreak".into()] {
+            let err =
+                set_project_meta(&ws, &host, bad.clone(), None, None, None, None).unwrap_err();
+            assert!(
+                matches!(err, CommandError::InvalidProjectMeta(_)),
+                "{bad:?}: {err:?}"
+            );
+        }
+        assert_eq!(get_project_meta(&ws, &host).unwrap().name, before);
+        let ok = set_project_meta(&ws, &host, "x".repeat(120), None, None, None, None).unwrap();
+        assert_eq!(ok.name.chars().count(), 120);
+    }
+
+    /// Tags are bounded too; notes keep line breaks and tabs but nothing else.
+    #[test]
+    fn tags_and_notes_are_bounded() {
+        let (_tmp, ws) = opened();
+        let host = CollectingHost::default();
+        let set = |notes: Option<String>, artist: Option<String>, year: Option<String>| {
+            set_project_meta(&ws, &host, "Song".into(), notes, artist, None, year)
+        };
+        assert!(set(None, Some("a".repeat(201)), None).is_err());
+        assert!(set(None, None, Some("1".repeat(17))).is_err());
+        assert!(set(Some("n".repeat(10_001)), None, None).is_err());
+        assert!(set(Some("bad\u{1b}[31m".into()), None, None).is_err());
+        let meta = set(
+            Some("verse\n\tchorus".into()),
+            Some("Me".into()),
+            Some("2026".into()),
+        )
+        .unwrap();
+        assert_eq!(meta.notes, "verse\n\tchorus");
+    }
     use crate::registry::{call, CallError};
     use serde_json::json;
     use std::sync::Arc;
@@ -283,7 +400,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(empty, CallError::Failed(CommandError::InvalidPath(_))),
+            matches!(
+                empty,
+                CallError::Failed(CommandError::InvalidProjectMeta(_))
+            ),
             "{empty:?}"
         );
 
