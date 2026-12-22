@@ -14,6 +14,7 @@
 import type { CSSProperties } from "react";
 
 import type { RecentProject } from "../lib/tauri-bridge";
+import { transportKind } from "../lib/transport";
 
 export interface RecentProjectsProps {
   projects: RecentProject[];
@@ -69,6 +70,10 @@ export function RecentProjects({
   style,
 }: RecentProjectsProps) {
   if (projects.length === 0) return null;
+  // In the browser a project's `path` is an opaque id (#1187): nothing to
+  // show, and the row is the person's project itself, not a shortcut to
+  // one, so there is no "remove from recent" either.
+  const onWeb = transportKind === "http";
 
   return (
     <div
@@ -93,15 +98,17 @@ export function RecentProjects({
             type="button"
             data-testid={`recent-open-${p.path}`}
             onClick={() => onOpen(p.path)}
-            title={p.path}
+            title={onWeb ? p.name : p.path}
             className="flex min-w-0 flex-1 flex-col items-start text-left"
           >
             <span className="w-full truncate text-sm text-[var(--text)]">
               {p.name}
             </span>
-            <span className="w-full truncate font-mono text-[10px] text-[var(--text-faint)]">
-              {shortPath(p.path)}
-            </span>
+            {!onWeb && (
+              <span className="w-full truncate font-mono text-[10px] text-[var(--text-faint)]">
+                {shortPath(p.path)}
+              </span>
+            )}
           </button>
           <span className="shrink-0 font-mono text-[10px] text-[var(--text-faint)]">
             {relativeTime(p.last_opened_at)}
@@ -110,7 +117,7 @@ export function RecentProjects({
             Removing a row is not removing a project, so it is quiet:
             visible on hover, and labelled for anyone who cannot hover.
           */}
-          <button
+          {!onWeb && <button
             type="button"
             data-testid={`recent-forget-${p.path}`}
             aria-label={`Remove ${p.name} from recent projects`}
@@ -122,7 +129,7 @@ export function RecentProjects({
             "
           >
             ✕
-          </button>
+          </button>}
         </div>
       ))}
     </div>
