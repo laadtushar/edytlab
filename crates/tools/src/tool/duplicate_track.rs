@@ -5,6 +5,16 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use session::TrackId;
 
+/// `name` with " (copy)" after it, the name cut first so the whole stays
+/// within [`crate::names::MAX_NAME_CHARS`]: copies of copies do not grow
+/// without end (#1264).
+fn copy_name(name: &str) -> String {
+    const SUFFIX: &str = " (copy)";
+    let room = crate::names::MAX_NAME_CHARS - SUFFIX.chars().count();
+    let base: String = name.chars().take(room).collect();
+    format!("{}{SUFFIX}", base.trim_end())
+}
+
 #[cfg(test)]
 pub(crate) fn validate_track_idx(idx: usize, len: usize) -> Result<(), String> {
     if idx >= len {
@@ -46,7 +56,7 @@ impl Tool for DuplicateTrackTool {
         }
         let mut cloned = state.tracks[args.track].clone();
         cloned.id = TrackId::new();
-        cloned.name = format!("{} (copy)", cloned.name);
+        cloned.name = copy_name(&cloned.name);
         state.tracks.push(cloned);
         let new_id = match append_state(ctx, state, format!("duplicate_track {}", args.track)) {
             Ok(id) => id,

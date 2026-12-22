@@ -307,14 +307,12 @@ pub fn rename_track(
     name: String,
 ) -> Result<String, CommandError> {
     // Rejected here rather than clamped or defaulted: an empty name on
-    // a track head is indistinguishable from a rendering bug, and the
-    // tool's schema requires one character anyway — catching it here
-    // gives the UI a message instead of a schema-validation string.
-    if name.trim().is_empty() {
-        return Err(CommandError::InvalidTrackControl(
-            "a track name cannot be empty".into(),
-        ));
-    }
+    // a track head is indistinguishable from a rendering bug, and a long
+    // or multi-line one rides every later answer back to the window
+    // (#1264). The tool holds the same rule; checking here gives the UI
+    // this message instead of the tool's.
+    let name = tools::names::checked_name("the track name", &name)
+        .map_err(CommandError::InvalidTrackControl)?;
     edit(
         ws,
         "rename_track",
@@ -738,6 +736,34 @@ mod tests {
         assert_eq!(get_lane_peaks(&state, &host, 0, 100).unwrap(), peaks);
         open_project_for_test(&state, tmp.path()).unwrap();
         assert!(state.lane_peaks.get(&key).is_none());
+    }
+
+    /// #1264: a rename keeps the name to one short line. A long name or one
+    /// with a control character is refused with the window's message and
+    /// writes no node; a Unicode name at the cap is kept, trimmed.
+    #[test]
+    fn a_rename_refuses_a_long_or_multi_line_name_and_keeps_a_good_one() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_tracks(tmp.path(), 1);
+        let host = CollectingHost::default();
+        let before = node_count(&state);
+        for bad in [
+            "x".repeat(tools::names::MAX_NAME_CHARS + 1),
+            "a\u{0}b".to_string(),
+            "two\nlines".to_string(),
+            "  ".to_string(),
+        ] {
+            let err = rename_track(&state, &host, 0, bad.clone()).unwrap_err();
+            assert!(
+                matches!(&err, CommandError::InvalidTrackControl(m) if m.starts_with("the track name ")),
+                "{bad:?}: {err:?}"
+            );
+        }
+        assert_eq!(node_count(&state), before, "a refusal writes no node");
+
+        let name = "é".repeat(tools::names::MAX_NAME_CHARS);
+        rename_track(&state, &host, 0, format!(" {name} ")).unwrap();
+        assert_eq!(head_tracks(&state)[0].name, name);
     }
 
     #[test]
