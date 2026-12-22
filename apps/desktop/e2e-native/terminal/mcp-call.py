@@ -34,5 +34,11 @@ def rpc(method, params=None, notify=False):
 
 rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "rig", "version": "0"}})
 rpc("notifications/initialized", notify=True)
+failed = False
 for call in json.loads(sys.argv[3]):
-    print(json.dumps(rpc(call[0], call[1] if len(call) > 1 else {})))
+    answer = rpc(call[0], call[1] if len(call) > 1 else {})
+    print(json.dumps(answer))
+    # A JSON-RPC error or a tool result flagged isError fails the run, so callers' set -e sees it.
+    if "error" in answer or answer.get("result", {}).get("isError"):
+        failed = True
+sys.exit(1 if failed else 0)

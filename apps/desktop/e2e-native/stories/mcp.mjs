@@ -67,7 +67,7 @@ const mcp = [
         timeout: 60000,
         label: "the preview mix",
       });
-      await d.until(async () => d.exec(() => !document.querySelector("[data-testid='play-pause-button']")?.disabled), { timeout: 30000, label: "Play to enable" });
+      await d.until(async () => d.exec(() => { const b = document.querySelector("[data-testid='play-pause-button']"); return Boolean(b) && !b.disabled; }), { timeout: 30000, label: "Play to enable" });
       await press(ctx, "[data-testid='play-pause-button']");
       await sleep(5000);
       const playing = await d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].some((m) => !m.paused && m.currentTime > 1));
