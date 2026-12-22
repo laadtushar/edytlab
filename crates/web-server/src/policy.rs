@@ -29,7 +29,6 @@ const PATHS: &str = "this command takes a path on the server; the web uses proje
 const BASE_URL: &str =
     "listing a provider's models reads its stored base URL; not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
-const COMPARE: &str = "A/B compare renders are not metered on the web yet (#1215)";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 const AGENT: &str =
     "the agent waits for its file confinement and the server's key store (#1191, #1185)";
@@ -132,6 +131,11 @@ pub const SERVED: &[&str] = &[
     "render_preview",
     "get_render_warnings",
     "render_range",
+    // A/B compare: its renders are counted against the user's daily render
+    // budget and held as the user's one render at a time (#1215).
+    "prepare_compare",
+    "end_compare",
+    "accept_b",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The commands that take
@@ -167,9 +171,6 @@ pub const OFF: &[(&str, &str)] = &[
     ("report_webview_error", CRASH_REPORTS),
     ("open_project", PATHS),
     ("save_project_as", PATHS),
-    ("prepare_compare", COMPARE),
-    ("end_compare", COMPARE),
-    ("accept_b", COMPARE),
     ("forget_recent_project", PATHS),
     ("list_recent_projects", PATHS),
     ("list_models_for", BASE_URL),
@@ -342,5 +343,13 @@ mod tests {
     fn an_off_command_gives_its_reason() {
         assert_eq!(policy("install_plugin"), Policy::Off(PLUGINS));
         assert_eq!(policy("get_session_head"), Policy::Served);
+    }
+
+    /// A/B compare is served now that its renders are metered (#1215).
+    #[test]
+    fn compare_is_served() {
+        for name in ["prepare_compare", "end_compare", "accept_b"] {
+            assert_eq!(policy(name), Policy::Served, "{name}");
+        }
     }
 }
