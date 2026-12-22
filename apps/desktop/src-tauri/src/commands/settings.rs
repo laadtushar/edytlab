@@ -27,8 +27,9 @@ pub async fn save_provider_settings<R: Runtime>(
     effort: Option<String>,
 ) -> CmdResult<KeychainPersistenceDto> {
     let host = TauriHost::new(app);
+    let state = state.inner();
     Ok(settings::save_provider_settings(
-        state.inner(),
+        state,
         &host,
         provider,
         key,
