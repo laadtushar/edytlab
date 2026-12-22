@@ -259,7 +259,13 @@ pub async fn export(
     let wanted = exports.join(name);
     // Canonicalising touches the disk: off the async workers.
     let found = tokio::task::spawn_blocking(move || {
+        // The folder itself must be the project's own, as `export_only`
+        // requires when it writes there: a link to elsewhere reads nothing.
+        let home = project.canonicalize().ok()?;
         let root = exports.canonicalize().ok()?;
+        if root.parent() != Some(home.as_path()) {
+            return None;
+        }
         let real = wanted.canonicalize().ok()?;
         (real.starts_with(&root) && real.is_file()).then_some(real)
     })

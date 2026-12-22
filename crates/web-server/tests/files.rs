@@ -587,6 +587,20 @@ async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
     }
 }
 
+/// An exports folder that is a link out of the project serves nothing, as
+/// an export refuses to write through one.
+#[tokio::test]
+async fn an_exports_folder_linked_elsewhere_serves_nothing() {
+    let (dir, app, cookie, _) = app().await;
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.wav"), "secret").unwrap();
+    if !symlink(outside.path(), &dir.path().join("exports")) {
+        return; // no links here (Windows without the privilege)
+    }
+    let res = send(&app, get("/api/exports/secret.wav", &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
 #[tokio::test]
 async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
     let dir = support::project();
