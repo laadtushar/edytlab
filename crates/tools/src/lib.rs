@@ -29,6 +29,7 @@
 pub mod confine;
 pub mod destination;
 pub mod dispatcher;
+pub mod ml_permit;
 pub mod peaks;
 pub mod preview_cache;
 pub mod progress;

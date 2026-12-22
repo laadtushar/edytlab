@@ -220,9 +220,13 @@ impl AudioName {
     /// whose WAV header holds the rate and channel count the samples alone
     /// would not. Private: only [`AudioStore::put_named_by_content`] names a
     /// file this way, from the file it has just written, so no writer can
-    /// hand it bytes that leave the layout out.
-    fn of_file_bytes(bytes: &[u8]) -> Self {
-        Self(blake3::hash(bytes).to_hex().to_string())
+    /// hand it bytes that leave the layout out. Read in pieces: a recorded
+    /// take can be gigabytes (#1201), and reading it whole to name it would
+    /// hold a second copy of it in memory.
+    fn of_file(path: &Path) -> io::Result<Self> {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(std::fs::File::open(path)?)?;
+        Ok(Self(hasher.finalize().to_hex().to_string()))
     }
 
     /// The name of a lane copy: the audio a track's clips lay out on the
@@ -254,8 +258,14 @@ impl AudioName {
         &self.0
     }
 
+    /// [`of_file`](Self::of_file) of bytes in memory, for the tests.
+    #[cfg(test)]
+    fn of_file_bytes(bytes: &[u8]) -> Self {
+        Self(blake3::hash(bytes).to_hex().to_string())
+    }
+
     /// The 32 bytes of a name that is one hash ([`of_samples`](Self::of_samples),
-    /// [`of_file_bytes`](Self::of_file_bytes)), for a clip's `content_hash`;
+    /// [`of_file`](Self::of_file)), for a clip's `content_hash`;
     /// `None` for a lane copy's, which is not one hash.
     pub fn digest(&self) -> Option<[u8; 32]> {
         blake3::Hash::from_hex(&self.0).ok().map(|h| *h.as_bytes())
@@ -390,7 +400,7 @@ impl AudioStore {
     }
 
     /// Put a file whose name is known only once it is written, named by its
-    /// bytes, header included ([`AudioName::of_file_bytes`]): a mixed-down
+    /// bytes, header included ([`AudioName::of_file`]): a mixed-down
     /// track, whose WAV header holds the rate and channel count. `fill`
     /// writes a temporary file in `folder`; it is read, named and renamed
     /// into place, unless a file is already under that name, which is kept
@@ -403,9 +413,8 @@ impl AudioStore {
     ) -> Result<(AudioName, PathBuf), String> {
         let tmp = self.temp_in(folder)?;
         fill(&tmp)?;
-        let bytes =
-            std::fs::read(&tmp).map_err(|e| format!("could not read what was written: {e}"))?;
-        let name = AudioName::of_file_bytes(&bytes);
+        let name = AudioName::of_file(&tmp)
+            .map_err(|e| format!("could not read what was written: {e}"))?;
         let path = self.path(folder, name.as_str());
         if path.is_file() {
             return Ok((name, path));
@@ -1287,6 +1296,21 @@ mod tests {
             std::fs::read(&path).unwrap(),
             b"lossy",
             "never half replaced"
+        );
+    }
+
+    /// The name read in pieces is the name of the whole: a file larger than
+    /// one read, so the pieces join (#1201: a take is not read whole).
+    #[test]
+    fn a_file_named_in_pieces_has_the_name_of_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.wav");
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+
+        assert_eq!(
+            AudioName::of_file(&path).unwrap(),
+            AudioName::of_file_bytes(&bytes)
         );
     }
 

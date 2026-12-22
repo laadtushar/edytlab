@@ -7069,6 +7069,7 @@ dependencies = [
  "http-body-util",
  "httpdate",
  "memory",
+ "ml-pipeline",
  "serde",
  "serde_json",
  "session",

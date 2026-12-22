@@ -25,15 +25,20 @@ pub use app_core::support::{BatchLoadFailure, BatchLoadResult};
 ///
 /// Returns the outcome so the frontend can refresh the track list and
 /// waveform without a second round trip, and name what failed.
+///
+/// `names`, when given, names each new track (one per path; blank means the
+/// file's name): a recorded take is stored under the hash of its bytes
+/// (#1201), and the window names it "Recording N".
 #[tauri::command]
 pub async fn batch_load(
     state: tauri::State<'_, Workspace>,
     paths: Vec<String>,
+    names: Option<Vec<String>>,
 ) -> CmdResult<BatchLoadResult> {
     // Decoding each file with the store and dispatcher locks held
     // is the longest wait of any command here; it is on the blocking pool.
     blocking(&state, move |state| {
-        crate::open_project::load_files(state, &paths)
+        crate::open_project::load_files_named(state, &paths, names.as_deref())
     })
     .await
 }
@@ -62,6 +67,74 @@ mod batch_load_tests {
         b.extend_from_slice(&data_len.to_le_bytes());
         b.resize(b.len() + data_len as usize, 0);
         std::fs::write(path, b).unwrap();
+    }
+
+    fn track_names(state: &Workspace) -> Vec<String> {
+        let handle = state.store_handle().unwrap();
+        let store = handle.lock().unwrap();
+        let head = store.head().unwrap();
+        let node = store
+            .list_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.id == head)
+            .unwrap();
+        node.state.tracks.iter().map(|t| t.name.clone()).collect()
+    }
+
+    /// A take is stored under the hash of its bytes (#1201); the window
+    /// names its track, and a blank name keeps the file's.
+    #[test]
+    fn names_name_the_new_tracks() {
+        let (tmp, state) = project();
+        let a = tmp.path().join("a.wav");
+        let b = tmp.path().join("b.wav");
+        write_wav(&a, 4_800);
+        write_wav(&b, 4_800);
+        let paths: Vec<String> = [&a, &b]
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+
+        let names = vec!["Recording 1".to_string(), "  ".to_string()];
+        let out = crate::open_project::load_files_named(&state, &paths, Some(&names)).unwrap();
+
+        assert_eq!(out.tracks_loaded, 2, "{:?}", out.failures);
+        assert_eq!(track_names(&state), vec!["Recording 1", "b"]);
+
+        // The name is recorded with the op, so a replay names the track the
+        // same; a load with none keeps the `{path}` params it always had.
+        let handle = state.store_handle().unwrap();
+        let mut params: Vec<serde_json::Value> = handle
+            .lock()
+            .unwrap()
+            .list_nodes()
+            .unwrap()
+            .into_iter()
+            .filter_map(|n| n.op.map(|op| op.params))
+            .collect();
+        params.sort_by_key(|p| p["path"].as_str().unwrap().to_string());
+        assert_eq!(
+            params,
+            vec![
+                serde_json::json!({ "path": paths[0], "name": "Recording 1" }),
+                serde_json::json!({ "path": paths[1] }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_count_that_does_not_match_is_refused_before_anything_loads() {
+        let (tmp, state) = project();
+        let a = tmp.path().join("a.wav");
+        write_wav(&a, 4_800);
+        let paths = vec![a.to_string_lossy().into_owned()];
+        let names = vec!["one".to_string(), "two".to_string()];
+
+        let err = crate::open_project::load_files_named(&state, &paths, Some(&names)).unwrap_err();
+
+        assert!(err.contains("2 names for 1 files"), "{err}");
+        assert_eq!(node_count(&state), 0);
     }
 
     fn node_count(state: &Workspace) -> usize {
