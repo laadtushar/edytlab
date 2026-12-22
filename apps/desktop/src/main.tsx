@@ -16,7 +16,8 @@ import "./styles.css";
 
 // Uncaught errors go to the backend's crash reporter, which sends them only
 // if the person turned Send crash reports on (#958).
-forwardWebviewErrors();
+// The browser build has no local crash reporter (ADR 0013 §8, #1190).
+if (transportKind !== "http") forwardWebviewErrors();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
