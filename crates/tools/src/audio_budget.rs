@@ -66,6 +66,25 @@ pub fn default_limit(total: u64, model_floor: u64) -> u64 {
         .max(MIN_LIMIT)
 }
 
+/// A server's budget: `flag_mib` (`--audio-memory-mib`) when given, else
+/// [`default_limit`] of the machine's memory `total`. With neither the server
+/// would run with no budget at all, so this refuses, naming the flag to set.
+pub fn server_limit(
+    flag_mib: Option<u64>,
+    total: Option<u64>,
+    model_floor: u64,
+) -> Result<u64, String> {
+    match (flag_mib, total) {
+        (Some(mib), _) => Ok(mib.saturating_mul(MIB)),
+        (None, Some(total)) => Ok(default_limit(total, model_floor)),
+        (None, None) => Err(
+            "the machine's memory cannot be read, so decoded audio would have no shared \
+             budget; pass --audio-memory-mib to set one"
+                .to_string(),
+        ),
+    }
+}
+
 /// A memory budget shared by every decode in the process.
 #[derive(Debug)]
 pub struct Budget {
@@ -293,6 +312,18 @@ pub fn busy_answer(what: &str, tool: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server whose memory cannot be read starts only with the flag.
+    #[test]
+    fn a_server_with_no_memory_reading_needs_the_flag() {
+        let err = server_limit(None, None, 4 * GIB).unwrap_err();
+        assert!(err.contains("--audio-memory-mib"), "{err}");
+        assert_eq!(server_limit(Some(3_000), None, 4 * GIB), Ok(3_000 * MIB));
+        assert_eq!(
+            server_limit(None, Some(12 * GIB), 4 * GIB),
+            Ok(default_limit(12 * GIB, 4 * GIB))
+        );
+    }
 
     /// A render refused for room says what an edit refused for room says,
     /// which is how the server knows either as busy.
