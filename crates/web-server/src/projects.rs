@@ -564,7 +564,9 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
     if !is_fresh(&dest) {
         return project_refused(&ProjectError::NotEmpty);
     }
-    let lease = match state.registry.existing(user) {
+    // Save As moves this workspace to the copy in place, so it runs alone:
+    // a request checked against the old project must not run on the new one.
+    let lease = match state.registry.exclusive(user) {
         Ok(lease) => lease,
         Err(r) => return refused(refusal_status(&r), &r.to_string()),
     };

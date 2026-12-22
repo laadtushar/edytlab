@@ -31,7 +31,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -201,6 +201,9 @@ pub struct Entry {
     host: Arc<ServerHost>,
     quota: Quota,
     leases: AtomicUsize,
+    /// Set while one request holds the workspace alone ([`WorkspaceRegistry::exclusive`]):
+    /// every other lease is refused [`Refusal::Busy`].
+    exclusive: AtomicBool,
     subscribers: AtomicUsize,
     last_active: Mutex<Instant>,
 }
@@ -235,6 +238,10 @@ impl Entry {
         self.leases.load(Ordering::SeqCst) == 0
     }
 
+    fn is_exclusive(&self) -> bool {
+        self.exclusive.load(Ordering::SeqCst)
+    }
+
     fn touch(&self, now: Instant) {
         *lock(&self.last_active) = now;
     }
@@ -261,6 +268,8 @@ impl Entry {
 pub struct Lease {
     entry: Arc<Entry>,
     clock: Arc<dyn Clock>,
+    /// This lease holds the workspace alone; dropping it lets others in.
+    exclusive: bool,
 }
 
 impl Lease {
@@ -281,6 +290,9 @@ impl std::ops::Deref for Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
+        if self.exclusive {
+            self.entry.exclusive.store(false, Ordering::SeqCst);
+        }
         self.entry.touch(self.clock.now());
         self.entry.leases.fetch_sub(1, Ordering::SeqCst);
     }
@@ -379,6 +391,7 @@ impl WorkspaceRegistry {
     pub fn lease(&self, user: &str) -> Result<Lease, Refusal> {
         let mut live = lock(&self.live);
         let entry = match live.get(user) {
+            Some(entry) if entry.is_exclusive() => return Err(Refusal::Busy),
             Some(entry) => Arc::clone(entry),
             None => {
                 let ws = self.new_workspace(user)?;
@@ -396,6 +409,9 @@ impl WorkspaceRegistry {
     pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
         let live = lock(&self.live);
         let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
+        if entry.is_exclusive() {
+            return Err(Refusal::Busy);
+        }
         Ok(self.hold(entry))
     }
 
@@ -403,6 +419,23 @@ impl WorkspaceRegistry {
     /// read, which must not keep an idle workspace alive.
     pub fn peek(&self, user: &str) -> Option<Arc<Entry>> {
         lock(&self.live).get(user).cloned()
+    }
+
+    /// `user`'s live workspace held alone: [`Refusal::Busy`] unless it is
+    /// idle, and until the lease is dropped every other lease is refused
+    /// [`Refusal::Busy`]. For a body that changes which project the
+    /// workspace has open in place (Save As), so no request checked against
+    /// the old project runs on the new one.
+    pub fn exclusive(&self, user: &str) -> Result<Lease, Refusal> {
+        let live = lock(&self.live);
+        let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
+        if !entry.is_idle() || entry.is_exclusive() {
+            return Err(Refusal::Busy);
+        }
+        entry.exclusive.store(true, Ordering::SeqCst);
+        let mut lease = self.hold(entry);
+        lease.exclusive = true;
+        Ok(lease)
     }
 
     /// Opens `dir` as `user`'s workspace with `open` (which opens the project
@@ -418,6 +451,9 @@ impl WorkspaceRegistry {
     ) -> Result<Result<Lease, E>, Refusal> {
         let mut live = lock(&self.live);
         if let Some(entry) = live.get(user) {
+            if entry.is_exclusive() {
+                return Err(Refusal::Busy);
+            }
             if entry.project_dir().as_deref() == Some(dir) {
                 let entry = Arc::clone(entry);
                 return Ok(Ok(self.hold(entry)));
@@ -595,6 +631,7 @@ impl WorkspaceRegistry {
         Lease {
             entry,
             clock: Arc::clone(&self.clock),
+            exclusive: false,
         }
     }
 
@@ -624,6 +661,7 @@ impl WorkspaceRegistry {
             host: Arc::new(ServerHost::default()),
             quota: Quota::new(dir, self.limits.quota_bytes),
             leases: AtomicUsize::new(0),
+            exclusive: AtomicBool::new(false),
             subscribers: AtomicUsize::new(0),
             last_active: Mutex::new(self.clock.now()),
         });
@@ -813,6 +851,35 @@ mod tests {
         let again = reg.existing("dana").expect("still open");
         assert!(Arc::ptr_eq(&again.entry, &kept));
         assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
+    }
+
+    #[test]
+    fn an_exclusive_lease_waits_for_idle_and_keeps_every_other_lease_out() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        assert_eq!(reg.exclusive("dana").err(), Some(Refusal::NotOpen));
+        let held = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        assert_eq!(
+            reg.exclusive("dana").err(),
+            Some(Refusal::Busy),
+            "a lease is held"
+        );
+        drop(held);
+        let alone = reg.exclusive("dana").expect("idle");
+        assert_eq!(reg.lease("dana").err(), Some(Refusal::Busy));
+        assert_eq!(reg.existing("dana").err(), Some(Refusal::Busy));
+        assert_eq!(reg.exclusive("dana").err(), Some(Refusal::Busy));
+        assert_eq!(
+            reg.open("dana", a.path(), opener(a.path())).err(),
+            Some(Refusal::Busy),
+            "not even the same project"
+        );
+        assert!(reg.evict_idle().is_empty(), "it is busy");
+        drop(alone);
+        assert!(reg.lease("dana").is_ok(), "dropping it lets others in");
     }
 
     #[test]

@@ -465,3 +465,53 @@ async fn every_project_folder_is_private_to_the_server() {
     }
     assert!(seen > 4, "walked the store folders too ({seen})");
 }
+
+/// Save As moves the workspace to the copy in place, so it waits for the
+/// workspace to be idle: a request already checked against the old project
+/// (a load, an agent turn) must not go on to write into the new one.
+#[tokio::test]
+async fn save_as_waits_for_requests_in_flight() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let st = state(root.path());
+    let dana = support::cookie_for(&st, support::OWNER);
+    let registry = st.registry.clone();
+    let app = router(st);
+    let first = create(&app, &dana, "P").await;
+    let second = create(&app, &dana, "D").await;
+    let (s, b) = call(&app, &dana, "open_project", json!({ "path": first }), None).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let opened = Some(folder(root.path(), support::OWNER, &first));
+
+    // A request in flight holds a lease, as cmd.rs does through the call.
+    let held = registry.lease(support::OWNER).expect("lease");
+    let (s, b) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": second }),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert_eq!(
+        held.project_dir(),
+        opened,
+        "the held workspace kept its project"
+    );
+
+    // Once it is done, Save As runs.
+    drop(held);
+    let (s, b) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": second }),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        registry.lease(support::OWNER).expect("lease").project_dir(),
+        Some(folder(root.path(), support::OWNER, &second)),
+    );
+}
