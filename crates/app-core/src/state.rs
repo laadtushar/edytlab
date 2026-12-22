@@ -680,6 +680,25 @@ impl Workspace {
         Ok(())
     }
 
+    /// Runs `f` on this thread under the workspace's path guard, if it has
+    /// one ([`Self::confine_tools`]), so a dispatcher `f` builds for itself
+    /// (`rederive`, a tool's own) is held to the same folder. A command body
+    /// behind the registry runs this way, blocking or on the blocking pool
+    /// from an async body. The dispatcher lock is taken only to read the
+    /// guard.
+    pub fn in_tool_guard<R>(&self, f: impl FnOnce() -> R) -> R {
+        let guard = self
+            .dispatcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .guard()
+            .cloned();
+        match guard {
+            Some(guard) => tools::confine::scoped(&guard, f),
+            None => f(),
+        }
+    }
+
     /// Names of every tool registered in the dispatcher.
     pub fn all_tool_names(&self) -> Vec<String> {
         self.dispatcher

@@ -156,6 +156,44 @@ fn the_workspaces_agent_cannot_reach_another_users_files() {
     assert!(project.join("exports/mix.wav").is_file());
 }
 
+#[test]
+fn a_chat_turns_tool_calls_are_held_to_the_users_folder() {
+    // A chat turn (an async body) calls tools through `tools::Shared` on the
+    // workspace's own dispatcher, off the registry's guard scope: the guard
+    // the dispatcher carries is what refuses.
+    let data = tempfile::tempdir().unwrap();
+    let alice = data.path().join("u/alice");
+    let project = alice.join("p/proj");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(data.path().join("u/bob/p/proj")).unwrap();
+    let bobs = data.path().join("u/bob/p/proj/secret.wav");
+    write_wav(&bobs);
+    write_wav(&project.join("take.wav"));
+
+    let ws = confined(&alice);
+    let store = std::sync::Mutex::new(session::Store::open(&project).unwrap());
+    let clipboard = std::sync::Mutex::new(None);
+    let shared = tools::Shared {
+        dispatcher: &ws.dispatcher,
+        store: &store,
+        clipboard: &clipboard,
+    };
+    let call = |args: Value| shared.dispatch("load", args, "", None).result.unwrap();
+
+    match call(json!({ "path": bobs.to_string_lossy() })) {
+        ToolResult::Error(why) => assert!(why.contains("outside"), "{why}"),
+        ToolResult::Ok(v) => panic!("loaded another user's file: {v}"),
+    }
+    match call(json!({ "path": "../../../bob/p/proj/secret.wav" })) {
+        ToolResult::Error(_) => {}
+        ToolResult::Ok(v) => panic!("climbed out: {v}"),
+    }
+    assert!(matches!(
+        call(json!({ "path": "take.wav" })),
+        ToolResult::Ok(_)
+    ));
+}
+
 /// The head of the project at `dir`, read from disk.
 fn store_head(dir: &Path) -> String {
     session::Store::open_read_only(dir)
