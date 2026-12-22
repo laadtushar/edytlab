@@ -276,6 +276,7 @@ fn it_runs_ignored_tests_that_exist_and_are_ignored_with_a_reason() {
     assert_eq!(
         checked,
         vec![
+            "crates/app-core/tests/idle_workspace_probe.rs".to_string(),
             "crates/ml-demucs/tests/onnx_split.rs".to_string(),
             "crates/ml-demucs/tests/real_model.rs".to_string(),
             "crates/ml-diarize/tests/real_model.rs".to_string(),

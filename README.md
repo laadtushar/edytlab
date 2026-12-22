@@ -140,6 +140,7 @@ Design and rules: [ADR 0010](docs/adr/0010-mcp-server-mode.md) and [`docs/agents
 │   crates/audio-*     — decode, DSP, engine, time-domain ops      │
 │   crates/ml-*        — Whisper, diarize, Demucs (run on ONNX)    │
 │   crates/mcp-server  — edytlab-mcp: tools over stdio MCP         │
+│   crates/web-server  — edytlab-server: commands over HTTP (SaaS) │
 └──────────────────────────────────────────────────────────────────┘
                        │
 ┌──────────────────────────────────────────────────────────────────┐
@@ -187,6 +188,7 @@ crates/
   agent_profiles/     Saved model + tool-whitelist + prompt profiles
   mcp/                MCP server config, lifecycle and JSON-RPC (edytlab as an MCP client)
   mcp-server/         `edytlab-mcp`: serves the tools over stdio MCP for one project, in `read`, `edit` or `full` mode (ADR 0010)
+  web-server/         `edytlab-server`: the command registry over HTTP for the hosted version, behind sign-in (ADR 0013; in progress, loopback dev sign-in only)
   ml-demucs/          Stem separation: HT-Demucs v4 on ONNX Runtime (#385)
   ml-diarize/         Speaker diarization (pyannote-style pipeline on ONNX; the `diarize` tool runs it on the speaker model the user downloads in Settings, #168)
   ml-whisper/         Transcription (run by the `transcribe` tool on the model the user downloaded, #384)
@@ -224,7 +226,7 @@ The Tauri bundle build is intentionally **not** in CI (too slow); release workfl
 
 ## Releases
 
-- **Auto dev releases.** `auto-release.yml` listens to `ci.yml`'s `workflow_run` on `main`. On green, it tags `v<version>-dev.<run_number>` and dispatches `release-dev.yml`, which builds **unsigned** bundles — a universal macOS `.dmg`, Windows `.msi` + NSIS `.exe`, Linux `.deb` + AppImage — and attaches them to a GitHub Release. On a green matrix the `publish` job flips that release out of draft, so a green push to `main` publishes a dev prerelease unless a newer push supersedes it (a newer auto dev build cancels the older one, which deletes its own draft); it is marked `prerelease` with `make_latest=false`, so it never takes the Latest badge from a real release. A draft is what a *failed* matrix leaves behind.
+- **Auto dev releases.** `auto-release.yml` listens to `ci.yml`'s `workflow_run` on `main`. On green, it tags `v<version>-dev.<run_number>` and dispatches `release-dev.yml`, which builds **unsigned** bundles — a universal macOS `.dmg`, Windows `.msi` + NSIS `.exe`, Linux `.deb` + AppImage — and attaches them to a GitHub Release. On a green matrix the `publish` job flips that release out of draft, so a green push to `main` publishes a dev prerelease, at most one every 4 hours (a green main run inside that window tags nothing, and a newer auto dev build cancels an older one still running, which deletes its own draft); it is marked `prerelease` with `make_latest=false`, so it never takes the Latest badge from a real release. A draft is what a *failed* matrix leaves behind.
 - **The ONNX Runtime in every installer.** Each release leg fetches the pinned ONNX Runtime (`apps/desktop/src-tauri/ml-runtime.json`), builds with its platform's `tauri.ml-runtime.<os>.conf.json` overlay, and checks every installer before uploading it (`scripts/installer-ml-runtime.py`): the library and its notices are where the app looks, and the app binary from that installer reports it bundled (`--ml-runtime-status`). `release-dev.yml` dispatched with `dry_run: true` builds and checks without releasing anything.
 - **Versioned releases (unsigned for now).** `release-dev.yml` dispatched with `channel: release` publishes a real release — not a prerelease, marked Latest. v0.2.0 to v0.10.0 shipped this way.
 - **Signed releases.** `release-signed.yml` builds all three platforms in one matrix — Apple notarization on mac, Authenticode + DigiCert timestamp on Windows, unsigned `.deb`/AppImage on Linux. **Manual** `workflow_dispatch`, gated on signing secrets being provisioned. They are not provisioned yet, so every release so far is unsigned ([#386](https://github.com/laadtushar/edytlab/issues/386)). It builds first and uploads only after signing, so the published assets are always the signed bytes. See [`docs/packaging-windows.md`](docs/packaging-windows.md) for the Windows side, including the SmartScreen reputation note.
