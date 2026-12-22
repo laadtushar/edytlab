@@ -33,6 +33,8 @@ pub mod markers;
 pub mod mcp_servers;
 /// The user's memory files.
 pub mod memory;
+/// Opening, saving and describing the project, and the recent list.
+pub mod project;
 /// Rendering for the transport, the A/B compare and exports.
 pub mod render;
 /// Provider settings, API keys, and the provider and model the agent runs on.

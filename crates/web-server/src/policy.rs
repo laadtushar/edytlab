@@ -73,6 +73,14 @@ pub const SERVED: &[&str] = &[
     // dispatcher, which is confined to the user's projects (#1191)
     "get_transcript",
     "cut_transcript_words",
+    // project details, view and head trail: the open project's own
+    // metadata files, no path argument; set_project_meta bounds what it keeps
+    "get_project_meta",
+    "set_project_meta",
+    "get_view_state",
+    "save_view_state",
+    "get_head_trail",
+    "save_head_trail",
     // MCP servers: the user's own registration file, kept per user. Adding
     // or restarting one stays off (`STDIO_MCP`); listing, reading and
     // removing an entry start nothing.

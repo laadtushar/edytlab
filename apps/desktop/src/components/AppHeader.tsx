@@ -12,6 +12,7 @@
 import type { LeftView } from "../lib/views";
 import { LogoMark } from "./LogoMark";
 import { PunchRecord } from "./PunchRecord";
+import { transportKind } from "../lib/transport";
 import { TimerRecord } from "./TimerRecord";
 
 export interface AppHeaderProps {
@@ -195,6 +196,13 @@ export function AppHeader({
           Open Audio
         </button>
 
+        {/*
+          Recording opens the machine's own sound device, which in the
+          browser build is the server's (ADR 0013 §8): not offered there
+          until the browser records for itself (#1190).
+        */}
+        {transportKind !== "http" ? (
+          <>
         <button
           type="button"
           data-testid="record-btn"
@@ -236,6 +244,9 @@ export function AppHeader({
 
         {onTimerRecord ? (
           <TimerRecord busy={isRecording || punching} onArm={onTimerRecord} />
+        ) : null}
+
+          </>
         ) : null}
 
         <button
