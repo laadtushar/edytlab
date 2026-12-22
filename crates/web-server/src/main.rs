@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use clap::Parser;
 use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
-use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
+use web_server::registry::{
+    DataRoot, Limits, DEFAULT_MAX_WORKSPACES, DEFAULT_QUOTA_BYTES, IDLE_TTL,
+};
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::Supabase;
 use web_server::usage::{
@@ -62,8 +64,10 @@ struct Args {
     /// Minutes a workspace may sit unused before it is evicted.
     #[arg(long, default_value_t = IDLE_TTL.as_secs() / 60)]
     idle_minutes: u64,
-    /// Live workspaces this process holds at most.
-    #[arg(long, default_value_t = 1)]
+    /// Live workspaces this process holds at most. Idle ones cost under a
+    /// MiB each (`docs/saas-evaluation.md`); heavy jobs are capped on their
+    /// own, so this bounds memory only loosely.
+    #[arg(long, default_value_t = DEFAULT_MAX_WORKSPACES)]
     max_workspaces: usize,
     /// Requests one user may send at once before the rate applies.
     #[arg(long, default_value_t = DEFAULT_BURST)]
