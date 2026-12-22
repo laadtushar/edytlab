@@ -188,6 +188,44 @@ describe("Save As", () => {
   });
 });
 
+describe("where a take is written (#1201)", () => {
+  it("names no file for the take and loads the one the backend wrote", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => ({ path: take, sample_rate: 48000, channels: 1 }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    await waitFor(() => expect(backend.count("batch_load")).toBe(1));
+    // A bare name from the window landed in the process's working directory.
+    expect(backend.sent.find((s) => s.cmd === "stop_recording")?.args ?? {}).toEqual({});
+    // The file is named by its bytes; the track is named for a person.
+    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({
+      paths: [take],
+      names: ["Recording 1"],
+    });
+  });
+
+  it("names no file for a scheduled take either", async () => {
+    backend.answers.set("timer_record", () => ({ cancelled: true }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("timer-record-btn"));
+    fireEvent.change(screen.getByTestId("timer-duration-sec"), { target: { value: "5" } });
+    fireEvent.click(screen.getByTestId("timer-record-arm"));
+
+    await waitFor(() => expect(backend.count("timer_record")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "timer_record")?.args).toEqual({
+      startAfterSec: null,
+      durationSec: 5,
+    });
+  });
+});
+
 describe("a take that could not be kept", () => {
   it("says so when the recording could not be saved", async () => {
     backend.answers.set("start_recording", () => "recording");
@@ -202,6 +240,27 @@ describe("a take that could not be kept", () => {
 
     expect(await banner()).toHaveTextContent("could not be saved");
     expect(backend.count("batch_load")).toBe(0);
+  });
+
+  it("adds a take with a gap in it, and says how much is missing (#1203)", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => ({
+      path: take,
+      sample_rate: 48000,
+      channels: 1,
+      lost_sec: 1.5,
+      device_error: false,
+    }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    expect(await banner()).toHaveTextContent("1.5 s");
+    expect(backend.count("batch_load")).toBe(1);
   });
 
   it("says so when a scheduled take failed", async () => {

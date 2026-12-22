@@ -63,6 +63,7 @@ const url = {
   adobePodcast: claimFor(adobePodcast, "enhance-speech").sourceUrl,
   auphonicHome: claimFor(auphonic, "loudness").sourceUrl,
   cleanvoicePricing: claimFor(cleanvoice, "pricing-note").sourceUrl,
+  cleanvoiceHome: claimFor(cleanvoice, "mcp").sourceUrl,
   audionaut: "https://audionaut.app/",
   ocenaudioFeatures: "https://www.ocenaudio.com/features",
 };
@@ -90,8 +91,8 @@ const notes: Record<string, ReactNode> = {
   descript: (
     <p>
       Its <Ext href={url.descriptPricing}>pricing page</Ext> lists &ldquo;Text-based editing: Edit video by editing a
-      doc&rdquo;. Its <Ext href={url.descriptHelp}>Underlord help page</Ext> says that when Underlord runs a tool you are
-      &ldquo;charged for both the agent brain and the tool itself&rdquo;.
+      doc&rdquo;. Its <Ext href={url.descriptHelp}>Underlord help page</Ext> says &ldquo;Credit usage depends on the model and
+      what Underlord does&rdquo;, and that AI tools it runs &ldquo;can use credits separately&rdquo;.
     </p>
   ),
   "adobe-podcast": (
@@ -112,7 +113,9 @@ const notes: Record<string, ReactNode> = {
   cleanvoice: (
     <p>
       Its <Ext href={url.cleanvoicePricing}>pricing page</Ext> lists a filler words remover, a background noise remover, a
-      silence remover and a mouth sounds and breath remover.
+      silence remover and a mouth sounds and breath remover. Its <Ext href={url.cleanvoiceHome}>home page</Ext> says an
+      assistant connected over MCP can run that cleanup on a file you upload, after you approve the cost; the audio is
+      processed by the service, not on your computer.
     </p>
   ),
   ocenaudio: (
@@ -134,10 +137,11 @@ const SOURCE_LABELS: Record<string, string> = {
   "https://www.descript.com/pricing": "Descript pricing page",
   "https://www.descript.com/podcasting": "Descript podcasting page",
   "https://www.descript.com/download": "Descript download page",
-  "https://help.descript.com/getting-started/underlord-beta-your-ai-co-editor-in-descript": "Descript help: Underlord (Beta)",
+  "https://help.descript.com/getting-started/underlord-overview": "Descript help: Underlord overview",
   "https://podcast.adobe.com/en/plans": "Adobe Podcast plans page",
   "https://auphonic.com/": "Auphonic home page",
   "https://auphonic.com/pricing": "Auphonic pricing page",
+  "https://cleanvoice.ai/": "Cleanvoice AI home page",
   "https://cleanvoice.ai/pricing/": "Cleanvoice AI pricing page",
   "https://www.ocenaudio.com/features": "ocenaudio features page",
   "https://www.ocenaudio.com/download": "ocenaudio download page",
@@ -158,6 +162,7 @@ const leaned: { url: string; checkedOn: string }[] = [
     claimFor(adobePodcast, "enhance-speech"),
     claimFor(auphonic, "loudness"),
     claimFor(cleanvoice, "pricing-note"),
+    claimFor(cleanvoice, "mcp"),
   ].map((c) => ({ url: c.sourceUrl, checkedOn: c.checkedOn })),
 ];
 

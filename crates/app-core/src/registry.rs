@@ -6,8 +6,9 @@
 //! the desktop crate's `tests/command_registry.rs` checks, so a new command
 //! cannot reach one side only.
 //!
-//! An entry is either a [`Body::Blocking`] body from [`crate::commands`],
-//! with the names of its arguments, or [`Body::NotMoved`]: the command still
+//! An entry is a [`Body::Blocking`] or [`Body::Async`] body from
+//! [`crate::commands`], with the names of its arguments, or
+//! [`Body::NotMoved`]: the command still
 //! has its body in the desktop crate, and a server answers it
 //! [`CallError::NotServed`]. Bodies move here a family at a time.
 //!
@@ -17,13 +18,15 @@
 //! which is what Tauri does with a command's arguments. Only the top-level
 //! keys are renamed; a nested value keeps its own type's serde names.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{history, markers, skill_library, tracks};
+use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -32,12 +35,25 @@ use crate::state::Workspace;
 /// host and the request's JSON arguments, and answers with the JSON result.
 pub type BlockingFn = fn(&Workspace, &dyn Host, Value) -> Result<Value, CallError>;
 
+/// An async command body behind the registry: it owns the workspace, the host
+/// and the request's JSON arguments, and its future answers with the JSON
+/// result.
+pub type AsyncFn = fn(
+    Workspace,
+    Arc<dyn Host>,
+    Value,
+) -> Pin<Box<dyn Future<Output = Result<Value, CallError>> + Send>>;
+
 /// How a command is run.
 #[derive(Clone, Copy)]
 pub enum Body {
     /// Runs on Tokio's blocking pool: like every session command it may wait
     /// on a lock a running tool holds (#421, #498).
     Blocking(BlockingFn),
+    /// Runs as a task of its own on the runtime: a body that awaits across
+    /// its work (a chat turn holds the agent's lock across the model's
+    /// replies) and puts any lock wait on the blocking pool itself.
+    Async(AsyncFn),
     /// Its body is still in the desktop crate.
     NotMoved,
 }
@@ -93,9 +109,11 @@ pub fn commands() -> &'static [Command] {
 /// Runs the command named `name` with `args` (the JSON object the frontend
 /// sends; `null` for none) on `ws`, sending its events through `host`.
 ///
-/// A blocking body runs on Tokio's blocking pool, so this must be awaited
-/// inside a Tokio runtime. A panic in the body comes back as
-/// [`CommandError::TaskFailed`], as the desktop's `blocking` helper answers.
+/// A blocking body runs on Tokio's blocking pool and an async one as a task of
+/// its own, so this must be awaited inside a Tokio runtime. Either way the
+/// body runs to its end even if the caller stops waiting, as a desktop command
+/// does. A panic in the body comes back as [`CommandError::TaskFailed`], as
+/// the desktop's `blocking` helper answers.
 pub async fn call(
     name: &str,
     ws: Workspace,
@@ -105,9 +123,29 @@ pub async fn call(
     let command = find(name).ok_or_else(|| CallError::Unknown(name.to_owned()))?;
     match command.body {
         Body::NotMoved => Err(CallError::NotServed(NOT_MOVED)),
-        Body::Blocking(body) => tokio::task::spawn_blocking(move || body(&ws, &*host, args))
+        Body::Blocking(body) => tokio::task::spawn_blocking(move || run(body, &ws, &*host, args))
             .await
             .map_err(|e| CallError::Failed(CommandError::TaskFailed(e.to_string())))?,
+        Body::Async(body) => tokio::spawn(body(ws, host, args))
+            .await
+            .map_err(|e| CallError::Failed(CommandError::TaskFailed(e.to_string())))?,
+    }
+}
+
+/// Runs a blocking body on the calling thread. A body that runs a tool or
+/// rebuilds history with a dispatcher of its own (`rederive`) does so under
+/// the workspace's path guard, if it has one (the web server's,
+/// [`Workspace::confine_tools`], ADR 0013 §7).
+fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
+    let guard = ws
+        .dispatcher
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .guard()
+        .cloned();
+    match guard {
+        Some(guard) => tools::confine::scoped(&guard, || body(ws, host, args)),
+        None => body(ws, host, args),
     }
 }
 
@@ -148,6 +186,29 @@ macro_rules! blocking {
     };
 }
 
+/// An entry for an async body in [`crate::commands`]: `async_body!(name =
+/// family(arg: Type, ..))`, read as [`blocking!`] reads its arguments.
+macro_rules! async_body {
+    ($name:ident = $family:ident ( $($arg:ident : $ty:ty),* $(,)? )) => {
+        Command {
+            name: stringify!($name),
+            args: &[$(stringify!($arg)),*],
+            body: Body::Async(|ws, host, args| {
+                Box::pin(async move {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct Args {
+                        $($arg: $ty,)*
+                    }
+                    #[allow(unused_variables)]
+                    let Args { $($arg),* } = parse(args)?;
+                    reply($family::$name(&ws, &*host, $($arg),*).await?)
+                })
+            }),
+        }
+    };
+}
+
 /// An entry for a command whose body is still in the desktop crate.
 macro_rules! not_moved {
     ($name:ident) => {
@@ -162,14 +223,14 @@ macro_rules! not_moved {
 static COMMANDS: &[Command] = &[
     not_moved!(open_project),
     not_moved!(batch_load),
-    not_moved!(send_message),
+    async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     not_moved!(save_provider_settings),
     not_moved!(get_base_url_for),
     not_moved!(default_base_url_for),
     not_moved!(get_effort_for),
-    not_moved!(set_plan_first),
-    not_moved!(get_plan_first),
-    not_moved!(reject_plan),
+    async_body!(set_plan_first = agent(enabled: bool)),
+    blocking!(get_plan_first = agent()),
+    blocking!(reject_plan = agent()),
     not_moved!(has_api_key),
     not_moved!(has_api_key_for),
     not_moved!(get_keychain_persistence),
@@ -198,16 +259,19 @@ static COMMANDS: &[Command] = &[
     not_moved!(prepare_compare),
     not_moved!(end_compare),
     not_moved!(accept_b),
-    not_moved!(approve_plan),
-    not_moved!(set_selection_context),
+    blocking!(approve_plan = agent(steps: Option<Vec<agent::EditedStep>>)),
+    blocking!(set_selection_context = agent(range: Option<tools::Range>)),
     blocking!(add_marker = markers(time: f64, name: String)),
     blocking!(remove_marker = markers(id: String)),
     blocking!(update_marker = markers(id: String, name: Option<String>, time: Option<f64>, start: Option<f64>, end: Option<f64>)),
-    not_moved!(cancel_long_running_tool),
+    blocking!(cancel_long_running_tool = agent()),
     blocking!(list_markers = markers()),
+    // The loopback media server is the desktop window's own transport (#1220).
+    not_moved!(media_server_url),
     not_moved!(get_transcript),
     not_moved!(cut_transcript_words),
     blocking!(list_tracks = tracks()),
+    blocking!(get_lane_peaks = tracks(track: usize, per_sec: u32)),
     blocking!(set_track_gain = tracks(track: usize, gain_db: f32)),
     blocking!(set_track_pan = tracks(track: usize, pan: f32)),
     blocking!(set_track_muted = tracks(track: usize, muted: bool)),
@@ -242,10 +306,12 @@ static COMMANDS: &[Command] = &[
     not_moved!(delete_agent_profile),
     not_moved!(get_active_agent_profile),
     not_moved!(set_active_agent_profile),
-    not_moved!(list_mcp_servers),
-    not_moved!(read_mcp_server),
+    blocking!(list_mcp_servers = mcp_servers()),
+    blocking!(read_mcp_server = mcp_servers(id: String)),
+    // Off on the web until the host can refuse stdio servers (ADR 0013 §8, §9 row 9).
     not_moved!(upsert_mcp_server),
-    not_moved!(delete_mcp_server),
+    blocking!(delete_mcp_server = mcp_servers(id: String)),
+    // Off on the web until the host can refuse stdio servers (ADR 0013 §8, §9 row 9).
     not_moved!(restart_mcp_server),
     not_moved!(chatgpt_status),
     not_moved!(chatgpt_sign_in),
@@ -279,6 +345,31 @@ mod tests {
 
     use super::*;
     use crate::host::test_support::CollectingHost;
+
+    #[test]
+    fn a_body_runs_under_the_workspaces_path_guard_and_only_then() {
+        fn in_scope(_: &Workspace, _: &dyn Host, _: Value) -> Result<Value, CallError> {
+            Ok(Value::Bool(tools::confine::current().is_some()))
+        }
+        let host = CollectingHost::default();
+        let plain = Workspace::new();
+        assert_eq!(
+            run(in_scope, &plain, &host, Value::Null).unwrap(),
+            json!(false)
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let web = Workspace::new();
+        web.confine_tools(dir.path(), &[]).expect("confine");
+        assert_eq!(
+            run(in_scope, &web, &host, Value::Null).unwrap(),
+            json!(true)
+        );
+        assert!(
+            tools::confine::current().is_none(),
+            "the scope ends with the body"
+        );
+    }
 
     /// A project whose head is one empty ten-second node, opened.
     fn opened() -> (tempfile::TempDir, Workspace) {
@@ -341,11 +432,11 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_body_has_not_moved_is_not_served() {
         assert!(matches!(
-            find("send_message").map(|c| c.body),
+            find("open_project").map(|c| c.body),
             Some(Body::NotMoved)
         ));
         let err = call(
-            "send_message",
+            "open_project",
             Workspace::new(),
             Arc::new(CollectingHost::default()),
             json!({}),
@@ -375,6 +466,49 @@ mod tests {
             .unwrap_err();
             assert!(matches!(err, CallError::BadArgs(_)), "{args}: {err:?}");
         }
+    }
+
+    /// An async body runs through the same call: a turn with no agent answers
+    /// the desktop's "no agent" error, and the plan gate's commands take their
+    /// camel-cased and optional arguments as Tauri does.
+    #[tokio::test]
+    async fn an_async_body_answers_through_call() {
+        let host: Arc<dyn Host> = Arc::new(CollectingHost::default());
+        let ws = Workspace::new();
+        let err = call(
+            "send_message",
+            ws.clone(),
+            Arc::clone(&host),
+            json!({"text": "hi", "disabledTools": []}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(find("send_message").map(|c| c.body), Some(Body::Async(_))),
+            "send_message is not an async body"
+        );
+        assert_eq!(
+            err.to_string(),
+            crate::error::no_agent_error(&ws).to_string()
+        );
+        assert_eq!(
+            call("get_plan_first", ws.clone(), Arc::clone(&host), Value::Null)
+                .await
+                .unwrap(),
+            json!(false)
+        );
+        call("approve_plan", ws.clone(), Arc::clone(&host), json!({}))
+            .await
+            .expect("an absent optional is None");
+        call(
+            "set_selection_context",
+            ws.clone(),
+            Arc::clone(&host),
+            json!({"range": {"start_sec": 1.0, "end_sec": 2.0}}),
+        )
+        .await
+        .expect("set_selection_context");
+        assert!(ws.selection_snapshot().is_some());
     }
 
     /// The body's own error comes back as the desktop's: no project is open.

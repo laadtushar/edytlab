@@ -220,3 +220,74 @@ fn a_split_ignores_the_silence_before_the_clip() {
     );
     assert_eq!(clips(&s), vec![(1000, 0, 40), (1040, 40, 7960)]);
 }
+
+/// The timeline's snap toggle reaches the cut tools through the chat message
+/// (#1204): with the app's marker on it, a call that does not set the flag
+/// snaps, on the source samples, and the op records the flag it used so a
+/// replay snaps too.
+mod snap_from_the_message {
+    use super::*;
+    use harness::ok;
+
+    const SAYING: &str = "[apply to 0:00.126-0:00.253] [snap cuts to zero crossings] cut this";
+
+    fn recorded(s: &Session) -> Value {
+        s.store.get(s.head()).unwrap().op.unwrap().params
+    }
+
+    #[test]
+    fn a_cut_that_does_not_say_snaps_and_records_that_it_did() {
+        let mut s = session();
+        let args = json!({ "track": 0, "start_sample": 1010, "end_sample": 2025 });
+        let v = ok(s.call_saying("cut_range", args, SAYING));
+        assert_eq!(v["removed_samples"], json!(1040));
+        assert_eq!(clips(&s), vec![(0, 0, 1000), (1000, 2040, 5960)]);
+        assert_eq!(recorded(&s)["snap_to_zero_crossing"], json!(true));
+    }
+
+    #[test]
+    fn trim_and_split_snap_too() {
+        let mut s = session();
+        let args = json!({ "track": 0, "start_sample": 1010, "end_sample": 2025 });
+        ok(s.call_saying("trim", args, SAYING));
+        assert_eq!(clips(&s), vec![(0, 1000, 1040)]);
+
+        let mut s = session();
+        let args = json!({ "track": 0, "clip_index": 0, "at_sec": 1010.0 / RATE as f64 });
+        ok(s.call_saying("split_clip", args, SAYING));
+        assert_eq!(clips(&s), vec![(0, 0, 1000), (1000, 1000, 7000)]);
+    }
+
+    #[test]
+    fn a_call_that_turns_it_off_is_obeyed() {
+        let mut s = session();
+        let args = json!({ "track": 0, "start_sample": 1010, "end_sample": 2025, "snap_to_zero_crossing": false });
+        let v = ok(s.call_saying("cut_range", args, SAYING));
+        assert_eq!(v["removed_samples"], json!(1015));
+        assert_eq!(recorded(&s)["snap_to_zero_crossing"], json!(false));
+    }
+
+    #[test]
+    fn without_the_marker_nothing_changes() {
+        let mut s = session();
+        let args = json!({ "track": 0, "start_sample": 1010, "end_sample": 2025 });
+        let v = ok(s.call_saying("cut_range", args, "[apply to 0:00.126-0:00.253] cut this"));
+        assert_eq!(v["removed_samples"], json!(1015));
+        assert!(recorded(&s).get("snap_to_zero_crossing").is_none());
+    }
+
+    /// The marker names the three tools by what they take; a tool that has
+    /// no such argument is never handed one (its schema would refuse it).
+    #[test]
+    fn the_listed_tools_are_the_ones_that_take_the_flag() {
+        let schemas = tools::ToolDispatcher::default_dispatcher().tool_schemas();
+        for schema in schemas.as_array().unwrap() {
+            let name = schema["name"].as_str().unwrap();
+            let takes = schema["input_schema"]["properties"]
+                .get("snap_to_zero_crossing")
+                .is_some();
+            assert_eq!(takes, tools::SNAPS_FROM_MESSAGE.contains(&name), "{name}");
+        }
+        assert_eq!(tools::SNAP_MARKER, "[snap cuts to zero crossings]");
+    }
+}

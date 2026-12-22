@@ -84,6 +84,13 @@ export interface ChatProps {
   selection?: { start: number; end: number } | null;
   /** Called when the user clears the selection from the chat pill. */
   onClearSelection?: () => void;
+  /**
+   * The timeline's snap toggle. While it is on, outgoing messages carry
+   * `[snap cuts to zero crossings]`, and the backend snaps the cut tools'
+   * points on the source samples (#1204). The timeline's own snap only
+   * moves the highlight: it runs on an 8 kHz copy of one channel.
+   */
+  snapToZero?: boolean;
   /** Current markers — point markers are included in the outgoing message prefix. */
   markers?: Marker[];
   /** Called when the user clicks the Export Selection button in the header. */
@@ -146,6 +153,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   onRequestRenderPreview,
   selection,
   onClearSelection,
+  snapToZero = false,
   markers,
   onExportSelection,
   exporting,
@@ -477,12 +485,13 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       markers && markers.length > 0
         ? `[markers: ${markers
             .filter((m): m is typeof m & { kind: "marker"; time_sec: number } => m.kind === "marker")
-            .map((m) => `${m.name}@${fmtTime(m.time_sec)}`)
+            .map((m) => `${m.name}@${wireTime(m.time_sec)}`)
             .join(", ")}] `
         : "";
+    const snapCtx = snapToZero ? `${SNAP_MARKER} ` : "";
     const wireText = selection
-      ? `[apply to ${fmtTime(selection.start)}-${fmtTime(selection.end)}] ${markerCtx}${text}`
-      : markerCtx + text;
+      ? `[apply to ${wireTime(selection.start)}-${wireTime(selection.end)}] ${snapCtx}${markerCtx}${text}`
+      : snapCtx + markerCtx + text;
     await sendInternal(wireText);
   };
 
@@ -1339,6 +1348,29 @@ function SpeechSetupCard({
       ) : null}
     </div>
   );
+}
+
+/**
+ * What the app puts on a message while the snap toggle is on. The same
+ * text as `SNAP_MARKER` in `crates/tools/src/dispatcher.rs`, which looks
+ * for it exactly.
+ */
+export const SNAP_MARKER = "[snap cuts to zero crossings]";
+
+/**
+ * A time as the assistant is sent it: to the millisecond (#1204).
+ *
+ * The pill shows hundredths, which is plenty to read. The wire took the
+ * same format, so a selection reached the cut tools up to 5 ms from
+ * where it was drawn, a few hundred samples, which undid any snap.
+ */
+export function wireTime(sec: number): string {
+  // Rounded once, to whole milliseconds, before splitting off the
+  // minutes: 59.9996 s is 1:00.000, not 0:60.000.
+  const ms = Math.round(sec * 1000);
+  const m = Math.floor(ms / 60_000);
+  const s = (ms - m * 60_000) / 1000;
+  return `${m}:${s.toFixed(3).padStart(6, "0")}`;
 }
 
 function fmtTime(sec: number): string {

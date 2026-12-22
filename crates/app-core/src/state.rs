@@ -162,6 +162,8 @@ pub struct Workspace {
     /// file with Plan first ([`Workspace::install_settings`]); written with
     /// [`Workspace::save_crash_reports`].
     pub crash_reports: Arc<crate::crash_reports::CrashReporter>,
+    /// The lanes' outlines already read (#1207), emptied as a project opens.
+    pub lane_peaks: Arc<crate::lane_peaks::PeaksCache>,
 }
 
 impl Workspace {
@@ -214,6 +216,7 @@ impl Workspace {
             mcp: Arc::new(McpRegistry::new()),
             chatgpt: crate::chatgpt::ChatGptHandle::default(),
             crash_reports: Arc::new(crate::crash_reports::CrashReporter::default()),
+            lane_peaks: Arc::new(crate::lane_peaks::PeaksCache::default()),
         }
     }
 
@@ -648,6 +651,33 @@ impl Workspace {
     /// Snapshot the current timeline selection.
     pub fn selection_snapshot(&self) -> Option<Range> {
         *self.selection.lock().expect("selection mutex poisoned")
+    }
+
+    /// Make this a web user's workspace (ADR 0013 §7): its dispatcher keeps
+    /// only the web's tools ([`tools::tiers::web`], so `batch_apply` and
+    /// `apply_recipe`, whose paths sit inside a recipe, are gone), and every
+    /// path argument of every call it runs, nested ones included, must land
+    /// in the open project, which must be inside `user_dir`, or in one of
+    /// its `read_subdirs` for a read ([`tools::confine::Guard`]). Writes land
+    /// only in the project's `exports/`.
+    ///
+    /// Call it once, on a new workspace, before it opens a project. The
+    /// desktop never calls it.
+    pub fn confine_tools(
+        &self,
+        user_dir: &std::path::Path,
+        read_subdirs: &[&str],
+    ) -> Result<(), String> {
+        let guard = Arc::new(tools::confine::Guard::new(user_dir, read_subdirs)?);
+        let web: std::collections::HashSet<&str> = tools::tiers::web().into_iter().collect();
+        let mut dispatcher = self.dispatcher.lock().expect("dispatcher mutex poisoned");
+        for name in dispatcher.tool_names() {
+            if !web.contains(name.as_str()) {
+                dispatcher.unregister(&name);
+            }
+        }
+        dispatcher.set_guard(guard);
+        Ok(())
     }
 
     /// Names of every tool registered in the dispatcher.

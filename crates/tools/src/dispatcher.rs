@@ -206,6 +206,8 @@ pub struct Prepared {
     /// The dispatcher's workspace progress, so a call run after the lock is
     /// dropped still reports to, and is cancelled by, its own workspace.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// The dispatcher's path guard, for the same reason.
+    guard: Option<Arc<crate::confine::Guard>>,
 }
 
 impl Prepared {
@@ -234,6 +236,10 @@ pub struct ToolDispatcher {
     /// [`crate::progress`], which is what the desktop, the CLI and
     /// `edytlab-mcp` use: one user per process.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// What confines the path arguments of every call this dispatcher runs,
+    /// and of every call those run in turn ([`crate::confine::Guard`]).
+    /// `None` on the desktop, the CLI and `edytlab-mcp`.
+    guard: Option<Arc<crate::confine::Guard>>,
 }
 
 impl ToolDispatcher {
@@ -251,6 +257,21 @@ impl ToolDispatcher {
     /// The workspace progress set by [`Self::set_progress`], if any.
     pub fn progress(&self) -> Option<&Arc<crate::progress::Progress>> {
         self.progress.as_ref()
+    }
+
+    /// Confine every call this dispatcher runs with `guard` (ADR 0013 §7):
+    /// before a tool runs, each of its path arguments is resolved against
+    /// the project of the store it runs on, and a call whose path lands
+    /// outside is refused with the reason, for the model to read. A tool
+    /// that runs others through a dispatcher of its own carries the guard
+    /// to them ([`crate::confine::scoped`]).
+    pub fn set_guard(&mut self, guard: Arc<crate::confine::Guard>) {
+        self.guard = Some(guard);
+    }
+
+    /// The guard set by [`Self::set_guard`], if any.
+    pub fn guard(&self) -> Option<&Arc<crate::confine::Guard>> {
+        self.guard.as_ref()
     }
 
     /// Construct a dispatcher pre-populated with the default tool set:
@@ -621,6 +642,7 @@ impl ToolDispatcher {
             tool: Arc::clone(&entry.tool),
             name: name.to_string(),
             progress: self.progress.clone(),
+            guard: self.guard.clone(),
         })
     }
 
@@ -629,6 +651,9 @@ impl ToolDispatcher {
     /// no registry needed.
     pub fn run(prepared: &Prepared, args: Value, ctx: &mut ToolContext) -> Result<ToolResult> {
         let name = prepared.name.as_str();
+        // Before the tool runs, so the op recorded below holds the flag the
+        // cut used and a replay snaps the same way with no message (#1204).
+        let args = snap_from_message(name, args, ctx.user_message);
 
         // Provenance is recorded here rather than in each tool, and that
         // is the whole reason it is feasible: this is the one place every
@@ -637,15 +662,33 @@ impl ToolDispatcher {
         // Threading it through the tools instead would mean editing every
         // tool's file and would drift the first time someone forgot — the
         // failure mode this repo already keeps guard tests for.
+        // Paths first, on the arguments the tool will run on and the op will
+        // record, so a replay reads back the resolved path. This is the one
+        // place every call passes through, the re-run of an off-lock race and
+        // a nested dispatcher's calls included: a dispatcher with no guard of
+        // its own takes the one the tool that built it runs under.
+        let mut args = args;
+        let guard = prepared.guard.clone().or_else(crate::confine::current);
+        if let Some(guard) = &guard {
+            if let Err(reason) = guard.resolve(name, &mut args, ctx.store.project_dir()) {
+                return Ok(ToolResult::Error(reason));
+            }
+        }
+
         let head_before = ctx.store.head();
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        let result = match &prepared.progress {
+        // The guard's scope the same way.
+        let invoke = |ctx: &mut ToolContext| match &prepared.progress {
             Some(progress) => {
                 crate::progress::scoped(progress, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
+        };
+        let result = match &prepared.guard {
+            Some(guard) => crate::confine::scoped(guard, || invoke(ctx)),
+            None => invoke(ctx),
         }?;
 
         // A moved head means a node was appended, and that node is the
@@ -740,6 +783,37 @@ impl ToolDispatcher {
 /// never used. `tool_provenance.rs` checks that every tool reading the
 /// message is listed.
 pub const READS_RANGE_FROM_MESSAGE: &[&str] = &["copy_region", "fade", "paulstretch", "reverse"];
+
+/// Tools that cut at a point and take `snap_to_zero_crossing` (#771).
+///
+/// With the timeline's snap toggle on, the app puts [`SNAP_MARKER`] on the
+/// chat message, and a call to one of these that does not say otherwise
+/// snaps (#1204). The app's own snap picks the selection's edges on an
+/// 8 kHz copy of one channel, and the edges reach the model as text, so it
+/// is only where the highlight is drawn; the cut is snapped here, on the
+/// source samples of every channel. A call that sets the flag itself, to
+/// either value, keeps it.
+pub const SNAPS_FROM_MESSAGE: &[&str] = &["cut_range", "split_clip", "trim"];
+
+/// What the app puts on a chat message while the timeline's snap toggle is
+/// on (`Chat.tsx`). Matched exactly, with no case folding: the app writes it
+/// and nothing else does.
+pub const SNAP_MARKER: &str = "[snap cuts to zero crossings]";
+
+/// `args` with `snap_to_zero_crossing: true` when `name` is one of
+/// [`SNAPS_FROM_MESSAGE`], `message` carries [`SNAP_MARKER`] and the call
+/// does not set the flag. Anything else comes back unchanged.
+pub(crate) fn snap_from_message(name: &str, mut args: Value, message: &str) -> Value {
+    if !SNAPS_FROM_MESSAGE.contains(&name) || !message.contains(SNAP_MARKER) {
+        return args;
+    }
+    if let Some(obj) = args.as_object_mut() {
+        if obj.get("snap_to_zero_crossing").is_none_or(Value::is_null) {
+            obj.insert("snap_to_zero_crossing".into(), Value::Bool(true));
+        }
+    }
+    args
+}
 
 pub const READS_OUTSIDE_THE_SESSION: &[&str] =
     &["load", "paste_region", "transcribe", "separate_stems"];

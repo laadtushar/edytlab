@@ -24,7 +24,7 @@ The tier lists and the path resolver live in `tools` (`tools::tiers`, `tools::co
 
 One resolver, `Roots`, rewrites every path argument to an absolute path before dispatch, or refuses with a message the model can read. It canonicalises, so `..` and a symlink out are judged by where they land, never by spelling (the lesson of #653 and `FolderId`).
 
-- **Reads** (`READ_PATH_ARGS`: `analyze_track`, `diarize`, `load`, `punch_in`'s `take_path`, `separate_stems`): the project root and each `--import-dir`. A relative path is joined to the project root.
+- **Reads** (`READ_PATH_ARGS`: `analyze_track`, `diarize`, `load`, `punch_in`'s `take_path`, `separate_stems`, and `transcribe`, which only the web server serves): the project root and each `--import-dir`. A relative path is joined to the project root.
 - **Writes** (`WRITE_PATH_ARGS`, and `WRITE_DIR_ARGS` for `export_multiple`'s `output_dir`): `<project>/exports/` and each `--export-dir`. Never `.audiograph/`, `derived/` or `generated/`, which belong to the audio store (`docs/agents/audio-store.md`). The resolver creates the folder of an allowed write. `export_multiple` joins its folder to the project itself, so it is handed a project-relative one and an `--export-dir` outside the project is refused for it.
 - `destination::refuse_project_audio` still runs inside the tools; the resolver runs first and does not replace it.
 
@@ -50,7 +50,7 @@ Both are served in every mode.
 ## Adding a tool
 
 1. Classify it in `crates/tools/src/tiers.rs`: `EDIT` if it appends a node and writes only inside the project, `FULL` if it writes a caller-named file or rewrites history, `NOT_IN_FULL` (in `tests/tiers.rs`) if neither is safe. Keep each list alphabetical.
-2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `crates/tools/src/confine.rs`. `tests/tiers.rs` walks every served schema and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
+2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `crates/tools/src/confine.rs`. `tests/tiers.rs` walks every schema `edytlab-mcp` or the web server serves (`tiers::web()`) and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
 3. A read-only tool also goes in `tools`' `READ_ONLY` list (`crates/tools/tests/read_only_tools.rs`) and in `READ`; the tier test compares the two.
 4. A tool that can run long calls `progress::begin`/`report`/`cancelled`.
 

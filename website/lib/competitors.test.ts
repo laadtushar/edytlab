@@ -87,6 +87,27 @@ const TODAY = new Date();
 const DAY = 86_400_000;
 const daysSince = (iso: string) => (TODAY.getTime() - Date.parse(`${iso}T00:00:00Z`)) / DAY;
 
+/**
+ * Two weeks before the age tests fail (#1208), name the facts that are
+ * due. A `::warning::` line is a GitHub Actions annotation, so the run
+ * summary of every website job shows it; it never fails the build.
+ */
+const WARN_AFTER_DAYS = REFRESH_AFTER_DAYS - 14;
+
+function dueSoon(dated: { label: string; checkedOn: string }[], today = TODAY): string[] {
+  const age = (iso: string) => (today.getTime() - Date.parse(`${iso}T00:00:00Z`)) / DAY;
+  return dated.filter((d) => age(d.checkedOn) > WARN_AFTER_DAYS).map((d) => `${d.label} (read ${d.checkedOn})`);
+}
+
+function warnDue(what: string, dated: { label: string; checkedOn: string }[]): void {
+  const due = dueSoon(dated);
+  if (due.length === 0) return;
+  // Workflow commands are read from stdout, so `log` and not `warn`.
+  console.log(
+    `::warning title=Competitor facts due for a re-check::${due.length} ${what} older than ${WARN_AFTER_DAYS} days; the check fails at 100. Re-read their pages (#1208): ${due.join(", ")}`,
+  );
+}
+
 /** Every `{ url | sourceUrl, checkedOn }` pair in a competitor, with a label for the message. */
 function sources(c: Competitor): { label: string; url: string; checkedOn: string }[] {
   return [
@@ -164,6 +185,7 @@ describe("the competitor data", () => {
     // the test allows ten more before it fails, so a build is not red on
     // the 91st day but is by the 101st.
     expect(REFRESH_AFTER_DAYS).toBe(90);
+    warnDue("competitor facts are", competitors.flatMap(sources));
     for (const c of competitors) {
       for (const s of sources(c)) {
         expect(s.checkedOn, s.label).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -172,6 +194,14 @@ describe("the competitor data", () => {
         expect(age, `${s.label} was checked on ${s.checkedOn}: re-read its source and move the date`).toBeLessThanOrEqual(100);
       }
     }
+  });
+
+  it("warns two weeks before a fact is due, and not before", () => {
+    // A guard that never fires is no guard: try it on a day each side of the line.
+    const today = new Date("2027-03-01T12:00:00Z");
+    expect(WARN_AFTER_DAYS).toBe(76);
+    expect(dueSoon([{ label: "old", checkedOn: "2026-12-12" }], today)).toEqual(["old (read 2026-12-12)"]);
+    expect(dueSoon([{ label: "fresh", checkedOn: "2027-01-10" }], today)).toEqual([]);
   });
 
   it("reports the newest check, and writes a date the same in every time zone", () => {
@@ -401,7 +431,7 @@ describe("the components", () => {
     }
     expect(rows[0]).toContain(`href="${audacity.pricing.url}"`);
     expect(rows[0]).toContain('href="/docs/getting-started"');
-    expect(html).toContain("22 October 2026");
+    expect(html).toContain("21 December 2026");
   });
 
   it("does not make a table wider than a phone", () => {
@@ -626,7 +656,7 @@ describe("/alternatives/audacity", () => {
     expect(text).toContain("Choose edytlab if");
     expect(text).toContain("is not affiliated with, endorsed by or sponsored by Audacity or its owner");
     expect(text).toContain("Tushar Laad");
-    expect(text).toMatch(/checked on 22 October 2026/);
+    expect(text).toMatch(/checked on 21 December 2026/);
   });
 
   it("reads its Audacity facts from lib/competitors.ts, so they are dated and sourced there", () => {
@@ -802,6 +832,12 @@ describe("the matrix data", () => {
   });
 
   it("dates every cell, and none is more than 100 days old or in the future", () => {
+    warnDue(
+      "compare matrix cells are",
+      rows
+        .filter((x) => x.external)
+        .flatMap((r) => COLUMNS.map((c) => ({ label: `${r.id}.${c.key}`, checkedOn: r.cells[c.key].checkedOn as string }))),
+    );
     for (const r of rows.filter((x) => x.external)) {
       for (const c of COLUMNS) {
         const day = r.cells[c.key].checkedOn as string;
@@ -910,7 +946,7 @@ describe("/alternatives/adobe-audition", () => {
     for (const figure of ["US$22.99", "US$69.99", "US$34.99"]) expect(text, figure).toContain(figure);
     expect(text).toMatch(/free trial is offered/);
     expect(text).toMatch(/does not say how long it lasts/);
-    expect(text).toMatch(/22 October 2026/);
+    expect(text).toMatch(/20 December 2026/);
     // Rule 6 of the report: state the price and let the reader judge.
     expect(text).not.toMatch(/\b(?:overpriced|expensive|pricey|cheaper|cheap|bloated|outdated|rip-?off|unsafe)\b/i);
     expect(audition.pricing.text).toContain("US$22.99");
@@ -937,8 +973,8 @@ describe("/alternatives/adobe-audition", () => {
   });
 
   it("states what the platforms page lists, and that it lists no Linux, as of the day it was read", () => {
-    expect(text).toMatch(/lists Windows 11 and macOS Sonoma or later and no Linux/);
-    expect(text).toMatch(/Audition 26\.5/);
+    expect(text).toMatch(/requirements page for Audition 27\.0\.1 lists no Linux/);
+    expect(text).toMatch(/macOS 15 \(Sequoia\) or later on Apple silicon only/);
   });
 
   it("describes the transcription that ships, with the download the user starts and no claim that it is automatic", () => {
@@ -956,24 +992,24 @@ describe("/alternatives/adobe-audition", () => {
     expect(text).toContain("Choose edytlab if");
     expect(text).toContain("is not affiliated with, endorsed by or sponsored by Adobe Audition or its owner");
     expect(text).toContain("Tushar Laad");
-    expect(text).toMatch(/checked on 22 October 2026/);
+    // The oldest stored copy of an Adobe page read on 2026-12-21: the requirements page's.
+    expect(text).toMatch(/checked on 12 December 2026/);
   });
 
   it("reads its Audition facts from lib/competitors.ts, so they are dated and sourced there", () => {
     expect(src).toContain('competitorBySlug("adobe-audition")');
-    for (const topic of ["overview", "help-topics", "remix", "activation"]) {
-      expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-10-22");
-    }
-    // The help index that lists the silence and loudness topics was read on its own day.
+    // Each Adobe page was read from a stored copy, and carries that copy's day.
+    for (const topic of ["overview", "remix"]) expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-12-20");
+    for (const topic of ["help-topics", "activation"]) expect(claimFor(audition, topic).checkedOn, topic).toBe("2026-12-12");
     expect(claimFor(audition, "help-silence-loudness").sourceUrl).toBe("https://helpx.adobe.com/audition/desktop.html");
-    expect(claimFor(audition, "help-silence-loudness").checkedOn).toBe("2026-10-24");
+    expect(claimFor(audition, "help-silence-loudness").checkedOn).toBe("2026-12-20");
   });
 
   it("lists, in its Sources, every Adobe page it links to", () => {
     const section = body.match(/<section aria-labelledby="sources">[\s\S]*?<\/section>/)?.[0] ?? "";
     expect(section, "no Sources section").not.toBe("");
     const linked = new Set([...body.matchAll(/href="(https:\/\/[^"]+)"/g)].map((m) => m[1]).filter((u) => /adobe\.com/.test(u)));
-    expect(linked.size).toBe(3);
+    expect(linked.size).toBe(4);
     for (const url of linked) expect(section, `${url} is linked in the text but not listed under Sources`).toContain(`href="${url}"`);
   });
 

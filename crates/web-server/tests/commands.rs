@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use app_core::commands::{history, markers};
 use app_core::host::Host;
-use app_core::registry::NOT_MOVED;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use web_server::policy::NOT_CLEARED;
 use web_server::router;
 
 /// The read commands served so far answer over HTTP exactly what their
@@ -91,9 +91,9 @@ async fn failures_answer_their_status_and_text() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({"error": "unknown command: no_such_command"}));
 
-    let (status, body) = support::invoke(&app, &cookie, "send_message", json!({})).await;
+    let (status, body) = support::invoke(&app, &cookie, "download_ml_model", json!({})).await;
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, json!({"error": NOT_MOVED}));
+    assert_eq!(body, json!({"error": NOT_CLEARED}));
 
     let (status, body) =
         support::invoke(&app, &cookie, "add_marker", json!({"time": "soon"})).await;
@@ -156,7 +156,7 @@ async fn two_users_get_separate_workspaces() {
     );
     assert_eq!(registry.users(), [support::OWNER, "eve"]);
 
-    // `cancel_long_running_tool` is not served yet; it requests a cancel on
+    // `cancel_long_running_tool` is not served on the web; it requests a cancel on
     // the caller's workspace progress, as this does.
     registry
         .lease("eve")
@@ -276,4 +276,100 @@ async fn the_health_check_needs_no_session() {
         .await
         .expect("response");
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
+}
+
+/// Past the user's request rate the server answers 429 with `Retry-After`,
+/// and only for that user.
+#[tokio::test]
+async fn past_the_rate_a_request_is_answered_429() {
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.limits = Arc::new(web_server::limits::RateLimits::new(2, 60));
+    let eve = support::cookie_for(&state, "eve");
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for _ in 0..2 {
+        let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let res = app
+        .clone()
+        .oneshot(
+            Request::post("/api/cmd/get_session_head")
+                .header(header::COOKIE, &dana)
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        res.headers().get(header::RETRY_AFTER).map(|v| v.as_bytes()),
+        Some(&b"1"[..])
+    );
+    let (status, _) = support::invoke(&app, &eve, "list_markers", Value::Null).await;
+    assert_ne!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "eve has her own bucket"
+    );
+}
+
+/// A name the server does not serve answers 404 or 501 without using up the
+/// rate, so the app's boot, which still asks for such commands, cannot trip it.
+#[tokio::test]
+async fn unserved_names_do_not_use_up_the_rate() {
+    let dir = support::project();
+    let mut state = support::state_with(dir.path());
+    state.limits = Arc::new(web_server::limits::RateLimits::new(1, 0));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for _ in 0..5 {
+        let (status, _) = support::invoke(&app, &dana, "download_ml_model", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        let (status, _) = support::invoke(&app, &dana, "no_such_command", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "the one token is still there");
+    let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// A second turn while one runs is refused with 409 (§7).
+#[tokio::test]
+async fn a_second_turn_is_answered_409() {
+    let dir = support::project();
+    let state = support::state_with(dir.path());
+    let running = state
+        .limits
+        .admit(support::OWNER, "send_message")
+        .expect("the first turn");
+    let app = router(state);
+    let cookie = support::sign_in(&app).await;
+    let (status, body) =
+        support::invoke(&app, &cookie, "send_message", json!({"text": "again"})).await;
+    // While the web does not serve the turn (not moved yet, or listed off
+    // in the web policy until #1191 and #1185 are wired), it answers 501
+    // before any limit applies; this test then checks 409 on its own once
+    // the turn is served.
+    let unmoved = matches!(
+        app_core::registry::find("send_message").map(|c| c.body),
+        Some(app_core::registry::Body::NotMoved)
+    );
+    let off = matches!(
+        web_server::policy::policy("send_message"),
+        web_server::policy::Policy::Off(_)
+    );
+    if unmoved || off {
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        drop(running);
+        return;
+    }
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body,
+        json!({"error": web_server::limits::Exclusive::Turn.busy_text()})
+    );
+    drop(running);
 }
