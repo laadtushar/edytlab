@@ -96,7 +96,17 @@ impl MasterKeys {
             path: path.to_owned(),
             reason: e.to_string(),
         };
-        let mut file = std::fs::File::open(path).map_err(unreadable)?;
+        let mut file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            // Windows refuses to open a directory as a file ("Access is
+            // denied"); name it for what it is, as Unix does below.
+            Err(_) if path.is_dir() => {
+                return Err(KeyFileError::NotAFile {
+                    path: path.to_owned(),
+                })
+            }
+            Err(e) => return Err(unreadable(e)),
+        };
         // The checks read the opened file, not the path again, so the file
         // checked is the file read.
         let meta = file.metadata().map_err(unreadable)?;
