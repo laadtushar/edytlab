@@ -104,6 +104,9 @@ async fn serve_media(listener: TcpListener, ctx: Arc<Ctx>) {
     let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok((stream, _peer)) = listener.accept().await else {
+            // A persistent error (out of file descriptors) would otherwise
+            // spin this loop at full CPU until one closes.
+            tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
         let Ok(permit) = Arc::clone(&permits).acquire_owned().await else {
