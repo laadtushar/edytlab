@@ -404,7 +404,7 @@ async fn main() -> ExitCode {
     // half-sent file is never in a folder another local user can read.
     let staging = match &args.data_root {
         Some(root) => {
-            let dir = root.join("staging");
+            let dir = web_server::registry::DataRoot::new(root).staging_dir();
             if let Err(e) = web_server::registry::make_private_dir(&dir) {
                 return refuse(&format!("{}: {e}", dir.display()));
             }

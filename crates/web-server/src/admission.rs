@@ -378,7 +378,7 @@ impl Admission {
             book.waitlist.retain(|(u, _)| u != user);
             write_waitlist(&data.waitlist_file(), &book.waitlist);
         }
-        remove_dir_if_present(&data.user_dir(user))
+        remove_leftovers(data, user)
     }
 
     /// Removes the folders of deleted accounts that are still on disk, and
@@ -392,8 +392,8 @@ impl Admission {
         let mut book = lock(&self.book);
         let mut expired = Vec::new();
         for (user, at) in &book.deleted {
-            if let Err(e) = remove_dir_if_present(&data.user_dir(user)) {
-                tracing::error!(error = %e, "could not remove a deleted account's folder");
+            if let Err(e) = remove_leftovers(data, user) {
+                tracing::error!(error = %e, "could not remove a deleted account's files");
                 continue;
             }
             if now.saturating_sub(*at) >= TOMBSTONE_KEEP.as_secs() {
@@ -478,6 +478,27 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
     match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+/// Removes everything a deleted `user` left under the data root except
+/// their tombstone, which stays for [`TOMBSTONE_KEEP`] so their old tokens
+/// stay refused: their folder, the day's usage counts and any half-sent
+/// upload. Deleting an account wipes all of it, usage counts included (the
+/// owner's choice on #1262), so signing up again starts afresh.
+fn remove_leftovers(data: &DataRoot, user: &str) -> io::Result<()> {
+    remove_dir_if_present(&data.user_dir(user))?;
+    let usage = data.usage_file(user);
+    remove_file_if_present(&usage)?;
+    // A save cut short leaves its temporary copy (`UsageLedger::save`).
+    remove_file_if_present(&usage.with_extension("json.tmp"))?;
+    remove_dir_if_present(&data.staging_dir().join(user))
+}
+
+fn remove_file_if_present(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
@@ -798,11 +819,22 @@ mod tests {
             let adm = rig.admission(1);
             adm.admit("ann").expect("room");
             adm.begin_delete("ann").expect("tombstone");
-            // The process stops here, before finish_delete.
+            // The process stops here, before finish_delete, with the day's
+            // usage counts and a half-sent upload on disk.
         }
-        assert!(rig.data().user_dir("ann").is_dir());
+        let data = rig.data();
+        std::fs::create_dir_all(data.usage_file("ann").parent().expect("parent")).expect("mkdir");
+        std::fs::write(data.usage_file("ann"), b"{}").expect("write");
+        let tmp = data.usage_file("ann").with_extension("json.tmp");
+        std::fs::write(&tmp, b"{}").expect("write");
+        std::fs::create_dir_all(data.staging_dir().join("ann")).expect("mkdir");
+        assert!(data.user_dir("ann").is_dir());
         let adm = rig.admission(1);
-        assert!(!rig.data().user_dir("ann").exists());
+        assert!(!data.user_dir("ann").exists());
+        assert!(!data.usage_file("ann").exists(), "usage counts go (#1262)");
+        assert!(!tmp.exists(), "a save cut short goes too");
+        assert!(!data.staging_dir().join("ann").exists());
+        assert!(data.tombstone("ann").exists(), "the tombstone stays");
         assert_eq!(adm.accounts(), 0);
     }
 

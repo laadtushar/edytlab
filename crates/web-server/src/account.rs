@@ -19,8 +19,11 @@
 //!   6. deletes `<data-root>/u/<id>/`: projects, uploads, renders, caches,
 //!      settings, memory, skills, saved API keys (`cfg/secrets.json`), and
 //!      the waitlist place; and any half-sent upload's staging folder,
-//!      `<data-root>/staging/<id>/`. A user folder that cannot be removed
-//!      now is removed by the next sweep.
+//!      `<data-root>/staging/<id>/`; and the day's usage counts,
+//!      `<data-root>/usage/<id>.json`, so signing up again starts a fresh
+//!      allowance (the owner's choice on #1262). Only the tombstone stays,
+//!      for `TOMBSTONE_KEEP`. Anything that cannot be removed now is
+//!      removed by the next sweep.
 //!
 //! Backups age out on their own schedule, stated on the privacy page.
 

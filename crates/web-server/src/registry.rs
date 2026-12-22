@@ -135,6 +135,12 @@ impl DataRoot {
         self.0.join("waitlist")
     }
 
+    /// The folder uploads stage in, one folder per user, beside the users'
+    /// folders (`<root>/staging/<id>/`).
+    pub fn staging_dir(&self) -> PathBuf {
+        self.0.join("staging")
+    }
+
     /// The folder of deleted accounts' tombstones.
     pub fn deleted_dir(&self) -> PathBuf {
         self.0.join("deleted")
