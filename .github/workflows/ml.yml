@@ -37,6 +37,9 @@ name: ML
 #     frame-selection embedding: the pinned ONNX embedding takes no weights
 #     input; the port also samples above 3,000 embeddings, which 3.1 never
 #     does), and the error against the corpus' human annotation;
+#   - app-core `idle_workspace_probe` (ADR 0013 §1): the resident memory of
+#     an idle Workspace (a project open, an agent built), one and then 20
+#     more, reported in the job summary with no threshold;
 #   - tools `transcribe_cost_probe` and `diarize_cost_probe` (ADR 0013 §6):
 #     seconds per audio-minute and peak resident memory of each real tool on
 #     5 minutes of a repeated fixture, for sizing a server. They report, in
@@ -143,6 +146,20 @@ jobs:
       # and fetched again if it is not that.
       - name: Fetch ONNX Runtime
         run: bash scripts/fetch-ml-runtime.sh linux-x64 ml-runtime/linux-x64
+
+      # app-core links the recorder (ALSA) and the keychain (D-Bus), so the
+      # idle-workspace probe needs the same system libraries as ci.yml's
+      # Linux build. The script and the cap are ci.yml's.
+      - name: Install Linux build deps
+        timeout-minutes: 18
+        run: bash scripts/ci/install-linux-build-deps.sh
+
+      # The resident memory of an idle Workspace (ADR 0013 §1, §9 row 0): one,
+      # then 20 more, in its own test binary. Reported, with no threshold; the
+      # line goes to the summary.
+      - name: Idle workspace memory measurement
+        shell: bash
+        run: cargo test -p app-core --release --test idle_workspace_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee idle-workspace.log
 
       - name: The shared session builder runs a model
         env:
@@ -275,7 +292,7 @@ jobs:
             echo "- speaker model cache hit: \`${{ steps.cache-speaker-model.outputs.cache-hit || 'false' }}\`"
             echo ""
             echo '```'
-            grep -h ' cost (' transcribe-cost.log diarize-cost.log 2>/dev/null || echo "no cost measurement line"
+            grep -h ' cost (\|idle workspace RSS' idle-workspace.log transcribe-cost.log diarize-cost.log 2>/dev/null || echo "no cost measurement line"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

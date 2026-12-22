@@ -96,3 +96,24 @@ __pycache__/
 
 # Output of marketing/social-kit/artifact/launch-hub.mjs
 marketing/social-kit/artifact/out/
+
+# Marketing media lives in the media-archive release, not in git (#939).
+# marketing/media.json lists every file; `python3 scripts/marketing-media.py
+# fetch` downloads them here. Add or change media with the steps in
+# .github/workflows/media-archive.yml. The extensions are the script's EXTENSIONS.
+marketing/**/*.aif
+marketing/**/*.aiff
+marketing/**/*.flac
+marketing/**/*.gif
+marketing/**/*.jpeg
+marketing/**/*.jpg
+marketing/**/*.m4a
+marketing/**/*.mov
+marketing/**/*.mp3
+marketing/**/*.mp4
+marketing/**/*.ogg
+marketing/**/*.pdf
+marketing/**/*.png
+marketing/**/*.wav
+marketing/**/*.webm
+marketing/**/*.webp

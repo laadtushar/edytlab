@@ -486,7 +486,7 @@ const MAY_DELETE: &[(&str, usize, &str)] = &[
         "a cached preview that does not decode",
     ),
     (
-        "desktop/commands/skill_library.rs",
+        "app-core/commands/skill_library.rs",
         1,
         "a skill the user deletes",
     ),
@@ -605,7 +605,7 @@ const MAY_PUT: &[(&str, usize, &str)] = &[
         "a transcript export to the destination the user chose",
     ),
     (
-        "desktop/commands/skill_library.rs",
+        "app-core/commands/skill_library.rs",
         1,
         "a skill the user saves",
     ),

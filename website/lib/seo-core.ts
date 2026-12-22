@@ -99,6 +99,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/videos/reel-beatmatched-transition": "2026-12-21",
   "/videos/reel-extended-club-intro": "2026-12-21",
   "/videos/reel-mini-mix": "2026-12-21",
+  "/videos/apple-lossless-on-linux": "2026-12-21",
   "/changelog": "2026-12-21",
   "/press": "2026-11-15",
   "/privacy": "2026-12-18",
