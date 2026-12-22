@@ -525,3 +525,61 @@ fn a_dev_file_left_in_clear_stops_a_sealed_start() {
         Ok(Some(SecretsBackend::Sealed(_)))
     ));
 }
+
+/// A wrong key file (a host move or a restore with another file) stops the
+/// start, before any user finds out; one damaged file among good ones does
+/// not stop everyone.
+#[test]
+fn a_wrong_key_file_is_found_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("data");
+    let cfg = |user: &str| root.join("u").join(user).join("cfg");
+    let right = write_key_file(dir.path(), "right", &key_line("k1", 1), 0o600);
+    let wrong = write_key_file(dir.path(), "wrong", &key_line("k1", 2), 0o600);
+    let other_id = write_key_file(dir.path(), "other-id", &key_line("k9", 1), 0o600);
+
+    // No user has saved a key yet: any key file starts.
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(backend_for(false, Some(&wrong), Some(&root)).is_ok());
+
+    let secrets = sealed(&key_line("k1", 1));
+    for user in ["alice", "bob"] {
+        secrets
+            .for_user(user, cfg(user))
+            .save_api_key("anthropic", KEY)
+            .unwrap();
+    }
+    std::fs::create_dir_all(root.join("u").join("carol")).unwrap(); // no file
+    assert!(matches!(
+        backend_for(false, Some(&right), Some(&root)),
+        Ok(Some(SecretsBackend::Sealed(_)))
+    ));
+    let checked = check_keys(&keys(&key_line("k1", 1)), &root).unwrap();
+    assert_eq!(
+        checked,
+        Checked {
+            opened: 2,
+            failed: Vec::new()
+        }
+    );
+
+    // Same id, other bytes; or an id the files don't name.
+    for file in [&wrong, &other_id] {
+        let err = backend_for(false, Some(file), Some(&root)).unwrap_err();
+        assert!(
+            err.contains("opens none of the 2 saved users' keys"),
+            "{err}"
+        );
+        assert!(!err.contains(KEY));
+    }
+
+    // One damaged file among good ones: the server starts, that user is named.
+    std::fs::write(cfg("bob").join(SECRETS_FILE), b"{ not json").unwrap();
+    assert!(backend_for(false, Some(&right), Some(&root)).is_ok());
+    let checked = check_keys(&keys(&key_line("k1", 1)), &root).unwrap();
+    assert_eq!(checked.opened, 1);
+    assert_eq!(checked.failed, [("bob".to_owned(), OpenError::Format)]);
+    // Damaged files alone are not taken for a wrong key file.
+    std::fs::write(cfg("alice").join(SECRETS_FILE), b"{ not json").unwrap();
+    assert!(backend_for(false, Some(&right), Some(&root)).is_ok());
+}

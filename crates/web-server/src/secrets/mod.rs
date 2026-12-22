@@ -26,7 +26,10 @@
 //! "could not be read", and writes are refused rather than starting a fresh
 //! file over keys that may still be recoverable. Nothing here logs, returns
 //! or formats a stored value; the one log line on failure names the user and
-//! the reason.
+//! the reason. At start, [`backend_for`] opens every user's data key
+//! ([`check_keys`]) and refuses a key file that opens none of them, so a
+//! host move or restore with the wrong file stops the start instead of
+//! looking healthy until users read their settings.
 //!
 //! The hosted version fixes what the desktop lets a person choose (§5):
 //! a provider's address (`save_base_url` is refused, a stored one is never
@@ -693,6 +696,19 @@ pub fn backend_for(
                     left[0].display()
                 ));
             }
+            let checked =
+                check_keys(&keys, root).map_err(|e| format!("{}: {e}", root.display()))?;
+            if checked.wrong_key_file() {
+                let (user, why) = &checked.failed[0];
+                return Err(format!(
+                    "the key file opens none of the {} saved users' keys (first: user {user}: {why}); \
+                     start with the key file they were sealed with",
+                    checked.failed.len()
+                ));
+            }
+            for (user, why) in &checked.failed {
+                tracing::error!(%user, %why, "this user's saved API keys do not open with the key file");
+            }
             Ok(Some(SecretsBackend::Sealed(keys)))
         }
         (None, _) if !dev_mode => Err(
@@ -737,22 +753,7 @@ pub struct Rewrapped {
 pub fn rewrap_all(keys: &MasterKeys, data_root: &Path) -> std::io::Result<Rewrapped> {
     let secrets = Secrets::new(SecretsBackend::DevPlain); // only its rng is used
     let mut report = Rewrapped::default();
-    let users = match std::fs::read_dir(data_root.join("u")) {
-        Ok(dir) => dir,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(report),
-        Err(e) => return Err(e),
-    };
-    let mut users: Vec<String> = users
-        .filter_map(Result::ok)
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    users.sort();
-    for user in users {
-        let path = data_root
-            .join("u")
-            .join(&user)
-            .join("cfg")
-            .join(SECRETS_FILE);
+    for (user, path) in user_files(data_root)? {
         match rewrap_one(&secrets, keys, &user, &path) {
             Ok(None) => {}
             Ok(Some(false)) => report.current += 1,
@@ -761,6 +762,86 @@ pub fn rewrap_all(keys: &MasterKeys, data_root: &Path) -> std::io::Result<Rewrap
         }
     }
     Ok(report)
+}
+
+/// Each user folder under `data_root` (`u/<id>/`), sorted, with the path its
+/// sealed file would have (`cfg/secrets.json`).
+fn user_files(data_root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let users = match std::fs::read_dir(data_root.join("u")) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut users: Vec<String> = users
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    users.sort();
+    Ok(users
+        .into_iter()
+        .map(|user| {
+            let path = data_root
+                .join("u")
+                .join(&user)
+                .join("cfg")
+                .join(SECRETS_FILE);
+            (user, path)
+        })
+        .collect())
+}
+
+/// What [`check_keys`] found.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    /// Users whose data key opened with the key file.
+    pub opened: usize,
+    /// Users whose file did not open, and why.
+    pub failed: Vec<(String, OpenError)>,
+}
+
+impl Checked {
+    /// Whether the key file opens none of the saved files and at least one
+    /// failed for a key reason: the key file is not the one they were sealed
+    /// with (a host move or a restore with the wrong file), as opposed to one
+    /// damaged file.
+    pub fn wrong_key_file(&self) -> bool {
+        self.opened == 0
+            && self
+                .failed
+                .iter()
+                .any(|(_, e)| matches!(e, OpenError::Decrypt | OpenError::UnknownKey(_)))
+    }
+}
+
+/// Opens every user's data key under `data_root` with `keys`, at start, so a
+/// wrong key file is found before any user is (only the 32-byte data key is
+/// opened; the slots are not).
+pub fn check_keys(keys: &MasterKeys, data_root: &Path) -> std::io::Result<Checked> {
+    let mut report = Checked::default();
+    for (user, path) in user_files(data_root)? {
+        match open_data_key(keys, &user, &path) {
+            Ok(None) => {}
+            Ok(Some(())) => report.opened += 1,
+            Err(e) => report.failed.push((user, e)),
+        }
+    }
+    Ok(report)
+}
+
+/// `None` for a user with no file; whether its data key opens otherwise.
+fn open_data_key(keys: &MasterKeys, user: &str, path: &Path) -> Result<Option<()>, OpenError> {
+    let Some(bytes) = read_capped(path)? else {
+        return Ok(None);
+    };
+    let file: SealedFile = serde_json::from_slice(&bytes).map_err(|_| OpenError::Format)?;
+    if file.format != FORMAT || file.version != VERSION {
+        return Err(OpenError::Format);
+    }
+    let master = keys
+        .get(&file.key_id)
+        .ok_or_else(|| OpenError::UnknownKey(file.key_id.clone()))?;
+    open(master, &data_key_aad(user), &file.data_key)?;
+    Ok(Some(()))
 }
 
 /// `None` for a user with no file, `Some(rewrapped?)` otherwise.
