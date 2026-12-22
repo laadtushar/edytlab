@@ -57,6 +57,13 @@ pub fn configure(max_seconds: f64) {
     }
 }
 
+/// Whether a server set its limits ([`configure`]): the shared-server checks
+/// that would take something away from the desktop (a track mixed twice)
+/// apply only then.
+pub fn on_server() -> bool {
+    CEILING_BITS.load(Ordering::Relaxed) != 0
+}
+
 /// The longest result, in seconds, an edit may make right now.
 pub fn max_seconds() -> f64 {
     if let Some(seconds) = TEST_CEILING.with(Cell::get) {

@@ -311,3 +311,12 @@ fn a_chain_of_bounded_edits_stops_at_the_ceiling() {
         assert_eq!(s.head(), head);
     });
 }
+
+/// The desktop keeps mixing a track named twice (louder); the server refuses
+/// it (`server_limits.rs`).
+#[test]
+fn mix_to_new_track_mixes_a_track_named_twice_on_the_desktop() {
+    let mut s = one_second();
+    assert!(!tools::output_size::on_server());
+    s.ok("mix_to_new_track", json!({"track_indices": [0, 0]}));
+}
