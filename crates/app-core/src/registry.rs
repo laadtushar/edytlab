@@ -27,7 +27,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::commands::{
-    agent, history, markers, mcp_servers, memory, settings, skill_library, tracks, transcript,
+    agent, agent_profiles, history, markers, mcp_servers, memory, settings, skill_library, tracks,
+    transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -299,12 +300,12 @@ static COMMANDS: &[Command] = &[
     blocking!(read_skill = skill_library(name: String)),
     blocking!(upsert_skill = skill_library(name: String, content: skill_library::SkillContent)),
     blocking!(delete_skill = skill_library(name: String)),
-    not_moved!(list_agent_profiles),
-    not_moved!(read_agent_profile),
-    not_moved!(upsert_agent_profile),
-    not_moved!(delete_agent_profile),
-    not_moved!(get_active_agent_profile),
-    not_moved!(set_active_agent_profile),
+    blocking!(list_agent_profiles = agent_profiles()),
+    blocking!(read_agent_profile = agent_profiles(name: String)),
+    async_body!(upsert_agent_profile = agent_profiles(name: String, content: agent_profiles::AgentProfileContent)),
+    async_body!(delete_agent_profile = agent_profiles(name: String)),
+    blocking!(get_active_agent_profile = agent_profiles()),
+    async_body!(set_active_agent_profile = agent_profiles(name: Option<String>)),
     blocking!(list_mcp_servers = mcp_servers()),
     blocking!(read_mcp_server = mcp_servers(id: String)),
     // Off on the web until the host can refuse stdio servers (ADR 0013 §8, §9 row 9).

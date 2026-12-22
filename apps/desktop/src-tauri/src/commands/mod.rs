@@ -106,7 +106,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
 
     /// The keys and the sign-in share one credential (#734), so a save that no
     /// longer fits says that and what to do, and names no value.
@@ -134,27 +133,5 @@ mod tests {
 
         let err: String = CommandError::NoAgent.into();
         assert!(err.contains("no agent configured"), "got: {err}");
-    }
-
-    // ---- Path traversal at the IPC boundary (#266) ----------------
-
-    #[test]
-    fn agent_profile_path_refuses_names_that_escape_the_directory() {
-        let dir = tempdir().unwrap();
-        for name in ["../x", "/etc/hosts", "a/b", ""] {
-            assert!(
-                agent_profile_path(dir.path(), name).is_err(),
-                "agent_profile_path accepted `{name}`"
-            );
-        }
-    }
-
-    /// The rejection has to be the *escape*, not the join — an ordinary
-    /// name must still resolve, and resolve inside the directory.
-    #[test]
-    fn a_valid_name_resolves_inside_the_directory() {
-        let dir = tempdir().unwrap();
-        let profile = agent_profile_path(dir.path(), "editor").expect("valid name");
-        assert!(profile.starts_with(dir.path()));
     }
 }
