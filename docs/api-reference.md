@@ -163,7 +163,7 @@ rather than failing: the audio and its history are not in that file.
 
 ### `setProjectMeta(name: string, notes?: string) → ProjectMeta`
 
-Rename the open project. An empty name is refused. The recents row is
+Rename the open project. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. The recents row is
 updated in step, so the list does not show the old name until the next
 open.
 
@@ -265,7 +265,9 @@ node: undo takes back one file at a time, not the whole batch.
 `names`, when given, names each new track, one entry per path (a blank entry
 keeps the file's name). The window names a recorded take "Recording N" this
 way, because the take is stored under the hash of its bytes (#1201). A `names`
-whose length differs from `paths` is refused before anything loads.
+whose length differs from `paths` is refused before anything loads, and so
+is a name that is not blank and breaks the track-name rule (trimmed, 1 to 120 characters, no control characters, #1264). A track named after its file keeps
+at most the first 120 characters of the file's name, without control characters.
 
 **Returns:**
 ```typescript
@@ -1119,7 +1121,7 @@ history yet. Matches the error's `Display` text, which is what a
 
 ### `renameTrack(track: number, name: string) → NodeId`
 
-Rename a track. Returns the new head.
+Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, no control characters (#1264); anything else rejects with `InvalidTrackControl` and writes no node.
 
 ---
 

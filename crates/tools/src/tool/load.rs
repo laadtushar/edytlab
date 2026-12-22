@@ -75,6 +75,15 @@ impl Tool for LoadTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
+        // A name the caller gave is checked before any audio is read; a
+        // blank one means "use the file's name", as it always has.
+        let given_name = match args.name.as_deref().map(str::trim) {
+            Some(n) if !n.is_empty() => match crate::names::checked_name("the track name", n) {
+                Ok(n) => Some(n),
+                Err(e) => return Ok(ToolResult::Error(e)),
+            },
+            _ => None,
+        };
 
         let path = PathBuf::from(&args.path);
         if !path.exists() {
@@ -112,13 +121,9 @@ impl Tool for LoadTool {
 
         // A caller's name wins: a take the window recorded is stored under
         // the hash of its bytes (#1201), which is no name for a track.
-        let name = match args.name.as_deref().map(str::trim) {
-            Some(n) if !n.is_empty() => n.to_string(),
-            _ => path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("track")
-                .to_string(),
+        let name = match &given_name {
+            Some(n) => n.clone(),
+            None => name_from_file(&path),
         };
         let track = Track {
             id: TrackId::new(),
@@ -203,9 +208,9 @@ impl Tool for LoadTool {
         // A name the caller gave is recorded with the op, so a replay
         // (`apply_recipe`, a rebuild) names the track the same; with none,
         // the params stay `{path}`, as every node before #1201 has them.
-        let params = match args.name.as_deref().map(str::trim) {
-            Some(n) if !n.is_empty() => json!({ "path": args.path, "name": n }),
-            _ => json!({ "path": args.path }),
+        let params = match &given_name {
+            Some(n) => json!({ "path": args.path, "name": n }),
+            None => json!({ "path": args.path }),
         };
         let op = session::NodeOp::new(
             "load".to_string(),
@@ -373,6 +378,24 @@ fn is_unowned_store_file(project_dir: &Path, src: &Path) -> bool {
         .components()
         .next()
         .is_some_and(|top| owned.iter().any(|dir| top.as_os_str() == OsStr::new(dir)))
+}
+
+/// The track name a file gives when the caller named none: its stem, with
+/// control characters dropped and cut to [`crate::names::MAX_NAME_CHARS`].
+/// A file is not refused for its name, which the person did not type here.
+fn name_from_file(path: &Path) -> String {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let name: String = stem
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(crate::names::MAX_NAME_CHARS)
+        .collect();
+    let name = name.trim();
+    if name.is_empty() {
+        "track".to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 #[cfg(test)]
