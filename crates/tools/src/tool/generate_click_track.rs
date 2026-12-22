@@ -109,7 +109,7 @@ impl Tool for GenerateClickTrackTool {
                 else {
                     return Ok(ToolResult::Error(format!("track {track} has no audio")));
                 };
-                let decoded = match audio_decoder::decode_file(&path) {
+                let (decoded, _held) = match crate::audio_budget::decode_file(&path) {
                     Ok(decoded) => decoded,
                     Err(error) => return Ok(ToolResult::Error(format!("decode failed: {error}"))),
                 };

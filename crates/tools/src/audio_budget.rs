@@ -192,8 +192,20 @@ static BUDGET: OnceLock<Arc<Budget>> = OnceLock::new();
 /// Makes `limit` bytes the budget every decode in this process shares
 /// ([`decode`]). Called once, by a server at start; `false` if a budget was
 /// already set (the first stays).
+///
+/// Renders ask it too: the render engine's admission hook
+/// ([`audio_engine::admission`]) is pointed here, so a render whose buffers
+/// do not fit is refused before it opens its sources.
 pub fn configure(limit: u64) -> bool {
-    BUDGET.set(Budget::new(limit)).is_ok()
+    let set = BUDGET.set(Budget::new(limit)).is_ok();
+    if set {
+        audio_engine::admission::set(|bytes| {
+            hold_bytes(bytes)
+                .ok()
+                .map(|held| Box::new(held) as Box<dyn std::any::Any + Send>)
+        });
+    }
+    set
 }
 
 /// The process's budget, if a server configured one.
@@ -235,6 +247,40 @@ pub fn decode_on(
     Ok((decoded, held))
 }
 
+/// [`decode`] of a whole file, with no length bound or deadline: for audio
+/// the project already holds (a clip's source, a render), which the size
+/// limits ([`crate::output_size`]) and the upload checks have bounded. Where
+/// no budget is configured (the desktop) this is
+/// [`audio_decoder::decode_file`] with a hold on nothing.
+pub fn decode_file(path: &Path) -> Result<(DecodedAudio, Held), DecodeError> {
+    decode(path, usize::MAX, None)
+}
+
+/// A hold of `bytes` on the process's budget, or [`BUSY`] when it has no
+/// room. Where no budget is configured it holds nothing and always succeeds.
+pub fn hold_bytes(bytes: u64) -> Result<Held, String> {
+    let mut held = process_hold();
+    if held.grow_to(bytes) {
+        // Exactly `bytes`, not the whole step a growing hold takes.
+        held.shrink_to(bytes);
+        Ok(held)
+    } else {
+        Err(BUSY.to_string())
+    }
+}
+
+/// How an edit words a failed decode of `path`: [`BUSY`] when the budget had
+/// no room, the decoder's own reason otherwise.
+pub fn decode_failed(path: &Path, e: DecodeError) -> String {
+    match e {
+        DecodeError::NoRoom => BUSY.to_string(),
+        e => format!("failed to decode {}: {e}", path.display()),
+    }
+}
+
+/// The refusal of an edit or a read that found the budget full.
+pub const BUSY: &str = "the server is short of memory for audio right now; try again in a minute";
+
 /// What a tool tells the agent when a decode found the budget full.
 pub fn busy_answer(what: &str, tool: &str) -> String {
     format!(
@@ -247,6 +293,13 @@ pub fn busy_answer(what: &str, tool: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A render refused for room says what an edit refused for room says,
+    /// which is how the server knows either as busy.
+    #[test]
+    fn a_refused_render_says_busy_in_the_same_words() {
+        assert_eq!(audio_engine::Error::NoRoom.to_string(), BUSY);
+    }
 
     fn wav(dir: &Path, seconds: usize) -> std::path::PathBuf {
         let path = dir.join("t.wav");

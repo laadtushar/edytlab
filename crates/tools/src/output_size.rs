@@ -217,19 +217,7 @@ pub fn too_long(result_seconds: f64, max_seconds: f64) -> String {
 /// which has no budget). Call it before allocating the result.
 pub fn admit(frames: f64, channels: usize, sample_rate: u32) -> Result<(OutputSize, Held), String> {
     let size = check(frames, channels, sample_rate)?;
-    let held = match audio_budget::configured() {
-        Some(budget) => {
-            let mut held = budget.hold();
-            if !held.grow_to(size.bytes_f32()) {
-                return Err(
-                    "the server is short of memory for audio right now; try again in a minute"
-                        .into(),
-                );
-            }
-            held
-        }
-        None => Held::free(),
-    };
+    let held = audio_budget::hold_bytes(size.bytes_f32())?;
     Ok((size, held))
 }
 

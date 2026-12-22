@@ -84,7 +84,7 @@ impl Tool for LoadTool {
             )));
         }
 
-        let decoded = match audio_decoder::decode_file(&path) {
+        let (decoded, _held) = match crate::audio_budget::decode_file(&path) {
             Ok(d) => d,
             Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
         };

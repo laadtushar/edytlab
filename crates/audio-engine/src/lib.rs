@@ -2,6 +2,7 @@
 //!
 //! There is no native playback. The app plays audio in the webview — WaveSurfer and `<audio>` elements reading rendered files over the asset protocol — so this crate opens no output device and links no audio backend (#388; `tests/no_native_output.rs` holds that).
 
+pub mod admission;
 pub mod aiff;
 pub mod effect_chain;
 pub mod encode;
@@ -54,6 +55,10 @@ pub enum Error {
     /// its sentence.
     #[error("{0}")]
     OverBudget(String),
+    /// The server's audio budget had no room for the render's buffers
+    /// ([`admission`]); never on the desktop.
+    #[error("the server is short of memory for audio right now; try again in a minute")]
+    NoRoom,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

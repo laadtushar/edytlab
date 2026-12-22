@@ -128,15 +128,16 @@ impl Tool for PunchInTool {
             return Ok(ToolResult::Error(msg));
         }
 
-        let take = match audio_decoder::decode_file(std::path::Path::new(&args.take_path)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Ok(ToolResult::Error(format!(
-                    "could not read the take at {}: {e}",
-                    args.take_path
-                )))
-            }
-        };
+        let (take, _take_held) =
+            match crate::audio_budget::decode_file(std::path::Path::new(&args.take_path)) {
+                Ok(t) => t,
+                Err(e) => {
+                    return Ok(ToolResult::Error(format!(
+                        "could not read the take at {}: {e}",
+                        args.take_path
+                    )))
+                }
+            };
 
         // A take at a different rate would play at the wrong speed and
         // pitch once spliced in, which is a worse outcome than a refusal

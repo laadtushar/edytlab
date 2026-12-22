@@ -262,8 +262,8 @@ fn check_inputs(store: &session::Store, node: &str, op: &session::NodeOp) -> Vec
                 reason: format!("source file is gone: {path}"),
             });
         } else if let Some(expected) = recorded {
-            match audio_decoder::decode_file(p) {
-                Ok(d) => {
+            match crate::audio_budget::decode_file(p) {
+                Ok((d, _held)) => {
                     let now = audio_hash(&d.samples, d.sample_rate, d.channels);
                     if now != *expected {
                         problems.push(Problem {

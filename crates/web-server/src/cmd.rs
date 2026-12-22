@@ -63,6 +63,15 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
 /// project name or detail it refuses, 500 for a command that ran and failed or
 /// a result that would not encode.
 pub fn status_of(err: &CallError) -> StatusCode {
+    // The audio budget was full (`tools::audio_budget::BUSY`, which an edit,
+    // a render or a decode answers with): busy, not broken, and the room
+    // comes back as other work ends. The refusal reaches here as a command's
+    // text, so it is known by the one sentence every refusal shares.
+    if let CallError::Failed(failed) = err {
+        if failed.to_string().contains(tools::audio_budget::BUSY) {
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+    }
     match err {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
@@ -293,8 +302,19 @@ pub async fn invoke(
     };
     match answer_or_job_with(work, state.job_after, host, on_job).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
-        Answer::Done(Err(err)) => over_budget(&state, &user_for_answer, &err)
-            .unwrap_or_else(|| error_body(status_of(&err), &err.to_string()).into_response()),
+        Answer::Done(Err(err)) => {
+            over_budget(&state, &user_for_answer, &err).unwrap_or_else(|| {
+                let status = status_of(&err);
+                let mut res = error_body(status, &err.to_string()).into_response();
+                if status == StatusCode::SERVICE_UNAVAILABLE {
+                    res.headers_mut().insert(
+                        header::RETRY_AFTER,
+                        header::HeaderValue::from(crate::files::NO_ROOM_RETRY_AFTER),
+                    );
+                }
+                res
+            })
+        }
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
     }
 }
@@ -417,6 +437,19 @@ mod tests {
         assert_eq!(status_of(&control), StatusCode::BAD_REQUEST);
         let refused = CallError::Failed(CommandError::EditFailed("too long".into()));
         assert_eq!(status_of(&refused), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn a_full_audio_budget_answers_busy_not_broken() {
+        for err in [
+            CommandError::EditFailed(tools::audio_budget::BUSY.into()),
+            CommandError::Engine(audio_engine::Error::NoRoom),
+        ] {
+            assert_eq!(
+                status_of(&CallError::Failed(err)),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
     }
 
     /// A command that is still running when the threshold passes is answered

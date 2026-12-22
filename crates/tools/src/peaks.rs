@@ -103,7 +103,7 @@ pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
         }
         return Ok(folder.finish());
     }
-    let decoded = audio_decoder::decode_file(path)
+    let (decoded, _held) = crate::audio_budget::decode_file(path)
         .map_err(|e| format!("could not read {}: {e}", path.display()))?;
     let channels = decoded.channels.max(1);
     let frames = (decoded.samples.len() / channels as usize) as u64;
