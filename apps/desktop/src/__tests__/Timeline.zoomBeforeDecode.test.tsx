@@ -30,7 +30,7 @@ const { lanes } = vi.hoisted(() => ({ lanes: [] as Lane[] }));
 // The lane asks the backend for its outline before it loads (#1207).
 vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 10, peaks: [[0, 1]] })),
+  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 10, total_buckets: 2, start_bucket: 0, peaks: [[0, 1]] })),
 }));
 
 /** Lets the outline arrive and the lane's `load()` start. */

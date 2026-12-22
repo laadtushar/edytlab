@@ -1211,19 +1211,30 @@ export interface TrackSummary {
 export const listTracks = (): Promise<TrackSummary[]> =>
   invoke<TrackSummary[]>("list_tracks");
 
-/** `get_lane_peaks`' answer: `tools::LanePeaks`. */
-export interface LanePeaks {
+/** `get_lane_peaks`' answer: `tools::LaneWindow`. */
+export interface LaneWindow {
+  /** The whole audio's length in seconds. */
   duration_sec: number;
+  /** Buckets the whole outline has at this rate, per channel. */
+  total_buckets: number;
+  /** Index of the first bucket in `peaks`. */
+  start_bucket: number;
   /** One array per channel drawn, the largest magnitude in each bucket. */
   peaks: number[][];
 }
 
 /**
- * The outline of track `track`'s lane, `perSec` buckets a second, read
- * from the file the lane draws by the backend (#1207).
+ * The outline of track `track`'s lane, `perSec` buckets a second over
+ * `startSec..endSec`, read from the file the lane draws by the backend
+ * (#1207). A reply holds at most 200,000 buckets a channel (#1245).
  */
-export const getLanePeaks = (track: number, perSec: number): Promise<LanePeaks> =>
-  invoke<LanePeaks>("get_lane_peaks", { track, perSec });
+export const getLanePeaks = (
+  track: number,
+  perSec: number,
+  startSec: number,
+  endSec: number,
+): Promise<LaneWindow> =>
+  invoke<LaneWindow>("get_lane_peaks", { track, perSec, startSec, endSec });
 
 /**
  * What a command fails with when the project has no history yet —

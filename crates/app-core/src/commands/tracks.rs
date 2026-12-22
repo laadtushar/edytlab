@@ -174,8 +174,16 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
 /// the timeline's closest zoom (2000 px/s).
 pub const MAX_PEAKS_PER_SEC: u32 = 1000;
 
-/// The outline track `track`'s lane draws, `per_sec` buckets a second
-/// (#1207).
+/// Most buckets a channel one [`get_lane_peaks`] reply holds (#1245).
+///
+/// Two channels of this many are about 4 MB of JSON. The whole outline of
+/// an hour of stereo at the top rate is about 70 MB, which the hosted
+/// server must not send in one reply. The lane asks for the seconds it
+/// shows instead (`lib/lanePeaks.ts`).
+pub const MAX_WINDOW_BUCKETS: usize = 200_000;
+
+/// The outline track `track`'s lane draws, `per_sec` buckets a second,
+/// over `start_sec..end_sec` of its audio (#1207, #1245).
 ///
 /// The lane used to fetch its whole file into the webview and decode it
 /// there, which took four one-hour tracks past 11 GB in Chromium. This reads
@@ -183,15 +191,27 @@ pub const MAX_PEAKS_PER_SEC: u32 = 1000;
 /// named by the track's index rather than by a path the caller sends, so it
 /// reads nothing the project does not hold. A track with no clips is an
 /// error, as its lane draws nothing.
+///
+/// The whole outline is computed once and cached; a reply is a window of
+/// it, at most [`MAX_WINDOW_BUCKETS`] a channel from `start_sec`. Errors
+/// name the track, never the file's path: on the hosted server they reach
+/// the browser.
 pub fn get_lane_peaks(
     ws: &Workspace,
     _host: &dyn Host,
     track: usize,
     per_sec: u32,
-) -> Result<tools::LanePeaks, CommandError> {
+    start_sec: f64,
+    end_sec: f64,
+) -> Result<tools::LaneWindow, CommandError> {
     if !(1..=MAX_PEAKS_PER_SEC).contains(&per_sec) {
         return Err(CommandError::InvalidTrackControl(format!(
             "per_sec must be between 1 and {MAX_PEAKS_PER_SEC}; got {per_sec}"
+        )));
+    }
+    if !(start_sec.is_finite() && end_sec.is_finite() && 0.0 <= start_sec && start_sec < end_sec) {
+        return Err(CommandError::InvalidTrackControl(format!(
+            "the window must be 0 <= start_sec < end_sec; got {start_sec}..{end_sec}"
         )));
     }
     let (node, project_dir) = open_project::head_node_and_dir(ws)?;
@@ -203,8 +223,9 @@ pub fn get_lane_peaks(
     })?;
     let path = tools::lane_audio_path(&project_dir, &t.clips)
         .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
+    // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
-        CommandError::MissingAudio(format!("could not read {}: {e}", path.display()))
+        CommandError::MissingAudio(format!("could not read track {track}'s audio: {e}"))
     })?;
     let key = crate::lane_peaks::Key {
         path: path.clone(),
@@ -212,13 +233,18 @@ pub fn get_lane_peaks(
         modified: meta.modified().ok(),
         per_sec,
     };
-    if let Some(hit) = ws.lane_peaks.get(&key) {
-        return Ok((*hit).clone());
-    }
-    let peaks =
-        std::sync::Arc::new(tools::lane_peaks(&path, per_sec).map_err(CommandError::MissingAudio)?);
-    ws.lane_peaks.put(key, peaks.clone());
-    Ok((*peaks).clone())
+    let peaks = match ws.lane_peaks.get(&key) {
+        Some(hit) => hit,
+        None => {
+            let peaks = std::sync::Arc::new(
+                tools::lane_peaks(&path, per_sec)
+                    .map_err(|e| CommandError::MissingAudio(format!("track {track}: {e}")))?,
+            );
+            ws.lane_peaks.put(key, peaks.clone());
+            peaks
+        }
+    };
+    Ok(peaks.window(per_sec, start_sec, end_sec, MAX_WINDOW_BUCKETS))
 }
 
 // ---------------------------------------------------------------------------
@@ -712,9 +738,10 @@ mod tests {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
         let host = CollectingHost::default();
-        let peaks = get_lane_peaks(&state, &host, 0, 100).unwrap();
+        let peaks = get_lane_peaks(&state, &host, 0, 100, 0.0, 1e9).unwrap();
         // One second of silence at 100 buckets a second, one channel.
         assert_eq!(peaks.duration_sec, 1.0);
+        assert_eq!((peaks.total_buckets, peaks.start_bucket), (100, 0));
         assert_eq!(peaks.peaks.len(), 1);
         assert_eq!(peaks.peaks[0].len(), 100);
         assert!(peaks.peaks[0].iter().all(|v| *v == 0.0));
@@ -735,7 +762,10 @@ mod tests {
             per_sec: 100,
         };
         assert!(state.lane_peaks.get(&key).is_some());
-        assert_eq!(get_lane_peaks(&state, &host, 0, 100).unwrap(), peaks);
+        assert_eq!(
+            get_lane_peaks(&state, &host, 0, 100, 0.0, 1e9).unwrap(),
+            peaks
+        );
         open_project_for_test(&state, tmp.path()).unwrap();
         assert!(state.lane_peaks.get(&key).is_none());
     }
@@ -745,33 +775,87 @@ mod tests {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
         for per_sec in [0, MAX_PEAKS_PER_SEC + 1] {
-            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec)
+            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec, 0.0, 1.0)
                 .expect_err("out of bounds");
             assert!(
                 matches!(err, CommandError::InvalidTrackControl(_)),
                 "got: {err:?}"
             );
         }
-        assert!(get_lane_peaks(&state, &CollectingHost::default(), 0, MAX_PEAKS_PER_SEC).is_ok());
+        assert!(get_lane_peaks(
+            &state,
+            &CollectingHost::default(),
+            0,
+            MAX_PEAKS_PER_SEC,
+            0.0,
+            1.0
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_lane_outline_answers_the_window_asked_for_and_refuses_a_bad_one() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let host = CollectingHost::default();
+        let w = get_lane_peaks(&state, &host, 0, 100, 0.25, 0.5).unwrap();
+        assert_eq!((w.total_buckets, w.start_bucket), (100, 25));
+        assert_eq!(w.peaks[0].len(), 25);
+        for (start, end) in [
+            (-1.0, 1.0),
+            (0.5, 0.5),
+            (0.6, 0.5),
+            (f64::NAN, 1.0),
+            (0.0, f64::INFINITY),
+        ] {
+            let err = get_lane_peaks(&state, &host, 0, 100, start, end).unwrap_err();
+            assert!(
+                matches!(err, CommandError::InvalidTrackControl(_)),
+                "{start}..{end}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lane_outline_reply_is_capped_however_long_the_audio() {
+        // A track whose outline at 1,000 a second is longer than one reply
+        // may hold: 300 s of stereo at 1 kHz is 300,000 buckets a channel.
+        let tmp = tempdir().unwrap();
+        let state = state_with_clip(tmp.path(), 1_000, 2, 300_000);
+        let reply = get_lane_peaks(&state, &CollectingHost::default(), 0, 1000, 0.0, 1e9).unwrap();
+        assert_eq!(reply.total_buckets, 300_000);
+        assert_eq!(reply.peaks.len(), 2);
+        assert!(reply.peaks.iter().all(|c| c.len() == MAX_WINDOW_BUCKETS));
+        let tail = get_lane_peaks(&state, &CollectingHost::default(), 0, 1000, 250.0, 1e9).unwrap();
+        assert_eq!((tail.start_bucket, tail.peaks[0].len()), (250_000, 50_000));
     }
 
     #[test]
     fn a_lane_outline_of_a_missing_track_or_audio_is_an_error() {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100, 0.0, 1.0).unwrap_err();
         assert!(
             matches!(err, CommandError::InvalidTrackControl(_)),
             "got: {err:?}"
         );
 
         std::fs::remove_file(tmp.path().join("clip.wav")).unwrap();
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
         assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+        // On the hosted server this text reaches the browser: no path.
+        let dir = tmp.path().to_string_lossy().into_owned();
+        assert!(!err.to_string().contains(&dir), "{err}");
+
+        // Nor when the file is there but is not audio.
+        std::fs::write(tmp.path().join("clip.wav"), b"not audio").unwrap();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+        assert!(!err.to_string().contains(&dir), "{err}");
 
         let empty = tempdir().unwrap();
         let state = state_with_tracks(empty.path(), 1);
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
         assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
     }
 
@@ -784,18 +868,23 @@ mod tests {
     /// its audio, but the envelope is counted in the clip's own frames
     /// (#677), so the tool reads its header for the rate.
     fn state_with_one_clip(tmp: &std::path::Path) -> Workspace {
-        let frames: u32 = 48_000;
-        let data_len = frames * 2;
+        state_with_clip(tmp, 48_000, 1, 48_000)
+    }
+
+    /// One track holding one clip: a silent 16-bit WAV of `frames` frames,
+    /// whole.
+    fn state_with_clip(tmp: &std::path::Path, rate: u32, channels: u16, frames: u32) -> Workspace {
+        let data_len = frames * channels as u32 * 2;
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF");
         wav.extend_from_slice(&(36 + data_len).to_le_bytes());
         wav.extend_from_slice(b"WAVEfmt ");
         wav.extend_from_slice(&16u32.to_le_bytes());
         wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-        wav.extend_from_slice(&48_000u32.to_le_bytes());
-        wav.extend_from_slice(&96_000u32.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * channels as u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&(channels * 2).to_le_bytes());
         wav.extend_from_slice(&16u16.to_le_bytes());
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&data_len.to_le_bytes());
@@ -811,7 +900,7 @@ mod tests {
             source_path: tmp.join("clip.wav"),
             start_in_track: 0,
             source_offset: 0,
-            length: 48_000,
+            length: frames as u64,
             content_hash: None,
             time_stretch_factor: None,
             pitch_shift_semitones: None,
