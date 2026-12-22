@@ -92,6 +92,7 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
     // multi-clip track writes its result into the project's own derived
     // directory (#156), after the lock is let go.
     let (node, project_dir_for_flatten) = open_project::head_node_and_dir(ws)?;
+    let web = tools::confine::current().is_some();
     let sr = node.state.sample_rate.max(1) as f64;
     let tracks: Vec<TrackSummary> = node
         .state
@@ -157,7 +158,7 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
             // arrangement and finds the file already written every time
             // after. A failure is not worth failing the listing over: the
             // lane falls back to blank.
-            audio_path: tools::lane_audio_path(&project_dir_for_flatten, &t.clips)
+            audio_path: listed_lane_path(&project_dir_for_flatten, &t.clips, web)
                 .map(|p| p.to_string_lossy().into_owned()),
         })
         .collect();
@@ -170,12 +171,52 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
     Ok(tracks)
 }
 
+/// The file `list_tracks` names for a track's lane ([`tools::lane_audio_path`]).
+///
+/// On the hosted server (`web`: a path guard in scope) a listing writes
+/// nothing (#1281): a track whose clip names a file outside the project's
+/// store folders has no lane path, and one that would need a flattened copy
+/// is given the copy's name, written or not. Its lane draws from
+/// [`get_lane_peaks`], which checks the clips, meters the flatten and writes
+/// the copy; the name is only the lane's media source, which a lane drawn
+/// from peaks never fetches. A listing that flattened for free let every
+/// edit cost the server a write no meter saw, also while the user was over
+/// quota, and left `get_lane_peaks` finding the copy already there.
+fn listed_lane_path(
+    project_dir: &std::path::Path,
+    clips: &[session::state::Clip],
+    web: bool,
+) -> Option<std::path::PathBuf> {
+    if !web {
+        return tools::lane_audio_path(project_dir, clips);
+    }
+    if clips
+        .iter()
+        .any(|c| !session::audio_store::in_store(project_dir, &c.source_path))
+    {
+        return None;
+    }
+    match clips {
+        [] => None,
+        [clip] if !tools::lane_needs_flatten(clips) => Some(clip.source_path.clone()),
+        _ => Some(tools::flattened_track_path(project_dir, clips)),
+    }
+}
+
 /// Most buckets a second [`get_lane_peaks`] answers: one per two pixels at
 /// the timeline's closest zoom (2000 px/s).
 pub const MAX_PEAKS_PER_SEC: u32 = 1000;
 
-/// The outline track `track`'s lane draws, `per_sec` buckets a second
-/// (#1207).
+/// Most buckets a channel one [`get_lane_peaks`] reply holds (#1245).
+///
+/// Two channels of this many are about 4 MB of JSON. The whole outline of
+/// an hour of stereo at the top rate is about 70 MB, which the hosted
+/// server must not send in one reply. The lane asks for the seconds it
+/// shows instead (`lib/lanePeaks.ts`).
+pub const MAX_WINDOW_BUCKETS: usize = 200_000;
+
+/// The outline track `track`'s lane draws, `per_sec` buckets a second,
+/// over `start_sec..end_sec` of its audio (#1207, #1245).
 ///
 /// The lane used to fetch its whole file into the webview and decode it
 /// there, which took four one-hour tracks past 11 GB in Chromium. This reads
@@ -183,15 +224,36 @@ pub const MAX_PEAKS_PER_SEC: u32 = 1000;
 /// named by the track's index rather than by a path the caller sends, so it
 /// reads nothing the project does not hold. A track with no clips is an
 /// error, as its lane draws nothing.
+///
+/// The whole outline is computed once and cached; a reply is a window of
+/// it, at most [`MAX_WINDOW_BUCKETS`] a channel from `start_sec`. Errors
+/// name the track, never the file's path: on the hosted server they reach
+/// the browser.
+///
+/// On the hosted server (a workspace with a path guard,
+/// [`Workspace::confine_tools`]) it also holds to what the security review
+/// asked of it (#1245): every clip of the track must name a file in the
+/// project's store folders ([`session::audio_store::in_store`]), checked here
+/// on every call, as any edit after the open could have recorded a clip; a
+/// flattened copy not yet written is charged to the workspace's render meter
+/// for the track's length before it is written, and refunded if the write
+/// fails; and only a WAV is read, never the whole-file decode.
 pub fn get_lane_peaks(
     ws: &Workspace,
     _host: &dyn Host,
     track: usize,
     per_sec: u32,
-) -> Result<tools::LanePeaks, CommandError> {
+    start_sec: f64,
+    end_sec: f64,
+) -> Result<tools::LaneWindow, CommandError> {
     if !(1..=MAX_PEAKS_PER_SEC).contains(&per_sec) {
         return Err(CommandError::InvalidTrackControl(format!(
             "per_sec must be between 1 and {MAX_PEAKS_PER_SEC}; got {per_sec}"
+        )));
+    }
+    if !(start_sec.is_finite() && end_sec.is_finite() && 0.0 <= start_sec && start_sec < end_sec) {
+        return Err(CommandError::InvalidTrackControl(format!(
+            "the window must be 0 <= start_sec < end_sec; got {start_sec}..{end_sec}"
         )));
     }
     let (node, project_dir) = open_project::head_node_and_dir(ws)?;
@@ -201,10 +263,32 @@ pub fn get_lane_peaks(
             node.state.tracks.len()
         ))
     })?;
-    let path = tools::lane_audio_path(&project_dir, &t.clips)
-        .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
+    let web = tools::confine::current().is_some();
+    if web
+        && t.clips
+            .iter()
+            .any(|c| !session::audio_store::in_store(&project_dir, &c.source_path))
+    {
+        return Err(CommandError::MissingAudio(format!(
+            "track {track} names audio outside this project, so it cannot be drawn"
+        )));
+    }
+    let charge = if web {
+        charge_flatten(&project_dir, &t.clips)?
+    } else {
+        None
+    };
+    let Some(path) = tools::lane_audio_path(&project_dir, &t.clips) else {
+        if let Some(charge) = charge {
+            charge.refund();
+        }
+        return Err(CommandError::MissingAudio(format!(
+            "track {track} has no audio to draw"
+        )));
+    };
+    // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
-        CommandError::MissingAudio(format!("could not read {}: {e}", path.display()))
+        CommandError::MissingAudio(format!("could not read track {track}'s audio: {e}"))
     })?;
     let key = crate::lane_peaks::Key {
         path: path.clone(),
@@ -212,13 +296,66 @@ pub fn get_lane_peaks(
         modified: meta.modified().ok(),
         per_sec,
     };
-    if let Some(hit) = ws.lane_peaks.get(&key) {
-        return Ok((*hit).clone());
+    let peaks = match ws.lane_peaks.get(&key) {
+        Some(hit) => hit,
+        None => {
+            let read = if web {
+                tools::lane_peaks_wav_only
+            } else {
+                tools::lane_peaks
+            };
+            let peaks = std::sync::Arc::new(
+                read(&path, per_sec)
+                    .map_err(|e| CommandError::MissingAudio(format!("track {track}: {e}")))?,
+            );
+            ws.lane_peaks.put(key, peaks.clone());
+            peaks
+        }
+    };
+    Ok(peaks.window(per_sec, start_sec, end_sec, MAX_WINDOW_BUCKETS))
+}
+
+/// A flatten charged to the render meter, given back if it is not written.
+struct FlattenCharge {
+    meter: std::sync::Arc<dyn audio_engine::meter::RenderMeter>,
+    secs: f64,
+    at: std::time::SystemTime,
+}
+
+impl FlattenCharge {
+    fn refund(self) {
+        self.meter.refund(self.secs, self.at);
     }
-    let peaks =
-        std::sync::Arc::new(tools::lane_peaks(&path, per_sec).map_err(CommandError::MissingAudio)?);
-    ws.lane_peaks.put(key, peaks.clone());
-    Ok((*peaks).clone())
+}
+
+/// Charges the render meter in scope, if any, for the flattened copy of
+/// `clips` that [`tools::lane_audio_path`] is about to write: the track's
+/// length, as a render of it would be charged. Nothing when no copy is
+/// written (one clip that is its whole source, or a copy already written,
+/// which a repeat call or a zoom finds). A refusal fails the call with the
+/// meter's sentence, as a render over the budget does.
+fn charge_flatten(
+    project_dir: &std::path::Path,
+    clips: &[session::state::Clip],
+) -> Result<Option<FlattenCharge>, CommandError> {
+    let Some(meter) = audio_engine::meter::current() else {
+        return Ok(None);
+    };
+    if !tools::lane_needs_flatten(clips) || tools::flattened_track_path(project_dir, clips).exists()
+    {
+        return Ok(None);
+    }
+    // A clip whose header cannot be read fails the flatten itself; it is
+    // charged nothing here.
+    let secs = clips
+        .iter()
+        .filter_map(|c| tools::clip_frames_to_seconds(c, c.start_in_track + c.length).ok())
+        .fold(0.0_f64, f64::max);
+    let at = std::time::SystemTime::now();
+    meter
+        .charge(secs)
+        .map_err(|sentence| CommandError::Engine(audio_engine::Error::OverBudget(sentence)))?;
+    Ok(Some(FlattenCharge { meter, secs, at }))
 }
 
 // ---------------------------------------------------------------------------
@@ -710,9 +847,10 @@ mod tests {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
         let host = CollectingHost::default();
-        let peaks = get_lane_peaks(&state, &host, 0, 100).unwrap();
+        let peaks = get_lane_peaks(&state, &host, 0, 100, 0.0, 1e9).unwrap();
         // One second of silence at 100 buckets a second, one channel.
         assert_eq!(peaks.duration_sec, 1.0);
+        assert_eq!((peaks.total_buckets, peaks.start_bucket), (100, 0));
         assert_eq!(peaks.peaks.len(), 1);
         assert_eq!(peaks.peaks[0].len(), 100);
         assert!(peaks.peaks[0].iter().all(|v| *v == 0.0));
@@ -733,7 +871,10 @@ mod tests {
             per_sec: 100,
         };
         assert!(state.lane_peaks.get(&key).is_some());
-        assert_eq!(get_lane_peaks(&state, &host, 0, 100).unwrap(), peaks);
+        assert_eq!(
+            get_lane_peaks(&state, &host, 0, 100, 0.0, 1e9).unwrap(),
+            peaks
+        );
         open_project_for_test(&state, tmp.path()).unwrap();
         assert!(state.lane_peaks.get(&key).is_none());
     }
@@ -771,33 +912,87 @@ mod tests {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
         for per_sec in [0, MAX_PEAKS_PER_SEC + 1] {
-            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec)
+            let err = get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec, 0.0, 1.0)
                 .expect_err("out of bounds");
             assert!(
                 matches!(err, CommandError::InvalidTrackControl(_)),
                 "got: {err:?}"
             );
         }
-        assert!(get_lane_peaks(&state, &CollectingHost::default(), 0, MAX_PEAKS_PER_SEC).is_ok());
+        assert!(get_lane_peaks(
+            &state,
+            &CollectingHost::default(),
+            0,
+            MAX_PEAKS_PER_SEC,
+            0.0,
+            1.0
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_lane_outline_answers_the_window_asked_for_and_refuses_a_bad_one() {
+        let tmp = tempdir().unwrap();
+        let state = state_with_one_clip(tmp.path());
+        let host = CollectingHost::default();
+        let w = get_lane_peaks(&state, &host, 0, 100, 0.25, 0.5).unwrap();
+        assert_eq!((w.total_buckets, w.start_bucket), (100, 25));
+        assert_eq!(w.peaks[0].len(), 25);
+        for (start, end) in [
+            (-1.0, 1.0),
+            (0.5, 0.5),
+            (0.6, 0.5),
+            (f64::NAN, 1.0),
+            (0.0, f64::INFINITY),
+        ] {
+            let err = get_lane_peaks(&state, &host, 0, 100, start, end).unwrap_err();
+            assert!(
+                matches!(err, CommandError::InvalidTrackControl(_)),
+                "{start}..{end}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lane_outline_reply_is_capped_however_long_the_audio() {
+        // A track whose outline at 1,000 a second is longer than one reply
+        // may hold: 300 s of stereo at 1 kHz is 300,000 buckets a channel.
+        let tmp = tempdir().unwrap();
+        let state = state_with_clip(tmp.path(), 1_000, 2, 300_000);
+        let reply = get_lane_peaks(&state, &CollectingHost::default(), 0, 1000, 0.0, 1e9).unwrap();
+        assert_eq!(reply.total_buckets, 300_000);
+        assert_eq!(reply.peaks.len(), 2);
+        assert!(reply.peaks.iter().all(|c| c.len() == MAX_WINDOW_BUCKETS));
+        let tail = get_lane_peaks(&state, &CollectingHost::default(), 0, 1000, 250.0, 1e9).unwrap();
+        assert_eq!((tail.start_bucket, tail.peaks[0].len()), (250_000, 50_000));
     }
 
     #[test]
     fn a_lane_outline_of_a_missing_track_or_audio_is_an_error() {
         let tmp = tempdir().unwrap();
         let state = state_with_one_clip(tmp.path());
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 3, 100, 0.0, 1.0).unwrap_err();
         assert!(
             matches!(err, CommandError::InvalidTrackControl(_)),
             "got: {err:?}"
         );
 
         std::fs::remove_file(tmp.path().join("clip.wav")).unwrap();
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
         assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+        // On the hosted server this text reaches the browser: no path.
+        let dir = tmp.path().to_string_lossy().into_owned();
+        assert!(!err.to_string().contains(&dir), "{err}");
+
+        // Nor when the file is there but is not audio.
+        std::fs::write(tmp.path().join("clip.wav"), b"not audio").unwrap();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
+        assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
+        assert!(!err.to_string().contains(&dir), "{err}");
 
         let empty = tempdir().unwrap();
         let state = state_with_tracks(empty.path(), 1);
-        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100).unwrap_err();
+        let err = get_lane_peaks(&state, &CollectingHost::default(), 0, 100, 0.0, 1.0).unwrap_err();
         assert!(matches!(err, CommandError::MissingAudio(_)), "got: {err:?}");
     }
 
@@ -810,34 +1005,57 @@ mod tests {
     /// its audio, but the envelope is counted in the clip's own frames
     /// (#677), so the tool reads its header for the rate.
     fn state_with_one_clip(tmp: &std::path::Path) -> Workspace {
-        let frames: u32 = 48_000;
-        let data_len = frames * 2;
+        state_with_clip(tmp, 48_000, 1, 48_000)
+    }
+
+    /// One track holding one clip: a silent 16-bit WAV of `frames` frames,
+    /// whole.
+    fn state_with_clip(tmp: &std::path::Path, rate: u32, channels: u16, frames: u32) -> Workspace {
+        write_wav(&tmp.join("clip.wav"), rate, channels, frames);
+        state_with_clip_at(tmp, tmp.join("clip.wav"), 0, u64::from(frames))
+    }
+
+    /// A 16-bit PCM WAV of silence, written by hand (no `hound` here).
+    fn write_wav(path: &std::path::Path, rate: u32, channels: u16, frames: u32) {
+        let data_len = frames * channels as u32 * 2;
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF");
         wav.extend_from_slice(&(36 + data_len).to_le_bytes());
         wav.extend_from_slice(b"WAVEfmt ");
         wav.extend_from_slice(&16u32.to_le_bytes());
         wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-        wav.extend_from_slice(&48_000u32.to_le_bytes());
-        wav.extend_from_slice(&96_000u32.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * channels as u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&(channels * 2).to_le_bytes());
         wav.extend_from_slice(&16u16.to_le_bytes());
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&data_len.to_le_bytes());
         wav.resize(wav.len() + data_len as usize, 0);
-        std::fs::write(tmp.join("clip.wav"), wav).unwrap();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(path, wav).unwrap();
+    }
 
+    /// One track holding one clip of `source`, `length` frames from its
+    /// start, placed at `start_in_track`.
+    fn state_with_clip_at(
+        tmp: &std::path::Path,
+        source: std::path::PathBuf,
+        start_in_track: u64,
+        length: u64,
+    ) -> Workspace {
         let state = state_with_tracks(tmp, 1);
         let handle = state.store_handle().unwrap();
         let mut store = handle.lock().unwrap();
         let head = store.head().unwrap();
         let mut session_state = store.get(head).unwrap().state;
         session_state.tracks[0].clips.push(session::Clip {
-            source_path: tmp.join("clip.wav"),
-            start_in_track: 0,
+            source_path: source,
+            start_in_track,
             source_offset: 0,
-            length: 48_000,
+            length,
             content_hash: None,
             time_stretch_factor: None,
             pitch_shift_semitones: None,
@@ -1022,5 +1240,188 @@ mod tests {
             "{err:?}"
         );
         assert!(err.to_string().contains("out of range"), "{err}");
+    }
+
+    /// A render meter for the web tests: a budget in seconds and what it
+    /// was charged.
+    #[derive(Default)]
+    struct TestMeter {
+        left: std::sync::Mutex<f64>,
+        charged: std::sync::Mutex<Vec<f64>>,
+    }
+
+    impl audio_engine::meter::RenderMeter for TestMeter {
+        fn charge(&self, secs: f64) -> Result<(), String> {
+            let mut left = self.left.lock().unwrap();
+            if secs > *left {
+                return Err("render minutes limit reached for today".into());
+            }
+            *left -= secs;
+            self.charged.lock().unwrap().push(secs);
+            Ok(())
+        }
+        fn refund(&self, secs: f64, _at: std::time::SystemTime) {
+            *self.left.lock().unwrap() += secs;
+        }
+    }
+
+    /// `state` made a web user's workspace (a path guard, as the server's
+    /// registry gives it) with `meter` counting its renders.
+    fn on_the_web(state: &Workspace, jail: &std::path::Path, meter: &std::sync::Arc<TestMeter>) {
+        state.confine_tools(jail, &[]).expect("confine");
+        state.set_render_meter(meter.clone());
+    }
+
+    fn web_peaks(state: &Workspace) -> Result<tools::LaneWindow, CommandError> {
+        state.in_command_scope(|| {
+            get_lane_peaks(state, &CollectingHost::default(), 0, 10, 0.0, 60.0)
+        })
+    }
+
+    /// On the web a clip naming a file outside the project's store folders
+    /// is refused on every call, without its path, whatever recorded it
+    /// after the open (#1245, condition 1); the desktop draws it.
+    #[test]
+    fn on_the_web_a_clip_outside_the_store_is_refused_without_its_path() {
+        let tmp = tempdir().unwrap();
+        let outside = tmp.path().join("elsewhere").join("theirs.wav");
+        write_wav(&outside, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), outside.clone(), 0, 8_000);
+        assert!(
+            get_lane_peaks(&state, &CollectingHost::default(), 0, 10, 0.0, 60.0).is_ok(),
+            "the desktop draws a clip from anywhere"
+        );
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("refused on the web");
+        let text = err.to_string();
+        assert!(text.contains("outside this project"), "{text}");
+        assert!(!text.contains("elsewhere"), "no path in {text}");
+    }
+
+    /// A clip that is its whole source in `derived/`, at zero, is drawn on
+    /// the web as it is and charged nothing: no copy is written.
+    #[test]
+    fn on_the_web_a_whole_source_in_the_store_is_drawn_and_not_charged() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let w = web_peaks(&state).expect("drawn");
+        assert_eq!(w.total_buckets, 10);
+        assert!(meter.charged.lock().unwrap().is_empty());
+    }
+
+    /// A clip moved to 1 s is flattened into a copy; on the web the copy is
+    /// charged the track's length (2 s) before it is written, once: the
+    /// next call finds it written (#1245, condition 2).
+    #[test]
+    fn on_the_web_a_new_flattened_copy_is_charged_once() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 60.0;
+        on_the_web(&state, tmp.path(), &meter);
+        let w = web_peaks(&state).expect("drawn");
+        assert_eq!(w.total_buckets, 20, "two seconds on the session's axis");
+        assert_eq!(*meter.charged.lock().unwrap(), vec![2.0]);
+        web_peaks(&state).expect("drawn again");
+        assert_eq!(meter.charged.lock().unwrap().len(), 1, "charged once");
+    }
+
+    /// A meter that refuses the copy fails the call with its sentence (the
+    /// server answers it 429) and nothing is written.
+    #[test]
+    fn on_the_web_a_flatten_over_the_budget_is_refused_and_not_written() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src.clone(), 8_000, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 1.0;
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("over the budget");
+        assert!(err.to_string().contains("limit reached for today"), "{err}");
+        let clips = head_tracks(&state)[0].clips.clone();
+        assert!(!tools::flattened_track_path(tmp.path(), &clips).exists());
+    }
+
+    /// On the web only a WAV is read: anything else is refused rather than
+    /// decoded whole (#1245, condition 3).
+    #[test]
+    fn on_the_web_only_a_wav_is_read() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.mp3");
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"ID3 not really audio").unwrap();
+        let state = state_with_clip_at(tmp.path(), src, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("not a WAV");
+        assert!(err.to_string().contains("only WAV"), "{err}");
+    }
+
+    fn web_listing(state: &Workspace) -> Vec<TrackSummary> {
+        state.in_command_scope(|| list_tracks(state, &CollectingHost::default()).expect("listed"))
+    }
+
+    /// On the web a listing writes nothing (#1281): a moved clip's lane is
+    /// named by the flattened copy's path, which is not written, so the
+    /// first `get_lane_peaks` writes it and is charged for it. The desktop
+    /// listing still writes the copy.
+    #[test]
+    fn on_the_web_a_listing_names_the_flattened_copy_without_writing_it() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let clips = head_tracks(&state)[0].clips.clone();
+        let copy = tools::flattened_track_path(tmp.path(), &clips);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 60.0;
+        on_the_web(&state, tmp.path(), &meter);
+
+        let listed = web_listing(&state);
+        assert_eq!(
+            listed[0].audio_path.as_deref(),
+            Some(copy.to_string_lossy().as_ref())
+        );
+        assert!(!copy.exists(), "the listing wrote the copy");
+
+        web_peaks(&state).expect("drawn");
+        assert!(copy.exists());
+        assert_eq!(
+            *meter.charged.lock().unwrap(),
+            vec![2.0],
+            "the lane paid for it"
+        );
+    }
+
+    #[test]
+    fn on_the_desktop_a_listing_still_writes_the_flattened_copy() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let clips = head_tracks(&state)[0].clips.clone();
+        list_tracks(&state, &CollectingHost::default()).expect("listed");
+        assert!(tools::flattened_track_path(tmp.path(), &clips).exists());
+    }
+
+    /// On the web a track whose clip names a file outside the store has no
+    /// lane path: the listing hands the browser nothing it may not read.
+    #[test]
+    fn on_the_web_a_listing_gives_no_lane_path_for_a_clip_outside_the_store() {
+        let tmp = tempdir().unwrap();
+        let outside = tmp.path().join("elsewhere").join("theirs.wav");
+        write_wav(&outside, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), outside, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        assert_eq!(web_listing(&state)[0].audio_path, None);
     }
 }

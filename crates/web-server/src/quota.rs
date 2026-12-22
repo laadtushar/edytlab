@@ -164,9 +164,13 @@ impl tools::write_gate::WriteGate for UserWriteGate {
 
 /// Whether `command` may run while its user is over quota: it only reads, or
 /// it deletes. Judged by name, as the frontend's command names follow these
-/// prefixes; a command that writes under another name is refused.
+/// prefixes; a command that writes under another name is refused, and so is
+/// one that reads by name but may write ([`WRITES_DESPITE_NAME`]).
 pub fn allowed_over_quota(command: &str) -> bool {
     const PREFIXES: &[&str] = &["get_", "list_", "read_", "has_", "delete_"];
+    if WRITES_DESPITE_NAME.contains(&command) {
+        return false;
+    }
     PREFIXES.iter().any(|p| command.starts_with(p))
         || matches!(
             command,
@@ -177,6 +181,11 @@ pub fn allowed_over_quota(command: &str) -> bool {
                 | "cancel_long_running_tool"
         )
 }
+
+/// Commands named as reads that may write a file into the project:
+/// `get_lane_peaks` writes a flattened copy of a track cut into clips the
+/// first time its lane is drawn (#1245).
+const WRITES_DESPITE_NAME: &[&str] = &["get_lane_peaks"];
 
 /// The bytes of every file under `dir`, not following symlinks (a project
 /// folder gets files only from the server, §7, so a link counts as itself).
@@ -275,7 +284,13 @@ mod tests {
         for ok in ["get_graph", "list_tracks", "read_skill", "delete_skill"] {
             assert!(allowed_over_quota(ok), "{ok}");
         }
-        for refused in ["send_message", "render_range", "batch_load", "upsert_skill"] {
+        for refused in [
+            "send_message",
+            "render_range",
+            "batch_load",
+            "upsert_skill",
+            "get_lane_peaks",
+        ] {
             assert!(!allowed_over_quota(refused), "{refused}");
         }
     }

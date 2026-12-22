@@ -816,7 +816,12 @@ export function readyToLoad(): Backend {
  * gets across the duration, so the drawing covers the same seconds.
  */
 const PEAKS_PER_SEC = 200;
-export function lanePeaksOf(path: string): { duration_sec: number; peaks: number[][] } {
+export function lanePeaksOf(path: string): {
+  duration_sec: number;
+  total_buckets: number;
+  start_bucket: number;
+  peaks: number[][];
+} {
   const b = readFileSync(path);
   let pos = 12;
   let channels = 1;
@@ -854,7 +859,9 @@ export function lanePeaksOf(path: string): { duration_sec: number; peaks: number
       if (v > peaks[c][bucket]) peaks[c][bucket] = v;
     }
   }
-  return { duration_sec: frames / rate, peaks };
+  // Whatever window the lane asks for, the whole outline: the fixtures are
+  // seconds long, far under a reply's cap of 200,000 buckets (#1245).
+  return { duration_sec: frames / rate, total_buckets: buckets, start_bucket: 0, peaks };
 }
 
 /**

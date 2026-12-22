@@ -1086,7 +1086,7 @@ see `isNoSession` below.
 
 ---
 
-### `getLanePeaks(track: number, perSec: number) → LanePeaks`
+### `getLanePeaks(track: number, perSec: number, startSec: number, endSec: number) → LaneWindow`
 
 The outline a timeline lane draws for track `track`: for each channel (at
 most two), the loudest absolute sample in each `1 / perSec` of a second,
@@ -1097,17 +1097,28 @@ fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
 kept in a bounded cache keyed by file, size, modification time and
 `perSec`, and the cache is emptied when a project opens.
 
+A reply covers `startSec..endSec` of the audio, and at most 200,000 buckets
+a channel from `startSec` (#1245): the whole outline of an hour of stereo
+at 1,000 a second is about 70 MB of JSON. A lane asks for the whole file
+when it fits, and otherwise for the seconds around what it shows, again
+when the view leaves them (`lib/lanePeaks.ts`). Seconds past the end of the
+audio are dropped.
+
 **Returns:**
 ```typescript
-interface LanePeaks {
-  duration_sec: number;
-  peaks: number[][];  // one array per channel, ceil(duration_sec * perSec) values in 0..1
+interface LaneWindow {
+  duration_sec: number;   // the whole audio's length
+  total_buckets: number;  // ceil(duration_sec * perSec): the whole outline's length
+  start_bucket: number;   // index of the first bucket in `peaks`
+  peaks: number[][];      // one array per channel, values in 0..1
 }
 ```
 
-**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000 or a
-track the head does not have; `MissingAudio` for a track with no audio, or a
-file that cannot be read.
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000, a
+window that is not `0 <= startSec < endSec`, or a track the head does not
+have; `MissingAudio` for a track with no audio, or a file that cannot be
+read. An error names the track, never the file's path, since on the hosted
+server it reaches the browser.
 
 ---
 

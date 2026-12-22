@@ -25,15 +25,23 @@ interface Created {
 
 const { created, peaksCalls } = vi.hoisted(() => ({
   created: [] as Created[],
-  peaksCalls: [] as Array<[number, number]>,
+  peaksCalls: [] as Array<[number, number, number, number]>,
 }));
 
-const PEAKS = { duration_sec: 3, peaks: [[0, 0.5, 1], [0, 0.25, 0.5]] };
+const PEAKS = {
+  duration_sec: 3,
+  total_buckets: 3,
+  start_bucket: 0,
+  peaks: [
+    [0, 0.5, 1],
+    [0, 0.25, 0.5],
+  ],
+};
 
 vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getLanePeaks: vi.fn((track: number, perSec: number) => {
-    peaksCalls.push([track, perSec]);
+  getLanePeaks: vi.fn((track: number, perSec: number, startSec: number, endSec: number) => {
+    peaksCalls.push([track, perSec, startSec, endSec]);
     return Promise.resolve(PEAKS);
   }),
 }));
@@ -87,9 +95,13 @@ describe("a lane's media element", () => {
     // that never loads.
     await waitFor(() => expect(lane.loads).toHaveLength(1));
     expect(peaksCalls.map(([track]) => track)).toEqual([0]);
-    expect(peaksCalls[0][1]).toBeGreaterThan(0);
+    const [, perSec, startSec, endSec] = peaksCalls[0];
+    expect(perSec).toBeGreaterThan(0);
+    // A short session asks from the start for a whole reply's worth.
+    expect(startSec).toBe(0);
+    expect(endSec).toBeGreaterThan(PEAKS.duration_sec);
     const [, peaks, duration] = lane.loads[0];
-    expect(peaks).toEqual(PEAKS.peaks);
+    expect((peaks as Float32Array[]).map((c) => Array.from(c))).toEqual(PEAKS.peaks);
     expect(duration).toBe(PEAKS.duration_sec);
   });
 
