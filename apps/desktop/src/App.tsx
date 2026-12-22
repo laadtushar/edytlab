@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
 import { getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
-import { transport } from "./lib/transport";
+import { transport, transportKind } from "./lib/transport";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
@@ -29,6 +29,7 @@ import { LabelLane } from "./components/LabelLane";
 import { ToolProgressBar } from "./components/ToolProgressBar";
 import { TranscriptPane } from "./components/TranscriptPane";
 import { TemplatePickerModal } from "./components/TemplatePickerModal";
+import { WebProjectPicker } from "./components/ProjectPickerModal";
 import type { ChatHandle } from "./components/Chat";
 import { hasOpenDialog } from "./hooks/useDialog";
 import { CommandPalette } from "./components/CommandPalette";
@@ -935,7 +936,7 @@ function AppSession() {
    */
   const handleNewProject = useCallback(async () => {
     try {
-      const dir = await pickProjectDirectory();
+      const dir = await pickProjectDirectory("new");
       if (!dir) return;
       await handleOpenRecent(dir);
     } catch (e) {
@@ -952,7 +953,7 @@ function AppSession() {
    */
   const handleSaveProjectAs = useCallback(async () => {
     try {
-      const dir = await pickProjectDirectory();
+      const dir = await pickProjectDirectory("saveAs");
       if (!dir) return;
       persistView();
       // In line: it moves the session to the copy, as opening does (#498).
@@ -1498,7 +1499,11 @@ function AppSession() {
   const mixMatchesShown =
     compareMode !== null || mixIsCurrent({ mixPath, mixNodeId }, shownNode);
 
-  const notice = keychainNotice(keychainError, keychainPersistence);
+  const notice = keychainNotice(
+    keychainError,
+    keychainPersistence,
+    transportKind === "http" ? "web" : "desktop",
+  );
   // The same words in Settings: the blocking dialog covers the banner,
   // and it is where a user who lost their key to a reboot lands.
   const storageWarning =
@@ -1809,6 +1814,7 @@ function AppSession() {
       ) : null}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSelect={(prompt) => { setPaletteOpen(false); chatRef.current?.fillInput(prompt); }} />
       <ShortcutsOverlay open={showShortcuts} onClose={handleCloseShortcuts} />
+      {transportKind === "http" && <WebProjectPicker />}
       <TemplatePickerModal
         open={showTemplatePicker}
         templates={templates}

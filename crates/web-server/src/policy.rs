@@ -68,12 +68,55 @@ pub const SERVED: &[&str] = &[
     "set_clip_envelope",
     "move_clip",
     "remove_clip",
+    // transcript: track and word indexes only; a cut runs through the
+    // dispatcher, which is confined to the user's projects (#1191)
+    "get_transcript",
+    "cut_transcript_words",
+    // project details, view and head trail: the open project's own
+    // metadata files, no path argument; set_project_meta bounds what it keeps
+    "get_project_meta",
+    "set_project_meta",
+    "get_view_state",
+    "save_view_state",
+    "get_head_trail",
+    "save_head_trail",
     // MCP servers: the user's own registration file, kept per user. Adding
     // or restarting one stays off (`STDIO_MCP`); listing, reading and
     // removing an entry start nothing.
     "list_mcp_servers",
     "read_mcp_server",
     "delete_mcp_server",
+    // Memory: the agent's notes, one file per fixed scope in the user's own
+    // config folder. The scope is a name from a fixed list, never a path.
+    "read_memory",
+    "write_memory",
+    // Provider settings that carry no base URL: the user's own keys and
+    // choices, kept per user. Saving settings and testing a key against a
+    // base URL stay off (`BASE_URL`).
+    "get_base_url_for",
+    "default_base_url_for",
+    "get_effort_for",
+    "has_api_key",
+    "has_api_key_for",
+    "get_keychain_persistence",
+    "clear_api_key_for",
+    "test_api_key",
+    "list_providers",
+    "get_active_provider",
+    "get_active_model",
+    // Agent profiles: one file per name in the user's own config folder. A
+    // name is 1-64 ASCII letters, digits, `-` or `_` (`agent_profile_path`).
+    "list_agent_profiles",
+    "read_agent_profile",
+    "upsert_agent_profile",
+    "delete_agent_profile",
+    "get_active_agent_profile",
+    "set_active_agent_profile",
+    // The operator's read-only resources folder (`--resources-dir`): templates
+    // are found by the name inside each file, never by a path the page sends.
+    "list_templates",
+    "apply_template",
+    "third_party_notices",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
@@ -115,6 +158,7 @@ pub const OFF: &[(&str, &str)] = &[
     ("render_range", PATHS),
     ("save_provider_settings", BASE_URL),
     ("test_api_key_for", BASE_URL),
+    ("list_models_for", BASE_URL),
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
     ("install_bundled_skills", BUNDLED_SKILLS),

@@ -303,6 +303,12 @@ pub async fn upload(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
+    // Charged to the user's rate, and one of the few uploads a user may have
+    // in flight at once; held until the import is in.
+    let _slot = match state.limits.admit(&user, "upload") {
+        Ok(slot) => slot,
+        Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
+    };
     // Held busy until the import is in, so the sweeper cannot evict the
     // workspace, nor a project or account delete go ahead, while the file is
     // on its way into the project.

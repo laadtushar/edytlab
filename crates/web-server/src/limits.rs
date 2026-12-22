@@ -1,0 +1,295 @@
+//! Per-user rate limits (ADR 0013 §7, "Rate limits").
+//!
+//! Two rules, both per signed-in user:
+//!
+//! - **Request rate**: a token bucket of [`RateLimits::burst`] requests that
+//!   refills at [`RateLimits::per_minute`]; past it a request is answered 429.
+//! - **One at a time**: one turn (`send_message`) and one render
+//!   (`render_preview`, `render_range`) in flight; a second is answered 409,
+//!   so a user cannot queue work behind their own (saas-eval §7). ML jobs run
+//!   inside a turn on the server, so the turn rule covers them. Uploads
+//!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
+//!   once, so one user cannot stage many 512 MiB bodies together.
+//!
+//! Values are settings. The per-IP limit before sign-in is not needed yet:
+//! the only public routes are the health check and the loopback-only dev
+//! sign-in.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use crate::registry::{Clock, SystemClock};
+
+/// How many of each kind of work each user has in flight.
+type Running = Arc<Mutex<HashMap<(String, Exclusive), usize>>>;
+
+/// Uploads one user may have streaming at once.
+pub const MAX_UPLOADS_PER_USER: usize = 2;
+
+/// Requests a user may send at once by default.
+pub const DEFAULT_BURST: u32 = 120;
+/// Requests a minute a user's bucket refills by, by default.
+pub const DEFAULT_PER_MINUTE: u32 = 240;
+
+/// The text a request over the rate answers with.
+pub const TOO_MANY: &str = "too many requests; slow down and try again";
+
+/// Work a user may have only a few of in flight ([`Exclusive::cap`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Exclusive {
+    /// An agent turn.
+    Turn,
+    /// A render.
+    Render,
+    /// A file upload.
+    Upload,
+}
+
+impl Exclusive {
+    /// The kind of work `command` starts, if it is one a user may run only
+    /// once at a time.
+    pub fn of(command: &str) -> Option<Self> {
+        match command {
+            "send_message" => Some(Self::Turn),
+            "render_preview" | "render_range" => Some(Self::Render),
+            "upload" => Some(Self::Upload),
+            _ => None,
+        }
+    }
+
+    /// How many a user may have in flight at once.
+    pub fn cap(self) -> usize {
+        match self {
+            Self::Turn | Self::Render => 1,
+            Self::Upload => MAX_UPLOADS_PER_USER,
+        }
+    }
+
+    /// The text a second one answers with (409).
+    pub fn busy_text(self) -> &'static str {
+        match self {
+            Self::Turn => "a turn is already running; wait for it to finish",
+            Self::Render => "a render is already running; wait for it to finish",
+            Self::Upload => "too many uploads at once; wait for one to finish",
+        }
+    }
+}
+
+/// Why a request was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limited {
+    /// Over the request rate (429).
+    Rate,
+    /// The same kind of work is already running (409).
+    Busy(Exclusive),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    at: std::time::Instant,
+}
+
+/// Every user's buckets and running work.
+pub struct RateLimits {
+    /// Requests a user may send at once before the rate applies.
+    pub burst: u32,
+    /// Requests a minute a user's bucket refills by.
+    pub per_minute: u32,
+    buckets: Mutex<HashMap<String, Bucket>>,
+    running: Running,
+    clock: Arc<dyn Clock>,
+}
+
+/// Starting values: 240 requests a minute with bursts of 120. One page load
+/// sends about 20 commands in a second, so a few reloads in a row and a burst
+/// of edits fit; a loop hammering the API does not. `--rate-burst` and
+/// `--rate-per-minute` set them at launch.
+impl Default for RateLimits {
+    fn default() -> Self {
+        Self::new(DEFAULT_BURST, DEFAULT_PER_MINUTE)
+    }
+}
+
+impl RateLimits {
+    /// Limits of `burst` requests refilling at `per_minute`, on the real clock.
+    pub fn new(burst: u32, per_minute: u32) -> Self {
+        Self::with_clock(burst, per_minute, Arc::new(SystemClock))
+    }
+
+    /// The same on `clock`.
+    pub fn with_clock(burst: u32, per_minute: u32, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            burst,
+            per_minute,
+            buckets: Mutex::new(HashMap::new()),
+            running: Arc::new(Mutex::new(HashMap::new())),
+            clock,
+        }
+    }
+
+    /// Admits one request by `user` for `command`. The returned [`Slot`]
+    /// holds the command's one-at-a-time place until dropped, so keep it for
+    /// as long as the command runs.
+    pub fn admit(&self, user: &str, command: &str) -> Result<Slot, Limited> {
+        self.take_token(user)?;
+        let Some(kind) = Exclusive::of(command) else {
+            return Ok(Slot(None));
+        };
+        let key = (user.to_owned(), kind);
+        {
+            let mut running = lock(&self.running);
+            let count = running.entry(key.clone()).or_insert(0);
+            if *count >= kind.cap() {
+                return Err(Limited::Busy(kind));
+            }
+            *count += 1;
+        }
+        Ok(Slot(Some((Arc::clone(&self.running), key))))
+    }
+
+    /// Whether `user` has `kind` of work in flight now.
+    pub fn is_running(&self, user: &str, kind: Exclusive) -> bool {
+        lock(&self.running)
+            .get(&(user.to_owned(), kind))
+            .is_some_and(|n| *n > 0)
+    }
+
+    fn take_token(&self, user: &str) -> Result<(), Limited> {
+        let now = self.clock.now();
+        let burst = f64::from(self.burst.max(1));
+        let rate = f64::from(self.per_minute) / 60.0;
+        let mut buckets = lock(&self.buckets);
+        let bucket = buckets.entry(user.to_owned()).or_insert(Bucket {
+            tokens: burst,
+            at: now,
+        });
+        let elapsed = now.saturating_duration_since(bucket.at).as_secs_f64();
+        bucket.tokens = (bucket.tokens + elapsed * rate).min(burst);
+        bucket.at = now;
+        if bucket.tokens < 1.0 {
+            return Err(Limited::Rate);
+        }
+        bucket.tokens -= 1.0;
+        Ok(())
+    }
+
+    /// How long until `user` may send one more request; zero if now.
+    pub fn retry_after(&self, user: &str) -> Duration {
+        let buckets = lock(&self.buckets);
+        let Some(bucket) = buckets.get(user) else {
+            return Duration::ZERO;
+        };
+        let missing = 1.0 - bucket.tokens;
+        if missing <= 0.0 || self.per_minute == 0 {
+            return Duration::ZERO;
+        }
+        Duration::from_secs_f64(missing * 60.0 / f64::from(self.per_minute))
+    }
+}
+
+/// A command's place among a user's one-at-a-time work; empty for a
+/// command that has none.
+#[must_use = "dropping the slot frees the user's turn, render or upload at once"]
+pub struct Slot(Option<(Running, (String, Exclusive))>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Some((running, key)) = self.0.take() {
+            let mut running = lock(&running);
+            if let Some(count) = running.get_mut(&key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    running.remove(&key);
+                }
+            }
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake(Mutex<Option<Instant>>);
+
+    impl Fake {
+        fn advance(&self, by: Duration) {
+            let mut at = lock(&self.0);
+            *at = Some(at.unwrap_or_else(Instant::now) + by);
+        }
+    }
+
+    impl Clock for Fake {
+        fn now(&self) -> Instant {
+            *lock(&self.0).get_or_insert_with(Instant::now)
+        }
+    }
+
+    #[test]
+    fn a_burst_is_admitted_then_the_rate_applies_and_refills() {
+        let clock = Arc::new(Fake::default());
+        let limits = RateLimits::with_clock(3, 60, clock.clone());
+        for _ in 0..3 {
+            drop(limits.admit("dana", "get_graph").expect("in the burst"));
+        }
+        assert_eq!(limits.admit("dana", "get_graph").err(), Some(Limited::Rate));
+        assert_eq!(limits.retry_after("dana"), Duration::from_secs(1));
+        assert!(limits.admit("eve", "get_graph").is_ok(), "per user");
+        clock.advance(Duration::from_secs(1));
+        assert!(
+            limits.admit("dana", "get_graph").is_ok(),
+            "one token a second"
+        );
+    }
+
+    #[test]
+    fn a_second_turn_is_refused_until_the_first_ends() {
+        let limits = RateLimits::new(100, 100);
+        let turn = limits.admit("dana", "send_message").expect("first turn");
+        assert_eq!(
+            limits.admit("dana", "send_message").err(),
+            Some(Limited::Busy(Exclusive::Turn))
+        );
+        let render = limits.admit("dana", "render_range");
+        assert!(render.is_ok(), "a render beside a turn is allowed");
+        assert!(limits.admit("eve", "send_message").is_ok(), "per user");
+        drop(turn);
+        assert!(limits.admit("dana", "send_message").is_ok());
+    }
+
+    #[test]
+    fn a_user_may_stream_two_uploads_at_once_not_three() {
+        let limits = RateLimits::new(100, 100);
+        let a = limits.admit("dana", "upload").expect("first");
+        let _b = limits.admit("dana", "upload").expect("second");
+        assert_eq!(
+            limits.admit("dana", "upload").err(),
+            Some(Limited::Busy(Exclusive::Upload))
+        );
+        assert!(limits.admit("eve", "upload").is_ok(), "per user");
+        drop(a);
+        assert!(
+            limits.admit("dana", "upload").is_ok(),
+            "a finished upload frees its place"
+        );
+    }
+
+    #[test]
+    fn both_render_commands_share_one_slot() {
+        let limits = RateLimits::new(100, 100);
+        let _preview = limits.admit("dana", "render_preview").expect("first");
+        assert_eq!(
+            limits.admit("dana", "render_range").err(),
+            Some(Limited::Busy(Exclusive::Render))
+        );
+    }
+}

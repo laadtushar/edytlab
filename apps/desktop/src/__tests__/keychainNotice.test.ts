@@ -18,6 +18,16 @@ import {
 } from "../lib/keychainNotice";
 
 describe("keychainNotice", () => {
+  it("in the browser, blames the server and does not say to unlock a keyring or restart", () => {
+    const n = keychainNotice("not served", null, "web");
+    expect(n?.kind).toBe("read-error");
+    expect(n?.message).toContain("check the server for your saved API key");
+    expect(n?.message).toContain("Reload the page");
+    expect(n?.message).toContain("(not served)");
+    expect(n?.message).not.toMatch(/keyring|keychain|restart/i);
+    expect(keychainNotice(null, null, "web")).toBeNull();
+  });
+
   it("says nothing when the keychain reads and persists", () => {
     expect(keychainNotice(null, null)).toBeNull();
     expect(keychainNotice(null, { persistent: true, reason: null })).toBeNull();

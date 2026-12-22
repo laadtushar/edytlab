@@ -10,13 +10,20 @@
 //! Row 5 adds [`files`]: `GET /api/file`, `PUT /api/uploads/{name}` and
 //! `GET /api/exports/{name}`. Row 8 adds tenancy: each signed-in user gets
 //! their own workspace from the [`WorkspaceRegistry`], which evicts idle ones
-//! and enforces the storage quota ([`quota`]).
+//! and enforces the storage quota ([`quota`]), and limits each user's request
+//! rate and work in flight ([`limits`]). Each user's API keys and provider
+//! settings are sealed in their config folder under the server's key file
+//! ([`secrets`], #1185). Each user also has a daily audio budget
+//! ([`usage`]); renders wait in one line per process and a queued job's
+//! place goes out as `job://queued` ([`queue`]). `workspace_status`, a
+//! command only this server has, reports all of that ([`status`]).
 //!
 //! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
 //! the browser's Supabase access token ([`supabase`]) and starts a session
 //! whose user id is the token's `sub`.
 //!
-//! Not here yet: the event stream (row 4).
+//! `GET /api/events` streams the workspace's events, with a ring that
+//! replays what a reconnecting browser missed ([`events`], row 4).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,22 +33,40 @@ use std::time::Duration;
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// `GET /api/events`: the workspace's events as SSE, with a replay ring.
+pub mod events;
 /// The file route, uploads and export downloads (ADR 0013 §2, §7).
 pub mod files;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Per-user rate limits and work in flight.
+pub mod limits;
+/// Each user's allowance for the AI audio tools, over the usage ledger.
+pub mod ml_meter;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
+/// Projects as ids under each user's folder (#1187).
+pub mod projects;
+/// The line renders wait in, and `job://queued`.
+pub mod queue;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
 pub mod registry;
 /// The one route table and the router built from it.
 pub mod routes;
+/// Each user's API keys and provider settings, sealed under the server's key file.
+pub mod secrets;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// `workspace_status`, a command only the server has.
+pub mod status;
 /// Supabase Auth access tokens, verified locally.
 pub mod supabase;
+/// Each user's daily audio budget, per meter.
+pub mod usage;
+/// The built web app: `index.html` and its hashed assets (#1192).
+pub mod web;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -56,6 +81,8 @@ pub const JOB_AFTER: Duration = Duration::from_secs(5);
 pub struct AppState {
     /// Every live workspace; a request finds its user's there.
     pub registry: Arc<WorkspaceRegistry>,
+    /// Each user's request rate and one-at-a-time work (§7).
+    pub limits: Arc<limits::RateLimits>,
     /// The signed-in sessions.
     pub sessions: auth::Sessions,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
@@ -69,6 +96,10 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// Each user's audio used today, against the daily budgets.
+    pub usage: Arc<usage::UsageLedger>,
+    /// The line the window's renders wait in, one process-wide.
+    pub renders: Arc<queue::JobQueue>,
     /// Where uploads are staged before they are imported, one folder per
     /// user under it (§4's `u/<user-id>/uploads/` once row 8's data root
     /// lands).
@@ -84,24 +115,34 @@ pub struct AppState {
     pub upload_idle: Duration,
     /// The security headers every response carries.
     pub security: security::Headers,
+    /// The browser build to serve at `/` and `/assets/` ([`web`]); none
+    /// means both answer 404.
+    pub web_root: Option<PathBuf>,
 }
 
 impl AppState {
-    /// A state over `registry`, with no sign-in route, no origin pinned and
+    /// A state over `registry`, with the default rate limits, no sign-in route, no origin pinned and
     /// the 5 s job rule.
     pub fn new(registry: Arc<WorkspaceRegistry>) -> Self {
         Self {
             registry,
+            limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
             dev_user: None,
             supabase: None,
             origin: None,
             job_after: JOB_AFTER,
+            usage: Arc::new(usage::UsageLedger::default()),
+            renders: Arc::new(queue::JobQueue::new(
+                "render",
+                tools::render::MAX_CONCURRENT_RENDERS,
+            )),
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             upload_idle: files::UPLOAD_IDLE,
             security: security::Headers::default(),
+            web_root: None,
         }
     }
 }
