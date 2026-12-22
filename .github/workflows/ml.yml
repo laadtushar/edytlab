@@ -37,6 +37,13 @@ name: ML
 #     frame-selection embedding: the pinned ONNX embedding takes no weights
 #     input; the port also samples above 3,000 embeddings, which 3.1 never
 #     does), and the error against the corpus' human annotation;
+#   - app-core `idle_workspace_probe` (ADR 0013 §1): the resident memory of
+#     an idle Workspace (a project open, an agent built), one and then 20
+#     more, reported in the job summary with no threshold;
+#   - tools `transcribe_cost_probe` and `diarize_cost_probe` (ADR 0013 §6):
+#     seconds per audio-minute and peak resident memory of each real tool on
+#     5 minutes of a repeated fixture, for sizing a server. They report, in
+#     the job summary, and assert no threshold;
 #   - tools `diarize_end_to_end` (#168): the `diarize` tool on the real speaker
 #     model, through a session and `load`, on the same AMI excerpt (the
 #     fixture is ml-diarize's, not a copy): `num_speakers = 2` gives turns for
@@ -140,6 +147,20 @@ jobs:
       - name: Fetch ONNX Runtime
         run: bash scripts/fetch-ml-runtime.sh linux-x64 ml-runtime/linux-x64
 
+      # app-core links the recorder (ALSA) and the keychain (D-Bus), so the
+      # idle-workspace probe needs the same system libraries as ci.yml's
+      # Linux build. The script and the cap are ci.yml's.
+      - name: Install Linux build deps
+        timeout-minutes: 18
+        run: bash scripts/ci/install-linux-build-deps.sh
+
+      # The resident memory of an idle Workspace (ADR 0013 §1, §9 row 0): one,
+      # then 20 more, in its own test binary. Reported, with no threshold; the
+      # line goes to the summary.
+      - name: Idle workspace memory measurement
+        shell: bash
+        run: cargo test -p app-core --release --test idle_workspace_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee idle-workspace.log
+
       - name: The shared session builder runs a model
         env:
           ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/linux-x64/libonnxruntime.so
@@ -196,6 +217,17 @@ jobs:
           WHISPER_MODEL_PATH: ${{ github.workspace }}/ml-models/whisper-base
         run: cargo test -p tools --release --test transcribe_end_to_end -- --ignored --nocapture --test-threads=1
 
+      # Seconds per audio-minute and peak resident memory of the real tool,
+      # for sizing a server (ADR 0013 §6). Its own test binary, so the peak is
+      # this run's; reported, with no threshold. The line goes to the summary.
+      - name: Transcribe cost measurement
+        env:
+          ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/linux-x64/libonnxruntime.so
+          WHISPER_MODEL_PATH: ${{ github.workspace }}/ml-models/whisper-base
+        # `shell: bash` runs with pipefail, so a failed probe fails the step through `tee`.
+        shell: bash
+        run: cargo test -p tools --release --test transcribe_cost_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee transcribe-cost.log
+
       # Needs the library only; it points WHISPER_MODEL_PATH at broken
       # folders of its own.
       - name: The transcribe tool's load errors
@@ -239,6 +271,15 @@ jobs:
           DIARIZE_MODEL_PATH: ${{ github.workspace }}/ml-models/speaker-diarization
         run: cargo test -p tools --release --test diarize_end_to_end -- --ignored --nocapture --test-threads=1
 
+      # The speaker pipeline's cost, as the transcribe measurement above.
+      - name: Diarize cost measurement
+        env:
+          ORT_DYLIB_PATH: ${{ github.workspace }}/ml-runtime/linux-x64/libonnxruntime.so
+          DIARIZE_MODEL_PATH: ${{ github.workspace }}/ml-models/speaker-diarization
+        # `shell: bash` runs with pipefail, so a failed probe fails the step through `tee`.
+        shell: bash
+        run: cargo test -p tools --release --test diarize_cost_probe -- --ignored --nocapture --test-threads=1 2>&1 | tee diarize-cost.log
+
       # Which caches were hit, on the run's summary page.
       - name: Summary
         if: always()
@@ -249,6 +290,10 @@ jobs:
             echo "- ONNX Runtime cache hit: \`${{ steps.cache-runtime.outputs.cache-hit || 'false' }}\`"
             echo "- whisper-base model cache hit: \`${{ steps.cache-model.outputs.cache-hit || 'false' }}\`"
             echo "- speaker model cache hit: \`${{ steps.cache-speaker-model.outputs.cache-hit || 'false' }}\`"
+            echo ""
+            echo '```'
+            grep -h ' cost (\|idle workspace RSS' idle-workspace.log transcribe-cost.log diarize-cost.log 2>/dev/null || echo "no cost measurement line"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
   stems:

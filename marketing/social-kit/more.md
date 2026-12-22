@@ -12,7 +12,7 @@ download appears, the demo tracks are synthetic loops, no invented numbers.
 **Links:**
 site <https://edytlab.com> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.10.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.0> ·
+v0.10.1 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.1> ·
 DJ recordings <https://edytlab.com/use-cases/dj>
 
 **Videos:** `reel-highlights.mp4`, `reel-beatmatched-transition.mp4`,
@@ -280,7 +280,7 @@ The AI never hears the audio. It chooses from 115 editing tools, and they run on
 Get it
 It's free and open source (MIT), for macOS, Windows and Linux. The installers are unsigned, so macOS and Windows warn on first launch, and the release notes have the steps.
 Website and docs: https://edytlab.com
-Download v0.10.0: https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
+Download v0.10.1: https://github.com/laadtushar/edytlab/releases/tag/v0.10.1
 Source: https://github.com/laadtushar/edytlab
 The DJ walkthrough: https://edytlab.com/use-cases/dj
 
@@ -337,7 +337,7 @@ I develop this with Claude Code. Many commits carry a Co-Authored-By trailer, an
 
 If you try it, I'd love to know which edit you'd ask for that isn't in the tool list in docs/tools-reference.md. If you run local models, which ones can drive a tool list this size without losing the thread? And if you do DSP, the vocoder and the limiter are where I expect the sharpest criticism.
 
-Download v0.10.0 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
+Download v0.10.1 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.10.1
 Source: https://github.com/laadtushar/edytlab
 ```
 

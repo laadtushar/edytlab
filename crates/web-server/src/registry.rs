@@ -3,15 +3,27 @@
 //!
 //! [`WorkspaceRegistry`] maps a user to their live workspace: v1's limit is
 //! one per user (`max_workspaces_per_user = 1`), so a request needs no
-//! project id to find it. A request holds a [`Lease`] while it works, and an
-//! event stream holds a [`Subscriber`] while it is open; a workspace with
-//! neither is idle, and is evicted once it has been idle for
+//! project id to find it. A request holds a [`Lease`] while it works; a
+//! workspace with none is idle, and is evicted once it has been idle for
 //! [`Limits::idle_ttl`], or sooner, oldest first, when the process is at
 //! [`Limits::max_workspaces_per_process`] and another user needs room. A
 //! workspace with a lease is busy and is never evicted: a turn holds its
 //! request open until it ends (`send_message` answers when the turn does,
 //! including a plan card's wait), and so does a render or an ML job, even
 //! after its request was answered 202.
+//!
+//! An event stream holds a [`Subscriber`], which does not keep its workspace
+//! from going idle: one open tab must not pin the process's only workspace
+//! and lock every other user out (security review, 2026-12-21). An evicted
+//! tab hears [`EVICTED`] and its next request opens the workspace again. A
+//! user may hold at most [`MAX_STREAMS_PER_USER`] streams.
+//!
+//! With a data root, each user's workspace has its own config folder,
+//! `<root>/u/<user>/cfg/` (§4): memory, skills, agent profiles, settings,
+//! the MCP list and recent projects, with the bundled skills synced into it
+//! when the workspace is made. Without one (local dev) the workspace uses
+//! the process's `~/.edytlab`, so a server with more than one user needs a
+//! data root.
 //!
 //! Eviction loses no project data (every edit is already a node, ADR 0006);
 //! it sends `workspace://evicted`, drops the agent and the plan gate, and
@@ -40,6 +52,9 @@ pub const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
 /// A user's storage quota unless the server is told otherwise: 5 GiB, the
 /// owner's starting value (2026-12-21) until pricing sets one (§4, point 6).
 pub const DEFAULT_QUOTA_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+/// Event streams one user may have open at once; one more is refused (429).
+pub const MAX_STREAMS_PER_USER: usize = 8;
 
 /// What the clock says; a test moves a fake one.
 pub trait Clock: Send + Sync {
@@ -92,6 +107,54 @@ impl DataRoot {
     pub fn user_dir(&self, user: &str) -> PathBuf {
         self.0.join("u").join(user)
     }
+
+    /// `user`'s config folder, which stands in for `~/.edytlab`.
+    pub fn config_dir(&self, user: &str) -> PathBuf {
+        self.user_dir(user).join("cfg")
+    }
+
+    /// Makes `user`'s folder and config folder, both private to the server
+    /// (see [`make_private_dir`]), and returns the config folder.
+    pub fn make_user_dirs(&self, user: &str) -> std::io::Result<PathBuf> {
+        make_private_dir(&self.0.join("u"))?;
+        make_private_dir(&self.user_dir(user))?;
+        let cfg = self.config_dir(user);
+        make_private_dir(&cfg)?;
+        Ok(cfg)
+    }
+}
+
+/// Makes `dir` (and any missing parents) readable, writable and searchable by
+/// the server's own user only, and tightens it to that if it already exists.
+/// Path checks inside a user's folder rely on the server being its only
+/// writer (ADR 0013 §7.4), so a folder that another account owns is refused.
+pub fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.is_dir() {
+            return Err(std::io::Error::other("not a folder"));
+        }
+        let parent_uid = dir
+            .parent()
+            .map(std::fs::metadata)
+            .transpose()?
+            .map(|m| m.uid());
+        if parent_uid.is_some_and(|uid| uid != meta.uid()) {
+            return Err(std::io::Error::other("folder owned by another account"));
+        }
+        if meta.mode() & 0o777 != 0o700 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir)?;
+    Ok(())
 }
 
 /// Why a workspace could not be had.
@@ -106,6 +169,12 @@ pub enum Refusal {
     /// The user has no live workspace to subscribe to (404).
     #[error("no workspace is open")]
     NotOpen,
+    /// The user already has [`MAX_STREAMS_PER_USER`] event streams (429).
+    #[error("too many open event streams; close a tab")]
+    TooManyStreams,
+    /// The user's config folder could not be made (500).
+    #[error("could not prepare your folder")]
+    NoFolder,
 }
 
 /// One live workspace: §1's `AppState` plus what a server adds.
@@ -145,7 +214,7 @@ impl Entry {
     }
 
     fn is_idle(&self) -> bool {
-        self.leases.load(Ordering::SeqCst) == 0 && self.subscribers.load(Ordering::SeqCst) == 0
+        self.leases.load(Ordering::SeqCst) == 0
     }
 
     fn touch(&self, now: Instant) {
@@ -174,6 +243,15 @@ pub struct Lease {
     clock: Arc<dyn Clock>,
 }
 
+impl Lease {
+    /// A handle to the workspace that does not keep it busy: for work after
+    /// the answer (the quota's recount) that must not make the user's next
+    /// `open_project` or project delete see a busy workspace.
+    pub fn handle(&self) -> Arc<Entry> {
+        Arc::clone(&self.entry)
+    }
+}
+
 impl std::ops::Deref for Lease {
     type Target = Entry;
     fn deref(&self) -> &Entry {
@@ -188,7 +266,8 @@ impl Drop for Lease {
     }
 }
 
-/// An event stream's hold on its workspace: not idle until dropped.
+/// An event stream's place on its workspace, counted against
+/// [`MAX_STREAMS_PER_USER`]; it does not keep the workspace from idling.
 pub struct Subscriber {
     entry: Arc<Entry>,
     clock: Arc<dyn Clock>,
@@ -213,6 +292,7 @@ pub struct WorkspaceRegistry {
     live: Mutex<HashMap<String, Arc<Entry>>>,
     limits: Limits,
     data: Option<DataRoot>,
+    bundled_skills: Option<PathBuf>,
     clock: Arc<dyn Clock>,
 }
 
@@ -229,8 +309,17 @@ impl WorkspaceRegistry {
             live: Mutex::new(HashMap::new()),
             limits,
             data,
+            bundled_skills: None,
             clock,
         }
+    }
+
+    /// Syncs the skills in `dir` (the app's bundled ones) into each user's
+    /// config folder when their workspace is made, as the desktop does at
+    /// launch. The sync never overwrites a skill the user changed.
+    pub fn with_bundled_skills(mut self, dir: PathBuf) -> Self {
+        self.bundled_skills = Some(dir);
+        self
     }
 
     /// The limits it follows.
@@ -251,14 +340,23 @@ impl WorkspaceRegistry {
         let mut live = lock(&self.live);
         let entry = match live.get(user) {
             Some(entry) => Arc::clone(entry),
-            None => self.insert(&mut live, user, Workspace::new())?,
+            None => {
+                let ws = self.new_workspace(user)?;
+                self.insert(&mut live, user, ws)?
+            }
         };
-        entry.leases.fetch_add(1, Ordering::SeqCst);
-        entry.touch(self.clock.now());
-        Ok(Lease {
-            entry,
-            clock: Arc::clone(&self.clock),
-        })
+        // Held before the lock is let go, so the sweeper cannot evict it in
+        // between.
+        Ok(self.hold(entry))
+    }
+
+    /// `user`'s live workspace, held busy like [`Self::lease`], or
+    /// [`Refusal::NotOpen`]: never makes one, so a read (a file, an export)
+    /// cannot evict another user's workspace to make room.
+    pub fn existing(&self, user: &str) -> Result<Lease, Refusal> {
+        let live = lock(&self.live);
+        let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
+        Ok(self.hold(entry))
     }
 
     /// Opens `dir` as `user`'s workspace with `open` (which opens the project
@@ -276,23 +374,22 @@ impl WorkspaceRegistry {
         if let Some(entry) = live.get(user) {
             if entry.project_dir().as_deref() == Some(dir) {
                 let entry = Arc::clone(entry);
-                drop(live);
                 return Ok(Ok(self.hold(entry)));
             }
             if !entry.is_idle() {
                 return Err(Refusal::Busy);
             }
-            if let Some(old) = live.remove(user) {
-                old.close();
-            }
         }
-        let ws = Workspace::new();
+        let ws = self.new_workspace(user)?;
         if let Err(e) = open(&ws) {
+            // The project the user had open stays open.
             return Ok(Err(e));
+        }
+        if let Some(old) = live.remove(user) {
+            old.close();
         }
         let entry = self.insert(&mut live, user, ws)?;
         app_core::host::grant_project_read(&*entry.host, dir);
-        drop(live);
         Ok(Ok(self.hold(entry)))
     }
 
@@ -301,7 +398,11 @@ impl WorkspaceRegistry {
     pub fn subscribe(&self, user: &str) -> Result<Subscriber, Refusal> {
         let live = lock(&self.live);
         let entry = live.get(user).ok_or(Refusal::NotOpen)?;
-        entry.subscribers.fetch_add(1, Ordering::SeqCst);
+        let held = entry.subscribers.fetch_add(1, Ordering::SeqCst);
+        if held >= MAX_STREAMS_PER_USER {
+            entry.subscribers.fetch_sub(1, Ordering::SeqCst);
+            return Err(Refusal::TooManyStreams);
+        }
         entry.touch(self.clock.now());
         Ok(Subscriber {
             entry: Arc::clone(entry),
@@ -347,6 +448,35 @@ impl WorkspaceRegistry {
                 }
             }
         })
+    }
+
+    /// A new workspace for `user`: with a data root, on their own config
+    /// folder with the bundled skills synced into it.
+    fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
+        let ws = Workspace::new();
+        let Some(data) = &self.data else {
+            return Ok(ws);
+        };
+        let cfg = match data.make_user_dirs(user) {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                tracing::error!(error = %e, "could not make a user's config folder");
+                return Err(Refusal::NoFolder);
+            }
+        };
+        if let Some(bundled) = &self.bundled_skills {
+            let synced = app_core::bundled_skills::sync(
+                bundled,
+                &cfg.join("skills"),
+                &app_core::bundled_skills::PreManifestHashes::embedded(),
+            );
+            if let Err(e) = synced {
+                // As on the desktop: the user's own skills still load.
+                tracing::warn!(error = %e, "bundled skills did not sync");
+            }
+        }
+        ws.install_config_dir(cfg);
+        Ok(ws)
     }
 
     fn hold(&self, entry: Arc<Entry>) -> Lease {
@@ -481,16 +611,51 @@ mod tests {
     }
 
     #[test]
-    fn a_subscriber_keeps_its_workspace_and_hears_the_eviction() {
+    fn an_open_tab_alone_does_not_keep_its_workspace() {
         let (reg, clock) = registry(4);
         drop(reg.lease("dana").expect("lease"));
         let sub = reg.subscribe("dana").expect("subscribe");
-        clock.advance(IDLE_TTL * 2);
-        assert!(reg.evict_idle().is_empty(), "an open tab keeps it");
-        drop(sub);
         clock.advance(IDLE_TTL);
-        assert_eq!(reg.evict_idle(), ["dana"]);
+        assert_eq!(
+            reg.evict_idle(),
+            ["dana"],
+            "an idle tab must not lock other users out (owner's choice, 2026-12-21)"
+        );
+        drop(sub);
         assert_eq!(reg.subscribe("dana").err(), Some(Refusal::NotOpen));
+    }
+
+    #[test]
+    fn an_open_tab_does_not_stop_a_new_user_taking_the_only_slot() {
+        let (reg, _) = registry(1);
+        drop(reg.lease("dana").expect("lease"));
+        let _tab = reg.subscribe("dana").expect("subscribe");
+        let _eve = reg.lease("eve").expect("dana's idle workspace makes room");
+        assert_eq!(reg.users(), ["eve"]);
+    }
+
+    #[test]
+    fn a_user_may_hold_only_so_many_event_streams() {
+        let (reg, _) = registry(4);
+        drop(reg.lease("dana").expect("lease"));
+        let held: Vec<_> = (0..MAX_STREAMS_PER_USER)
+            .map(|_| reg.subscribe("dana").expect("subscribe"))
+            .collect();
+        assert_eq!(reg.subscribe("dana").err(), Some(Refusal::TooManyStreams));
+        drop(held);
+        assert!(
+            reg.subscribe("dana").is_ok(),
+            "closing a stream frees its place"
+        );
+    }
+
+    #[test]
+    fn existing_never_makes_a_workspace_or_evicts_one() {
+        let (reg, _) = registry(1);
+        drop(reg.lease("dana").expect("lease"));
+        assert_eq!(reg.existing("eve").err(), Some(Refusal::NotOpen));
+        assert_eq!(reg.users(), ["dana"], "dana's idle workspace stays");
+        assert!(reg.existing("dana").is_ok());
     }
 
     #[test]
@@ -519,6 +684,25 @@ mod tests {
             *lock(&ws.project_dir) = Some(dir.to_path_buf());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_failed_open_leaves_the_open_project_open() {
+        let (reg, _) = registry(1);
+        let a = tempfile::tempdir().expect("tempdir");
+        let first = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let kept = Arc::clone(&first.entry);
+        drop(first);
+        let failed = reg
+            .open("dana", Path::new("/nowhere"), |_| Err("bad path"))
+            .expect("room");
+        assert_eq!(failed.err(), Some("bad path"));
+        let again = reg.existing("dana").expect("still open");
+        assert!(Arc::ptr_eq(&again.entry, &kept));
+        assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
     }
 
     #[test]
@@ -577,6 +761,41 @@ mod tests {
         assert_eq!(reg.evict_idle(), ["dana"]);
         assert!(lock(&entry.workspace.project_dir).is_none());
         assert!(lock(&entry.workspace.store).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_users_folders_are_private_to_the_server_even_when_they_already_existed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        // A folder left over from an older build, made with the umask's 0755.
+        std::fs::create_dir_all(data.user_dir("eve")).expect("mkdir");
+        std::fs::set_permissions(data.user_dir("eve"), std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        let reg = WorkspaceRegistry::new(Limits::default(), Some(data.clone()));
+        drop(reg.lease("dana").expect("lease"));
+        for dir in [
+            root.path().join("u"),
+            data.user_dir("dana"),
+            data.config_dir("dana"),
+        ] {
+            assert_eq!(mode(&dir), 0o700, "{}", dir.display());
+        }
+        let cfg = data.make_user_dirs("eve").expect("eve's folders");
+        assert_eq!(mode(&data.user_dir("eve")), 0o700);
+        assert_eq!(mode(&cfg), 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_where_a_users_folder_should_be_is_refused() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        std::fs::create_dir_all(root.path().join("u")).expect("mkdir");
+        std::fs::write(data.user_dir("dana"), b"x").expect("write");
+        assert!(data.make_user_dirs("dana").is_err());
     }
 
     #[test]

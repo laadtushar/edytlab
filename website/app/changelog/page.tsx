@@ -28,6 +28,15 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.10.1",
+    date: "2026-12",
+    summary: "Open Apple Lossless files on Linux, and Play always plays the mix you just made.",
+    bullets: [
+      "Fixed: on Linux the file picker and the start screen now offer M4A, so Apple Lossless (ALAC) files open there. An AAC M4A on Linux, which has no system decoder, is refused with a message that names AAC and says what to convert it to.",
+      "Fixed: pressing Play right after Preview waits for the new mix to load instead of playing the mix from before the edit. When the player fails to load a mix, edytlab tries again and then says so, instead of leaving Play disabled.",
+    ],
+  },
+  {
     version: "v0.10.0",
     date: "2026-12",
     summary: "Edit a project from another AI app with edytlab-mcp, and import ALAC.",
@@ -45,16 +54,6 @@ const entries: Entry[] = [
       "New: crossfade joins two clips with an editable fade; declip repairs clipped peaks and repair_span rebuilds a short damaged span; paulstretch stretches audio far past what time_stretch allows, for ambient textures; edit_at_markers cuts, deletes, silences, splits or joins between named markers. time_stretch takes end_factor and pitch_shift takes end_semitones, to ramp a tempo or pitch over a range. Three mastering skills for live, genre and lo-fi targets. 115 tools.",
       "New: export_labels writes chapter files from your markers (Podlove chapters JSON or a CUE sheet). export_multiple with regions: true writes one WAV per region marker. eq takes graphic, ten gains at the octave centres from 31.5 Hz to 16 kHz. Settings → Account has a Send crash reports switch, off by default; nothing is sent until you turn it on.",
       "Changed: every dialog and overlay shares one focus and Escape behaviour, with focus kept inside and restored on close. Fixed: the punch-in monitor no longer holds both renders in memory, and an exact zero at the first sample counts as a zero crossing; stem separation gives back its memory on Linux.",
-    ],
-  },
-  {
-    version: "v0.9.4",
-    date: "2026-11",
-    summary: "Punch in over a take, split a mix into stems, and import M4A.",
-    bullets: [
-      "New: Punch replaces one region of a track with a new take while you hear the rest of the mix; you set the delay for your speakers and microphone once in Settings → Audio. separate_stems splits a track into vocals, drums, bass and other on this computer, after you download the stem model (about 171 MB) in Settings → Account.",
-      "New: M4A/AAC files import on macOS and Windows, through the system's own decoder. render_final exports AIFF and OGG (Opus), and the whole session or just a range of it. export_transcript writes SRT, WebVTT or text, and transcript_to_markers adds timeline markers. New tools: find_markers, add_markers, edit_markers, delete_markers, join_clips, align_end_to_end, reorder_tracks, mute_all_tracks and wah_wah; fade curves, shelving EQ bands, multi-tap echo, and snap-to-zero-crossing on the cut tools.",
-      "Changed: recording delays you measured or typed in an earlier version read as not measured, because the audio library was updated (cpal 0.18); measure again in Settings → Audio before you punch in. Fixed: a punch-in take is applied only to the project it was recorded in, never to a copy of it; a track's transcript moves with the track on time_shift and move_clip, exports are refused inside the project's own folders, Save As no longer calls a copy working when a generated tone is missing from it, and Escape closes the template picker.",
     ],
   },
 ];
