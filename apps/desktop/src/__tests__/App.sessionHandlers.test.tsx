@@ -203,7 +203,11 @@ describe("where a take is written (#1201)", () => {
     await waitFor(() => expect(backend.count("batch_load")).toBe(1));
     // A bare name from the window landed in the process's working directory.
     expect(backend.sent.find((s) => s.cmd === "stop_recording")?.args ?? {}).toEqual({});
-    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({ paths: [take] });
+    // The file is named by its bytes; the track is named for a person.
+    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({
+      paths: [take],
+      names: ["Recording 1"],
+    });
   });
 
   it("names no file for a scheduled take either", async () => {

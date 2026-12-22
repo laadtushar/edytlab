@@ -786,10 +786,11 @@ _Read-only — never held for approval._
 
 ## `load`
 
-Decode an audio file and add it to the session as a new track. Opens WAV, MP3, FLAC, Ogg Vorbis, Opus (mono or stereo), AIFF and Apple Lossless (ALAC) M4A everywhere, and AAC M4A on macOS and Windows; AAC M4A on Linux and multichannel Opus are not supported (ask the user to convert only those). With no current head this creates a fresh single-track session; otherwise the file is appended as a new track on the current head, leaving existing tracks intact. Returns the new session node id, the new track's index, and the source's sample rate, length, and channel count.
+Decode an audio file and add it to the session as a new track. Opens WAV, MP3, FLAC, Ogg Vorbis, Opus (mono or stereo), AIFF and Apple Lossless (ALAC) M4A everywhere, and AAC M4A on macOS and Windows; AAC M4A on Linux and multichannel Opus are not supported (ask the user to convert only those). With no current head this creates a fresh single-track session; otherwise the file is appended as a new track on the current head, leaving existing tracks intact. `name` names the new track (default: the file's name). Returns the new session node id, the new track's index, and the source's sample rate, length, and channel count.
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
+| `name` | string | no |  |
 | `path` | string | yes |  |
 
 Unlisted parameters are rejected: the dispatcher validates against this schema before the tool runs.

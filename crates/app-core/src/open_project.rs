@@ -775,16 +775,40 @@ pub fn save_as(
 /// The store and the dispatcher are taken for one file's call and
 /// let go before the next file.
 pub fn load_files(state: &Workspace, paths: &[String]) -> CmdResult<BatchLoadResult> {
+    load_files_named(state, paths, None)
+}
+
+/// [`load_files`] with a name for each new track: `names[i]` names the track
+/// `paths[i]` makes (blank means the file's name). The window names a
+/// recorded take this way (#1201), because the take is stored under the
+/// hash of its bytes. `names`, when given, has one entry per path.
+pub fn load_files_named(
+    state: &Workspace,
+    paths: &[String],
+    names: Option<&[String]>,
+) -> CmdResult<BatchLoadResult> {
     if paths.is_empty() {
         return Err("no files provided".into());
+    }
+    if let Some(names) = names {
+        if names.len() != paths.len() {
+            return Err(format!(
+                "{} names for {} files: give one name per file, or none",
+                names.len(),
+                paths.len()
+            ));
+        }
     }
 
     let store_handle = open_store(state)?;
     let mut loaded = 0usize;
     let mut failures = Vec::new();
 
-    for path in paths {
-        let args = serde_json::json!({ "path": path });
+    for (i, path) in paths.iter().enumerate() {
+        let args = match names.map(|n| n[i].trim()).filter(|n| !n.is_empty()) {
+            Some(name) => serde_json::json!({ "path": path, "name": name }),
+            None => serde_json::json!({ "path": path }),
+        };
 
         // Acquire store, and dispatcher in separate scopes so we
         // don't hold all three locks simultaneously (avoids double-borrow

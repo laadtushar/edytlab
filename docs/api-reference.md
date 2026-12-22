@@ -241,11 +241,16 @@ Removes the row. Does not touch the project.
 
 ---
 
-### `batchLoad(paths: string[]) → BatchLoadResult`
+### `batchLoad(paths: string[], names?: string[]) → BatchLoadResult`
 
 Load several files in one call, each as its own track. Every file goes through
 the same `load` tool the agent uses, one after another, so each appends its own
 node: undo takes back one file at a time, not the whole batch.
+
+`names`, when given, names each new track, one entry per path (a blank entry
+keeps the file's name). The window names a recorded take "Recording N" this
+way, because the take is stored under the hash of its bytes (#1201). A `names`
+whose length differs from `paths` is refused before anything loads.
 
 **Returns:**
 ```typescript
@@ -1201,7 +1206,8 @@ Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
 `cancelLongRunningTool()` ended it early. A take already under way when it is
 cancelled is still written, and `path` names it (`error` says why when that
-write failed); `path` is absent when it was cancelled during the countdown.
+write failed; the window then loads it like any take); `path` is absent when it
+was cancelled during the countdown.
 
 **Errors:** a latency measurement or a punch-in is running. While a timer is
 armed (waiting or recording), `calibrateRecordingLatency` and `punchRecord` are

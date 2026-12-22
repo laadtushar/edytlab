@@ -20,7 +20,7 @@ import { siteConfig } from "./site";
  * `<lastmod>` only "if it's consistently and verifiably" accurate, and
  * one date on every page is not verifiable for any of them.
  */
-export const SITE_UPDATED = "2026-12-21";
+export const SITE_UPDATED = "2026-12-22";
 
 /**
  * The day each page's content last changed in substance, by path, for
@@ -56,7 +56,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/user-guide/skills-and-profiles": "2026-12-18",
   "/docs/user-guide/providers": "2026-11-02",
   "/docs/user-guide/chatgpt-plan": "2026-10-26",
-  "/docs/tools": "2026-11-15",
+  "/docs/tools": "2026-12-22",
   "/docs/tools/files-and-tracks": "2026-12-21",
   "/docs/tools/region-editing": "2026-11-15",
   "/docs/tools/volume-and-dynamics": "2026-11-02",
@@ -74,7 +74,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/api-reference": "2026-12-18",
   "/docs/api-reference/project": "2026-10-26",
   "/docs/api-reference/session": "2026-10-26",
-  "/docs/api-reference/tracks": "2026-10-27",
+  "/docs/api-reference/tracks": "2026-12-22",
   "/docs/api-reference/recording": "2026-12-21",
   "/docs/api-reference/keys-and-providers": "2026-12-04",
   "/docs/api-reference/chatgpt-plan": "2026-10-26",

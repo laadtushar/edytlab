@@ -43,6 +43,9 @@ use crate::{Tool, ToolContext, ToolResult};
 #[derive(Debug, Deserialize)]
 struct Args {
     path: String,
+    /// The new track's name; the file's name when absent or blank.
+    #[serde(default)]
+    name: Option<String>,
 }
 
 pub struct LoadTool;
@@ -55,8 +58,8 @@ impl Tool for LoadTool {
     fn schema(&self) -> Value {
         anthropic_tool(
             "load",
-            "Decode an audio file and add it to the session as a new track. Opens WAV, MP3, FLAC, Ogg Vorbis, Opus (mono or stereo), AIFF and Apple Lossless (ALAC) M4A everywhere, and AAC M4A on macOS and Windows; AAC M4A on Linux and multichannel Opus are not supported (ask the user to convert only those). With no current head this creates a fresh single-track session; otherwise the file is appended as a new track on the current head, leaving existing tracks intact. Returns the new session node id, the new track's index, and the source's sample rate, length, and channel count.",
-            object_schema(&[("path", "string", true)]),
+            "Decode an audio file and add it to the session as a new track. Opens WAV, MP3, FLAC, Ogg Vorbis, Opus (mono or stereo), AIFF and Apple Lossless (ALAC) M4A everywhere, and AAC M4A on macOS and Windows; AAC M4A on Linux and multichannel Opus are not supported (ask the user to convert only those). With no current head this creates a fresh single-track session; otherwise the file is appended as a new track on the current head, leaving existing tracks intact. `name` names the new track (default: the file's name). Returns the new session node id, the new track's index, and the source's sample rate, length, and channel count.",
+            object_schema(&[("path", "string", true), ("name", "string", false)]),
         )
     }
 
@@ -107,13 +110,19 @@ impl Tool for LoadTool {
             Err(msg) => return Ok(ToolResult::Error(msg)),
         };
 
-        let track = Track {
-            id: TrackId::new(),
-            name: path
+        // A caller's name wins: a take the window recorded is stored under
+        // the hash of its bytes (#1201), which is no name for a track.
+        let name = match args.name.as_deref().map(str::trim) {
+            Some(n) if !n.is_empty() => n.to_string(),
+            _ => path
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("track")
                 .to_string(),
+        };
+        let track = Track {
+            id: TrackId::new(),
+            name,
             clips: vec![Clip {
                 source_path,
                 start_in_track: 0,

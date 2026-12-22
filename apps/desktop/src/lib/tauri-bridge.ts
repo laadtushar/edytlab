@@ -23,6 +23,7 @@ const listen = transport.listen;
 type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
+import type { TimerRecordResult } from "./recording";
 
 export type { SavedTrail };
 
@@ -1157,7 +1158,7 @@ export const onToolProgress = (
  */
 export const timerRecord = (
   schedule: { startAfterSec?: number; durationSec?: number },
-): Promise<{ path?: string; cancelled: boolean }> =>
+): Promise<TimerRecordResult> =>
   invoke("timer_record", {
     startAfterSec: schedule.startAfterSec ?? null,
     durationSec: schedule.durationSec ?? null,
