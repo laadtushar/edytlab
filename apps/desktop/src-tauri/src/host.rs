@@ -2,11 +2,11 @@
 //!
 //! It keeps the behaviour the commands had before the core took a host:
 //! events go to every window, read grants go to the asset protocol's scope,
-//! and a URL opens in the system browser.
+//! a URL opens in the system browser, and the shared folders are Tauri's.
 
 use std::path::Path;
 
-use app_core::host::{Host, HostError};
+use app_core::host::{Host, HostDirs, HostError};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// The desktop's host. Cheap to make: it holds a clone of the `AppHandle`.
@@ -47,5 +47,16 @@ impl<R: Runtime> Host for TauriHost<R> {
     fn open_url(&self, url: &str) -> Result<(), HostError> {
         tauri_plugin_opener::open_url(url, None::<&str>)
             .map_err(|_| HostError::Failed("no browser could be opened"))
+    }
+
+    /// The resource directory the installer fills from `bundle.resources`,
+    /// and the models folder in the local (not roaming) data folder, as
+    /// `lib.rs` hands it to the model downloads.
+    fn dirs(&self) -> HostDirs {
+        let path = self.app.path();
+        HostDirs {
+            resources: path.resource_dir().ok(),
+            models: path.app_local_data_dir().ok().map(|dir| dir.join("models")),
+        }
     }
 }

@@ -27,8 +27,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::commands::{
-    agent, agent_profiles, history, import, markers, mcp_servers, memory, settings, skill_library,
-    tracks, transcript,
+    agent, agent_profiles, diagnostics, history, import, markers, mcp_servers, memory, settings,
+    skill_library, templates, tracks, transcript,
 };
 use crate::error::CommandError;
 use crate::host::Host;
@@ -234,7 +234,7 @@ static COMMANDS: &[Command] = &[
     async_body!(has_api_key_for = settings(provider: String)),
     async_body!(get_keychain_persistence = settings()),
     not_moved!(ml_runtime_status),
-    not_moved!(third_party_notices),
+    blocking!(third_party_notices = diagnostics()),
     not_moved!(get_crash_reports),
     not_moved!(set_crash_reports),
     not_moved!(report_webview_error),
@@ -322,8 +322,8 @@ static COMMANDS: &[Command] = &[
     not_moved!(open_chatgpt_usage),
     blocking!(read_memory = memory(scope: String)),
     blocking!(write_memory = memory(scope: String, contents: String)),
-    not_moved!(list_templates),
-    not_moved!(apply_template),
+    blocking!(list_templates = templates()),
+    blocking!(apply_template = templates(name: String)),
     not_moved!(start_recording),
     not_moved!(calibrate_recording_latency),
     not_moved!(cancel_recording_latency),

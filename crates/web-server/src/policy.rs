@@ -104,6 +104,11 @@ pub const SERVED: &[&str] = &[
     "delete_agent_profile",
     "get_active_agent_profile",
     "set_active_agent_profile",
+    // The operator's read-only resources folder (`--resources-dir`): templates
+    // are found by the name inside each file, never by a path the page sends.
+    "list_templates",
+    "apply_template",
+    "third_party_notices",
     // import: only files already uploaded into the open project; see
     // [`check_args`].
     "batch_load",
