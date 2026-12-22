@@ -37,7 +37,7 @@ export function InterruptedTakeNotice({
           </button>
         </span>
       }
-      action={{ label: "Add to project", onClick: () => !busy && onAdd(take.file) }}
+      action={{ label: "Add to project", onClick: () => onAdd(take.file) }}
       dismissLabel="Decide next time the project opens"
       onDismiss={onLater}
     />

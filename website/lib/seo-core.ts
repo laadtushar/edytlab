@@ -76,6 +76,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/api-reference/session": "2026-12-22",
   "/docs/api-reference/tracks": "2026-12-22",
   "/docs/api-reference/recording": "2026-12-22",
+  "/docs/api-reference/punch-in": "2026-12-22",
   "/docs/api-reference/keys-and-providers": "2026-12-04",
   "/docs/api-reference/chatgpt-plan": "2026-10-26",
   "/docs/api-reference/agent": "2026-10-26",

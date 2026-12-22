@@ -410,7 +410,7 @@ export const apiAreas: ApiArea[] = [
   {
     slug: "recording",
     title: "Recording",
-    summary: "Record from the microphone, on a timer, and punch in over a region; the latency that places a take.",
+    summary: "Record from the microphone, by hand or on a timer, and get back a take a crash cut off.",
     sections: [
       {
         kind: "commands",
@@ -429,7 +429,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "interruptedTakes()",
             returns: "InterruptedTake[]",
-            desc: "The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded now, is left out. Never fails.",
+            desc: "The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded or finished now, is left out.",
           },
           {
             name: "resolveInterruptedTake(file, action)",
@@ -441,6 +441,19 @@ export const apiAreas: ApiArea[] = [
             returns: "{ path?, cancelled }",
             desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "punch-in",
+    title: "Punch-in and Latency",
+    summary: "Punch in over a region of a track, and the recording latency that places the take.",
+    sections: [
+      {
+        kind: "commands",
+        title: "Punch-in and Latency",
+        items: [
           {
             name: "getRecordingLatency()",
             returns: "RecordingLatency",

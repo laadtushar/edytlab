@@ -56,3 +56,18 @@ describe("the offer of a take a crash cut off (#1240)", () => {
     expect(outcome.kind === "loadFailed" && outcome.message).toContain("/p/abc.wav");
   });
 });
+
+describe("a take added while another project opened", () => {
+  it("is not loaded into the project that is open now, and says where it is", async () => {
+    const load = vi.fn();
+    const outcome = await addInterruptedTake(
+      take.file,
+      async () => ({ path: "/old/abc.wav" }),
+      load,
+      () => false,
+    );
+    expect(load).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: "loadFailed", path: "/old/abc.wav" });
+    expect(outcome.kind === "loadFailed" && outcome.message).toContain("Open that project");
+  });
+});

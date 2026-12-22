@@ -534,10 +534,44 @@ pub async fn stop_recording(state: State<'_, RecorderState>) -> CmdResult<serde_
 }
 
 /// [`ActiveTake::finish`] on the blocking pool.
+///
+/// The take is out of the recorder slot by now, but its staging file is
+/// still being finalized, hashed and renamed, which on a long take and a
+/// slow disk can go quiet for longer than [`QUIET_TAKE_AGE`]. Its name is
+/// held in [`FINISHING`] until then, so it is never offered as interrupted
+/// (and discarded) while it is being put in place.
+///
+/// [`QUIET_TAKE_AGE`]: session::audio_store::QUIET_TAKE_AGE
 async fn finish_off_thread(take: ActiveTake) -> Result<SavedTake, String> {
+    let _finishing = take.staging_file_name().map(Finishing::hold);
     tauri::async_runtime::spawn_blocking(move || take.finish())
         .await
         .map_err(|e| format!("the take could not be finished: {e}"))?
+}
+
+/// The staging files of the takes being finished now (#1240).
+static FINISHING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A name held in [`FINISHING`] while it lives.
+struct Finishing(String);
+
+impl Finishing {
+    fn hold(name: String) -> Self {
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(name.clone());
+        Self(name)
+    }
+}
+
+impl Drop for Finishing {
+    fn drop(&mut self) {
+        let mut held = FINISHING.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(at) = held.iter().position(|n| *n == self.0) {
+            held.swap_remove(at);
+        }
+    }
 }
 
 /// A take being recorded, and where it is going.
@@ -737,32 +771,42 @@ pub fn interrupted_takes(
         Err(CommandError::NoSession) => return Ok(serde_json::json!([])),
         Err(e) => return Err(e.to_string()),
     };
-    let recording = recording_file(&state.0);
+    let recording = recording_files(&state.0);
     Ok(interrupted_takes_in(
         &project,
-        recording.as_deref(),
+        &recording,
         std::time::SystemTime::now(),
     ))
 }
 
-/// The staging file of the take being recorded now, if it is in a project.
-fn recording_file(slot: &std::sync::Mutex<Option<ActiveTake>>) -> Option<String> {
-    lock_recorder_slot(slot)
+/// The staging files of the takes being recorded or finished now.
+fn recording_files(slot: &std::sync::Mutex<Option<ActiveTake>>) -> Vec<String> {
+    let mut names: Vec<String> = lock_recorder_slot(slot)
         .as_ref()
         .and_then(ActiveTake::staging_file_name)
+        .into_iter()
+        .collect();
+    names.extend(
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .cloned(),
+    );
+    names
 }
 
 /// [`interrupted_takes`]' answer for the project at `project`, leaving out
 /// `recording`.
 fn interrupted_takes_in(
     project: &std::path::Path,
-    recording: Option<&str>,
+    recording: &[String],
     now: std::time::SystemTime,
 ) -> serde_json::Value {
     let takes: Vec<serde_json::Value> = session::audio_store::AudioStore::new(project)
         .interrupted_takes(now)
         .into_iter()
-        .filter(|t| Some(t.file.as_str()) != recording)
+        .filter(|t| !recording.contains(&t.file))
         .map(|t| {
             let stopped_at_ms = t
                 .modified
@@ -796,16 +840,15 @@ pub async fn resolve_interrupted_take(
     state: State<'_, RecorderState>,
     workspace: State<'_, Workspace>,
 ) -> CmdResult<serde_json::Value> {
-    if recording_file(&state.0).as_deref() == Some(file.as_str()) {
+    if recording_files(&state.0).contains(&file) {
         return Err("that take is still being recorded".into());
     }
-    let project = crate::open_project::project_dir(&workspace).map_err(|e| e.to_string())?;
-    let store = workspace.store_handle();
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(&workspace, move |ws| {
+        let project = crate::open_project::project_dir(ws).map_err(|e| e.to_string())?;
+        let store = ws.store_handle();
         resolve_interrupted_take_in(&project, store.as_deref(), &file, &action)
     })
     .await
-    .map_err(|e| format!("the interrupted take could not be handled: {e}"))?
 }
 
 /// [`resolve_interrupted_take`] for the project at `project`, whose store
@@ -986,6 +1029,13 @@ mod save_take_tests {
             .unwrap()
             .to_string_lossy()
             .into_owned();
+        // Quiet for a minute: no recorder is writing it.
+        std::fs::File::options()
+            .write(true)
+            .open(dest.path())
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
         std::mem::forget(dest);
         file
     }
@@ -1006,7 +1056,7 @@ mod save_take_tests {
         let file = crashed_take(&state);
         assert!(file.starts_with(".take-"), "{file}");
 
-        let offered = interrupted_takes_in(&dir, None, later());
+        let offered = interrupted_takes_in(&dir, &[], later());
         assert_eq!(offered.as_array().unwrap().len(), 1, "{offered}");
         assert_eq!(offered[0]["file"], file.as_str());
         assert_eq!(offered[0]["duration_sec"], 0.1);
@@ -1014,7 +1064,7 @@ mod save_take_tests {
         assert_eq!(offered[0]["channels"], 1);
         assert!(offered[0]["stopped_at_ms"].as_u64().unwrap() > 0);
         assert_eq!(
-            interrupted_takes_in(&dir, Some(&file), later()),
+            interrupted_takes_in(&dir, std::slice::from_ref(&file), later()),
             serde_json::json!([]),
             "the take being recorded is not offered"
         );
@@ -1027,7 +1077,7 @@ mod save_take_tests {
         );
         assert_eq!(std::fs::read(&path).unwrap(), wav_bytes(4_800));
         assert_eq!(
-            interrupted_takes_in(&dir, None, later()),
+            interrupted_takes_in(&dir, &[], later()),
             serde_json::json!([])
         );
     }
@@ -1047,7 +1097,7 @@ mod save_take_tests {
         assert!(why.contains("unknown action"), "{why}");
         assert!(resolve_interrupted_take_in(&dir, None, &file, "discard").is_err());
         assert_eq!(
-            interrupted_takes_in(&dir, None, later())
+            interrupted_takes_in(&dir, &[], later())
                 .as_array()
                 .unwrap()
                 .len(),

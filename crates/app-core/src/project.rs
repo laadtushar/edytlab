@@ -374,6 +374,16 @@ impl ProjectCopy<'_> {
     /// trusted on sight, and a Save As killed or out of disk part-way would
     /// otherwise leave part of a file under it that no rebuild replaces.
     fn file(&mut self, rel: &Path, audio: Option<AudioFolder>) -> io::Result<()> {
+        // A take being recorded, or one a crash left, stays with the project
+        // it was recorded in, where it is offered back (#1240): a copy of it
+        // would be offered again from the copy as a second, cut-short take.
+        if audio.is_some()
+            && rel
+                .file_name()
+                .is_some_and(session::audio_store::is_take_staging)
+        {
+            return Ok(());
+        }
         (self.before_each_file)(rel);
         let from = self.src.join(rel);
         let owned = audio.and_then(|folder| {
@@ -1020,6 +1030,23 @@ mod tests {
             head,
             audio,
         }
+    }
+
+    /// A take's staging file (being recorded, or left by a crash) stays with
+    /// the project it was recorded in and is not copied (#1240): the copy
+    /// would offer it again as a second, cut-short take.
+    #[test]
+    fn a_copy_leaves_a_takes_staging_file_behind() {
+        let tmp = TempDir::new().unwrap();
+        let p = original(&tmp);
+        let take = session::relocate::clipboard_dir(&p.dir).join(".take-live.wav.part");
+        std::fs::write(&take, vec![4u8; 256]).unwrap();
+        let dest = tmp.path().join("copy");
+        copy_project(&p.store, &dest).expect("copy");
+        let there = session::relocate::clipboard_dir(&dest);
+        assert!(there.join("blob.wav").is_file());
+        assert!(!there.join(".take-live.wav.part").exists());
+        assert!(take.is_file(), "the original keeps it");
     }
 
     /// `path` inside the project's store directory, as the copy names the

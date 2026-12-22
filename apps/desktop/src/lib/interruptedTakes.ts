@@ -47,12 +47,15 @@ export type AddOutcome =
 
 /**
  * Put the interrupted take `file` in place (`resolve`) and load it as a
- * track (`load`), as a finished take is (`stopTake`).
+ * track (`load`), as a finished take is (`stopTake`). If another project
+ * was opened meanwhile (`stillHere` is false), the take is not loaded into
+ * it: it is in the project it was recorded in, and the message says where.
  */
 export async function addInterruptedTake(
   file: string,
   resolve: (file: string) => Promise<{ path: string }>,
   load: (paths: string[]) => Promise<unknown>,
+  stillHere: () => boolean = () => true,
 ): Promise<AddOutcome> {
   let path: string;
   try {
@@ -62,6 +65,16 @@ export async function addInterruptedTake(
       kind: "failed",
       offeredAgain: true,
       message: `Could not recover the interrupted recording: ${String(e)}`,
+    };
+  }
+  if (!stillHere()) {
+    return {
+      kind: "loadFailed",
+      path,
+      offeredAgain: false,
+      message:
+        `The interrupted recording was saved to ${path}, in the project that was open ` +
+        `when you added it. Open that project to load it.`,
     };
   }
   try {

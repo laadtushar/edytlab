@@ -469,11 +469,18 @@ impl AudioStore {
         let mut takes: Vec<InterruptedTake> = files
             .into_iter()
             .filter(|f| is_take_staging(f.name()))
-            .filter(
-                |f| !matches!(now.duration_since(f.modified()), Ok(age) if age < QUIET_TAKE_AGE),
-            )
+            .filter(|f| quiet(f, now))
             .filter_map(|f| {
-                let shape = TakeShape::read(f.path()).ok()?;
+                let shape = match TakeShape::read(f.path()) {
+                    Ok(shape) => shape,
+                    Err(e) => {
+                        // Kept, and never swept with audio in it, but not
+                        // offered: its header cannot be read.
+                        tracing::warn!(file = %f.path().display(), error = %e,
+                            "an interrupted recording could not be read");
+                        return None;
+                    }
+                };
                 let frames = shape.frames();
                 (frames > 0).then(|| InterruptedTake {
                     file: f.name().to_string_lossy().into_owned(),
@@ -501,6 +508,9 @@ impl AudioStore {
     /// [`interrupted_takes`]: Self::interrupted_takes
     pub fn recover_take(&self, file: &str) -> Result<(AudioName, PathBuf), String> {
         let found = self.take_staging_file(file)?;
+        if !quiet(&found, SystemTime::now()) {
+            return Err(format!("{file:?} is still being written"));
+        }
         TakeShape::repair(found.path())
             .map_err(|e| format!("could not read the interrupted recording: {e}"))?;
         let staged = StagedPut {
@@ -919,8 +929,17 @@ const TAKE_STAGING_PREFIX: &str = ".take-";
 /// recorder is writing.
 pub const QUIET_TAKE_AGE: Duration = Duration::from_secs(10);
 
-/// Whether `name` is a take's staging file ([`TAKE_STAGING_PREFIX`]).
-fn is_take_staging(name: &OsStr) -> bool {
+/// Whether the take's staging file `file` has gone unwritten for
+/// [`QUIET_TAKE_AGE`] at `now`, or is dated after `now` (a clock set back: no
+/// recorder is writing it now).
+fn quiet(file: &OwnedFile, now: SystemTime) -> bool {
+    !matches!(now.duration_since(file.modified()), Ok(age) if age < QUIET_TAKE_AGE)
+}
+
+/// Whether `name` is a take's staging file ([`TAKE_STAGING_PREFIX`]). Save
+/// As leaves these behind: a take in progress, or one a crash left, belongs
+/// to the project it was recorded in, where it is offered back.
+pub fn is_take_staging(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
     name.starts_with(TAKE_STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
 }
@@ -1039,6 +1058,14 @@ impl TakeShape {
         let data = shape.data_bytes();
         if data == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "no audio in it"));
+        }
+        // Only a frame cut short may go, never audio past what a header can
+        // count (a recording stops well short of that, #1203).
+        if shape.len - (shape.data_start + data) >= u64::from(shape.block_align) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "more audio than a WAV header can count",
+            ));
         }
         let end = shape.data_start + data;
         let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
@@ -1343,12 +1370,14 @@ impl AudioDeleter<'_> {
     /// Delete the interrupted take `file` (a name
     /// [`AudioStore::interrupted_takes`] gave) because the person chose to
     /// discard it (#1240). Whether it was deleted: not while a handle on the
-    /// project is staged, and not for a name that is not a take's staging
-    /// file directly in `clipboard/`.
+    /// project is staged, not for a name that is not a take's staging file
+    /// directly in `clipboard/`, and not for one written in the last
+    /// [`QUIET_TAKE_AGE`] (read again at the delete).
     pub fn discard_take(&self, file: &str) -> bool {
+        let still_quiet = |f: &OwnedFile| quiet(f, SystemTime::now());
         self.audio
             .take_staging_file(file)
-            .is_ok_and(|found| self.remove(&found))
+            .is_ok_and(|found| still_quiet(&found) && self.remove_if(&found, still_quiet))
     }
 }
 
@@ -1832,6 +1861,10 @@ mod tests {
         let now = SystemTime::now();
         aged(path.clone(), now, Duration::from_secs(3));
         assert!(store.interrupted_takes(now).is_empty());
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let why = store.recover_take(&name).unwrap_err();
+        assert!(why.contains("still being written"), "{why}");
+        assert!(path.is_file());
         aged(path.clone(), now, QUIET_TAKE_AGE);
         assert_eq!(store.interrupted_takes(now).len(), 1);
         std::fs::File::options()
@@ -1841,6 +1874,28 @@ mod tests {
             .set_modified(now + HOUR)
             .unwrap();
         assert_eq!(store.interrupted_takes(now).len(), 1);
+    }
+
+    /// A take holding more than a WAV header can count is refused, not cut
+    /// down to what the header can say (a recording stops well short of it).
+    #[test]
+    fn a_take_past_what_a_header_counts_is_not_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let path = crashed_take(&store);
+        take_wav(&path, 48, 1);
+        let big = u64::from(u32::MAX) + 4_096;
+        // Sparse: no disk is spent on it.
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(big)
+            .unwrap();
+        aged(path.clone(), SystemTime::now(), Duration::from_secs(60));
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(store.recover_take(&name).is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), big);
     }
 
     /// Only a take's staging file with audio in it is offered: not another
@@ -1905,6 +1960,13 @@ mod tests {
         take_wav(&one, 480, 1);
         take_wav(&two, 480, 1);
         let name = one.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            !store.audio_deleter().unwrap().discard_take(&name),
+            "not while it may still be written"
+        );
+        let now = SystemTime::now();
+        aged(one.clone(), now, Duration::from_secs(60));
+        aged(two.clone(), now, Duration::from_secs(60));
         assert!(store.audio_deleter().unwrap().discard_take(&name));
         assert!(!one.exists());
         assert!(two.is_file());

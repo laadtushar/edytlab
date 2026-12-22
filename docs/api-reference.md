@@ -1277,8 +1277,8 @@ interface InterruptedTake {
 ```
 
 Empty with no project open. A take written in the last ten seconds is left out
-(it may be one being recorded), and so is the take being recorded now. Never
-fails.
+(it may be one being recorded), and so is a take being recorded or finished
+now.
 
 ---
 

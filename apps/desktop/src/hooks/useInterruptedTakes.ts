@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { confirmAction } from "../lib/confirmAction";
 import {
   addInterruptedTake,
@@ -23,8 +23,13 @@ export function useInterruptedTakes(
 ) {
   const [takes, setTakes] = useState<InterruptedTake[]>([]);
   const [busy, setBusy] = useState(false);
+  // Read when a click lands, not from the last render: a double click
+  // must not add a take twice.
+  const busyRef = useRef(false);
+  const opensRef = useRef(projectOpens);
 
   useEffect(() => {
+    opensRef.current = projectOpens;
     let cancelled = false;
     interruptedTakes()
       .then((found) => {
@@ -42,16 +47,21 @@ export function useInterruptedTakes(
 
   const add = useCallback(
     async (file: string) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
+      const opens = opensRef.current;
       try {
         const outcome = await addInterruptedTake(
           file,
           (f) => resolveInterruptedTake(f, "add"),
           loadTake,
+          () => opensRef.current === opens,
         );
         if (outcome.kind === "added" || !outcome.offeredAgain) without(file);
         if (outcome.kind !== "added") onError(outcome.message);
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
@@ -60,7 +70,10 @@ export function useInterruptedTakes(
 
   const discard = useCallback(
     async (file: string) => {
+      if (busyRef.current) return;
       if (!(await confirmAction(DISCARD_QUESTION))) return;
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       try {
         await resolveInterruptedTake(file, "discard");
@@ -68,6 +81,7 @@ export function useInterruptedTakes(
       } catch (e) {
         onError(`Could not discard the interrupted recording: ${String(e)}`);
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
