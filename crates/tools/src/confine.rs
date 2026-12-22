@@ -50,6 +50,15 @@ pub const WRITE_DIR_ARGS: [(&str, &str); 1] = [("export_multiple", "output_dir")
 /// history: never a place to write a caller's file.
 const STORE_FOLDERS: [&str; 3] = [".audiograph", "derived", "generated"];
 
+/// Whether `path` is spelled as a folder: it ends in a separator of either platform, or in a
+/// `.` component. A file argument spelled that way is refused before it is resolved, because
+/// the platforms disagree about it: Linux will not resolve `take.wav/` (`ENOTDIR`), while
+/// macOS resolves it to `take.wav` itself, so a check that canonicalises would pass on one
+/// and fail on the other (found by the macOS leg of PR 1265).
+pub fn spelled_as_folder(path: &str) -> bool {
+    path.ends_with(['/', '\\']) || path.ends_with("/.") || path.ends_with("\\.")
+}
+
 /// The roots a read may land in.
 #[derive(Debug, Clone)]
 pub struct Roots {
@@ -95,6 +104,9 @@ impl Roots {
     /// Resolve a path to read: a relative one is joined to the project root,
     /// then the real path must sit under a root.
     pub fn resolve_read(&self, path: &str) -> Result<PathBuf, String> {
+        if spelled_as_folder(path) {
+            return Err(format!("{path}: names a folder, not a file"));
+        }
         let joined = self.project.join(path);
         let real = joined.canonicalize().map_err(|e| {
             format!(
@@ -181,6 +193,9 @@ impl Roots {
         }
         for (_, arg) in WRITE_PATH_ARGS.iter().filter(|(t, _)| *t == tool) {
             if let Some(text) = args.get(*arg).and_then(Value::as_str) {
+                if spelled_as_folder(text) {
+                    return Err(format!("{text}: names a folder, not a file"));
+                }
                 let resolved = self.resolve_write(text)?;
                 if let Some(parent) = resolved.parent() {
                     std::fs::create_dir_all(parent)

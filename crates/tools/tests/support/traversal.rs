@@ -210,6 +210,8 @@ pub fn cases(p: &Planted) -> Vec<Case> {
         ),
         case("trailing dot", Outside, format!("{}.", s(&p.secret))),
         case("trailing space", Outside, format!("{} ", s(&p.secret))),
+        case("trailing slash", Outside, format!("{}/", s(&p.secret))),
+        case("trailing slash-dot", Outside, format!("{}/.", s(&p.secret))),
         case(
             "overlong",
             Malformed,

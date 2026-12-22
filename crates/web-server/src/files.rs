@@ -68,7 +68,7 @@ fn content_named(real: &Path) -> bool {
 /// [`readable_store_folders`]. Judged by where the path lands, so `..`, an
 /// encoded dot and a link out are refused by the same check.
 pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
-    if !path.is_absolute() {
+    if !path.is_absolute() || tools::confine::spelled_as_folder(&path.to_string_lossy()) {
         return None;
     }
     let real = path.canonicalize().ok()?;

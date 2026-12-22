@@ -188,7 +188,7 @@ pub fn check_args(
         let not_uploaded = || format!("{path} is not a file uploaded to this project");
         let path = path.as_str().ok_or_else(not_uploaded)?;
         let given = std::path::Path::new(path);
-        if !given.is_absolute() {
+        if !given.is_absolute() || tools::confine::spelled_as_folder(path) {
             return Err(not_uploaded());
         }
         let real = given.canonicalize().map_err(|_| not_uploaded())?;
