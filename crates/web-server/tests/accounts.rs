@@ -292,6 +292,8 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
     // Today's usage counts, kept outside the user's folder (#1262).
     std::fs::create_dir_all(data.usage_file(ANN).parent().expect("parent")).expect("mkdir");
     std::fs::write(data.usage_file(ANN), b"{}").expect("write");
+    // A save cut short leaves its temporary copy beside it.
+    std::fs::write(data.usage_file(ANN).with_extension("json.tmp"), b"{}").expect("write");
     std::fs::write(data.usage_file(BOB), b"{}").expect("write");
 
     let (status, body) = delete(&app, &ann).await;

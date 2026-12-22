@@ -490,7 +490,10 @@ fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
 /// owner's choice on #1262), so signing up again starts afresh.
 fn remove_leftovers(data: &DataRoot, user: &str) -> io::Result<()> {
     remove_dir_if_present(&data.user_dir(user))?;
-    remove_file_if_present(&data.usage_file(user))?;
+    let usage = data.usage_file(user);
+    remove_file_if_present(&usage)?;
+    // A save cut short leaves its temporary copy (`UsageLedger::save`).
+    remove_file_if_present(&usage.with_extension("json.tmp"))?;
     remove_dir_if_present(&data.staging_dir().join(user))
 }
 
@@ -822,11 +825,14 @@ mod tests {
         let data = rig.data();
         std::fs::create_dir_all(data.usage_file("ann").parent().expect("parent")).expect("mkdir");
         std::fs::write(data.usage_file("ann"), b"{}").expect("write");
+        let tmp = data.usage_file("ann").with_extension("json.tmp");
+        std::fs::write(&tmp, b"{}").expect("write");
         std::fs::create_dir_all(data.staging_dir().join("ann")).expect("mkdir");
         assert!(data.user_dir("ann").is_dir());
         let adm = rig.admission(1);
         assert!(!data.user_dir("ann").exists());
         assert!(!data.usage_file("ann").exists(), "usage counts go (#1262)");
+        assert!(!tmp.exists(), "a save cut short goes too");
         assert!(!data.staging_dir().join("ann").exists());
         assert!(data.tombstone("ann").exists(), "the tombstone stays");
         assert_eq!(adm.accounts(), 0);
