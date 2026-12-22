@@ -29,7 +29,7 @@ use tower_http::services::ServeFile;
 use crate::auth::User;
 use crate::cmd::{error_body, refusal_status};
 use crate::quota::OVER_QUOTA;
-use crate::registry::Entry;
+use crate::registry::{Entry, Lease};
 use crate::AppState;
 
 /// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
@@ -107,17 +107,19 @@ fn spelled_under(granted: &[PathBuf], path: &Path) -> bool {
         && granted.iter().any(|root| path.starts_with(root))
 }
 
-/// The user's live workspace, without making one: a read or an upload needs
-/// a workspace a command already opened (`registry.existing`). The lease is
-/// let go at once, so a long download or upload never makes the user's next
-/// `open_project` answer "busy"; the entry stays alive while it is held.
+/// The user's live workspace, held busy, without making one: a read or an
+/// upload needs a workspace a command already opened (`registry.existing`).
+fn lease_of(state: &AppState, user: &str) -> Result<Lease, Response> {
+    state.registry.existing(user).map_err(|refusal| {
+        error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
+    })
+}
+
+/// As [`lease_of`], let go at once: a read only needs the folders granted
+/// now, and a long download must not keep the user's next `open_project`
+/// or project delete waiting.
 fn entry_of(state: &AppState, user: &str) -> Result<std::sync::Arc<Entry>, Response> {
-    match state.registry.existing(user) {
-        Ok(lease) => Ok(lease.handle()),
-        Err(refusal) => {
-            Err(error_body(refusal_status(&refusal), &refusal.to_string()).into_response())
-        }
-    }
+    lease_of(state, user).map(|lease| lease.handle())
 }
 
 fn open_project_dir(entry: &Entry) -> Option<PathBuf> {
@@ -301,10 +303,15 @@ pub async fn upload(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
-    let entry = match entry_of(&state, &user) {
-        Ok(entry) => entry,
+    // Held busy until the import is in, so the sweeper cannot evict the
+    // workspace, nor a project or account delete go ahead, while the file is
+    // on its way into the project.
+    let lease = match lease_of(&state, &user) {
+        Ok(lease) => lease,
         Err(refused) => return refused,
     };
+    // Outlives the lease, for the reservation and the recount after it.
+    let entry = lease.handle();
     let Some(name) = plain_name(&name).map(str::to_owned) else {
         return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
     };
@@ -413,6 +420,8 @@ pub async fn upload(
     .await;
     // Best effort: a leftover staging folder holds nothing a clip names.
     let _ = tokio::fs::remove_dir_all(&staging).await;
+    // The workspace may idle again: the import is in.
+    drop(lease);
     if outcome.is_ok() {
         // Counted before the reservation is given back, so the new file is
         // never in neither figure.

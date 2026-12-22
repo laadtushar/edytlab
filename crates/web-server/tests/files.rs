@@ -589,3 +589,38 @@ async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
     assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
     assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
 }
+
+#[tokio::test]
+async fn an_upload_keeps_its_workspace_busy_until_the_import_is_in() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        idle_ttl: Duration::ZERO,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-busy-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+    let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    }));
+    let req = put("/api/uploads/slow.wav", &cookie);
+    let upload = tokio::spawn({
+        let app = app.clone();
+        async move { send(&app, req, body).await }
+    });
+    tx.send(Ok(vec![0u8; 16])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        state.registry.evict_idle().is_empty(),
+        "a workspace was evicted while an upload was arriving"
+    );
+    drop(tx);
+    let _ = upload.await.unwrap();
+    assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
+}
