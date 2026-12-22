@@ -90,7 +90,7 @@ jobs:
           # parent is the base: depth 2 holds both.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
-      - name: Do the macOS and Windows legs have work?
+      - name: Which jobs have work?
         id: diff
         run: |
           native=true
@@ -101,14 +101,16 @@ jobs:
             # A file outside website/, marketing/, docs/, a root-level *.md,
             # docs.json and .mintignore is Rust, frontend, script or workflow
             # input. An empty diff counts as no work.
-            if ! echo "$changed" | grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$'; then
+            # Here-strings, not pipes: `grep -q` stops at its first match,
+            # and under `pipefail` the closed pipe failed a long list's echo.
+            if ! grep -qvE '^(website|marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' <<<"$changed"; then
               native=false
             fi
             # frontend (test) and e2e (chromium) read website/ too
             # (brandTokens.test.ts, appVersion.test.ts) and one docs file
             # (apiReferenceCoverage.test.ts), so only the rest skips them.
-            if ! echo "$changed" | grep -qvE '^(marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' \
-              && ! echo "$changed" | grep -qx 'docs/api-reference\.md'; then
+            if ! grep -qvE '^(marketing|docs)/|^[^/]+\.md$|^docs\.json$|^\.mintignore$' <<<"$changed" \
+              && ! grep -qx 'docs/api-reference\.md' <<<"$changed"; then
               frontend=false
             fi
           fi

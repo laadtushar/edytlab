@@ -141,6 +141,22 @@ fn the_native_legs_keep_their_rule() {
     assert!(native(&["apps/desktop/src/App.tsx"]));
 }
 
+/// A long list of names must not make `grep -q` close the pipe early and
+/// fail the left side: with `pipefail` (GitHub's shell for an explicit
+/// `shell: bash`) that read a 3,000-file app change as no work.
+#[cfg(unix)]
+#[test]
+fn a_long_change_list_is_read_whole() {
+    let script = changes_script(&ci_yml());
+    let names: Vec<String> = (0..3000)
+        .map(|i| format!("apps/desktop/src/generated/file_with_a_long_name_{i:05}.ts"))
+        .collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let out = outputs_for(&script, &files);
+    assert!(out.contains("native=true"), "{out}");
+    assert!(out.contains("frontend=true"), "{out}");
+}
+
 #[test]
 fn the_frontend_jobs_always_report_and_skip_only_their_steps() {
     let yaml = ci_yml();
