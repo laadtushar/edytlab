@@ -18,18 +18,26 @@ use crate::state::Workspace;
 /// it without an untagged-union discriminator.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct McpServerEntry {
+    /// The server's name, unique in the registration file.
     pub id: String,
-    pub transport: String, // "stdio" | "sse"
+    /// `"stdio"` or `"sse"`.
+    pub transport: String,
+    /// The program a stdio server runs; empty for sse.
     #[serde(default)]
     pub command: String,
+    /// The stdio program's arguments.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Extra environment variables for the stdio program.
     #[serde(default)]
     pub env: std::collections::HashMap<String, String>,
+    /// The address an sse server listens on; empty for stdio.
     #[serde(default)]
     pub url: String,
+    /// HTTP headers sent to an sse server.
     #[serde(default)]
     pub headers: std::collections::HashMap<String, String>,
+    /// Whether the agent connects to it; on unless the file says otherwise.
     #[serde(default = "default_true_helper")]
     pub enabled: bool,
 }
@@ -38,13 +46,21 @@ fn default_true_helper() -> bool {
     true
 }
 
+/// One row of the server list: a registered server and how its
+/// connection is doing.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct McpServerListEntry {
+    /// The server's name.
     pub id: String,
+    /// `"stdio"` or `"sse"`.
     pub transport: String,
+    /// Whether the agent connects to it.
     pub enabled: bool,
+    /// Its connection state now.
     pub status: mcp::McpServerStatus,
+    /// How many tools it offers once connected.
     pub tools_count: usize,
+    /// The last connection error, if any.
     pub last_error: Option<String>,
 }
 
