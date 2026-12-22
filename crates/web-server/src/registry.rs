@@ -125,6 +125,11 @@ impl DataRoot {
         self.0.join("usage").join(format!("{user}.json"))
     }
 
+    /// The folder holding `user`'s projects, one folder per project id
+    /// (`crate::projects`).
+    pub fn projects_dir(&self, user: &str) -> PathBuf {
+        self.user_dir(user).join(crate::projects::PROJECTS_DIR)
+    }
     /// Makes `user`'s folder and config folder, both private to the server
     /// (see [`make_private_dir`]), and returns the config folder.
     pub fn make_user_dirs(&self, user: &str) -> std::io::Result<PathBuf> {
@@ -221,7 +226,8 @@ impl Entry {
         &self.quota
     }
 
-    fn project_dir(&self) -> Option<PathBuf> {
+    /// The folder of the project it has open, if any.
+    pub fn project_dir(&self) -> Option<PathBuf> {
         lock(&self.workspace.project_dir).clone()
     }
 
@@ -431,6 +437,31 @@ impl WorkspaceRegistry {
         let entry = self.insert(&mut live, user, ws)?;
         app_core::host::grant_project_read(&*entry.host, dir);
         Ok(Ok(self.hold(entry)))
+    }
+
+    /// Closes `user`'s workspace if it has `dir` open, so the folder can be
+    /// deleted: [`Refusal::Busy`] while a request holds it. A workspace with
+    /// another project open, or none, is left alone.
+    pub fn close_project(&self, user: &str, dir: &Path) -> Result<(), Refusal> {
+        let mut live = lock(&self.live);
+        let Some(entry) = live.get(user) else {
+            return Ok(());
+        };
+        if entry.project_dir().as_deref() != Some(dir) {
+            return Ok(());
+        }
+        if !entry.is_idle() {
+            return Err(Refusal::Busy);
+        }
+        if let Some(entry) = live.remove(user) {
+            entry.close();
+        }
+        Ok(())
+    }
+
+    /// Where users' folders live, if this server has a data root.
+    pub fn data(&self) -> Option<&DataRoot> {
+        self.data.as_ref()
     }
 
     /// `user`'s live workspace for an event stream, which keeps it from

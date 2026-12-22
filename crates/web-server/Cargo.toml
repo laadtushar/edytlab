@@ -50,6 +50,9 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Project times in project.json (#1187).
+chrono = "0.4"
+# The open scan reads clip paths and the store's folder names (#1187).
 session = { path = "../session" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
@@ -78,7 +81,6 @@ app-core = { path = "../app-core", features = ["test-support"] }
 # The golden tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
 audio-engine = { path = "../audio-engine" }
-chrono = "0.4"
 http-body-util = "0.1"
 tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.

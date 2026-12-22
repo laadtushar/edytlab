@@ -47,6 +47,8 @@ pub mod ml_meter;
 pub mod policy;
 /// The line renders wait in, and `job://queued`.
 pub mod queue;
+/// Projects as ids under each user's folder (#1187).
+pub mod projects;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.

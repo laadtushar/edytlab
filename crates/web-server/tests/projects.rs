@@ -1,0 +1,467 @@
+//! Projects as ids (#1187): each user sees, opens and deletes only their
+//! own, an id never names the user's top folder or their `cfg/`, a tab
+//! whose project is no longer the open one is refused, and a project whose
+//! clips name files outside its store is not opened.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use web_server::projects::PROJECT_HEADER;
+use web_server::registry::{DataRoot, Limits};
+use web_server::{router, AppState, WorkspaceRegistry};
+
+const EVE: &str = "eve";
+
+fn state(root: &Path) -> AppState {
+    let limits = Limits {
+        max_workspaces_per_process: 2,
+        ..Limits::default()
+    };
+    let registry = WorkspaceRegistry::new(limits, Some(DataRoot::new(root)));
+    AppState::new(Arc::new(registry))
+}
+
+/// `POST /api/cmd/{name}` with an optional tab header.
+async fn call(
+    app: &Router,
+    cookie: &str,
+    name: &str,
+    args: Value,
+    tab: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut req = Request::post(format!("/api/cmd/{name}"))
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(tab) = tab {
+        req = req.header(PROJECT_HEADER, tab);
+    }
+    let res = app
+        .clone()
+        .oneshot(req.body(Body::from(args.to_string())).expect("request"))
+        .await
+        .expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).expect("a JSON body")
+    };
+    (status, body)
+}
+
+async fn create(app: &Router, cookie: &str, name: &str) -> String {
+    let (status, body) = call(app, cookie, "create_project", json!({ "name": name }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], name);
+    body["path"].as_str().expect("an id").to_owned()
+}
+
+fn folder(root: &Path, user: &str, id: &str) -> PathBuf {
+    DataRoot::new(root).projects_dir(user).join(id)
+}
+
+#[tokio::test]
+async fn a_user_creates_lists_and_opens_projects_by_id_and_sees_no_server_path() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+
+    let first = create(&app, &dana, "Episode 1").await;
+    let second = create(&app, &dana, "Episode 2").await;
+    assert!(web_server::projects::is_id(&first) && first != second);
+    assert!(folder(root.path(), support::OWNER, &first)
+        .join("project.json")
+        .is_file());
+
+    let (status, body) = call(&app, &dana, "open_project", json!({ "path": first }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["path"], first.as_str(), "the id, not the folder");
+    assert!(
+        !body.to_string().contains(&*root.path().to_string_lossy()),
+        "no server path reaches the page: {body}"
+    );
+
+    let (status, body) = call(&app, &dana, "list_recent_projects", json!({}), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = body.as_array().expect("rows");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["path"], first.as_str(), "the opened one first");
+    assert_eq!(rows[0]["name"], "Episode 1");
+    assert!(!body.to_string().contains(&*root.path().to_string_lossy()));
+}
+
+#[tokio::test]
+async fn one_user_cannot_list_open_or_delete_anothers_project() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let eve = support::cookie_for(&state, EVE);
+    let app = router(state);
+    let id = create(&app, &dana, "Dana's").await;
+
+    let (status, body) = call(&app, &eve, "list_recent_projects", json!({}), None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!([])));
+    let (status, _) = call(&app, &eve, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, &eve, "delete_project", json!({ "id": id }), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        folder(root.path(), support::OWNER, &id).is_dir(),
+        "still there"
+    );
+}
+
+/// Security review: no request can make a project of the user's own top
+/// folder or their `cfg/`, where their settings and saved keys live.
+#[tokio::test]
+async fn open_and_delete_refuse_the_users_own_folder_and_cfg() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let data = DataRoot::new(root.path());
+    std::fs::create_dir_all(data.config_dir(support::OWNER)).expect("cfg");
+    std::fs::write(data.config_dir(support::OWNER).join("secrets"), "x").expect("a key");
+    let user_dir = data.user_dir(support::OWNER).to_string_lossy().into_owned();
+    let cfg = data
+        .config_dir(support::OWNER)
+        .to_string_lossy()
+        .into_owned();
+
+    for asked in [
+        "",
+        ".",
+        "..",
+        "cfg",
+        "../cfg",
+        "p",
+        "../p",
+        "../../eve/cfg",
+        &user_dir,
+        &cfg,
+    ] {
+        let (status, _) = call(&app, &dana, "open_project", json!({ "path": asked }), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "open {asked:?}");
+        let (status, _) = call(&app, &dana, "delete_project", json!({ "id": asked }), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "delete {asked:?}");
+        let (status, _) = call(
+            &app,
+            &dana,
+            "save_project_as",
+            json!({ "dest": asked }),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "save as {asked:?}");
+    }
+    assert!(data.config_dir(support::OWNER).join("secrets").is_file());
+}
+
+#[tokio::test]
+async fn deleting_a_project_removes_it_and_frees_the_quota_at_once() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let registry = Arc::clone(&state.registry);
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let id = create(&app, &dana, "Big").await;
+    let dir = folder(root.path(), support::OWNER, &id);
+    std::fs::write(dir.join("take.wav"), vec![0u8; 64 * 1024]).expect("audio");
+    let used = {
+        let lease = registry.existing(support::OWNER).expect("live");
+        lease.quota().recount();
+        lease.quota().used()
+    };
+    assert!(used >= 64 * 1024, "{used}");
+
+    let (status, body) = call(&app, &dana, "delete_project", json!({ "id": id }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!dir.exists());
+    let after = registry
+        .existing(support::OWNER)
+        .expect("live")
+        .quota()
+        .used();
+    assert!(after < 64 * 1024, "recounted after the delete: {after}");
+    let (_, body) = call(&app, &dana, "list_recent_projects", json!({}), None).await;
+    assert_eq!(body, json!([]));
+}
+
+#[tokio::test]
+async fn a_tab_whose_project_is_no_longer_open_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    give_a_head(&folder(root.path(), support::OWNER, &a));
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": a }), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::OK, "the open project's tab: {body}");
+    let (status, _) = call(&app, &dana, "list_markers", json!({}), None).await;
+    assert_eq!(status, StatusCode::OK, "a tab that has opened nothing yet");
+
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": b }), None).await;
+    assert_eq!(status, StatusCode::OK, "another tab opens B");
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["reload"], true,
+        "the page keys its Reload on this: {body}"
+    );
+}
+
+#[tokio::test]
+async fn save_as_copies_into_a_new_empty_project_and_keeps_its_name() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let src = create(&app, &dana, "Original").await;
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": src }), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = call(&app, &dana, "save_project_as", json!({ "dest": src }), None).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "not into a project with work: {body}"
+    );
+
+    let copy = create(&app, &dana, "Copy").await;
+    let (status, body) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": copy }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let meta = app_core::project::read_meta(&folder(root.path(), support::OWNER, &copy));
+    assert_eq!(meta.name, "Copy");
+    assert!(folder(root.path(), support::OWNER, &copy)
+        .join(".audiograph")
+        .is_dir());
+}
+
+/// ADR 0013 §4 point 1: on the web no clip names a file outside the
+/// project's store folders, so a project that does is not opened.
+#[tokio::test]
+async fn a_project_whose_clips_name_outside_files_is_not_opened() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let id = create(&app, &dana, "Planted").await;
+    let dir = folder(root.path(), support::OWNER, &id);
+    let outside = DataRoot::new(root.path()).config_dir(EVE).join("secrets");
+    let mut store = session::Store::open(&dir).expect("store");
+    store.append(node_with(Some(&outside))).expect("append");
+    drop(store);
+
+    let (status, body) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        !body.to_string().contains(&*outside.to_string_lossy()),
+        "the refusal names no path: {body}"
+    );
+}
+
+#[tokio::test]
+async fn without_a_data_root_the_id_commands_answer_501() {
+    let state = support::state(Limits::default());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let (status, _) = call(&app, &dana, "create_project", json!({ "name": "x" }), None).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    let (status, _) = call(&app, &dana, "delete_project", json!({ "id": "x" }), None).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+}
+
+/// Writes one empty node, so the project has a head to answer from.
+fn give_a_head(dir: &Path) {
+    let mut store = session::Store::open(dir).expect("store");
+    store.append(node_with(None)).expect("append");
+}
+
+/// A node with one track, holding a clip of `source` if given.
+fn node_with(source: Option<&Path>) -> session::SessionNode {
+    let clips = source
+        .map(|source| {
+            serde_json::from_value::<session::Clip>(json!({
+                "source_path": source,
+                "start_in_track": 0,
+                "source_offset": 0,
+                "length": 48_000,
+            }))
+            .expect("a clip")
+        })
+        .into_iter()
+        .collect();
+    session::SessionNode {
+        id: session::NodeId([1u8; 32]),
+        parent: None,
+        created_at: chrono::Utc::now(),
+        label: Some("planted".into()),
+        reasoning: None,
+        state: session::SessionState {
+            tracks: vec![session::Track {
+                id: session::TrackId::new(),
+                name: "Vox".into(),
+                clips,
+                gain_db: 0.0,
+                pan: 0.0,
+                muted: false,
+                soloed: false,
+                effects: Vec::new(),
+                sends: Vec::new(),
+            }],
+            bus_routing: session::BusGraph::default(),
+            master_chain: Vec::new(),
+            tempo_map: session::TempoMap::default(),
+            key_map: None,
+            transcript: None,
+            sample_rate: 48_000,
+            length_samples: 48_000,
+            annotations: Vec::new(),
+            sync_lock: false,
+        },
+        op: None,
+    }
+}
+
+/// Security review: a `p/<id>` that is a link (to another user's project)
+/// is not one of this user's projects, and a clip that is a link in a store
+/// folder counts as outside.
+#[cfg(unix)]
+#[tokio::test]
+async fn links_are_not_projects_and_linked_clips_are_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let eve = support::cookie_for(&state, EVE);
+    let app = router(state);
+    let theirs = create(&app, &eve, "Eve's").await;
+    give_a_head(&folder(root.path(), EVE, &theirs));
+    let planted = web_server::projects::new_id();
+    std::fs::create_dir_all(DataRoot::new(root.path()).projects_dir(support::OWNER)).expect("p");
+    std::os::unix::fs::symlink(
+        folder(root.path(), EVE, &theirs),
+        folder(root.path(), support::OWNER, &planted),
+    )
+    .expect("link");
+    let (status, _) = call(
+        &app,
+        &dana,
+        "open_project",
+        json!({ "path": planted }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        &dana,
+        "delete_project",
+        json!({ "id": planted }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(folder(root.path(), EVE, &theirs).is_dir());
+
+    let id = create(&app, &dana, "Linked clip").await;
+    let dir = folder(root.path(), support::OWNER, &id);
+    let derived = dir.join(".audiograph").join("derived");
+    std::fs::create_dir_all(&derived).expect("derived");
+    let secret = DataRoot::new(root.path()).config_dir(EVE).join("secrets");
+    std::fs::create_dir_all(secret.parent().expect("cfg")).expect("cfg");
+    std::fs::write(&secret, "x").expect("secret");
+    let clip = derived.join("abc.wav");
+    std::os::unix::fs::symlink(&secret, &clip).expect("link");
+    let mut store = session::Store::open(&dir).expect("store");
+    store.append(node_with(Some(&clip))).expect("append");
+    drop(store);
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// The server commands pass the registry's door like every other command:
+/// a user it refuses (here: no room while another user's workspace works;
+/// on the server also a waitlisted or deleted user) is refused, listing too.
+#[tokio::test]
+async fn a_user_the_registry_refuses_cannot_list_or_create() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let registry = WorkspaceRegistry::new(Limits::default(), Some(DataRoot::new(root.path())));
+    let state = AppState::new(Arc::new(registry));
+    let busy = state.registry.lease(EVE).expect("eve's workspace, held");
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for (name, args) in [
+        ("list_recent_projects", json!({})),
+        ("create_project", json!({ "name": "x" })),
+    ] {
+        let (status, _) = call(&app, &dana, name, args, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{name}");
+    }
+    drop(busy);
+}
+
+/// ADR 0013 §7.4: the server is the only writer under a user's folder, so
+/// every folder there is private to it, after a create, an open and a Save
+/// As alike.
+#[cfg(unix)]
+#[tokio::test]
+async fn every_project_folder_is_private_to_the_server() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let id = create(&app, &dana, "Private").await;
+    give_a_head(&folder(root.path(), support::OWNER, &id));
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": id }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let copy = create(&app, &dana, "Copy").await;
+    let (status, _) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": copy }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let mut stack = vec![DataRoot::new(root.path()).projects_dir(support::OWNER)];
+    let mut seen = 0;
+    while let Some(dir) = stack.pop() {
+        let mode = std::fs::metadata(&dir).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{} is {:o}", dir.display(), mode & 0o777);
+        seen += 1;
+        for entry in std::fs::read_dir(&dir)
+            .expect("list")
+            .filter_map(Result::ok)
+        {
+            if entry.file_type().expect("type").is_dir() {
+                stack.push(entry.path());
+            }
+        }
+    }
+    assert!(seen > 4, "walked the store folders too ({seen})");
+}
