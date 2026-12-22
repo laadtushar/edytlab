@@ -528,7 +528,7 @@ fn master_part(ctx: &SessionContext) -> String {
 fn selection_part(ctx: &SessionContext) -> String {
     match ctx.selection {
         Some(sel) => format!(
-            "## current_selection\nstart: {:.2}s  end: {:.2}s\n\n",
+            "## current_selection\nstart: {:.3}s  end: {:.3}s\n\n",
             sel.start_sec, sel.end_sec
         ),
         None => String::new(),

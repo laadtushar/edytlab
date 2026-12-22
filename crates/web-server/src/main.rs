@@ -6,6 +6,11 @@
 //! session cookie is `Secure`. `--dev-user <name>` signs anyone who calls
 //! `POST /auth/dev-login` in as that user, and is refused on any address but
 //! loopback. A refusal at launch goes to stderr with exit status 2.
+//!
+//! Heavy model jobs (transcription, speaker diarization, stem separation) run
+//! one at a time under `tools::ml_permit`'s server limits, configured here
+//! before anything is served (#1188). The models and the ONNX Runtime are the
+//! operator's: `--models-dir` and `--onnxruntime`, both checked at launch.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -66,6 +71,64 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
+    /// The folder holding the models the tools may use, laid out as the
+    /// desktop keeps them (`<models>/whisper-base/...`, each file checked
+    /// against its pinned SHA-256). Without it every model tool answers that
+    /// it is not available on this server.
+    #[arg(long)]
+    models_dir: Option<PathBuf>,
+    /// The ONNX Runtime library (`libonnxruntime.so`, version 1.23.2) the
+    /// models run on. Loaded at launch, so a wrong path stops the server
+    /// rather than every model call. Without it the usual places are tried
+    /// (`ORT_DYLIB_PATH`, next to the executable).
+    #[arg(long)]
+    onnxruntime: Option<PathBuf>,
+    /// The longest a model job waits for its turn, in minutes, before it is
+    /// refused with "the server is busy".
+    #[arg(long, default_value_t = 10)]
+    ml_max_wait_minutes: u64,
+    /// The longest a model job may be expected to run, in minutes; longer
+    /// audio is refused (stems on 15 minutes of audio at the default).
+    #[arg(long, default_value_t = 10)]
+    ml_max_job_minutes: u64,
+    /// Start model jobs whatever memory is free (a developer's machine). By
+    /// default stem separation needs 4 GiB free, transcription 1 GiB and
+    /// diarization 512 MiB.
+    #[arg(long)]
+    no_ml_memory_floor: bool,
+}
+
+/// Configure where the models come from and how heavy jobs run, or say why
+/// the server cannot start.
+fn configure_ml(args: &Args) -> Result<(), String> {
+    if let Some(dir) = &args.models_dir {
+        if !dir.is_dir() {
+            return Err(format!("--models-dir {}: not a folder", dir.display()));
+        }
+        ml_pipeline::models::set_models_dir(dir.clone());
+    }
+    if let Some(lib) = &args.onnxruntime {
+        ml_pipeline::runtime::ensure_with(std::slice::from_ref(lib))
+            .map_err(|e| format!("--onnxruntime {}: {e}", lib.display()))?;
+    }
+    let limits = tools::ml_permit::ServerLimits {
+        max_wait: Duration::from_secs(args.ml_max_wait_minutes.saturating_mul(60)),
+        max_job: Duration::from_secs(args.ml_max_job_minutes.saturating_mul(60)),
+        memory_floor: if args.no_ml_memory_floor {
+            None
+        } else {
+            Some(tools::ml_permit::MemoryFloor::MEASURED)
+        },
+        ..tools::ml_permit::ServerLimits::default()
+    };
+    tools::ml_permit::configure_server(limits);
+    if !tools::ml_permit::stems_possible() {
+        eprintln!(
+            "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
+             so it is off"
+        );
+    }
+    Ok(())
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -77,7 +140,7 @@ fn refuse(why: &str) -> ExitCode {
 async fn main() -> ExitCode {
     let args = Args::parse();
     let dev_user =
-        match (args.dev_user, &args.supabase_url) {
+        match (args.dev_user.clone(), &args.supabase_url) {
             (Some(_), Some(_)) => {
                 return refuse("--dev-user and --supabase-url are two ways to sign in; pick one")
             }
@@ -117,10 +180,43 @@ async fn main() -> ExitCode {
         Ok(supabase) => supabase.map(Arc::new),
         Err(e) => return refuse(&e.to_string()),
     };
+    if let Err(why) = configure_ml(&args) {
+        return refuse(&why);
+    }
     let limits = Limits {
         idle_ttl: Duration::from_secs(args.idle_minutes.saturating_mul(60)),
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
+    };
+    if let (Some(root), Some(dir), Some(user)) = (&args.data_root, &args.project, &dev_user) {
+        // The agent's tools reach only `<data-root>/u/<user>/p/<name>` (#1191), so a
+        // project anywhere else would open and then refuse every file.
+        let projects = DataRoot::new(root)
+            .user_dir(user)
+            .join(tools::confine::PROJECTS_DIR);
+        let inside = match (dir.canonicalize(), projects.canonicalize()) {
+            (Ok(dir), Ok(projects)) => dir.parent() == Some(projects.as_path()),
+            _ => false,
+        };
+        if !inside {
+            return refuse(&format!(
+                "--project must be a folder in {} when --data-root is set, not {}",
+                projects.display(),
+                dir.display()
+            ));
+        }
+    }
+    // Uploads stage beside the users' folders, private to this server, so a
+    // half-sent file is never in a folder another local user can read.
+    let staging = match &args.data_root {
+        Some(root) => {
+            let dir = root.join("staging");
+            if let Err(e) = web_server::registry::make_private_dir(&dir) {
+                return refuse(&format!("{}: {e}", dir.display()));
+            }
+            Some(dir)
+        }
+        None => None,
     };
     let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
     if let Some(dir) = args.bundled_skills {
@@ -142,6 +238,9 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
+    if let Some(dir) = staging {
+        state.uploads_dir = dir;
+    }
     state.security = match web_server::security::Headers::new(&args.connect_src) {
         Ok(headers) => headers,
         Err(e) => return refuse(&format!("--connect-src: {e}")),

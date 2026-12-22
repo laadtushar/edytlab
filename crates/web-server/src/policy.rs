@@ -29,6 +29,7 @@ const PATHS: &str = "this command takes a path on the server; the web uses proje
 const BASE_URL: &str = "provider settings with a base URL are not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
+const NOT_REVIEWED: &str = "this command has not been reviewed for the web yet";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -65,6 +66,12 @@ pub const SERVED: &[&str] = &[
     "set_clip_envelope",
     "move_clip",
     "remove_clip",
+    // MCP servers: the user's own registration file, kept per user. Adding
+    // or restarting one stays off (`STDIO_MCP`); listing, reading and
+    // removing an entry start nothing.
+    "list_mcp_servers",
+    "read_mcp_server",
+    "delete_mcp_server",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
@@ -107,6 +114,9 @@ pub const OFF: &[(&str, &str)] = &[
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
     ("install_bundled_skills", BUNDLED_SKILLS),
+    // Moved by #1207 after this list was written; off until the security
+    // review has looked at what it reads on the web.
+    ("get_lane_peaks", NOT_REVIEWED),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only

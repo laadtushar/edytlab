@@ -8,7 +8,7 @@ pub mod latency;
 pub mod punch;
 pub mod store;
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -136,7 +136,10 @@ impl Recorder {
         })
     }
 
-    pub fn stop_and_save(mut self, path: &PathBuf) -> Result<(PathBuf, u32, u16), RecorderError> {
+    /// Stop capturing and write the take to `path` as a 32-bit float WAV.
+    /// Answers its sample rate and channel count. The caller chooses `path`
+    /// (the desktop writes into the open project, #1201).
+    pub fn stop_and_save(mut self, path: &Path) -> Result<(u32, u16), RecorderError> {
         drop(self.stream.take());
         let samples = self.samples.lock().unwrap().clone();
         let spec = hound::WavSpec {
@@ -150,7 +153,7 @@ impl Recorder {
             writer.write_sample(*s)?;
         }
         writer.finalize()?;
-        Ok((path.clone(), self.sample_rate, self.channels))
+        Ok((self.sample_rate, self.channels))
     }
 
     pub fn duration_sec(&self) -> f64 {

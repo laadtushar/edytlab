@@ -794,9 +794,77 @@ export function readyToLoad(): Backend {
  * refusing markers with `NoSession` is not one the app can ever talk
  * to, and a test written against it proves nothing.
  */
+/**
+ * `get_lane_peaks`' answer for a WAV on disk (`tools::lane_peaks`, #1207):
+ * the largest magnitude in each bucket for the first two channels, and the
+ * length in seconds. 16-bit PCM and 32-bit float, which are all the
+ * fixtures hold.
+ *
+ * Read at a fixed `PEAKS_PER_SEC` whatever the lane asks for: the answer
+ * here is keyed by track alone, and a lane stretches whatever buckets it
+ * gets across the duration, so the drawing covers the same seconds.
+ */
+const PEAKS_PER_SEC = 200;
+export function lanePeaksOf(path: string): { duration_sec: number; peaks: number[][] } {
+  const b = readFileSync(path);
+  let pos = 12;
+  let channels = 1;
+  let rate = 44_100;
+  let bits = 16;
+  let format = 1;
+  let data: Buffer | null = null;
+  while (pos + 8 <= b.length) {
+    const id = b.toString("ascii", pos, pos + 4);
+    const size = b.readUInt32LE(pos + 4);
+    if (id === "fmt ") {
+      format = b.readUInt16LE(pos + 8);
+      channels = b.readUInt16LE(pos + 10);
+      rate = b.readUInt32LE(pos + 12);
+      bits = b.readUInt16LE(pos + 22);
+    } else if (id === "data") {
+      data = b.subarray(pos + 8, pos + 8 + size);
+      break;
+    }
+    pos += 8 + size + (size % 2);
+  }
+  if (!data) throw new Error(`no data chunk in ${path}`);
+  const bytes = bits / 8;
+  const frames = Math.floor(data.length / (bytes * channels));
+  const drawn = Math.min(Math.max(channels, 1), 2);
+  const buckets = Math.ceil((frames * PEAKS_PER_SEC) / rate);
+  const peaks = Array.from({ length: drawn }, () => new Array<number>(buckets).fill(0));
+  for (let f = 0; f < frames; f++) {
+    const bucket = Math.floor((f * PEAKS_PER_SEC) / rate);
+    for (let c = 0; c < drawn; c++) {
+      const at = (f * channels + c) * bytes;
+      const v = Math.abs(
+        format === 3 ? data.readFloatLE(at) : data.readInt16LE(at) / 32_768,
+      );
+      if (v > peaks[c][bucket]) peaks[c][bucket] = v;
+    }
+  }
+  return { duration_sec: frames / rate, peaks };
+}
+
+/**
+ * `get_lane_peaks` for each listed track, by its index: the outline of the
+ * file `list_tracks` hands its lane, or the refusal for a track with none
+ * (`CommandError::MissingAudio`).
+ */
+export function lanePeaksFor(tracks: TrackSummary[]): Answer {
+  const answers: Record<string, SimpleAnswer> = {};
+  tracks.forEach((t, i) => {
+    answers[String(i)] = t.audio_path
+      ? ok(lanePeaksOf(t.audio_path))
+      : reject(`track ${i} has no audio to draw`);
+  });
+  return byArg("track", answers);
+}
+
 export function sessionWith(tracks: TrackSummary[]): Backend {
   return {
     list_tracks: ok(tracks),
+    get_lane_peaks: lanePeaksFor(tracks),
     list_markers: ok([]),
     get_transcript: ok(NO_TRANSCRIPT),
     // `save_view_state` returns `CmdResult<()>`, which serialises as
