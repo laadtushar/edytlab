@@ -250,14 +250,25 @@ The stretch, shift and `wasm32` results were measured on 2026-12-20 against `f7c
 
 Read for sizing (**estimate**): a typical edit (a stretch, a shift or a render of a few tracks) costs about one CPU second per minute of audio, so one core serves roughly 60 audio-minutes of such work per minute. A big multitrack render is the expensive case, at about 0.06 s per track-minute. Concurrent renders do not speed each other up and memory grows linearly with them (the #960 report), so the server should queue renders per core rather than run them in parallel.
 
-**Transcription and diarization per minute of audio (ADR 0013 §9 row 0).** Measured on 2026-12-21 in [ML run 50894303316](https://github.com/laadtushar/edytlab/actions/runs/50894303316) (branch `claude/project-thread-it71j1`, commit `4727548`), on GitHub's `ubuntu-22.04` hosted runner (4 vCPUs), release build, by `crates/tools/tests/transcribe_cost_probe.rs` and `diarize_cost_probe.rs`. Each runs the real tool once on its fixture to load the model, then on about five minutes of that fixture repeated, and reads resident memory from `/proc/self/status`. Times are wall clock with four threads available, not CPU time.
+**Transcription and diarization per minute of audio (ADR 0013 §9 row 0).** Measured on 2026-12-21 in [ML run 50894303316](https://github.com/laadtushar/edytlab/actions/runs/50894303316) (branch `claude/project-thread-it71j1`, commit `4727548`), on GitHub's `ubuntu-22.04` hosted runner (4 vCPUs), release build, by `crates/tools/tests/transcribe_cost_probe.rs` and `diarize_cost_probe.rs`. Each runs the real tool once on its fixture to load the model, then on about five minutes of that fixture repeated, and reads resident memory from `/proc/self/status`. Times are wall clock with four threads available, not CPU time. Each cell gives that run, then a second run of the same commit's probes in [ML run 50908941727](https://github.com/laadtushar/edytlab/actions/runs/50908941727) (commit `5ff22ae`), on the same runner label later the same evening.
 
 | Tool (model) | Audio | Seconds per minute of audio | Model load + first clip | Peak resident | Resident after |
 |---|---|---:|---:|---:|---:|
-| `transcribe` (whisper-base) | 306.9 s of `speech_words.wav` repeated | 1.74 | 0.85 s (7.3 s clip) | 816 MiB | 798 MiB |
-| `diarize` (speaker-diarization, no speaker count) | 328.0 s of the AMI excerpt repeated | 4.99 | 2.82 s (40 s clip) | 386 MiB | 347 MiB |
+| `transcribe` (whisper-base) | 306.9 s of `speech_words.wav` repeated | 1.74 / 3.67 | 0.85 / 1.88 s (7.3 s clip) | 816 / 819 MiB | 798 / 772 MiB |
+| `diarize` (speaker-diarization, no speaker count) | 328.0 s of the AMI excerpt repeated | 4.99 / 13.37 | 2.82 / 7.54 s (40 s clip) | 386 / 363 MiB | 347 / 324 MiB |
 
-The same probes on the four-core cloud container this was written from gave 3.89 and 8.56 s per minute and peaks within 3 % (823 and 398 MiB), so the runner's numbers are the ones above. Read for sizing (**estimate**): stems cost about 36 s per audio-minute on the same runner (ADR 0013 §6), so transcription is about 20 times and diarization about 7 times cheaper, and the memory each keeps (the loaded model stays for the process) is under 1 GB.
+The same probes on the four-core cloud container this was written from gave 3.89 and 8.56 s per minute and peaks within 3 % (823 and 398 MiB), between the two runner runs. **Memory repeats within 6 %; speed does not**: the same runner label gave times 2.1 and 2.7 times apart, so hosted runners differ from run to run, and a sizing figure should take the slower run. Read for sizing (**estimate**): stems cost about 36 s per audio-minute on that runner label (ADR 0013 §6), so transcription is about 10 to 20 times and diarization about 3 to 7 times cheaper, and the memory each keeps (the loaded model stays for the process) is under 1 GB.
+
+**An idle workspace (ADR 0013 §1, §9 row 0).** Measured by `crates/app-core/tests/idle_workspace_probe.rs` in [ML run 50908941727](https://github.com/laadtushar/edytlab/actions/runs/50908941727) (commit `5ff22ae`), on the same `ubuntu-22.04` runner label, release build. An idle workspace is `Workspace::new()` (its dispatcher with every built-in tool), a new project open, and an agent built for the active provider with a placeholder key; nothing is sent.
+
+| Process resident memory | MiB |
+|---|---:|
+| Before any workspace | 5.0 |
+| After the first (includes one-time statics) | 13.2 (+8.2) |
+| After 20 more | 25.8 |
+| Each further idle workspace | **0.63** |
+
+The four-core cloud container gave 0.62 MiB per further workspace with 20 and with 100 more (100 more reached 73.6 MiB). Read for sizing (**estimate**): idle workspaces do not limit `max_workspaces_per_process`; a thousand would be under 1 GB. The limit is what a busy one holds: a render (171 MiB for the 200-track approximation), a loaded speech model (about 800 MiB, once per process) or a stem run (about 3 GB). A project with long audio, a long conversation or MCP servers holds more than this and is not measured here.
 
 **`cargo check --target wasm32-unknown-unknown`.**
 
@@ -284,7 +295,7 @@ What this settles for B against C:
 
 **2. Frontend `Transport`.**
 - Introduce the interface and the Tauri implementation, then move the eight direct imports behind it.
-- *Done:* `lib/transport/` holds the interface and `tauri.ts`; `src/__tests__/transportImports.test.ts` is the guard. The HTTP transport is not written.
+- *Done:* `lib/transport/` holds the interface, `tauri.ts` and `http.ts` (ADR 0013 §2's wire, chosen at build time by `VITE_EDYTLAB_TRANSPORT=http`; ADR 0013 §9 row 6); `src/__tests__/transportImports.test.ts` is the guard for both. The server `http.ts` talks to is not built yet.
 - *Exit:* no `@tauri-apps` import outside the Tauri transport module, enforced by a guard in the style of `lib/no-node-globals.ts`, with the vitest and e2e gates green.
 
 **3. axum server (single tenant, dev only).**

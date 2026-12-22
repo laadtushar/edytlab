@@ -13,21 +13,23 @@ on:
   workflow_dispatch:
 
 # Cancel superseded PR runs to save runner minutes, but NEVER cancel a
-# main-branch run — auto-release.yml hangs off CI's `workflow_run`
-# completion with `if: conclusion == "success"`, and a cancelled run
-# reports `cancelled` instead of `success`, which silently skips the
-# auto-release. Rapid back-to-back merges to main were the symptom:
-# each merge triggered CI, the next merge cancelled the prior, and we
-# missed dev releases for those commits.
+# main-branch run that has started — auto-release.yml hangs off CI's
+# `workflow_run` completion with `if: conclusion == "success"`, and a
+# cancelled run reports `cancelled` instead of `success`, which skips the
+# auto-release for that commit.
 #
-# `cancel-in-progress: false` is not enough on its own: GitHub also cancels
-# a run that is still *pending* when a newer run joins the same group
-# (https://docs.github.com/en/actions/using-jobs/using-concurrency), and
-# that is what main's history shows (runs 1570 and 1571 ended `cancelled`
-# while their successor queued). So a main run gets a group of its own, the
-# run id, and no push to main can displace another.
+# Main runs share one group with `cancel-in-progress: false`, so at most one
+# runs and one waits. GitHub cancels a run that is still *pending* when a
+# newer one joins the group
+# (https://docs.github.com/en/actions/using-jobs/using-concurrency), so a
+# burst of merges collapses to the running commit plus the newest one: the
+# commits in between were each tested as a PR and get no main run of their
+# own. Before this, each main run had a group of its own (the run id) and
+# none was ever replaced: on 21 Dec 2026, 24 of 38 main runs had a newer
+# push land before they started, and main's runs, Coverage and dev builds
+# used half of the account's 20 concurrent job slots.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:

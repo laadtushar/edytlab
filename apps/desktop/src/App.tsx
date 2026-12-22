@@ -64,11 +64,8 @@ import {
 import { KeyringWaiting } from "./components/KeyringWaiting";
 import { listTemplates, punchRecord, startRecording, stopRecording, timerRecord } from "./lib/tauri-bridge";
 import type { TemplateInfo } from "./components/TemplatePickerModal";
-import {
-  listenToFileDrops,
-  pickAudioFiles,
-  pickProjectDirectory,
-} from "./lib/file-open";
+import { listenToFileDrops, pickAudioFiles } from "./lib/file-open";
+import { pickProjectDirectory } from "./lib/projectPicker";
 import { isSessionValue } from "./lib/controlValue";
 import { cutBlockedReason, cutTrack } from "./lib/transcriptSource";
 import { describeLoadFailures } from "./lib/load-failures";
@@ -1198,6 +1195,8 @@ function AppSession() {
       // The file is written either way; when it is missing something the
       // user stored, the one place they look for the result says so.
       if (warnings.length > 0) setExportedWithout({ file: trimPath(outPath), warnings });
+      // A download in the browser; nothing on the desktop, where it is on disk.
+      await transport.reveal(outPath);
     } catch (e) {
       setRenderError(String(e));
     } finally {
