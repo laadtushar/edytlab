@@ -484,7 +484,7 @@ impl WorkspaceRegistry {
         // and, for a read, their uploads; never `cfg/` (#1191). A workspace
         // that cannot be confined is not handed out.
         let user_dir = data.user_dir(user);
-        let confined = std::fs::create_dir_all(user_dir.join(tools::confine::PROJECTS_DIR))
+        let confined = make_private_dir(&user_dir.join(tools::confine::PROJECTS_DIR))
             .map_err(|e| e.to_string())
             .and_then(|()| ws.confine_tools(&user_dir, &["uploads"]));
         if let Err(e) = confined {

@@ -140,3 +140,19 @@ fn a_project_outside_the_users_projects_folder_gets_no_file() {
     let why = refused(load_as(&reg, "dana", &cfg, "private.wav"));
     assert!(why.contains("not in your folder"), "{why}");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_projects_folder_is_private_to_the_server() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let reg = registry(root.path());
+    let _lease = reg.lease("dana").expect("lease");
+    for dir in ["u", "u/dana", "u/dana/p"] {
+        let mode = std::fs::metadata(root.path().join(dir))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "{dir}");
+    }
+}
