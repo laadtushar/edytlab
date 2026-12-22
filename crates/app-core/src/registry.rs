@@ -26,7 +26,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::{agent, history, markers, mcp_servers, skill_library, tracks, transcript};
+use crate::commands::{
+    agent, history, markers, mcp_servers, memory, settings, skill_library, tracks, transcript,
+};
 use crate::error::CommandError;
 use crate::host::Host;
 use crate::state::Workspace;
@@ -219,16 +221,17 @@ static COMMANDS: &[Command] = &[
     not_moved!(open_project),
     not_moved!(batch_load),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
+    // Off on the web until the server can refuse a base URL (ADR 0013 §8).
     not_moved!(save_provider_settings),
-    not_moved!(get_base_url_for),
-    not_moved!(default_base_url_for),
-    not_moved!(get_effort_for),
+    async_body!(get_base_url_for = settings(provider: String)),
+    async_body!(default_base_url_for = settings(provider: String)),
+    async_body!(get_effort_for = settings(provider: String)),
     async_body!(set_plan_first = agent(enabled: bool)),
     blocking!(get_plan_first = agent()),
     blocking!(reject_plan = agent()),
-    not_moved!(has_api_key),
-    not_moved!(has_api_key_for),
-    not_moved!(get_keychain_persistence),
+    async_body!(has_api_key = settings()),
+    async_body!(has_api_key_for = settings(provider: String)),
+    async_body!(get_keychain_persistence = settings()),
     not_moved!(ml_runtime_status),
     not_moved!(third_party_notices),
     not_moved!(get_crash_reports),
@@ -238,13 +241,14 @@ static COMMANDS: &[Command] = &[
     not_moved!(download_ml_model),
     not_moved!(cancel_ml_model_download),
     not_moved!(remove_ml_model),
-    not_moved!(clear_api_key_for),
-    not_moved!(test_api_key),
+    async_body!(clear_api_key_for = settings(provider: String)),
+    async_body!(test_api_key = settings(key: String)),
+    // Off on the web until the server can refuse a base URL (ADR 0013 §8).
     not_moved!(test_api_key_for),
-    not_moved!(list_providers),
-    not_moved!(list_models_for),
-    not_moved!(get_active_provider),
-    not_moved!(get_active_model),
+    async_body!(list_providers = settings()),
+    async_body!(list_models_for = settings(provider: String, api_key: Option<String>)),
+    async_body!(get_active_provider = settings()),
+    async_body!(get_active_model = settings(provider: String)),
     blocking!(get_session_head = history()),
     blocking!(get_node = history(id: String)),
     blocking!(get_graph = history()),
@@ -315,8 +319,8 @@ static COMMANDS: &[Command] = &[
     not_moved!(chatgpt_forget_registration),
     not_moved!(chatgpt_take_pending_message),
     not_moved!(open_chatgpt_usage),
-    not_moved!(read_memory),
-    not_moved!(write_memory),
+    blocking!(read_memory = memory(scope: String)),
+    blocking!(write_memory = memory(scope: String, contents: String)),
     not_moved!(list_templates),
     not_moved!(apply_template),
     not_moved!(start_recording),

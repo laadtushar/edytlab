@@ -154,6 +154,12 @@ pub enum CommandError {
     /// [`OFFERED_ML_MODELS`]).
     #[error("the model {0:?} is not offered for download")]
     ModelNotOffered(String),
+
+    /// A settings or key command refused, in the words the desktop has
+    /// always answered (the keychain unreadable, a field refused, a
+    /// provider's reply to a probe).
+    #[error("{0}")]
+    Settings(String),
 }
 
 impl From<CommandError> for String {

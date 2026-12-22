@@ -790,7 +790,10 @@ pub async fn has_api_key(state: &Workspace) -> CmdResult<bool> {
 /// `false`.
 pub async fn has_api_key_for(state: &Workspace, provider: &str) -> CmdResult<bool> {
     state.agent_settings.startup_reads_settled().await;
-    provider_is_configured(state, provider).map_err(|e| e.to_string())
+    // The reason alone, as `has_api_key` and the stored-setting reads give
+    // it: `KeychainError`'s Display names the system keychain, which the
+    // hosted server does not have.
+    provider_is_configured(state, provider).map_err(|e| e.reason().to_string())
 }
 
 /// The answer to [`has_api_key`], given what startup found.
@@ -2820,6 +2823,12 @@ mod tests {
         // Through the commands' own answer, as `has_api_key` gives it.
         let answer = has_key_answer(None, || provider_is_configured(&state, "chatgpt"));
         assert!(answer.is_err(), "{answer:?}");
+        // And through `has_api_key_for`, with the reason alone: no
+        // "system keychain" prefix for the hosted server to repeat.
+        let err =
+            crate::runtime::block_on(has_api_key_for(&state, "chatgpt")).expect_err("not false");
+        assert!(err.contains("refused access"), "{err}");
+        assert!(!err.contains("system keychain"), "{err}");
 
         // A session that is simply not signed in is still `false`.
         let out = state_with_chatgpt(tempdir().unwrap().path(), false);
