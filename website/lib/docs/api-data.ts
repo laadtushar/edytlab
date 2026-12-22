@@ -166,7 +166,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listRecentProjects()",
             returns: "RecentProject[]",
-            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. Folders that have gone are pruned on read and the pruning is written back.",
+            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. A folder that cannot be reached is kept and flagged missing, so a drive plugged back in finds its projects again.",
           },
           {
             name: "forgetRecentProject(path)",

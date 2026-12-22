@@ -72,6 +72,11 @@ pub struct RecentProject {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened_at: Option<String>,
+    /// The folder could not be reached when the list was read: deleted,
+    /// moved, or on a drive or share that is not there right now. Set only
+    /// on what [`mark_missing`] returns, never stored (#1205).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 fn view_path(project_dir: &Path) -> PathBuf {
@@ -507,6 +512,21 @@ pub fn push_recent_in(config: &Path, entry: RecentProject) -> std::io::Result<Ve
     Ok(list)
 }
 
+/// Flag each entry whose folder cannot be reached now, and keep them all.
+///
+/// A project on an external drive, a network share or a sleeping NAS is
+/// only away for a while, so dropping it on read would lose it for good the
+/// first time the list is shown without it (#1205). The user removes a row
+/// that is really gone with [`forget_recent`].
+pub fn mark_missing(list: Vec<RecentProject>) -> Vec<RecentProject> {
+    list.into_iter()
+        .map(|mut r| {
+            r.missing = !Path::new(&r.path).is_dir();
+            r
+        })
+        .collect()
+}
+
 /// Drop an entry — for a project the user moved or deleted, where the
 /// row is now a dead link.
 pub fn forget_recent(home: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
@@ -601,6 +621,7 @@ mod tests {
             path: path.to_string(),
             name: name.to_string(),
             last_opened_at: None,
+            missing: false,
         }
     }
 
@@ -1314,5 +1335,41 @@ mod tests {
         // And writing over it recovers rather than compounding.
         let list = push_recent(home.path(), recent("/a", "A")).unwrap();
         assert_eq!(list.len(), 1);
+    }
+
+    /// An unreachable folder stays in the list, flagged, and the stored list
+    /// is left alone, so a drive that is plugged back in finds its projects
+    /// again (#1205).
+    #[test]
+    fn an_unreachable_folder_is_flagged_not_forgotten() {
+        let home = tempfile::tempdir().unwrap();
+        let here = tempfile::tempdir().unwrap();
+        let away = home.path().join("unplugged-drive").join("episode-1");
+        let here_s = here.path().to_string_lossy().to_string();
+        let away_s = away.to_string_lossy().to_string();
+        for (path, name) in [(&away_s, "episode-1"), (&here_s, "episode-2")] {
+            let entry = RecentProject {
+                path: path.clone(),
+                name: name.into(),
+                last_opened_at: None,
+                missing: false,
+            };
+            push_recent(home.path(), entry).unwrap();
+        }
+
+        let shown = mark_missing(read_recents(home.path()));
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        let flag = |p: &str| shown.iter().find(|r| r.path == p).unwrap().missing;
+        assert!(flag(&away_s));
+        assert!(!flag(&here_s));
+
+        let stored = read_recents(home.path());
+        assert_eq!(stored.len(), 2, "nothing is pruned on read: {stored:?}");
+        assert!(stored.iter().all(|r| !r.missing));
+        let text = std::fs::read_to_string(recents_path(home.path())).unwrap();
+        assert!(
+            !text.contains("missing"),
+            "the flag is never stored: {text}"
+        );
     }
 }

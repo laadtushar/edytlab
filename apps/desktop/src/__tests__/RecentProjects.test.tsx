@@ -136,3 +136,31 @@ describe("shortPath", () => {
     expect(shortPath("/a/b")).toBe("/a/b");
   });
 });
+
+describe("RecentProjects: a folder that cannot be reached (#1205)", () => {
+  const AWAY = {
+    path: "/Volumes/Backup/episode-3",
+    name: "episode-3",
+    last_opened_at: "2026-08-17T12:00:00Z",
+    missing: true,
+  };
+
+  it("keeps the row, says the folder is not found, and does not open it", () => {
+    const onOpen = vi.fn();
+    render(<RecentProjects projects={[AWAY]} onOpen={onOpen} onForget={vi.fn()} />);
+    const row = screen.getByTestId("recent-project-row");
+    expect(row).toHaveAttribute("data-missing", "true");
+    expect(row).toHaveTextContent("folder not found");
+    const open = screen.getByTestId(`recent-open-${AWAY.path}`);
+    expect(open).toBeDisabled();
+    fireEvent.click(open);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("still lets the user remove it", () => {
+    const onForget = vi.fn();
+    render(<RecentProjects projects={[AWAY]} onOpen={vi.fn()} onForget={onForget} />);
+    fireEvent.click(screen.getByTestId(`recent-forget-${AWAY.path}`));
+    expect(onForget).toHaveBeenCalledWith(AWAY.path);
+  });
+});

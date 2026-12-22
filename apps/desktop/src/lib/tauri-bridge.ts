@@ -1291,6 +1291,12 @@ export interface RecentProject {
   path: string;
   name: string;
   last_opened_at?: string | null;
+  /**
+   * The folder could not be reached when the list was read (deleted, moved,
+   * or on a drive that is not plugged in). The row stays so the project is
+   * not lost while the drive is away (#1205).
+   */
+  missing?: boolean;
 }
 
 export const getProjectMeta = (): Promise<ProjectMeta> =>
@@ -1344,7 +1350,7 @@ export const getHeadTrail = (): Promise<SavedTrail> =>
 export const saveHeadTrail = (trail: SavedTrail): Promise<void> =>
   invoke<void>("save_head_trail", { trail });
 
-/** Most recent first; folders that have gone are pruned on read. */
+/** Most recent first; a folder that cannot be reached comes back flagged `missing` (#1205). */
 export const listRecentProjects = (): Promise<RecentProject[]> =>
   invoke<RecentProject[]>("list_recent_projects");
 
