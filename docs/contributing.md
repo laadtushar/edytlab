@@ -105,7 +105,7 @@ claude/fix/<short-kebab-summary>       # bug fixes
 - PRs are **squash-merged** (single commit on `main`).
 - You may merge your own PR once CI is green — no approval wait required.
 - Do not merge with failing CI. Investigate the failure.
-- After merge, the auto-release workflow creates a new dev build automatically.
+- After merge, the auto-release workflow creates a dev build automatically, at most one every 4 hours.
 
 ### Review Comments
 
@@ -469,7 +469,7 @@ When changing an existing command's signature:
 Releases are automated — contributors do not need to manage them.
 
 1. Merge to `main` with a passing CI run
-2. `auto-release.yml` tags `v<version>-dev.<run_number>` automatically
+2. `auto-release.yml` tags `v<version>-dev.<run_number>` automatically, unless it already started a dev build in the last 4 hours
 3. `release-dev.yml` builds unsigned bundles for macOS (universal), Windows and Linux into a draft GitHub Release, and publishes it as a prerelease once every platform is green. A newer merge cancels an older dev build still running, so only the latest one finishes
 
 Signed production releases require maintainer access and signing credentials, which are not provisioned yet ([#386](https://github.com/laadtushar/edytlab/issues/386)) — every release so far, v0.2.0 included, is unsigned. See [`docs/development-guide.md#7-building-for-release`](./development-guide.md#7-building-for-release).

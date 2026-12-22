@@ -21,3 +21,5 @@
 pub mod history;
 /// The label lane: markers and regions.
 pub mod markers;
+/// The Skills editor and the capabilities menu.
+pub mod skill_library;

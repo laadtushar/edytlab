@@ -7,7 +7,7 @@ these on the same day (`calendar.md` spaces them out). Read
 [`../brand-voice.md`](../brand-voice.md) before you edit any of them.
 
 This supersedes the older text in `marketing/launch/reddit.md` for these six
-subreddits. It is up to date for v0.10.0 and uses all three DJ
+subreddits. It is up to date for v0.10.1 and uses all three DJ
 demos, and the DJ posts say the demo tracks are synthetic. (That file still
 has posts for r/audioengineering, r/podcasting and r/tauri if you want them
 later.)
@@ -16,7 +16,7 @@ later.)
 site <https://edytlab.com> ·
 DJ recordings <https://edytlab.com/use-cases/dj> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.10.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.0>
+v0.10.1 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.1>
 
 **Videos:** `reel-beatmatched-transition.mp4`, `reel-extended-club-intro.mp4`,
 `reel-mini-mix.mp4`, `reel-highlights.mp4`. Reddit video posts generally have
