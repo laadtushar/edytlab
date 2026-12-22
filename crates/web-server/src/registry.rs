@@ -112,6 +112,49 @@ impl DataRoot {
     pub fn config_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("cfg")
     }
+
+    /// Makes `user`'s folder and config folder, both private to the server
+    /// (see [`make_private_dir`]), and returns the config folder.
+    pub fn make_user_dirs(&self, user: &str) -> std::io::Result<PathBuf> {
+        make_private_dir(&self.0.join("u"))?;
+        make_private_dir(&self.user_dir(user))?;
+        let cfg = self.config_dir(user);
+        make_private_dir(&cfg)?;
+        Ok(cfg)
+    }
+}
+
+/// Makes `dir` (and any missing parents) readable, writable and searchable by
+/// the server's own user only, and tightens it to that if it already exists.
+/// Path checks inside a user's folder rely on the server being its only
+/// writer (ADR 0013 §7.4), so a folder that another account owns is refused.
+pub fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.is_dir() {
+            return Err(std::io::Error::other("not a folder"));
+        }
+        let parent_uid = dir
+            .parent()
+            .map(std::fs::metadata)
+            .transpose()?
+            .map(|m| m.uid());
+        if parent_uid.is_some_and(|uid| uid != meta.uid()) {
+            return Err(std::io::Error::other("folder owned by another account"));
+        }
+        if meta.mode() & 0o777 != 0o700 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir)?;
+    Ok(())
 }
 
 /// Why a workspace could not be had.
@@ -415,11 +458,13 @@ impl WorkspaceRegistry {
         let Some(data) = &self.data else {
             return Ok(ws);
         };
-        let cfg = data.config_dir(user);
-        if let Err(e) = std::fs::create_dir_all(&cfg) {
-            tracing::error!(error = %e, "could not make a user's config folder");
-            return Err(Refusal::NoFolder);
-        }
+        let cfg = match data.make_user_dirs(user) {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                tracing::error!(error = %e, "could not make a user's config folder");
+                return Err(Refusal::NoFolder);
+            }
+        };
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,
@@ -698,6 +743,41 @@ mod tests {
         assert_eq!(reg.evict_idle(), ["dana"]);
         assert!(lock(&entry.workspace.project_dir).is_none());
         assert!(lock(&entry.workspace.store).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_users_folders_are_private_to_the_server_even_when_they_already_existed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        // A folder left over from an older build, made with the umask's 0755.
+        std::fs::create_dir_all(data.user_dir("eve")).expect("mkdir");
+        std::fs::set_permissions(data.user_dir("eve"), std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        let reg = WorkspaceRegistry::new(Limits::default(), Some(data.clone()));
+        drop(reg.lease("dana").expect("lease"));
+        for dir in [
+            root.path().join("u"),
+            data.user_dir("dana"),
+            data.config_dir("dana"),
+        ] {
+            assert_eq!(mode(&dir), 0o700, "{}", dir.display());
+        }
+        let cfg = data.make_user_dirs("eve").expect("eve's folders");
+        assert_eq!(mode(&data.user_dir("eve")), 0o700);
+        assert_eq!(mode(&cfg), 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_where_a_users_folder_should_be_is_refused() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let data = DataRoot::new(root.path());
+        std::fs::create_dir_all(root.path().join("u")).expect("mkdir");
+        std::fs::write(data.user_dir("dana"), b"x").expect("write");
+        assert!(data.make_user_dirs("dana").is_err());
     }
 
     #[test]
