@@ -26,13 +26,12 @@
 use std::path::{Path, PathBuf};
 
 use app_core::project::{read_meta, write_meta, ProjectMeta, RecentProject};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
 use crate::cmd::{error_body, refusal_status};
-use crate::limits::{Limited, TOO_MANY};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{DataRoot, WorkspaceRegistry};
 use crate::AppState;
@@ -388,14 +387,8 @@ pub async fn server_command(
     }
     let slot = match state.limits.admit(user, name) {
         Ok(slot) => slot,
-        Err(Limited::Rate) => {
-            let wait = state.limits.retry_after(user).as_secs().max(1);
-            let mut res = refused(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
-            res.headers_mut()
-                .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
-            return Some(res);
-        }
-        Err(Limited::Busy(kind)) => return Some(refused(StatusCode::CONFLICT, kind.busy_text())),
+        // Every refusal is worded in one place, Retry-After included.
+        Err(limited) => return Some(crate::cmd::limited_answer(state, user, limited)),
     };
     // Every command passes the registry's door, as the shared ones do, so a
     // user it refuses (waitlisted, deleted, no room) is refused here too.
