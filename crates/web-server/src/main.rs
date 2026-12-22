@@ -164,6 +164,18 @@ async fn main() -> ExitCode {
             ));
         }
     }
+    // Uploads stage beside the users' folders, private to this server, so a
+    // half-sent file is never in a folder another local user can read.
+    let staging = match &args.data_root {
+        Some(root) => {
+            let dir = root.join("staging");
+            if let Err(e) = web_server::registry::make_private_dir(&dir) {
+                return refuse(&format!("{}: {e}", dir.display()));
+            }
+            Some(dir)
+        }
+        None => None,
+    };
     let mut registry = WorkspaceRegistry::new(limits, args.data_root.map(DataRoot::new));
     if let Some(dir) = args.bundled_skills {
         registry = registry.with_bundled_skills(dir);
@@ -182,6 +194,9 @@ async fn main() -> ExitCode {
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
     let mut state = AppState::new(registry);
     state.dev_user = Some(user);
+    if let Some(dir) = staging {
+        state.uploads_dir = dir;
+    }
     state.security = match web_server::security::Headers::new(&args.connect_src) {
         Ok(headers) => headers,
         Err(e) => return refuse(&format!("--connect-src: {e}")),

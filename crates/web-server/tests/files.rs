@@ -1,0 +1,630 @@
+//! ADR 0013 §9 row 5: the file route (ranges, cache headers, and a
+//! traversal corpus that never reads outside the granted folders), uploads
+//! imported into the project's audio store, and export downloads.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{header, Request, Response, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use web_server::{router, AppState};
+
+/// A signed-in app over a fresh project whose folders are granted, as
+/// `open_project` grants them; the state is returned for its knobs.
+async fn app() -> (tempfile::TempDir, Router, String, AppState) {
+    let dir = support::project();
+    // Opening through the registry grants the project's folders.
+    let state = support::state_with(dir.path());
+    let uploads = dir.path().parent().unwrap().join(format!(
+        "uploads-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let mut state = state;
+    state.uploads_dir = uploads;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    (dir, app, cookie, state)
+}
+
+fn get(uri: &str, cookie: &str) -> axum::http::request::Builder {
+    Request::get(uri).header(header::COOKIE, cookie)
+}
+
+fn file_uri(path: &Path) -> String {
+    format!("/api/file?p={}", encode(&path.to_string_lossy()))
+}
+
+/// Percent-encodes everything but unreserved characters, as `encodeURIComponent` does.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+async fn send(app: &Router, req: axum::http::request::Builder, body: Body) -> Response<Body> {
+    app.clone()
+        .oneshot(req.body(body).expect("request"))
+        .await
+        .expect("response")
+}
+
+/// A symbolic link at `link` to the file `target`; false where the system
+/// refuses one (Windows without the symlink privilege).
+fn symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    made.is_ok()
+}
+
+async fn bytes(res: Response<Body>) -> Vec<u8> {
+    res.into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes()
+        .to_vec()
+}
+
+fn header_of(res: &Response<Body>, name: header::HeaderName) -> &str {
+    res.headers()
+        .get(name)
+        .map(|v| v.to_str().expect("ascii"))
+        .unwrap_or("")
+}
+
+#[tokio::test]
+async fn a_project_file_is_served_with_byte_ranges() {
+    let (dir, app, cookie, _) = app().await;
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "0123456789").unwrap();
+
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header_of(&res, header::ACCEPT_RANGES), "bytes");
+    assert_eq!(header_of(&res, header::CACHE_CONTROL), "no-cache");
+    assert_eq!(header_of(&res, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+    assert_eq!(bytes(res).await, b"0123456789");
+
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie).header(header::RANGE, "bytes=2-5"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(header_of(&res, header::CONTENT_RANGE), "bytes 2-5/10");
+    assert_eq!(bytes(res).await, b"2345");
+
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie).header(header::RANGE, "bytes=20-30"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    // A stale `If-Range` asks for the whole, current file.
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie)
+            .header(header::RANGE, "bytes=2-5")
+            .header(header::IF_RANGE, "Tue, 01 Jan 2002 00:00:00 GMT"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(bytes(res).await, b"0123456789");
+
+    // The file's own `Last-Modified` keeps the range.
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    let modified = header_of(&res, header::LAST_MODIFIED).to_owned();
+    assert!(!modified.is_empty());
+    let res = send(
+        &app,
+        get(&file_uri(&file), &cookie)
+            .header(header::RANGE, "bytes=2-5")
+            .header(header::IF_RANGE, modified),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+}
+
+#[tokio::test]
+async fn content_named_audio_is_cached_for_good() {
+    let (dir, app, cookie, _) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    std::fs::create_dir_all(&derived).unwrap();
+    let file = derived.join("abc.wav");
+    std::fs::write(&file, b"RIFF").unwrap();
+    let res = send(&app, get(&file_uri(&file), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        header_of(&res, header::CACHE_CONTROL),
+        "private, max-age=31536000, immutable"
+    );
+}
+
+/// Every spelling of a path outside what was granted is refused, and none
+/// is ever read (§9 row 5's traversal corpus).
+#[tokio::test]
+async fn no_spelling_of_a_path_reads_outside_the_granted_folders() {
+    let (dir, app, cookie, _) = app().await;
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "secret").unwrap();
+    std::fs::write(dir.path().join("ok.txt"), "ok").unwrap();
+    let link = dir.path().join("link.txt");
+    let linked = symlink(&secret, &link);
+    let store_record = dir.path().join(".audiograph").join("record.json");
+    std::fs::write(&store_record, "{}").unwrap();
+    let climbing = dir
+        .path()
+        .join("..")
+        .join(outside.path().file_name().unwrap())
+        .join("secret.txt");
+
+    let project = dir.path().to_string_lossy().into_owned();
+    let outside_name = outside
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let mut corpus: Vec<(String, StatusCode)> = vec![
+        (file_uri(&secret), StatusCode::FORBIDDEN),
+        (file_uri(&climbing), StatusCode::FORBIDDEN),
+        // `..` sent with its dots encoded.
+        (
+            format!(
+                "/api/file?p={}%2F%2e%2e%2F{outside_name}%2Fsecret.txt",
+                encode(&project)
+            ),
+            StatusCode::FORBIDDEN,
+        ),
+        (file_uri(&store_record), StatusCode::FORBIDDEN),
+        (file_uri(Path::new("/etc/passwd")), StatusCode::FORBIDDEN),
+        ("/api/file?p=ok.txt".into(), StatusCode::FORBIDDEN),
+        (
+            format!("/api/file?p={}", encode(r"\\server\share\secret.txt")),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            format!("/api/file?p={}%00", encode(&format!("{project}/ok.txt"))),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            file_uri(&dir.path().join("missing.wav")),
+            StatusCode::NOT_FOUND,
+        ),
+        (file_uri(dir.path()), StatusCode::FORBIDDEN),
+    ];
+    if linked {
+        corpus.push((file_uri(&link), StatusCode::FORBIDDEN));
+    }
+    for (uri, want) in corpus {
+        let res = send(&app, get(&uri, &cookie), Body::empty()).await;
+        let status = res.status();
+        let body = bytes(res).await;
+        assert_eq!(status, want, "{uri}");
+        assert!(
+            !body.windows(6).any(|w| w == b"secret"),
+            "{uri} read the file"
+        );
+    }
+}
+
+#[tokio::test]
+async fn another_users_session_reads_nothing() {
+    let (dir, app, _, state) = app().await;
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "mine").unwrap();
+    let theirs = format!(
+        "{}={}",
+        web_server::auth::COOKIE,
+        state.sessions.start("eve")
+    );
+    for req in [
+        get(&file_uri(&file), &theirs),
+        get("/api/exports/notes.txt", &theirs),
+        Request::put("/api/uploads/take.wav").header(header::COOKIE, theirs.as_str()),
+    ] {
+        // Each user reaches only their own workspace, and eve has none: the
+        // owner's is never looked at, and none is made for her.
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+    assert_eq!(state.registry.users(), vec![support::OWNER.to_owned()]);
+}
+
+fn wav_bytes(rate: u32, channels: u16) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    let samples: Vec<f32> = (0..rate as usize / 10 * channels as usize)
+        .map(|i| (i as f32 * 0.01).sin() * 0.5)
+        .collect();
+    audio_engine::write_wav(&samples, rate, channels, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+/// A well-formed WAV that holds no audio.
+fn empty_wav() -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    audio_engine::write_wav(&[], 48_000, 1, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .unwrap_or_default()
+}
+
+fn put(uri: &str, cookie: &str) -> axum::http::request::Builder {
+    Request::put(uri).header(header::COOKIE, cookie)
+}
+
+#[tokio::test]
+async fn an_upload_lands_in_the_audio_store_and_nothing_stays_staged() {
+    let (dir, app, cookie, state) = app().await;
+    let wav = wav_bytes(48_000, 2);
+    let res = send(
+        &app,
+        put("/api/uploads/take%201.wav", &cookie),
+        Body::from(wav.clone()),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let path = PathBuf::from(body["path"].as_str().expect("a path"));
+    let derived = dir.path().join(".audiograph").join("derived");
+    assert_eq!(path.parent().unwrap(), derived);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        wav,
+        "the WAV's bytes are kept"
+    );
+    assert!(
+        files_in(&state.uploads_dir.join(support::OWNER)).is_empty(),
+        "staging is cleared"
+    );
+
+    // The page can play what it uploaded.
+    let res = send(&app, get(&file_uri(&path), &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_upload_that_is_not_sensible_audio_is_refused_before_import() {
+    let (dir, app, cookie, state) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    for (body, why) in [
+        (b"not audio at all".to_vec(), "garbage"),
+        (wav_bytes(4_000, 1), "4 kHz"),
+        (wav_bytes(48_000, 9), "9 channels"),
+        (empty_wav(), "no samples"),
+    ] {
+        let res = send(&app, put("/api/uploads/x.wav", &cookie), Body::from(body)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{why}");
+        assert!(files_in(&derived).is_empty(), "{why}: nothing imported");
+    }
+    assert!(
+        files_in(&state.uploads_dir.join(support::OWNER)).is_empty(),
+        "staging is cleared"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_over_the_limit_is_refused_declared_or_streamed() {
+    let (dir, _, _, mut state) = app().await;
+    state.max_upload_bytes = 10;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie).header(header::CONTENT_LENGTH, "11"),
+        Body::from(vec![0u8; 11]),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    // No length declared: counted while streaming.
+    let stream =
+        futures_util::stream::iter([vec![0u8; 6], vec![0u8; 6]].map(Ok::<_, std::io::Error>));
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from_stream(stream),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+}
+
+/// The security review's file: 60 s of digital silence, 8 channels at
+/// 192 kHz, in 31 KB of FLAC. Decoded it is 92 million samples (368 MB as
+/// `f32`); it took a server from 37 MB to 401 MB before this was bounded.
+const SILENCE_BOMB: &[u8] = include_bytes!("fixtures/silence_8ch_192k_60s.flac");
+
+/// What an upload decodes to is bounded by its size: the review's
+/// compressed silence is refused at the default limits, quickly, and nothing
+/// is imported.
+#[tokio::test]
+async fn compressed_silence_is_refused_before_it_decodes() {
+    let (dir, app, cookie, state) = app().await;
+    let derived = dir.path().join(".audiograph").join("derived");
+    let started = std::time::Instant::now();
+    let res = send(
+        &app,
+        put("/api/uploads/silence.flac", &cookie),
+        Body::from(SILENCE_BOMB),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(files_in(&derived).is_empty(), "nothing imported");
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    // The decode stops at 256 samples per byte (8 MB here), so it is quick;
+    // a whole decode takes several seconds in a debug build.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+/// The two bounds: samples per byte sent, and the limit's worth of 16-bit
+/// PCM.
+#[test]
+fn the_decoded_limit_is_the_smaller_bound() {
+    use web_server::files::{decoded_limit, SAMPLES_PER_BYTE};
+    assert_eq!(
+        decoded_limit(1_000, 1 << 30),
+        1_000 * SAMPLES_PER_BYTE as usize
+    );
+    assert_eq!(decoded_limit(1 << 29, 1 << 29), 1 << 28);
+}
+
+/// While one upload imports, another is answered 429.
+#[tokio::test]
+async fn one_upload_imports_at_a_time_and_the_next_waits_its_turn() {
+    let (_dir, app, cookie, state) = app().await;
+    let held = state.upload_slot.clone().try_acquire_owned().unwrap();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move {
+            send(
+                &app,
+                put("/api/uploads/x.wav", &cookie),
+                Body::from(wav_bytes(48_000, 1)),
+            )
+            .await
+            .status()
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "imported while the slot was held");
+    drop(held);
+    assert_eq!(waiting.await.unwrap(), StatusCode::CREATED);
+}
+
+/// A body that stalls is dropped, and while it trickles the import slot is
+/// free: another user's upload is not held up (the security review's
+/// slow-sender finding).
+#[tokio::test]
+async fn a_stalled_upload_holds_up_no_one_and_is_dropped() {
+    let (_dir, _, cookie, mut state) = app().await;
+    state.upload_idle = Duration::from_secs(2);
+    let app = router(state.clone());
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(1);
+    let stalled = tokio::spawn({
+        let app = app.clone();
+        let cookie = cookie.clone();
+        async move {
+            let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+                rx.recv().await.map(|chunk| (chunk, rx))
+            }));
+            send(
+                &app,
+                put("/api/uploads/slow.wav", &cookie).header(header::CONTENT_LENGTH, "1000000"),
+                body,
+            )
+            .await
+            .status()
+        }
+    });
+    tx.send(Ok(axum::body::Bytes::from_static(b"RIFF")))
+        .await
+        .unwrap();
+    // The stalled upload is inside its handler, holding what it holds.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    assert!(
+        !stalled.is_finished(),
+        "the other upload waited for the stall"
+    );
+    assert_eq!(stalled.await.unwrap(), StatusCode::REQUEST_TIMEOUT);
+    drop(tx);
+    let staged: Vec<_> = std::fs::read_dir(state.uploads_dir.join(support::OWNER))
+        .map(|d| d.collect())
+        .unwrap_or_default();
+    assert!(staged.is_empty(), "{staged:?}");
+}
+
+#[test]
+fn a_trickle_below_the_minimum_rate_is_too_slow() {
+    use web_server::files::{below_min_rate, MIN_UPLOAD_RATE, RATE_GRACE};
+    assert!(!below_min_rate(RATE_GRACE, 0));
+    let later = RATE_GRACE + Duration::from_secs(10);
+    assert!(below_min_rate(later, 10 * MIN_UPLOAD_RATE - 1));
+    assert!(!below_min_rate(later, 10 * MIN_UPLOAD_RATE));
+}
+
+#[tokio::test]
+async fn an_upload_name_is_one_file_name() {
+    let (_dir, app, cookie, _) = app().await;
+    for name in ["%2E%2E", "a%2Fb", "a%5Cb", "a%00b", "."] {
+        let res = send(
+            &app,
+            put(&format!("/api/uploads/{name}"), &cookie),
+            Body::from(wav_bytes(48_000, 1)),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn an_upload_needs_an_open_project() {
+    let state = support::state(web_server::registry::Limits::default());
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    // No workspace yet: nothing to upload into, and none is made for it.
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert!(
+        state.registry.users().is_empty(),
+        "an upload made a workspace"
+    );
+    // A workspace with no project open.
+    drop(state.registry.lease(support::OWNER).expect("room"));
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    let res = send(&app, get("/api/exports/mix.wav", &cookie), Body::empty()).await;
+    assert_eq!(
+        res.status(),
+        StatusCode::CONFLICT,
+        "an export needs one too"
+    );
+}
+
+#[tokio::test]
+async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
+    let (dir, app, cookie, _) = app().await;
+    let exports = dir.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::write(exports.join("mix é.wav"), "mix").unwrap();
+    std::fs::write(dir.path().join("project.txt"), "not an export").unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    // Without a link (Windows without the privilege) `link.txt` is simply
+    // missing, which answers the same 404.
+    symlink(
+        &outside.path().join("secret.txt"),
+        &exports.join("link.txt"),
+    );
+
+    let res = send(
+        &app,
+        get("/api/exports/mix%20%C3%A9.wav", &cookie),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        header_of(&res, header::CONTENT_DISPOSITION),
+        "attachment; filename=\"mix _.wav\"; filename*=UTF-8''mix%20%C3%A9.wav"
+    );
+    assert_eq!(bytes(res).await, b"mix");
+
+    for (name, want) in [
+        ("..%2Fproject.txt", StatusCode::BAD_REQUEST),
+        ("%2E%2E", StatusCode::BAD_REQUEST),
+        ("missing.wav", StatusCode::NOT_FOUND),
+        ("link.txt", StatusCode::NOT_FOUND),
+    ] {
+        let res = send(
+            &app,
+            get(&format!("/api/exports/{name}"), &cookie),
+            Body::empty(),
+        )
+        .await;
+        assert_eq!(res.status(), want, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(1024),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-q-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let body = wav_bytes(48_000, 1);
+    assert!(body.len() > 1024);
+    let res = send(&app, put("/api/uploads/big.wav", &cookie), Body::from(body)).await;
+    assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+}
+
+#[tokio::test]
+async fn an_upload_keeps_its_workspace_busy_until_the_import_is_in() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        idle_ttl: Duration::ZERO,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-busy-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+    let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    }));
+    let req = put("/api/uploads/slow.wav", &cookie);
+    let upload = tokio::spawn({
+        let app = app.clone();
+        async move { send(&app, req, body).await }
+    });
+    tx.send(Ok(vec![0u8; 16])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        state.registry.evict_idle().is_empty(),
+        "a workspace was evicted while an upload was arriving"
+    );
+    drop(tx);
+    let _ = upload.await.unwrap();
+    assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
+}
