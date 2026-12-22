@@ -29,6 +29,8 @@ const PATHS: &str = "this command takes a path on the server; the web uses proje
 const BASE_URL: &str = "provider settings with a base URL are not served on the web yet";
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
+const AGENT: &str =
+    "the agent waits for its file confinement and the server's key store (#1191, #1185)";
 
 /// The commands the web runs. A name joins this list in the PR that moves
 /// its body into the registry, and only if §8 counts it "served as it is".
@@ -107,6 +109,13 @@ pub const OFF: &[(&str, &str)] = &[
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
     ("install_bundled_skills", BUNDLED_SKILLS),
+    ("send_message", AGENT),
+    ("set_plan_first", AGENT),
+    ("get_plan_first", AGENT),
+    ("reject_plan", AGENT),
+    ("approve_plan", AGENT),
+    ("set_selection_context", AGENT),
+    ("cancel_long_running_tool", AGENT),
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only
