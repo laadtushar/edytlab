@@ -1437,7 +1437,7 @@ Returns the new head.
 
 ### `installPlugin(source: string) → PluginInstallResult`
 
-Install a plugin from a path or a URL.
+Install a plugin from `github:org/repo` (the repo's default branch) or `local:/path/to/dir`. Any other source is refused. The download and copies run off the main thread.
 
 **Returns:**
 ```typescript
