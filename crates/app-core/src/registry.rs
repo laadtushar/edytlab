@@ -223,7 +223,15 @@ static COMMANDS: &[Command] = &[
     not_moved!(batch_load),
     async_body!(send_message = agent(text: String, disabled_tools: Vec<String>)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
-    not_moved!(save_provider_settings),
+    async_body!(
+        save_provider_settings = settings(
+            provider: String,
+            key: Option<String>,
+            model: Option<String>,
+            base_url: Option<String>,
+            effort: Option<String>
+        )
+    ),
     async_body!(get_base_url_for = settings(provider: String)),
     async_body!(default_base_url_for = settings(provider: String)),
     async_body!(get_effort_for = settings(provider: String)),
@@ -245,7 +253,14 @@ static COMMANDS: &[Command] = &[
     async_body!(clear_api_key_for = settings(provider: String)),
     async_body!(test_api_key = settings(key: String)),
     // Off on the web until the server can refuse a base URL (ADR 0013 §8).
-    not_moved!(test_api_key_for),
+    async_body!(
+        test_api_key_for = settings(
+            provider: String,
+            key: String,
+            base_url: Option<String>,
+            model: Option<String>
+        )
+    ),
     async_body!(list_providers = settings()),
     async_body!(list_models_for = settings(provider: String, api_key: Option<String>)),
     async_body!(get_active_provider = settings()),
