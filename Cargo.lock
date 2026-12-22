@@ -7034,6 +7034,7 @@ dependencies = [
  "clap",
  "http-body-util",
  "memory",
+ "ml-pipeline",
  "serde_json",
  "session",
  "tempfile",
