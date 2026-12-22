@@ -16,7 +16,8 @@
  *   names are the Tauri ones; each frame's `data` is the JSON payload.
  * - `fileUrl` is `GET /api/file`, which answers `Range` for WaveSurfer.
  * - The open dialog and file drops upload each file (`PUT /api/uploads/:name`)
- *   and hand over the staged paths the server answers with. Picking a
+ *   and hand over the staged paths the server answers with; `originalName`
+ *   gives back each one's name as chosen, for the track (#1282). Picking a
  *   project folder is not a transport call on the web (`lib/projectPicker`).
  * - `saveDialog` names a file in the project's `exports/`, which the server
  *   resolves; `reveal` then downloads it from `GET /api/exports/:name`.
@@ -198,6 +199,13 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
     return new Promise((resolve) => pendingJobs.set(job, resolve));
   }
 
+  /**
+   * Each staged path's name on the person's machine, for `originalName`: the
+   * server stores an upload under a name of its own (#1282). One entry per
+   * upload this page made, which a session keeps in the dozens.
+   */
+  const originalNames = new Map<string, string>();
+
   /** Stage one file on the server; resolves with the path a command can take. */
   async function upload(file: File): Promise<string> {
     let response: Response;
@@ -213,6 +221,7 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
     }
     if (!response.ok) throw await rejectionOf(response);
     const { path } = (await response.json()) as { path: string };
+    originalNames.set(path, file.name);
     return path;
   }
 
@@ -288,6 +297,8 @@ export function createHttpTransport(env: HttpTransportEnv): Transport {
     mediaUrl: (path) => Promise.resolve(`${base}/api/file?${query({ p: path })}`),
 
     isNative: () => false,
+
+    originalName: (path) => originalNames.get(path),
 
     async openDialog(options) {
       if (options.directory) {
@@ -441,6 +452,7 @@ export const httpTransport: Transport = {
   fileUrl: (path) => browser().fileUrl(path),
   mediaUrl: (path) => browser().mediaUrl(path),
   isNative: () => false,
+  originalName: (path) => browser().originalName(path),
   openDialog: (options) => browser().openDialog(options),
   saveDialog: (options) => browser().saveDialog(options),
   confirm: (message) => browser().confirm(message),

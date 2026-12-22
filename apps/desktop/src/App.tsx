@@ -67,7 +67,7 @@ import {
 import { KeyringWaiting } from "./components/KeyringWaiting";
 import { listTemplates, punchRecord, startRecording, stopRecording, timerRecord } from "./lib/tauri-bridge";
 import type { TemplateInfo } from "./components/TemplatePickerModal";
-import { listenToFileDrops, pickAudioFiles } from "./lib/file-open";
+import { listenToFileDrops, pickAudioFiles, trackNamesFor } from "./lib/file-open";
 import { pickProjectDirectory } from "./lib/projectPicker";
 import { isSessionValue } from "./lib/controlValue";
 import { cutBlockedReason, cutTrack } from "./lib/transcriptSource";
@@ -596,7 +596,7 @@ function AppSession() {
     async (paths: string[]) => {
       if (paths.length === 0) return;
       try {
-        const result = await loadInOrder(paths);
+        const result = await loadInOrder(paths, trackNamesFor(paths));
         setRenderError(describeLoadFailures(result.failures));
       } catch (err) {
         const what = paths.length === 1 ? trimPath(paths[0]) : `${paths.length} files`;

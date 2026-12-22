@@ -55,6 +55,37 @@ export async function pickAudioFiles(
 }
 
 /**
+ * The track names for paths the picker or a drop handed over, for
+ * `batch_load`: each file's name as the person chose it, without its
+ * extension, as the desktop names a track after its file's stem. In the
+ * browser the paths are stored uploads named by the server (#1282); on the
+ * desktop the paths already carry the name, so this is `undefined` and
+ * `batch_load` keeps its own. A blank entry keeps that file's own name.
+ */
+export function trackNamesFor(paths: string[]): string[] | undefined {
+  const names = paths.map((path) => {
+    const name = transport.originalName(path) ?? "";
+    const dot = name.lastIndexOf(".");
+    return fitTrackName(dot > 0 ? name.slice(0, dot) : name);
+  });
+  return names.some((name) => name !== "") ? names : undefined;
+}
+
+/**
+ * The most characters a track name may have: `tools::names::MAX_NAME_CHARS`,
+ * counted in code points. `batch_load` refuses the whole load over a longer
+ * name, or one holding a control character, so a file's name is fitted here.
+ */
+export const MAX_TRACK_NAME_CHARS = 120;
+
+/** `name` trimmed, without control characters, cut to the cap in code points. */
+function fitTrackName(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  const plain = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  return Array.from(plain).slice(0, MAX_TRACK_NAME_CHARS).join("").trim();
+}
+
+/**
  * Subscribe to native (OS-level) drag-and-drop. Tauri 2's webview
  * intercepts file drops itself, so HTML5 `onDrop` never sees them on
  * Windows or Linux.
