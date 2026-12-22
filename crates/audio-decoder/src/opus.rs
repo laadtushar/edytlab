@@ -2,10 +2,13 @@
 //!
 //! symphonia 0.6 reads Ogg Opus and hands over its packets, and has no Opus
 //! codec (https://github.com/pdeljanov/Symphonia/issues/8). This module is that
-//! codec: [`OpusPacketDecoder`] wraps the pure-Rust `opus-decoder` crate
-//! (MIT OR Apache-2.0, `#![forbid(unsafe_code)]`, 12 of 12 RFC 8251
-//! conformance vectors) and is registered beside symphonia's own codecs
-//! (`codecs()` in `lib.rs`).
+//! codec: [`OpusPacketDecoder`] wraps the decoder of the pure-Rust
+//! `rusty-opus` crate (BSD-3-Clause, bit-exact on the 12 RFC 6716 / RFC 8251
+//! decoder vectors; `unsafe` only in its SIMD kernels, listed in its
+//! UNSAFE.md), the crate `audio-engine` already uses to write Opus, and is
+//! registered beside symphonia's own codecs (`codecs()` in `lib.rs`). It
+//! replaced `opus-decoder` 0.1, whose CELT transform computed every sine per
+//! call and decoded at about twice real time (#1285).
 //!
 //! What RFC 7845 asks of a player, and where it is done:
 //!
@@ -19,7 +22,7 @@
 //!   on each packet (`trim_start`, `trim_end`) are ignored, as its own
 //!   decoders ignore them with gapless playback off (`decoder_options()` in
 //!   `lib.rs`).
-//! - **Output gain** (§5.1, Q7.8 dB) is applied by the decoder.
+//! - **Output gain** (§5.1, Q7.8 dB) is applied here, to each sample.
 //! - **End trimming** (§4.4): the last page's granule position says how many
 //!   frames the stream really holds, `granule - pre_skip`. [`last_granule`]
 //!   reads it from the file's pages, and `lib.rs` cuts the decoded audio to it,
@@ -30,11 +33,9 @@
 //!   (family 2 and 3) and every other family are refused by name
 //!   ([`DecodeError::UnsupportedOpusLayout`]).
 //!
-//! `opus-decoder` decodes to 16-bit PCM and offers `f32` as that divided by
-//! 32,768, so a decoded file has 16-bit resolution (a noise floor near
-//! -96 dBFS), not the 24-bit-and-better that libopus's float decoder gives.
-//! The decoder is also a young crate, so each packet is decoded behind
-//! `catch_unwind`: a panic on a hostile packet is an error for that packet.
+//! `rusty-opus` decodes to `f32` directly, as libopus's float decoder does.
+//! It is a young crate, so each packet is decoded behind `catch_unwind`: a
+//! panic on a hostile packet is an error for that packet.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -45,7 +46,7 @@ const _: () = assert!(
     "audio-decoder relies on catch_unwind around the Opus decoder; build with panic = \"unwind\" (#908)"
 );
 
-use opus_decoder::OpusDecoder;
+use rusty_opus::OpusDecoder;
 use symphonia::core::audio::{
     AsGenericAudioBufferRef, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef,
     Position,
@@ -212,6 +213,11 @@ pub(crate) fn last_granule(bytes: &[u8]) -> Option<u64> {
 }
 
 /// An Opus packet decoder for symphonia.
+/// A decoder at [`OUTPUT_RATE`] for one or two channels.
+fn new_decoder(channels: usize) -> Result<OpusDecoder, rusty_opus::Error> {
+    OpusDecoder::new(OUTPUT_RATE as i32, channels)
+}
+
 pub(crate) struct OpusPacketDecoder {
     params: AudioCodecParameters,
     inner: OpusDecoder,
@@ -228,7 +234,7 @@ pub(crate) struct OpusPacketDecoder {
 impl OpusPacketDecoder {
     fn make(head: &OpusHead, params: &AudioCodecParameters) -> SymResult<Self> {
         let channels = usize::from(head.channels);
-        let inner = OpusDecoder::new(OUTPUT_RATE, channels)
+        let inner = new_decoder(channels)
             .map_err(|_| symphonia::core::errors::Error::Unsupported("opus: decoder"))?;
         let layout = Channels::Positioned(if channels == 1 {
             Position::FRONT_LEFT
@@ -286,7 +292,7 @@ impl RegisterableAudioDecoder for OpusPacketDecoder {
             id: CODEC_ID_OPUS,
             info: CodecInfo {
                 short_name: "opus",
-                long_name: "Opus (pure-Rust opus-decoder)",
+                long_name: "Opus (pure-Rust rusty-opus)",
                 profiles: &[],
             },
         }]
@@ -297,7 +303,9 @@ impl AudioDecoder for OpusPacketDecoder {
     fn reset(&mut self) {
         // A seek or a gap: the decoder's memory belongs to audio that is not
         // before the next packet, and the pre-skip belongs to the stream start.
-        self.inner.reset();
+        if let Ok(fresh) = new_decoder(self.channels) {
+            self.inner = fresh;
+        }
         self.skip = 0;
         self.buf.clear();
     }
@@ -319,14 +327,14 @@ impl AudioDecoder for OpusPacketDecoder {
             return decode_error("opus: empty packet");
         }
         let decoded = catch_unwind(AssertUnwindSafe(|| {
-            self.inner.decode_float(data, &mut self.pcm, false)
+            self.inner.decode(data, MAX_PACKET_FRAMES, &mut self.pcm)
         }));
         let frames = match decoded {
             Ok(Ok(frames)) => frames,
             Ok(Err(_)) => return decode_error("opus: invalid packet"),
             Err(_) => {
                 // The panic left the decoder in an unknown state.
-                if let Ok(fresh) = OpusDecoder::new(OUTPUT_RATE, self.channels) {
+                if let Ok(fresh) = new_decoder(self.channels) {
                     self.inner = fresh;
                 }
                 return decode_error("opus: the decoder failed on this packet");
