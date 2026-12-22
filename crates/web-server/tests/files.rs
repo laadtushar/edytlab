@@ -818,13 +818,18 @@ async fn a_dropped_connection_holds_everything_until_its_import_ends() {
     let plain = staged.with_extension("wav.part");
     std::fs::write(&plain, &wav).unwrap();
     std::fs::rename(&plain, &staged).unwrap();
-    tokio::task::spawn_blocking(move || {
+    // The probe may stop reading once it has the header and close its end,
+    // so a broken pipe means the reader is done, not a failure. (macOS's
+    // 16 KiB pipe buffer shows it; Linux's 64 KiB one usually hides it.)
+    let wrote = tokio::task::spawn_blocking(move || {
         let mut writer = writer;
         writer.write_all(&wav)
     })
     .await
-    .unwrap()
     .unwrap();
+    if let Err(e) = wrote {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     eventually("the import slot was never given back", || {
         state.upload_slot.available_permits() == 1
     })
