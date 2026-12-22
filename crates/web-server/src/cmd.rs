@@ -72,6 +72,13 @@ pub fn status_of(err: &CallError) -> StatusCode {
         // A project name or detail the window cannot keep is the caller's
         // mistake, not the server's.
         CallError::Failed(CommandError::InvalidProjectMeta(_)) => StatusCode::BAD_REQUEST,
+        // A track control out of range (a clip start that is not a number) is
+        // a bad argument too.
+        CallError::Failed(CommandError::InvalidTrackControl(_)) => StatusCode::BAD_REQUEST,
+        // An edit the tool refused (a result past the track ceiling, a range
+        // the track does not have): understood, and not made. Logging it as a
+        // server fault hid real faults among ordinary refusals.
+        CallError::Failed(CommandError::EditFailed(_)) => StatusCode::UNPROCESSABLE_ENTITY,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -399,6 +406,17 @@ mod tests {
         assert_eq!(status_of(&refused), StatusCode::BAD_REQUEST);
         let failed = CallError::Failed(CommandError::PlanUsage("x".into()));
         assert_eq!(status_of(&failed), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// A refused edit is the caller's to act on: a track control out of range
+    /// is a bad request, and an edit the tool would not make (one past the
+    /// track ceiling) is 422, not a server fault.
+    #[test]
+    fn a_refused_edit_is_not_a_server_fault() {
+        let control = CallError::Failed(CommandError::InvalidTrackControl("start".into()));
+        assert_eq!(status_of(&control), StatusCode::BAD_REQUEST);
+        let refused = CallError::Failed(CommandError::EditFailed("too long".into()));
+        assert_eq!(status_of(&refused), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     /// A command that is still running when the threshold passes is answered

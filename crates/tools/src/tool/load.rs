@@ -94,6 +94,10 @@ impl Tool for LoadTool {
             return Ok(ToolResult::Error("decoded source has 0 channels".into()));
         }
         let length_samples = (decoded.samples.len() / chans) as u64;
+        // A track past the ceiling could be loaded but never edited.
+        if let Err(msg) = crate::output_size::check_loaded(length_samples, decoded.sample_rate) {
+            return Ok(ToolResult::Error(msg));
+        }
         let source_hash =
             crate::provenance::audio_hash(&decoded.samples, decoded.sample_rate, decoded.channels);
 

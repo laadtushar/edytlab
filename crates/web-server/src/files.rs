@@ -692,6 +692,13 @@ fn import(
             UPLOAD_CHANNELS.end()
         )));
     }
+    // A track longer than the server's track ceiling could be loaded but
+    // not edited, since every edit lays the track out end to end
+    // (`tools::output_size`): refused here, before anything is stored.
+    let frames = (decoded.samples.len() / usize::from(decoded.channels)) as u64;
+    tools::output_size::check_loaded(frames, decoded.sample_rate).map_err(|text| {
+        Refused::Answer(error_body(StatusCode::PAYLOAD_TOO_LARGE, &text).into_response())
+    })?;
     tools::tool::load::import_into_project(project, staged, &decoded)
         .map_err(|e| Refused::Answer(internal(&format!("could not import the upload: {e}"))))
 }

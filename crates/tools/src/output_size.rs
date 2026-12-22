@@ -183,6 +183,25 @@ pub fn check_within(
     })
 }
 
+/// The length check for audio coming in from a file (an upload, `load`):
+/// a track longer than the ceiling could be loaded but never edited, since
+/// every edit lays the track out end to end, so it is refused at the door,
+/// in words that fit a file. Only the length is checked: a file's rate and
+/// channel count are whatever the file has.
+pub fn check_loaded(frames: u64, sample_rate: u32) -> Result<(), String> {
+    let max = max_seconds();
+    let rate = f64::from(sample_rate.max(1));
+    if frames as f64 > (max * rate).floor() {
+        return Err(format!(
+            "this audio is {} long; the longest track this editor works on is {}. \
+             Split it into shorter parts and add those",
+            duration(frames as f64 / rate),
+            duration(max)
+        ));
+    }
+    Ok(())
+}
+
 /// The refusal a too-long result gets, in words a user can act on.
 pub fn too_long(result_seconds: f64, max_seconds: f64) -> String {
     format!(
@@ -302,6 +321,19 @@ mod tests {
             assert!(check_end(10.001).is_err());
             assert!(check_end(f64::NAN).is_err());
             assert!(check_end(f64::INFINITY).is_err());
+        });
+    }
+
+    #[test]
+    fn audio_from_a_file_is_refused_in_a_files_words() {
+        with_ceiling(60.0, || {
+            assert!(check_loaded(60 * 8_000, 8_000).is_ok());
+            let err = check_loaded(75 * 8_000, 8_000).unwrap_err();
+            assert_eq!(
+                err,
+                "this audio is 1 min 15 s long; the longest track this editor works on is \
+                 1 min 0 s. Split it into shorter parts and add those"
+            );
         });
     }
 
