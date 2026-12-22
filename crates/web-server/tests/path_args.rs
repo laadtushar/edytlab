@@ -110,6 +110,10 @@ fn skill(n: &str) -> Value {
     json!({ "name": n, "description": "traversal", "trigger": "always", "body": "x" })
 }
 
+fn profile(n: &str) -> Value {
+    json!({ "name": n, "description": "traversal", "model": null, "tools": null, "body": "x" })
+}
+
 const FILE_NAME_ARGS: &[FileNameArg] = &[
     FileNameArg {
         command: "upsert_skill",
@@ -123,6 +127,26 @@ const FILE_NAME_ARGS: &[FileNameArg] = &[
     },
     FileNameArg {
         command: "delete_skill",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "upsert_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n, "content": profile(n) }),
+    },
+    FileNameArg {
+        command: "read_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "set_active_agent_profile",
+        arg: "name",
+        args: |n| json!({ "name": n }),
+    },
+    FileNameArg {
+        command: "delete_agent_profile",
         arg: "name",
         args: |n| json!({ "name": n }),
     },

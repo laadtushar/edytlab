@@ -96,6 +96,14 @@ pub const SERVED: &[&str] = &[
     "list_providers",
     "get_active_provider",
     "get_active_model",
+    // Agent profiles: one file per name in the user's own config folder. A
+    // name is 1-64 ASCII letters, digits, `-` or `_` (`agent_profile_path`).
+    "list_agent_profiles",
+    "read_agent_profile",
+    "upsert_agent_profile",
+    "delete_agent_profile",
+    "get_active_agent_profile",
+    "set_active_agent_profile",
     // import: only files already uploaded into the open project; see
     // [`check_args`].
     "batch_load",
