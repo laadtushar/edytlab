@@ -2103,7 +2103,10 @@ interface McpServerEntry {
 
 ### `upsertMcpServer(id: string, entry: McpServerEntry) → void`
 
-Create or update an MCP server entry.
+Create or update an MCP server entry. Spaces around a stdio `command` or an
+SSE `url` are removed before it is saved; spaces inside a path, such as
+`C:\Program Files\nodejs\npx.cmd`, are kept, and `args` are saved as typed
+(#1222).
 
 ### `deleteMcpServer(id: string) → void`
 
