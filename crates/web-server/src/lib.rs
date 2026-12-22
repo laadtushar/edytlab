@@ -41,6 +41,8 @@ pub mod files;
 pub mod host;
 /// Per-user rate limits and work in flight.
 pub mod limits;
+/// Each user's allowance for the AI audio tools, over the usage ledger.
+pub mod ml_meter;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
 /// The line renders wait in, and `job://queued`.

@@ -6,8 +6,8 @@
 //! transcription, diarization) through the same [`UsageLedger::charge`].
 //! A new UTC day starts every meter from zero.
 //!
-//! With a data root, each user's day is kept in their config folder
-//! (`u/<id>/cfg/usage.json`)
+//! With a data root, each user's day is kept in `<root>/usage/<id>.json`,
+//! outside the user's own folders so no command can touch it,
 //! and read back the first time the user is seen after a restart, so a
 //! restart does not hand out a second budget the same day.
 
@@ -19,9 +19,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{json, Map, Value};
 
 use crate::registry::DataRoot;
-
-/// The file a user's day is kept in, inside their config folder.
-pub const USAGE_FILE: &str = "usage.json";
 
 /// What a budget counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,7 +37,7 @@ impl Meter {
     /// Every meter, in the order [`UsageLedger::status`] lists them.
     pub const ALL: [Meter; 4] = [Self::Render, Self::Stems, Self::Transcribe, Self::Diarize];
 
-    /// The name in `usage.json` and in `workspace_status`.
+    /// The name in the usage file and in `workspace_status`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Render => "render",
@@ -69,17 +66,29 @@ pub struct Budgets {
 }
 
 /// The render budget a day unless the operator sets one: two hours of
-/// rendered audio. A setting; the AI audio tools' values come from their
-/// own card.
+/// rendered audio. A setting.
 pub const DEFAULT_RENDER_MINUTES: u32 = 120;
+
+/// Minutes of audio a user may split into stems a day unless the operator
+/// sets another (Tushar's card, 2026-12-21). Stems are the costliest job:
+/// about 40 s of compute per audio minute on the target box.
+pub const DEFAULT_STEMS_MINUTES: u32 = 30;
+
+/// Minutes of audio a user may transcribe a day unless the operator sets
+/// another.
+pub const DEFAULT_TRANSCRIBE_MINUTES: u32 = 120;
+
+/// Minutes of audio a user may split by speaker a day unless the operator
+/// sets another.
+pub const DEFAULT_DIARIZE_MINUTES: u32 = 60;
 
 impl Default for Budgets {
     fn default() -> Self {
         Self {
             render: Some(f64::from(DEFAULT_RENDER_MINUTES) * 60.0),
-            stems: None,
-            transcribe: None,
-            diarize: None,
+            stems: Some(f64::from(DEFAULT_STEMS_MINUTES) * 60.0),
+            transcribe: Some(f64::from(DEFAULT_TRANSCRIBE_MINUTES) * 60.0),
+            diarize: Some(f64::from(DEFAULT_DIARIZE_MINUTES) * 60.0),
         }
     }
 }
@@ -194,6 +203,15 @@ impl UsageLedger {
         let _ = self.add(user, meter, secs, true);
     }
 
+    /// [`Self::refund`] for a charge made `at`, or nothing when that was on
+    /// an earlier UTC day: that day's count is over, and giving it back now
+    /// would lower today's.
+    pub fn refund_charged_at(&self, user: &str, meter: Meter, secs: f64, at: DateTime<Utc>) {
+        if at.date_naive() == (self.now)().date_naive() {
+            self.refund(user, meter, secs);
+        }
+    }
+
     /// Gives back `secs` of `meter` charged for work that failed or was
     /// cancelled; never below zero.
     pub fn refund(&self, user: &str, meter: Meter, secs: f64) {
@@ -202,9 +220,10 @@ impl UsageLedger {
         let day = self.today(&mut days, user);
         let used = day.used.get(&meter).copied().unwrap_or(0.0);
         day.used.insert(meter, (used - secs).max(0.0));
-        let snapshot = day.clone();
+        // Written while the lock is held, so two saves for one user never
+        // share the temporary file or leave the older count on disk.
+        self.save(user, day);
         drop(days);
-        self.save(user, &snapshot);
     }
 
     fn add(
@@ -229,9 +248,10 @@ impl UsageLedger {
             }
         }
         day.used.insert(meter, used + secs);
-        let snapshot = day.clone();
+        // Written while the lock is held, so two saves for one user never
+        // share the temporary file or leave the older count on disk.
+        self.save(user, day);
         drop(days);
-        self.save(user, &snapshot);
         Ok(budget.map(|b| (b - used - secs).max(0.0)))
     }
 
@@ -289,7 +309,7 @@ impl UsageLedger {
     }
 
     fn file(&self, user: &str) -> Option<PathBuf> {
-        Some(self.data.as_ref()?.config_dir(user).join(USAGE_FILE))
+        Some(self.data.as_ref()?.usage_file(user))
     }
 
     fn load(&self, user: &str) -> Option<Day> {
@@ -323,7 +343,7 @@ impl UsageLedger {
         });
         let write = || -> std::io::Result<()> {
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+                crate::registry::make_private_dir(dir)?;
             }
             let tmp = path.with_extension("json.tmp");
             std::fs::write(&tmp, body.to_string())?;
@@ -398,7 +418,9 @@ mod tests {
     fn render(minutes: f64) -> Budgets {
         Budgets {
             render: Some(minutes * 60.0),
-            ..Budgets::default()
+            stems: None,
+            transcribe: None,
+            diarize: None,
         }
     }
 
@@ -518,7 +540,8 @@ mod tests {
             UsageLedger::with_clock(render(10.0), Some(DataRoot::new(dir.path())), clock.now());
         first.charge("dana", Meter::Render, 300.0).unwrap();
         drop(first);
-        assert!(dir.path().join("u/dana/cfg").join(USAGE_FILE).is_file());
+        assert!(dir.path().join("usage/dana.json").is_file());
+        assert!(!dir.path().join("u/dana/cfg/usage.json").exists());
 
         let again =
             UsageLedger::with_clock(render(10.0), Some(DataRoot::new(dir.path())), clock.now());

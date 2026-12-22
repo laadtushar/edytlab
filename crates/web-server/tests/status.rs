@@ -5,7 +5,7 @@ mod support;
 use serde_json::{json, Value};
 use web_server::registry::Limits;
 use web_server::routes::router;
-use web_server::usage::{Meter, DEFAULT_RENDER_MINUTES};
+use web_server::usage::{Meter, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES};
 
 /// With no workspace it says nothing is open and shows the day's budget;
 /// once a project is open it says so.
@@ -28,7 +28,10 @@ async fn it_reports_the_workspace_and_the_days_budget() {
         body["usage"]["render"],
         json!({"used": 0.0, "left": budget, "budget": budget})
     );
-    assert_eq!(body["usage"]["stems"]["budget"], Value::Null);
+    let stems = f64::from(DEFAULT_STEMS_MINUTES) * 60.0;
+    assert_eq!(body["usage"]["stems"]["budget"], stems);
+    // No server limits configured in this test process.
+    assert_eq!(body["aiAudioLine"], Value::Null);
 
     let dir = support::project();
     support::open(&state, support::OWNER, dir.path());

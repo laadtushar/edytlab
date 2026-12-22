@@ -38,8 +38,12 @@ use std::time::{Duration, Instant};
 use app_core::host::Host;
 use app_core::state::Workspace;
 
+use tools::ml_permit::MlMeter;
+
+use crate::ml_meter::UserMeter;
 use crate::quota::Quota;
 use crate::secrets::Secrets;
+use crate::usage::UsageLedger;
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -112,6 +116,13 @@ impl DataRoot {
     /// `user`'s config folder, which stands in for `~/.edytlab`.
     pub fn config_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join("cfg")
+    }
+
+    /// The file `user`'s daily usage is counted in: `<root>/usage/<id>.json`,
+    /// outside every folder a user's commands can reach, so no command can
+    /// edit or delete the count (#1189).
+    pub fn usage_file(&self, user: &str) -> PathBuf {
+        self.0.join("usage").join(format!("{user}.json"))
     }
 
     /// Makes `user`'s folder and config folder, both private to the server
@@ -296,6 +307,7 @@ pub struct WorkspaceRegistry {
     limits: Limits,
     data: Option<DataRoot>,
     bundled_skills: Option<PathBuf>,
+    usage: Option<Arc<UsageLedger>>,
     secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
 }
@@ -314,6 +326,7 @@ impl WorkspaceRegistry {
             limits,
             data,
             bundled_skills: None,
+            usage: None,
             secrets: None,
             clock,
         }
@@ -324,6 +337,14 @@ impl WorkspaceRegistry {
     /// launch. The sync never overwrites a skill the user changed.
     pub fn with_bundled_skills(mut self, dir: PathBuf) -> Self {
         self.bundled_skills = Some(dir);
+        self
+    }
+
+    /// Charges each user's AI audio jobs (stems, transcription, diarization)
+    /// to `ledger`, so their daily allowance holds across workspaces,
+    /// evictions and restarts (#1189). Without one those jobs are uncounted.
+    pub fn with_usage(mut self, ledger: Arc<UsageLedger>) -> Self {
+        self.usage = Some(ledger);
         self
     }
 
@@ -477,6 +498,11 @@ impl WorkspaceRegistry {
         let offered = |ws: Workspace| {
             if !tools::ml_permit::stems_possible() {
                 lock(&ws.dispatcher).unregister("separate_stems");
+            }
+            // Each user's AI audio minutes are charged to the ledger (#1189).
+            if let Some(ledger) = &self.usage {
+                let meter: Arc<dyn MlMeter> = Arc::new(UserMeter::new(Arc::clone(ledger), user));
+                lock(&ws.dispatcher).set_ml_meter(meter);
             }
             ws
         };
