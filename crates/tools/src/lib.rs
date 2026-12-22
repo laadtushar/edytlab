@@ -48,6 +48,9 @@ pub mod shared;
 pub mod tiers;
 pub mod tool;
 pub mod util;
+/// The storage check before every tool that writes, inside one command, on
+/// the hosted server; unchecked on the desktop.
+pub mod write_gate;
 
 pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,

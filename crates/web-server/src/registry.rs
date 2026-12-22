@@ -42,7 +42,7 @@ use crate::admission::Admission;
 use tools::ml_permit::MlMeter;
 
 use crate::ml_meter::UserMeter;
-use crate::quota::Quota;
+use crate::quota::{Quota, UserWriteGate};
 use crate::secrets::Secrets;
 use crate::usage::{UsageLedger, UserRenderMeter};
 use crate::ServerHost;
@@ -244,7 +244,7 @@ pub struct Entry {
     user: String,
     workspace: Workspace,
     host: Arc<ServerHost>,
-    quota: Quota,
+    quota: Arc<Quota>,
     leases: AtomicUsize,
     /// Set while one request holds the workspace alone ([`WorkspaceRegistry::exclusive`]):
     /// every other lease is refused [`Refusal::Busy`].
@@ -868,11 +868,19 @@ impl WorkspaceRegistry {
     /// `user`'s entry around `workspace`, counting their folder once.
     fn build_entry(&self, user: &str, workspace: Workspace) -> Arc<Entry> {
         let dir = self.data.as_ref().map(|d| d.user_dir(user));
+        let quota = Arc::new(Quota::new(dir, self.limits.quota_bytes));
+        if self.data.is_some() {
+            // Every tool that writes asks the quota and the disk mark first,
+            // also inside a chat turn or a recipe, and the folder is counted
+            // again after it (security pass, 22 Dec).
+            let gate = UserWriteGate::new(Arc::clone(&quota), Arc::clone(&self.admission));
+            lock(&workspace.dispatcher).set_write_gate(Arc::new(gate));
+        }
         Arc::new(Entry {
             user: user.to_owned(),
             workspace,
             host: Arc::new(ServerHost::default()),
-            quota: Quota::new(dir, self.limits.quota_bytes),
+            quota,
             leases: AtomicUsize::new(0),
             exclusive: AtomicBool::new(false),
             subscribers: AtomicUsize::new(0),
