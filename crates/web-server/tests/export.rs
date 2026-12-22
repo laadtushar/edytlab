@@ -149,3 +149,23 @@ async fn a_folder_in_the_way_is_refused() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// A range that ends at or before its start is the request's mistake.
+#[tokio::test]
+async fn an_empty_or_reversed_range_is_a_bad_request() {
+    let project = support::project();
+    let app = router(support::state_with(project.path()));
+    let cookie = support::sign_in(&app).await;
+    let node = with_a_track(&app, &cookie, project.path()).await;
+    for (start, end) in [(1.0, 1.0), (1.0, 0.5)] {
+        let (status, body) = support::invoke(
+            &app,
+            &cookie,
+            "render_range",
+            json!({ "nodeId": node, "startSec": start, "endSec": end, "outPath": "exports/mix.wav" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{start}..{end}: {body}");
+    }
+    assert!(!project.path().join("exports/mix.wav").exists());
+}

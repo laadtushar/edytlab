@@ -237,6 +237,14 @@ fn export_only(
     let Some(project) = project else {
         return Err("open a project first".into());
     };
+    // The engine refuses an empty or reversed range too, but as a failed
+    // render (500); it is the request that is wrong.
+    let seconds = |key: &str| args.get(key).and_then(serde_json::Value::as_f64);
+    if let (Some(start), Some(end)) = (seconds("startSec"), seconds("endSec")) {
+        if end <= start {
+            return Err("the export's end must come after its start".into());
+        }
+    }
     let wanted = args
         .get("outPath")
         .and_then(|p| p.as_str())
