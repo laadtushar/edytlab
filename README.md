@@ -194,7 +194,7 @@ crates/
   ml-whisper/         Transcription (run by the `transcribe` tool on the model the user downloaded, #384)
   ml-pipeline/        Shared ONNX runtime gate, verified model downloader + the user-started speech-model download (#383) + inference cache
 docs/                 Specs, handover, packaging notes
-.github/workflows/    CI, cargo audit, auto-release, unsigned dev/release and signed release pipelines
+.github/workflows/    CI, cargo and pnpm audit, auto-release, unsigned dev/release and signed release pipelines
 tests/                Shared fixture notes and golden-data placeholders
 ```
 
