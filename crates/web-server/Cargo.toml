@@ -13,7 +13,7 @@ workspace = true
 # Section 9 row 3: the router, sign-in on every private route, the command
 # route and its error mapping, the 5 s job rule and a loopback-only dev mode.
 # Row 5: the file route, uploads imported into the project, export downloads.
-# Events (row 4) and tenancy (row 8) come in their own changes.
+# Row 4: the event stream (SSE) with its replay ring. Tenancy is row 8.
 [lib]
 name = "web_server"
 path = "src/lib.rs"

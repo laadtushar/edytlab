@@ -17,7 +17,8 @@
 //! the browser's Supabase access token ([`supabase`]) and starts a session
 //! whose user id is the token's `sub`.
 //!
-//! Not here yet: the event stream (row 4).
+//! `GET /api/events` streams the workspace's events, with a ring that
+//! replays what a reconnecting browser missed ([`events`], row 4).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +28,8 @@ use std::time::Duration;
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// `GET /api/events`: the workspace's events as SSE, with a replay ring.
+pub mod events;
 /// The file route, uploads and export downloads (ADR 0013 §2, §7).
 pub mod files;
 /// [`host::ServerHost`], the `Host` the commands run against here.
