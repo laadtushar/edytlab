@@ -21,6 +21,8 @@
 pub mod agent;
 /// Agent profiles and which one the agent runs on.
 pub mod agent_profiles;
+/// The third-party notices.
+pub mod diagnostics;
 /// Reading the session graph and moving its head.
 pub mod history;
 /// The label lane: markers and regions.
@@ -33,6 +35,8 @@ pub mod memory;
 pub mod settings;
 /// The Skills editor and the capabilities menu.
 pub mod skill_library;
+/// Project templates from the program's bundled files.
+pub mod templates;
 /// The mixer and the timeline: tracks, clips and their automation.
 pub mod tracks;
 /// The transcript pane: its words and cutting by them.
