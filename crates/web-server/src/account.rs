@@ -16,10 +16,11 @@
 //!   4. deletes the user at Supabase (Admin API). If that fails nothing has
 //!      been deleted: the tombstone is taken back and the answer is 503;
 //!   5. ends every session of the user, in every browser;
-//!   6. deletes `<data-root>/u/<id>/`: projects, uploads and their staging,
-//!      renders, caches, settings, memory, skills, saved API keys
-//!      (`cfg/secrets.json`), and the waitlist place. A folder that cannot
-//!      be removed now is removed by the next sweep.
+//!   6. deletes `<data-root>/u/<id>/`: projects, uploads, renders, caches,
+//!      settings, memory, skills, saved API keys (`cfg/secrets.json`), and
+//!      the waitlist place; and any half-sent upload's staging folder,
+//!      `<data-root>/staging/<id>/`. A user folder that cannot be removed
+//!      now is removed by the next sweep.
 //!
 //! Backups age out on their own schedule, stated on the privacy page.
 
@@ -131,7 +132,22 @@ pub async fn delete(
         }
     }
     state.sessions.end_user(&user);
-    let removed = tokio::task::spawn_blocking(move || admission.finish_delete(&user)).await;
+    // A half-sent upload's staging folder lives beside the users' folders
+    // (`<data-root>/staging/<id>/`); it goes too.
+    let staging = crate::files::plain_name(&user).map(|name| state.uploads_dir.join(name));
+    let removed = tokio::task::spawn_blocking(move || {
+        if let Some(dir) = staging {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    tracing::error!(error = %e, "could not remove a deleted account's staging")
+                }
+            }
+        }
+        admission.finish_delete(&user)
+    })
+    .await;
     match removed {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {

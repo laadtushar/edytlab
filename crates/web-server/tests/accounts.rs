@@ -268,7 +268,11 @@ fn files_under(dir: &Path) -> Vec<String> {
 async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return() {
     let root = tempfile::tempdir().expect("tempdir");
     let server = project(200).await;
-    let state = hosted(root.path(), &server, true);
+    let mut state = hosted(root.path(), &server, true);
+    state.uploads_dir = root.path().join("staging");
+    let staged = state.uploads_dir.join(ANN).join("half-sent");
+    std::fs::create_dir_all(&staged).expect("mkdir");
+    std::fs::write(staged.join("take.wav"), b"RIFF").expect("write");
     let registry = state.registry.clone();
     let app = router(state);
     let ann_token = token(&server, ANN, now() - 60);
@@ -289,6 +293,10 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
     let (status, body) = delete(&app, &ann).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
+    assert!(
+        !root.path().join("staging").join(ANN).exists(),
+        "a half-sent upload goes too"
+    );
     assert!(
         !data.user_dir(ANN).exists(),
         "left: {:?}",
