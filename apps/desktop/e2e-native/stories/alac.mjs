@@ -132,7 +132,7 @@ const alac = [
           timeout: 60000,
           label: "the preview mix",
         });
-        await d.until(() => d.exec(() => !document.querySelector("[data-testid='play-pause-button']")?.disabled), { timeout: 30000, label: "Play to enable" });
+        await d.until(() => d.exec(() => { const b = document.querySelector("[data-testid='play-pause-button']"); return Boolean(b) && !b.disabled; }), { timeout: 30000, label: "Play to enable" });
         const err = await d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].map((m) => m.error?.code ?? 0));
         ctx.note(`mix player errors before Play: ${JSON.stringify(err)}`);
         ctx.pace(LISTEN);
