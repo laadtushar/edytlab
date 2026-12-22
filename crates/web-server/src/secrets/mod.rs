@@ -46,6 +46,7 @@
 //! `secrets.dev.json` ([`SecretsBackend::DevPlain`]), which ADR 0013 §5
 //! allows for dev mode only; `edytlab-server` refuses it otherwise.
 
+/// The server's key file: master keys by id, and the checks that refuse a start.
 pub mod key_file;
 
 use std::collections::{BTreeMap, HashMap};
