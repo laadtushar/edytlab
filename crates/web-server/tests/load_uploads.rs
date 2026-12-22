@@ -112,7 +112,7 @@ async fn no_other_path_loads() {
 
 #[tokio::test]
 async fn an_empty_list_is_a_bad_request() {
-    let (project, _elsewhere, _, _) = fixture();
+    let (project, _elsewhere, ..) = fixture();
     let app = router(support::state_with(project.path()));
     let cookie = support::sign_in(&app).await;
     let (status, _) = support::invoke(&app, &cookie, "batch_load", json!({ "paths": [] })).await;
