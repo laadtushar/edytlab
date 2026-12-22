@@ -105,10 +105,16 @@ pub(crate) fn held_step(
                 // The wire name from the model, never `Tool::name()`,
                 // which leaks a `String` per call for an MCP tool.
                 let schema = d.get(name).map(|t| t.schema());
+                // A recipe file is read for the card only for a tool this
+                // dispatcher runs, and never under a path guard (the web
+                // server's, #1191): the path is the model's, and reading it
+                // here, before the guard resolves it, would show whether
+                // another user's file exists and what it holds.
+                let read_files = schema.is_some() && d.guard().is_none();
                 json!({
                     "step": i + 1,
                     "tool": name,
-                    "description": describe_call(schema.as_ref(), name, args_json, user_message),
+                    "description": describe_call(schema.as_ref(), name, args_json, user_message, read_files),
                 })
             })
             .collect(),
@@ -176,12 +182,14 @@ fn render_value(v: &Value) -> String {
 /// features), then the rest alphabetically.
 ///
 /// A call that replays a recipe file ([`RECIPE_RUNNERS`]) is followed by
-/// the steps in that file ([`recipe_steps`]).
+/// the steps in that file ([`recipe_steps`]) when `read_files` (see
+/// [`held_step`]).
 pub(crate) fn describe_call(
     schema: Option<&Value>,
     name: &str,
     args_json: &str,
     user_message: &str,
+    read_files: bool,
 ) -> String {
     let args = match parse_tool_args(args_json) {
         Ok(v) => v,
@@ -239,7 +247,7 @@ pub(crate) fn describe_call(
     } else {
         shorten(&parts.join(", "), DESCRIPTION_CAP)
     };
-    match recipe_steps(name, map) {
+    match read_files.then(|| recipe_steps(name, map)).flatten() {
         Some(steps) => format!("{own}; {steps}"),
         None => own,
     }
@@ -441,7 +449,7 @@ mod tests {
     }
 
     fn describe(schema: Option<&Value>, name: &str, args: &str) -> String {
-        describe_call(schema, name, args, "")
+        describe_call(schema, name, args, "", true)
     }
 
     #[test]
@@ -533,7 +541,7 @@ mod tests {
     fn a_selection_taken_from_the_message_is_shown() {
         let schema = schema_requiring(&["track"]);
         let message = "[apply to 0:01-0:03.5] reverse this";
-        let out = describe_call(Some(&schema), "reverse", r#"{"track":0}"#, message);
+        let out = describe_call(Some(&schema), "reverse", r#"{"track":0}"#, message, true);
         assert_eq!(out, "track: 0, range: 1.00–3.50 s (your selection)");
 
         // A null range is no range.
@@ -542,6 +550,7 @@ mod tests {
             "reverse",
             r#"{"track":0,"range":null}"#,
             message,
+            true,
         );
         assert_eq!(out, "track: 0, range: 1.00–3.50 s (your selection)");
     }
@@ -553,6 +562,7 @@ mod tests {
             "reverse",
             r#"{"track":0,"range":{"start_sec":2,"end_sec":4}}"#,
             "[apply to 0:01-0:03] reverse this",
+            true,
         );
         assert!(!out.contains("your selection"), "{out}");
         assert!(out.contains("start_sec"), "{out}");
@@ -565,13 +575,14 @@ mod tests {
             "set_track_gain",
             r#"{"track":0,"db":3}"#,
             "[apply to 0:01-0:03]",
+            true,
         );
         assert!(!out.contains("your selection"), "{out}");
     }
 
     #[test]
     fn a_selection_with_no_other_arguments_still_shows() {
-        let out = describe_call(None, "reverse", "{}", "[apply to 0:00-0:02]");
+        let out = describe_call(None, "reverse", "{}", "[apply to 0:00-0:02]", true);
         assert_eq!(out, "range: 0.00–2.00 s (your selection)");
     }
 
@@ -913,6 +924,78 @@ mod tests {
             description.ends_with("recipe steps (3): normalize → reverb → fade"),
             "{description}"
         );
+    }
+
+    /// Under a path guard (the web server's, #1191) the card never opens the
+    /// file a recipe call names: the model chose the path, and the guard
+    /// has not resolved it yet, so reading it would show another user's
+    /// file or any server file on the card.
+    #[test]
+    fn a_guarded_card_never_reads_the_recipe_file() {
+        let jail = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let path = recipe_file(other.path(), &["normalize", "reverb", "fade"]);
+        let mut d = ToolDispatcher::default_dispatcher();
+        d.set_guard(std::sync::Arc::new(
+            tools::confine::Guard::new(jail.path(), &[]).expect("guard"),
+        ));
+        for (tool, arg) in RECIPE_RUNNERS {
+            let mut args = serde_json::Map::new();
+            args.insert(arg.to_string(), json!(path));
+            if tool == "batch_apply" {
+                args.insert("input_dir".into(), json!(other.path()));
+            }
+            // A reverse holds the step whatever the guard makes of the
+            // recipe call, so the card is built either way.
+            let step = [
+                call("r0", "reverse", &json!({ "track": 0 }).to_string()),
+                call("r1", tool, &Value::Object(args).to_string()),
+            ];
+            let steps = held_step(&d, &step, None, "").expect("held");
+            let description = steps[1]["description"].as_str().expect("text");
+            assert!(
+                !description.contains("recipe steps"),
+                "{tool}: {description}"
+            );
+            assert!(
+                !description.contains("could not be read"),
+                "{tool}: {description}"
+            );
+            assert!(!description.contains("normalize"), "{tool}: {description}");
+        }
+        // Nor a file outside every project, which would answer whether it
+        // exists and how large it is.
+        let step = [
+            call("r0", "reverse", &json!({ "track": 0 }).to_string()),
+            call(
+                "r1",
+                "apply_recipe",
+                &json!({ "path": "/etc/hostname" }).to_string(),
+            ),
+        ];
+        let description = held_step(&d, &step, None, "").expect("held")[1]["description"]
+            .as_str()
+            .expect("text")
+            .to_owned();
+        assert!(!description.contains("could not be read"), "{description}");
+        assert!(!description.contains("not a file"), "{description}");
+    }
+
+    /// A recipe tool the dispatcher does not run (the web server unregisters
+    /// both) gets no read either, whatever else the step holds.
+    #[test]
+    fn a_card_never_reads_the_recipe_of_a_tool_the_dispatcher_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = recipe_file(dir.path(), &["normalize", "reverb", "fade"]);
+        let mut d = ToolDispatcher::default_dispatcher();
+        d.unregister("apply_recipe");
+        let step = [
+            call("r1", "reverse", &json!({ "track": 0 }).to_string()),
+            call("r2", "apply_recipe", &json!({ "path": path }).to_string()),
+        ];
+        let steps = held_step(&d, &step, None, "").expect("the reverse is held");
+        let description = steps[1]["description"].as_str().expect("text");
+        assert!(!description.contains("recipe steps"), "{description}");
     }
 
     // ------------------------------------------------------------------
