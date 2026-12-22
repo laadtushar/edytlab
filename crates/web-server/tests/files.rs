@@ -703,7 +703,9 @@ async fn a_third_upload_at_once_is_refused_until_one_ends() {
     }
 }
 
-/// Polls `done` every 20 ms for up to 10 s.
+/// Polls `done` every 20 ms for up to 10 s. Only the FIFO test below uses
+/// it, and that test needs `mkfifo`, so Unix only.
+#[cfg(unix)]
 async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let give_up = tokio::time::Instant::now() + Duration::from_secs(10);
     while !done() {
