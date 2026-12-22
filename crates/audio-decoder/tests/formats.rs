@@ -418,3 +418,12 @@ fn a_limited_decode_refuses_audio_past_its_limit() {
     let within = audio_decoder::decode_file_within(&path, n).expect("at the limit");
     assert_eq!(within.samples, whole.samples);
 }
+
+/// The header says the rate and, for a FLAC, the channels, without a decode.
+#[test]
+fn a_layout_is_read_from_the_header() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let layout = audio_decoder::probe_layout(&path).expect("probes");
+    assert_eq!(layout.sample_rate, 44_100);
+    assert_eq!(layout.channels, Some(1));
+}

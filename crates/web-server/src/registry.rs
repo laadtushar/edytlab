@@ -466,12 +466,20 @@ impl WorkspaceRegistry {
     /// A new workspace for `user`: with a data root, on their own config
     /// folder with the bundled skills synced into it.
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
+        // The machine is too small for stems ever to run: not offered, so
+        // the agent is not told about a tool that only says no.
+        let offered = |ws: Workspace| {
+            if !tools::ml_permit::stems_possible() {
+                lock(&ws.dispatcher).unregister("separate_stems");
+            }
+            ws
+        };
         let Some(data) = &self.data else {
             // Only a registry with no data root, which the binary never makes
             // (it refuses to start without `--data-root`): tests that open a
             // temporary project anywhere. Its agent is not confined (§7).
             tracing::warn!("a workspace with no data root: the agent's tools are not confined");
-            return Ok(Workspace::new());
+            return Ok(offered(Workspace::new()));
         };
         let cfg = match data.make_user_dirs(user) {
             Ok(cfg) => cfg,
@@ -480,7 +488,7 @@ impl WorkspaceRegistry {
                 return Err(Refusal::NoFolder);
             }
         };
-        let ws = match &self.secrets {
+        let ws = offered(match &self.secrets {
             Some(secrets) => {
                 let ws = Workspace::with_secrets(Arc::new(secrets.for_user(user, cfg.clone())));
                 // What the desktop reads at launch: the active provider, its
@@ -490,7 +498,7 @@ impl WorkspaceRegistry {
                 ws
             }
             None => Workspace::new(),
-        };
+        });
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,
