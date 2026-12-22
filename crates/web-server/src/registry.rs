@@ -372,6 +372,12 @@ impl WorkspaceRegistry {
         Ok(self.hold(entry))
     }
 
+    /// `user`'s live workspace, without holding or touching it: for a status
+    /// read, which must not keep an idle workspace alive.
+    pub fn peek(&self, user: &str) -> Option<Arc<Entry>> {
+        lock(&self.live).get(user).cloned()
+    }
+
     /// Opens `dir` as `user`'s workspace with `open` (which opens the project
     /// on a new workspace) and leases it. If the user's workspace already has
     /// `dir` open, that one is leased; if it has another project and is busy,

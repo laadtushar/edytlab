@@ -13,7 +13,10 @@
 //! and enforces the storage quota ([`quota`]), and limits each user's request
 //! rate and work in flight ([`limits`]). Each user's API keys and provider
 //! settings are sealed in their config folder under the server's key file
-//! ([`secrets`], #1185).
+//! ([`secrets`], #1185). Each user also has a daily audio budget
+//! ([`usage`]); renders wait in one line per process and a queued job's
+//! place goes out as `job://queued` ([`queue`]). `workspace_status`, a
+//! command only this server has, reports all of that ([`status`]).
 //!
 //! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
 //! the browser's Supabase access token ([`supabase`]) and starts a session
@@ -40,6 +43,8 @@ pub mod host;
 pub mod limits;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
+/// The line renders wait in, and `job://queued`.
+pub mod queue;
 /// The per-user storage quota.
 pub mod quota;
 /// Live workspaces per user, idle eviction and per-user folders.
@@ -50,8 +55,12 @@ pub mod routes;
 pub mod secrets;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// `workspace_status`, a command only the server has.
+pub mod status;
 /// Supabase Auth access tokens, verified locally.
 pub mod supabase;
+/// Each user's daily audio budget, per meter.
+pub mod usage;
 /// The built web app: `index.html` and its hashed assets (#1192).
 pub mod web;
 
@@ -83,6 +92,10 @@ pub struct AppState {
     pub origin: Option<String>,
     /// [`JOB_AFTER`], shorter in tests.
     pub job_after: Duration,
+    /// Each user's audio used today, against the daily budgets.
+    pub usage: Arc<usage::UsageLedger>,
+    /// The line the window's renders wait in, one process-wide.
+    pub renders: Arc<queue::JobQueue>,
     /// Where uploads are staged before they are imported, one folder per
     /// user under it (§4's `u/<user-id>/uploads/` once row 8's data root
     /// lands).
@@ -115,6 +128,11 @@ impl AppState {
             supabase: None,
             origin: None,
             job_after: JOB_AFTER,
+            usage: Arc::new(usage::UsageLedger::default()),
+            renders: Arc::new(queue::JobQueue::new(
+                "render",
+                tools::render::MAX_CONCURRENT_RENDERS,
+            )),
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
