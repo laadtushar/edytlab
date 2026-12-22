@@ -23,6 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::commands::skill_library;
 use crate::commands::{history, markers};
 use crate::error::CommandError;
 use crate::host::Host;
@@ -231,11 +232,11 @@ static COMMANDS: &[Command] = &[
     not_moved!(remove_clip),
     blocking!(set_head_to = history(node_id: String)),
     blocking!(rename_node = history(node_id: String, label: String)),
-    not_moved!(list_capabilities),
-    not_moved!(list_skills),
-    not_moved!(read_skill),
-    not_moved!(upsert_skill),
-    not_moved!(delete_skill),
+    blocking!(list_capabilities = skill_library()),
+    blocking!(list_skills = skill_library()),
+    blocking!(read_skill = skill_library(name: String)),
+    blocking!(upsert_skill = skill_library(name: String, content: skill_library::SkillContent)),
+    blocking!(delete_skill = skill_library(name: String)),
     not_moved!(list_agent_profiles),
     not_moved!(read_agent_profile),
     not_moved!(upsert_agent_profile),
