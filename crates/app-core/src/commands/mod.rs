@@ -19,6 +19,8 @@
 
 /// The agent: a chat turn and the plan gate.
 pub mod agent;
+/// Agent profiles and which one the agent runs on.
+pub mod agent_profiles;
 /// Reading the session graph and moving its head.
 pub mod history;
 /// The label lane: markers and regions.
@@ -35,3 +37,23 @@ pub mod skill_library;
 pub mod tracks;
 /// The transcript pane: its words and cutting by them.
 pub mod transcript;
+
+use crate::error::CommandError;
+use crate::state::Workspace;
+
+/// For an async body: runs `body` on Tokio's blocking pool and waits for it,
+/// as the desktop's `blocking` helper does, so a lock a running tool holds is
+/// waited on there, not on one of the runtime's workers (#498). It runs under
+/// the workspace's path guard ([`Workspace::in_command_scope`], which also counts its renders), as a blocking
+/// body behind the registry does. A panic in `body` comes back as
+/// [`CommandError::TaskFailed`].
+pub(crate) async fn blocking<T, F>(ws: &Workspace, body: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Workspace) -> Result<T, CommandError> + Send + 'static,
+{
+    let ws = ws.clone();
+    tokio::task::spawn_blocking(move || ws.in_command_scope(|| body(&ws)))
+        .await
+        .map_err(|e| CommandError::TaskFailed(e.to_string()))?
+}

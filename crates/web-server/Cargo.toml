@@ -78,6 +78,8 @@ app-core = { path = "../app-core", features = ["test-support"] }
 # The golden tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
 chrono = "0.4"
+# The two-users test writes a take beside each project.
+hound = "3.5"
 http-body-util = "0.1"
 tempfile = "3"
 # The user-folder test writes memory through the store, as the memory commands do.
