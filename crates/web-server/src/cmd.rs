@@ -32,7 +32,7 @@ use crate::queue::{JobQueue, Ticket};
 use crate::quota::{allowed_over_quota, OVER_QUOTA};
 use crate::registry::Refusal;
 use crate::status::{is_server_command, workspace_status};
-use crate::usage::{render_cost_up_front, rendered_secs, Meter, OverBudget, UsageLedger};
+use crate::usage::{Meter, OverBudget, UsageLedger, LIMIT_REACHED};
 use crate::AppState;
 
 /// The event a command answered with a job finishes with.
@@ -252,11 +252,12 @@ pub async fn invoke(
     if !allowed_over_quota(&name) && !state.registry.admission().disk_ok() {
         return error_body(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
     }
+    let user_for_answer = user.clone();
     let mut run = if Exclusive::of(&name) == Some(Exclusive::Render) {
-        match RenderRun::begin(&state.usage, &state.renders, &user, &name, &args) {
+        match RenderRun::begin(&state.usage, &state.renders, &user) {
             Ok(run) => Some(run),
             Err(over) => {
-                let body = state.usage.refusal_body(&over);
+                let body = state.usage.refusal_body(&user, &over);
                 return (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
             }
         }
@@ -271,11 +272,8 @@ pub async fn invoke(
         if let Some(run) = run.as_mut() {
             run.turn().await;
         }
-        let since = std::time::SystemTime::now();
         let result = registry::call(&name, ws, call_host, args).await;
-        if let Some(run) = run {
-            run.finish(&result, since);
-        }
+        drop(run);
         drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
         // 20,000-file folder (measured on a stand-in), which the reply need
@@ -288,7 +286,8 @@ pub async fn invoke(
     };
     match answer_or_job_with(work, state.job_after, host, on_job).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
-        Answer::Done(Err(err)) => error_body(status_of(&err), &err.to_string()).into_response(),
+        Answer::Done(Err(err)) => over_budget(&state, &user_for_answer, &err)
+            .unwrap_or_else(|| error_body(status_of(&err), &err.to_string()).into_response()),
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
     }
 }
@@ -316,39 +315,17 @@ fn job_hooks(
 /// What a render command does around its call: the day's render budget and
 /// its place in the process's render line.
 struct RenderRun {
-    usage: Arc<UsageLedger>,
-    user: String,
-    /// Seconds charged up front (a selection), or `None` for a render
-    /// measured once done (a preview).
-    charged: Option<f64>,
     ticket: Ticket,
     kind: &'static str,
 }
 
 impl RenderRun {
-    /// Charges or checks the budget, then joins the line; nothing is charged
-    /// or joined when the budget refuses.
-    fn begin(
-        usage: &Arc<UsageLedger>,
-        renders: &JobQueue,
-        user: &str,
-        command: &str,
-        args: &Value,
-    ) -> Result<Self, OverBudget> {
-        let charged = match render_cost_up_front(command, args) {
-            Some(secs) => {
-                usage.charge(user, Meter::Render, secs)?;
-                Some(secs)
-            }
-            None => {
-                usage.check(user, Meter::Render)?;
-                None
-            }
-        };
+    /// Refuses a user with no render minutes left today, then joins the
+    /// line; a refused render takes no place. The render itself is charged
+    /// where it happens, by the workspace's meter, clamped to the session.
+    fn begin(usage: &UsageLedger, renders: &JobQueue, user: &str) -> Result<Self, OverBudget> {
+        usage.check(user, Meter::Render)?;
         Ok(Self {
-            usage: Arc::clone(usage),
-            user: user.to_owned(),
-            charged,
             ticket: renders.join(),
             kind: renders.kind(),
         })
@@ -363,20 +340,25 @@ impl RenderRun {
     async fn turn(&mut self) {
         self.ticket.turn().await;
     }
+}
 
-    /// Leaves the line, gives back what a failed render was charged, and
-    /// charges a measured one what it rendered since `since`.
-    fn finish(self, result: &Result<Value, CallError>, since: std::time::SystemTime) {
-        drop(self.ticket);
-        match (result, self.charged) {
-            (Err(_), Some(secs)) => self.usage.refund(&self.user, Meter::Render, secs),
-            (Ok(value), None) => {
-                self.usage
-                    .record(&self.user, Meter::Render, rendered_secs(value, since));
-            }
-            _ => {}
-        }
+/// A command that failed because its render went past the user's budget
+/// (the workspace's meter refused it in the audio engine) answers like a
+/// refusal before it ran: 429 with the budget body.
+fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response> {
+    let text = err.to_string();
+    if !text.contains(LIMIT_REACHED) {
+        return None;
     }
+    let budget = state.usage.budgets().of(Meter::Render)?;
+    let over = OverBudget {
+        meter: Meter::Render,
+        left: state.usage.left(user, Meter::Render).unwrap_or(0.0),
+        budget,
+    };
+    let mut body = state.usage.refusal_body(user, &over);
+    body["error"] = Value::String(text);
+    Some((StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response())
 }
 
 /// The answer to a request the rate limits refused: 429 with `Retry-After`
@@ -498,69 +480,43 @@ mod tests {
         ))
     }
 
-    fn selection(secs: f64) -> Value {
-        json!({"nodeId": "ab", "startSec": 0.0, "endSec": secs, "outPath": "x.wav"})
-    }
-
-    /// A selection is charged before it runs; one longer than what is left
-    /// is refused with nothing charged and no place taken.
+    /// A user with no render minutes left is refused before the render
+    /// joins the line; with any left, it joins (the render is charged by
+    /// the workspace's meter where it happens).
     #[test]
-    fn a_selection_past_the_budget_is_refused_up_front() {
+    fn a_user_with_nothing_left_is_refused_and_takes_no_place() {
         let usage = ledger(1.0);
         let line = JobQueue::new("render", 1);
-        let run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(45.0))
-            .expect("in budget");
-        assert_eq!(usage.left("dana", Meter::Render), Some(15.0));
-        let over = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(30.0))
+        let run = RenderRun::begin(&usage, &line, "dana").expect("minutes left");
+        assert_eq!(run.ticket.position(), 0);
+        drop(run);
+        usage.record("dana", Meter::Render, 60.0);
+        let over = RenderRun::begin(&usage, &line, "dana")
             .err()
-            .expect("past the budget");
-        assert_eq!(over.left, 15.0);
-        assert_eq!(line.waiting(), 0, "the refused one took no place");
-        run.finish(&Ok(json!({"warnings": []})), std::time::SystemTime::now());
-        assert_eq!(usage.used("dana", Meter::Render), 45.0);
+            .expect("none left");
+        assert_eq!(over.left, 0.0);
+        assert_eq!(line.waiting(), 0);
+        assert!(RenderRun::begin(&usage, &line, "eve").is_ok(), "per user");
     }
 
-    /// A render that fails gives its charge back.
+    /// A render the meter refused mid-command answers 429 with the budget
+    /// body; any other failure keeps its own status.
     #[test]
-    fn a_failed_selection_is_refunded() {
-        let usage = ledger(1.0);
-        let line = JobQueue::new("render", 1);
-        let run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(45.0))
-            .expect("in budget");
-        let failed = Err(CallError::Failed(app_core::error::CommandError::NoSession));
-        run.finish(&failed, std::time::SystemTime::now());
-        assert_eq!(usage.used("dana", Meter::Render), 0.0);
-    }
-
-    /// A preview is checked first and charged what it rendered; once
-    /// nothing is left the next one is refused.
-    #[test]
-    fn a_preview_is_charged_what_it_rendered() {
-        let dir = tempfile::tempdir().unwrap();
-        let wav = dir.path().join("mix.wav");
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 1000,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let usage = ledger(1.0);
-        let line = JobQueue::new("render", 1);
-        let args = json!({"node": "ab"});
-        let since = std::time::SystemTime::now() - Duration::from_secs(5);
-        let run = RenderRun::begin(&usage, &line, "dana", "render_preview", &args).expect("left");
-        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
-        for _ in 0..70_000 {
-            w.write_sample(0i16).unwrap();
-        }
-        w.finalize().unwrap();
-        run.finish(&Ok(json!(wav.to_string_lossy())), since);
-        assert_eq!(
-            usage.used("dana", Meter::Render),
-            70.0,
-            "past the line once"
-        );
-        assert!(RenderRun::begin(&usage, &line, "dana", "render_preview", &args).is_err());
+    fn a_render_refused_by_the_meter_answers_429() {
+        let mut state = AppState::new(Arc::new(crate::WorkspaceRegistry::new(
+            crate::registry::Limits::default(),
+            None,
+        )));
+        state.usage = ledger(1.0);
+        let meter = crate::usage::UserRenderMeter::new(Arc::clone(&state.usage), "dana");
+        let sentence = audio_engine::meter::RenderMeter::charge(&meter, 90.0).unwrap_err();
+        let err = CallError::Failed(app_core::error::CommandError::Engine(
+            audio_engine::Error::OverBudget(sentence),
+        ));
+        let res = over_budget(&state, "dana", &err).expect("a budget refusal");
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        let other = CallError::Failed(app_core::error::CommandError::NoSession);
+        assert!(over_budget(&state, "dana", &other).is_none());
     }
 
     /// A render behind another becomes a job that is listed with its place,
@@ -573,14 +529,12 @@ mod tests {
         let first = line.join();
         let host = Arc::new(ServerHost::default());
         let start = host.events().latest_id();
-        let mut run = RenderRun::begin(&usage, &line, "dana", "render_range", &selection(5.0))
-            .expect("in budget");
+        let mut run = RenderRun::begin(&usage, &line, "dana").expect("in budget");
         let on_job = job_hooks(Arc::clone(&host), "render_range".into(), Some(run.place()));
         let work = async move {
             run.turn().await;
-            let result = Ok(json!({"warnings": []}));
-            run.finish(&result, std::time::SystemTime::now());
-            result
+            drop(run);
+            Ok(json!({"warnings": []}))
         };
         let to: Arc<dyn Host> = host.clone();
         let Answer::Job(id) = answer_or_job_with(work, Duration::from_millis(10), to, on_job).await

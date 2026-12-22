@@ -1429,6 +1429,7 @@ fn render_streaming(
 
     let (start_frame, end_frame) = resolve_range(range, total_frames)?;
     let frames_to_write = end_frame - start_frame;
+    crate::meter::note_asked(frames_to_write as u64);
 
     let spec = WavSpec {
         channels: max_channels,
@@ -1489,6 +1490,7 @@ fn render_streaming(
         }
 
         write_streaming_chunk(&mut writer, dst, &mut peak)?;
+        crate::meter::note_written(this_chunk as u64);
 
         frames_remaining -= this_chunk;
     }

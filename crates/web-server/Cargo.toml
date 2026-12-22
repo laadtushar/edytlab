@@ -29,6 +29,8 @@ app-core = { path = "../app-core" }
 # (`keyring`) stays out of the server (#1184).
 ai = { path = "../ai", default-features = false }
 audio-decoder = { path = "../audio-decoder" }
+# `meter::RenderMeter`, which counts each user's renders where they happen.
+audio-engine = { path = "../audio-engine" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 # Supabase access tokens (src/supabase.rs): ES256/RS256 checks, the key set
 # fetched over rustls. Each is already in Cargo.lock through `ai`. Also the
@@ -42,8 +44,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # (src/admission.rs); the same filesystem-stats-only use as `tools`.
 fs4 = { version = "1.1", default-features = false }
 futures-util = "0.3"
-# The length of a fresh preview render, for the render budget; already in the tree.
-hound = "3.5"
 httpdate = "1"
 # The models folder and the ONNX Runtime the operator provides (never the
 # downloader: no `download` feature), and the heavy-job limits (#1188).
@@ -82,7 +82,6 @@ libc = "0.2"
 app-core = { path = "../app-core", features = ["test-support"] }
 # The golden tests build their fixture project with the raw open; see `Store::open`.
 session = { path = "../session", features = ["raw-open"] }
-audio-engine = { path = "../audio-engine" }
 chrono = "0.4"
 # The two-users test writes a take beside each project.
 hound = "3.5"

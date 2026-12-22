@@ -192,3 +192,61 @@ fn uncancelled_errors_keep_their_existing_variants() {
         Err(Error::NoTrack)
     ));
 }
+
+/// A render metered for one user (#1215), as the hosted server does.
+struct Budget(std::sync::Mutex<f64>);
+
+impl audio_engine::meter::RenderMeter for Budget {
+    fn charge(&self, secs: f64) -> Result<(), String> {
+        let mut left = self.0.lock().unwrap();
+        if secs > *left {
+            return Err(format!("{left} s left"));
+        }
+        *left -= secs;
+        Ok(())
+    }
+
+    fn refund(&self, secs: f64, _charged_at: std::time::SystemTime) {
+        *self.0.lock().unwrap() += secs;
+    }
+}
+
+/// The security review's probe (#1215): a render cancelled at its final
+/// stop check used to be refunded in full, so render-then-cancel was free.
+#[test]
+fn render_then_cancel_is_refused_once_the_budget_is_used() {
+    use std::sync::Arc;
+    let dir = TempDir::new().unwrap();
+    let state = fixture(dir.path());
+    let out = dir.path().join("out.wav");
+    let span = range(0, (PROJECT_RATE * 6) as u64);
+    // Count the stop checks of an unmetered run, then stop at the last one.
+    let checks = Cell::new(0usize);
+    let done = render_state_range_to_wav_cancellable(&state, &out, span, &|| {
+        checks.set(checks.get() + 1);
+        false
+    })
+    .unwrap();
+    assert!(matches!(done, RenderOutcome::Complete(_)));
+    let last = checks.get();
+    let seen = Cell::new(0usize);
+    let at_the_last = || {
+        seen.set(seen.get() + 1);
+        seen.get() >= last
+    };
+
+    let concrete = Arc::new(Budget(std::sync::Mutex::new(7.0)));
+    let meter: Arc<dyn audio_engine::meter::RenderMeter> = concrete.clone();
+    audio_engine::meter::scoped(Some(&meter), || {
+        let first = render_state_range_to_wav_cancellable(&state, &out, span, &at_the_last);
+        assert!(matches!(first, Ok(RenderOutcome::Cancelled)), "{first:?}");
+        seen.set(0);
+        let second = render_state_range_to_wav_cancellable(&state, &out, span, &at_the_last);
+        assert!(matches!(second, Err(Error::OverBudget(_))), "{second:?}");
+    });
+    let left = *concrete.0.lock().unwrap();
+    assert!(
+        (left - 1.0).abs() < 1e-9,
+        "the cancelled render cost its full 6 s, {left} left"
+    );
+}

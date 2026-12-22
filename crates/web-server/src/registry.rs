@@ -44,7 +44,7 @@ use tools::ml_permit::MlMeter;
 use crate::ml_meter::UserMeter;
 use crate::quota::Quota;
 use crate::secrets::Secrets;
-use crate::usage::UsageLedger;
+use crate::usage::{UsageLedger, UserRenderMeter};
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -762,6 +762,9 @@ impl WorkspaceRegistry {
             if let Some(ledger) = &self.usage {
                 let meter: Arc<dyn MlMeter> = Arc::new(UserMeter::new(Arc::clone(ledger), user));
                 lock(&ws.dispatcher).set_ml_meter(meter);
+                // Every render the workspace makes counts against the user's
+                // render minutes, whichever command or tool makes it (#1215).
+                ws.set_render_meter(Arc::new(UserRenderMeter::new(Arc::clone(ledger), user)));
             }
             ws
         };
@@ -946,6 +949,20 @@ mod tests {
         let other = reg.lease("eve").expect("lease");
         assert!(!Arc::ptr_eq(&a.entry, &other.entry));
         assert_eq!(reg.users(), ["dana", "eve"]);
+    }
+
+    /// Every route's workspace is metered from the moment it exists, not
+    /// from the first command (#1215), and each user's meter is their own.
+    #[test]
+    fn a_new_workspace_counts_renders_against_its_user() {
+        let (reg, _) = registry(4);
+        let ledger = Arc::new(UsageLedger::new(crate::usage::Budgets::default(), None));
+        let reg = reg.with_usage(Arc::clone(&ledger));
+        let dana = reg.lease("dana").expect("lease");
+        let meter = dana.workspace().render_meter().expect("metered at birth");
+        meter.charge(30.0).expect("within the budget");
+        assert_eq!(ledger.used("dana", crate::usage::Meter::Render), 30.0);
+        assert_eq!(ledger.used("eve", crate::usage::Meter::Render), 0.0);
     }
 
     #[test]

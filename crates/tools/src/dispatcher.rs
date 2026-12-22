@@ -208,6 +208,8 @@ pub struct Prepared {
     progress: Option<Arc<crate::progress::Progress>>,
     /// The dispatcher's path guard, for the same reason.
     guard: Option<Arc<crate::confine::Guard>>,
+    /// The dispatcher's render meter, for the same reason.
+    render_meter: Option<Arc<dyn audio_engine::meter::RenderMeter>>,
     /// The dispatcher's user allowance for heavy model jobs, for the same
     /// reason.
     ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
@@ -243,6 +245,9 @@ pub struct ToolDispatcher {
     /// and of every call those run in turn ([`crate::confine::Guard`]).
     /// `None` on the desktop, the CLI and `edytlab-mcp`.
     guard: Option<Arc<crate::confine::Guard>>,
+    /// Counts the audio the tools this dispatcher runs render, for one user
+    /// on the hosted server (#1215); `None` everywhere else.
+    render_meter: Option<Arc<dyn audio_engine::meter::RenderMeter>>,
     /// The user's daily allowance the heavy model jobs this dispatcher runs
     /// are charged to (#1189). `None` charges nobody: the desktop, the CLI,
     /// `edytlab-mcp`.
@@ -266,6 +271,13 @@ impl ToolDispatcher {
     /// allowance kept by the server (`crate::ml_permit`, #1189).
     pub fn set_ml_meter(&mut self, meter: Arc<dyn crate::ml_permit::MlMeter>) {
         self.ml_meter = Some(meter);
+    }
+
+    /// Count every render the tools this dispatcher runs make against
+    /// `meter` (ADR 0013 §7, #1215): the call runs inside
+    /// [`audio_engine::meter::scoped`].
+    pub fn set_render_meter(&mut self, meter: Arc<dyn audio_engine::meter::RenderMeter>) {
+        self.render_meter = Some(meter);
     }
 
     /// The workspace progress set by [`Self::set_progress`], if any.
@@ -657,6 +669,7 @@ impl ToolDispatcher {
             name: name.to_string(),
             progress: self.progress.clone(),
             guard: self.guard.clone(),
+            render_meter: self.render_meter.clone(),
             ml_meter: self.ml_meter.clone(),
         })
     }
@@ -694,18 +707,23 @@ impl ToolDispatcher {
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        // The guard's scope the same way, and the user's allowance (#1189):
-        // with no meter, a nested dispatcher's calls are charged to its
-        // caller's. Nesting: guard, then progress, then meter, then the tool.
+        // The guard's scope the same way, the render meter (#1215) and the
+        // user's allowance (#1189): with no meter, a nested dispatcher's
+        // calls are charged to its caller's. Nesting: guard, then render
+        // meter, then progress, then ML meter, then the tool.
         let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
             Some(meter) => {
                 crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
         };
-        let invoke = |ctx: &mut ToolContext| match &prepared.progress {
-            Some(progress) => crate::progress::scoped(progress, || metered(ctx)),
-            None => metered(ctx),
+        let invoke = |ctx: &mut ToolContext| {
+            audio_engine::meter::scoped(prepared.render_meter.as_ref(), || {
+                match &prepared.progress {
+                    Some(progress) => crate::progress::scoped(progress, || metered(ctx)),
+                    None => metered(ctx),
+                }
+            })
         };
         let result = match &prepared.guard {
             Some(guard) => crate::confine::scoped(guard, || invoke(ctx)),
