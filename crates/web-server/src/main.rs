@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
+use web_server::limits::{RateLimits, DEFAULT_BURST, DEFAULT_PER_MINUTE};
 use web_server::registry::{DataRoot, Limits, DEFAULT_QUOTA_BYTES, IDLE_TTL};
 use web_server::supabase::Supabase;
 use web_server::{router, AppState, WorkspaceRegistry};
@@ -57,6 +58,12 @@ struct Args {
     /// Live workspaces this process holds at most.
     #[arg(long, default_value_t = 1)]
     max_workspaces: usize,
+    /// Requests one user may send at once before the rate applies.
+    #[arg(long, default_value_t = DEFAULT_BURST)]
+    rate_burst: u32,
+    /// Requests a minute one user's allowance refills by.
+    #[arg(long, default_value_t = DEFAULT_PER_MINUTE)]
+    rate_per_minute: u32,
     /// Sign-in through Supabase Auth: the project's URL, such as
     /// `https://abcd.supabase.co`. Browsers trade its access tokens for a
     /// session at `POST /auth/session`.
@@ -238,6 +245,7 @@ async fn main() -> ExitCode {
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin;
+    state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }

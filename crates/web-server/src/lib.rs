@@ -10,7 +10,8 @@
 //! Row 5 adds [`files`]: `GET /api/file`, `PUT /api/uploads/{name}` and
 //! `GET /api/exports/{name}`. Row 8 adds tenancy: each signed-in user gets
 //! their own workspace from the [`WorkspaceRegistry`], which evicts idle ones
-//! and enforces the storage quota ([`quota`]).
+//! and enforces the storage quota ([`quota`]), and limits each user's request
+//! rate and work in flight ([`limits`]).
 //!
 //! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
 //! the browser's Supabase access token ([`supabase`]) and starts a session
@@ -30,6 +31,8 @@ pub mod cmd;
 pub mod files;
 /// [`host::ServerHost`], the `Host` the commands run against here.
 pub mod host;
+/// Per-user rate limits and work in flight.
+pub mod limits;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
 /// The per-user storage quota.
@@ -56,6 +59,8 @@ pub const JOB_AFTER: Duration = Duration::from_secs(5);
 pub struct AppState {
     /// Every live workspace; a request finds its user's there.
     pub registry: Arc<WorkspaceRegistry>,
+    /// Each user's request rate and one-at-a-time work (§7).
+    pub limits: Arc<limits::RateLimits>,
     /// The signed-in sessions.
     pub sessions: auth::Sessions,
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
@@ -87,11 +92,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// A state over `registry`, with no sign-in route, no origin pinned and
+    /// A state over `registry`, with the default rate limits, no sign-in route, no origin pinned and
     /// the 5 s job rule.
     pub fn new(registry: Arc<WorkspaceRegistry>) -> Self {
         Self {
             registry,
+            limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
             dev_user: None,
             supabase: None,
