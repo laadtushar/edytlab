@@ -1,0 +1,86 @@
+//! Every route, in one table (ADR 0013 §2, "Auth on every route").
+//!
+//! The router is built from [`ROUTES`]: a route marked public is mounted
+//! as it is, and every other one behind [`crate::auth::require_user`].
+//! `tests/routes_need_sign_in.rs` calls each private route without a session
+//! and expects 401, so a route cannot be added without sign-in unless it is
+//! listed here as public.
+
+use axum::http::{Method, StatusCode};
+use axum::middleware;
+use axum::routing::{on, MethodFilter, MethodRouter};
+use axum::Router;
+
+use crate::{auth, cmd, AppState};
+
+/// One route: method, path (axum syntax) and whether it needs no session.
+#[derive(Debug, Clone, Copy)]
+pub struct Route {
+    /// The HTTP method.
+    pub method: &'static str,
+    /// The path, with `{param}` segments.
+    pub path: &'static str,
+    /// True only for the routes a signed-out browser must reach.
+    pub public: bool,
+}
+
+/// Every route the server answers.
+pub const ROUTES: &[Route] = &[
+    Route {
+        method: "GET",
+        path: "/healthz",
+        public: true,
+    },
+    Route {
+        method: "POST",
+        path: "/auth/dev-login",
+        public: true,
+    },
+    Route {
+        method: "POST",
+        path: "/api/cmd/{name}",
+        public: false,
+    },
+];
+
+async fn healthz() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+/// The handler for a route in [`ROUTES`].
+fn handler(route: &Route) -> MethodRouter<AppState> {
+    let filter = match route.method {
+        "GET" => MethodFilter::GET,
+        "POST" => MethodFilter::POST,
+        other => unreachable!("ROUTES names a method the router does not mount: {other}"),
+    };
+    match route.path {
+        "/healthz" => on(filter, healthz),
+        "/auth/dev-login" => on(filter, auth::dev_login),
+        "/api/cmd/{name}" => on(filter, cmd::invoke),
+        other => unreachable!("ROUTES names a path with no handler: {other}"),
+    }
+}
+
+/// The server's router over `state`.
+pub fn router(state: AppState) -> Router {
+    let mut public = Router::new();
+    let mut private = Router::new();
+    for route in ROUTES {
+        if route.public {
+            public = public.route(route.path, handler(route));
+        } else {
+            private = private.route(route.path, handler(route));
+        }
+    }
+    let private = private.route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::require_user,
+    ));
+    public.merge(private).with_state(state)
+}
+
+/// The method of a route as `http` names it.
+pub fn method(route: &Route) -> Method {
+    Method::from_bytes(route.method.as_bytes()).expect("ROUTES holds valid methods")
+}
