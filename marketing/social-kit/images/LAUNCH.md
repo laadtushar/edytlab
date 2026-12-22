@@ -107,8 +107,7 @@ preview before you publish. Use the 1280x720 of themes 1, 2, 3, 5 and 4 in that 
 `open-source`). Leave the UTM off Show HN and Reddit links (a clean URL reads better there), and off GitHub links.
 The site's analytics only count a campaign once the owner adds the GA4 measurement ID
 (`NEXT_PUBLIC_GA_MEASUREMENT_ID`), and then only for visitors who accept the consent banner; until then the only signals
-are GitHub downloads, stars and issues (`calendar.md`, "Measuring"). I did not check whether the site's anonymous
-Vercel analytics breaks out UTM parameters.
+are GitHub downloads, stars and issues (`calendar.md`, "Measuring"). The site runs no other analytics.
 
 ## Don't
 

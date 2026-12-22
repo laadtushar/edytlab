@@ -10,10 +10,10 @@ import {
   pageAlternates,
   pageBreadcrumbs,
 } from "@/lib/seo";
-import { GA_MEASUREMENT_ID } from "@/lib/consent";
 import { SENTRY_DSN } from "@/lib/sentry";
 import { localOllama } from "@/lib/blog-posts-audio-2/local-ollama";
 import { siteConfig } from "@/lib/site";
+import { SITE_ANALYTICS } from "@/lib/siteAnalytics";
 
 const title = "Local-first AI audio editor: audio stays local";
 const description =
@@ -142,9 +142,7 @@ export default function LocalAiUseCasePage() {
             <tr>
               <td>Visits to this website</td>
               <td>
-                Recorded by anonymous Vercel analytics (Web Analytics and
-                Speed Insights){GA_MEASUREMENT_ID ? " and, only if you accept it in the cookie banner, Google Analytics" : ""}, which the
-                website loads and the app does not.{SENTRY_DSN ? " An error on a page of this site is reported to Sentry, with nothing about you attached." : ""} See the <Link href="/privacy">privacy page</Link>.
+                This website runs {SITE_ANALYTICS}, and the app none.{SENTRY_DSN ? " An error on a page of this site is reported to Sentry, with nothing about you attached." : ""} See the <Link href="/privacy">privacy page</Link>.
               </td>
             </tr>
           </tbody>

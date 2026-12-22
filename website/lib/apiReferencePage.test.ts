@@ -24,7 +24,7 @@
  *
  * Unlike the rest of `lib/*.test.ts` this reads files outside `website/`. CI
  * checks out the whole repository for the `website (test)` job, so the path
- * exists there; Vercel only builds the site and never runs the tests.
+ * exists there; the deploy workflow only builds the site and never runs the tests.
  */
 
 import { readFileSync } from "node:fs";

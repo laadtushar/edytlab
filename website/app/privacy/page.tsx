@@ -5,20 +5,14 @@ import { LegalShell } from "@/components/landing/legal-shell";
 import { GA_MEASUREMENT_ID } from "@/lib/consent";
 import { SENTRY_DSN } from "@/lib/sentry";
 import { pageSocial } from "@/lib/seo";
+import { SITE_ANALYTICS } from "@/lib/siteAnalytics";
 
 const title = "Privacy policy: your audio stays on your machine";
 // Google Analytics and the site's own Sentry error reports are described
 // only in a build that has them (`NEXT_PUBLIC_GA_MEASUREMENT_ID`,
 // `NEXT_PUBLIC_SENTRY_DSN`), so the page never names a service the site is
 // not running.
-const siteUses = SENTRY_DSN
-  ? GA_MEASUREMENT_ID
-    ? "anonymous Vercel analytics, Sentry error reports and, only if you accept, Google Analytics"
-    : "anonymous Vercel analytics and Sentry error reports"
-  : GA_MEASUREMENT_ID
-    ? "anonymous Vercel analytics and, only if you accept, Google Analytics"
-    : "anonymous Vercel analytics";
-const description = `How edytlab handles your data: audio stays local, LLM keys and a ChatGPT sign-in token live in the OS keychain, the app sends no telemetry, and this site uses ${siteUses}.`;
+const description = `How edytlab handles your data: audio stays local, LLM keys and a ChatGPT sign-in token live in the OS keychain, the app sends no telemetry, and this site runs ${SITE_ANALYTICS}${SENTRY_DSN ? " and sends Sentry error reports" : ""}.`;
 
 export const metadata: Metadata = {
   title,
@@ -29,7 +23,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy" path="/privacy" updated="2026-12-18">
+    <LegalShell title="Privacy" path="/privacy" updated="2026-12-22">
       <p>
         edytlab is a local-first desktop application. It has no server of ours
         behind it, it sends no telemetry, and we do not handle your audio. The
@@ -345,59 +339,17 @@ export default function PrivacyPage() {
         on, are described under &ldquo;Crash reports&rdquo; below.
       </p>
       <p>
-        <strong>This website</strong> uses two Vercel products, which are
-        loaded by the website only and are not part of the desktop app:
-      </p>
-      <ul>
-        <li>
-          <a href="https://vercel.com/docs/analytics/privacy-policy">
-            Vercel Web Analytics
-          </a>{" "}
-          records page views. Each data point can include the time, the page
-          URL, the referrer, query parameters (filtered), geolocation, the
-          device&apos;s operating system and version, the browser and version,
-          and the device type (mobile, tablet or desktop). It does not use
-          cookies. Instead of a cookie, a visitor is identified by a hash
-          created from the incoming request. Per Vercel, that hash is valid
-          for a single day, after which it is automatically reset, so visitors
-          can&apos;t be tracked between different days or different websites.
-        </li>
-        <li>
-          <a href="https://vercel.com/docs/speed-insights/privacy-policy">
-            Vercel Speed Insights
-          </a>{" "}
-          records page performance based on the Core Web Vitals. Each data
-          point can include the route and URL, network speed, browser, device
-          type, device operating system, country, the web vital measured and
-          the page element it is attributed to.
-        </li>
-      </ul>
-      <p>
-        Vercel states that Web Analytics does not collect personal identifiers
-        that track and cross-check end users&apos; data across different
-        applications or websites, and does not collect or store information
-        that would enable reconstructing an end user&apos;s browsing session
-        across different applications or websites or personally identifying an
-        end user. It states that Speed Insights does not collect or store
-        information that would enable reconstructing a browsing session across
-        pages or identifying a user. We see the results only as aggregated
-        statistics in the Vercel dashboard for this website.{" "}
-        {GA_MEASUREMENT_ID
-          ? "Apart from those two and the Google Analytics described below, we do not run Plausible, Mixpanel, Segment, or any other analytics provider."
-          : "We do not run Google Analytics, Plausible, Mixpanel, Segment, or any other analytics provider."}
+        <strong>This website</strong> runs {SITE_ANALYTICS}. It loads no
+        Vercel, Plausible, Mixpanel, Segment or other analytics script, and
+        sets no analytics cookie of its own.
+        {GA_MEASUREMENT_ID ? " Google Analytics, if you accept it, is described below." : " It does not run Google Analytics either."}
       </p>
       <p>
-        See Vercel&apos;s{" "}
-        <a href="https://vercel.com/docs/analytics/privacy-policy">
-          Web Analytics privacy and compliance
-        </a>{" "}
-        and{" "}
-        <a href="https://vercel.com/docs/speed-insights/privacy-policy">
-          Speed Insights privacy and compliance
-        </a>{" "}
-        pages, and its{" "}
-        <a href="https://vercel.com/legal/privacy-notice">Privacy Notice</a>,
-        for the details.
+        The website is served by Cloudflare. Cloudflare processes each visit
+        to deliver the page, including your IP address and other information
+        about the request, as described in its{" "}
+        <a href="https://www.cloudflare.com/privacypolicy/">Privacy Policy</a>{" "}
+        (&ldquo;End Users&rdquo;).
       </p>
       {SENTRY_DSN ? (
         <p>

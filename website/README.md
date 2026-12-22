@@ -1,7 +1,7 @@
 # edytlab — marketing website
 
 Standalone Next.js 16 app for the edytlab marketing site. Lives outside the
-pnpm workspace on purpose so Vercel can build it without monorepo gymnastics.
+pnpm workspace on purpose so it builds standalone, without monorepo gymnastics.
 
 ## Stack
 
@@ -21,8 +21,8 @@ pnpm dev
 > The repo root has a pnpm workspace for the desktop app. `website/` is
 > intentionally **not** part of that workspace — pass `--ignore-workspace` so
 > pnpm resolves dependencies into `website/node_modules/` instead of hoisting
-> them to the repo root. Vercel's build runs from the `website/` root and
-> handles this automatically.
+> them to the repo root. CI and the deploy workflow run from `website/` with
+> the same flag.
 
 Open http://localhost:3000.
 
@@ -45,37 +45,22 @@ pnpm lint                # eslint .
 CI's `website (test)` job runs all four. `pnpm lint` is `eslint .`, because
 Next.js 16 removed `next lint`.
 
-## Deployment (Vercel)
+## Deployment (Cloudflare)
 
-This folder is **not** part of the pnpm workspace, so Vercel can build it as a
-standalone project:
+The site is a static export served by Cloudflare Workers static assets on the
+free plan. `.github/workflows/site-deploy.yml` builds and deploys it on a push
+to `main` that touches `website/`, after each release and once a day; it needs
+the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
+`pnpm build` writes `out/` plus its `_redirects` and `_headers`, and
+`pnpm preview` serves it locally through Cloudflare's runtime. How it fits
+together, and the zone settings it relies on: "Hosting" in
+`docs/agents/website.md`.
 
-1. Create a new Vercel project pointing at the `laadtushar/edytlab` repo.
-2. Set the **Root Directory** to `website/`.
-3. Framework preset is detected automatically (Next.js).
-4. No environment variables are required.
-5. Set the canonical domain (`www.edytlab.com`, with the apex `edytlab.com`
-   redirecting to it) under **Settings → Domains**; `siteConfig.url` in
-   `lib/site.ts` is that `https://www.edytlab.com` host and must match it, since
-   `app/layout.tsx` builds `metadataBase` from it and every canonical, `og:url`,
-   sitemap URL and structured-data URL starts from it. `lib/seo.test.ts` fails
-   if the apex turns up in the site's own URLs.
-
-> Why the dashboard setting and not a root `vercel.json`: Vercel's Next.js
-> framework detection runs against the `package.json` it finds at the project
-> Root Directory, **before** `installCommand` executes. Pointing
-> `outputDirectory` at `website/.next` from the repo root also disables the
-> Next.js builder's SSR/ISR/API-route handling. Setting Root Directory to
-> `website/` is the only path that supports the full Next.js feature set.
-
-Pushes to `main` trigger production deploys. Only `main` and branches with
-`website` in the name are deployed at all (`git.deploymentEnabled` in
-`vercel.json`), so a PR from any other branch gets no preview URL: put
-`website` in the branch name of a change to `website/` to get one. A commit that changes nothing under `website/` is not deployed:
-`ignoreCommand` in `vercel.json` runs from the Root Directory, and
-`git diff --quiet HEAD^ HEAD -- .` exits 0 (skip) when the last commit left
-`website/` alone. The team is on Vercel's free plan, which allows 100
-deployments a day, and most pushes to this repo only touch the app.
+`siteConfig.url` in `lib/site.ts` is `https://www.edytlab.com`; the apex
+`edytlab.com` redirects to it (a Cloudflare Redirect Rule). `app/layout.tsx`
+builds `metadataBase` from it and every canonical, `og:url`, sitemap URL and
+structured-data URL starts from it. `lib/seo.test.ts` fails if the apex turns
+up in the site's own URLs.
 
 ## Editing copy
 

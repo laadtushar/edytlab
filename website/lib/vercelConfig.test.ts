@@ -1,67 +1,31 @@
 /**
- * Which branches Vercel deploys (`vercel.json` → `git.deploymentEnabled`).
+ * Vercel deploys nothing (`vercel.json` → `git.deploymentEnabled: false`).
  *
- * The Hobby plan allows 100 deployments a day, and every deployment Vercel
- * creates counts, including one the `ignoreCommand` cancels a second later
- * ("Canceled builds are counted as full deployments",
- * https://vercel.com/docs/project-configuration/project-settings#ignored-build-step).
- * With every pushed branch deploying, a busy day of app-only pull requests
- * used the quota up and a real website change could not reach production.
- *
- * So only `main` (production, where the `ignoreCommand` still skips commits
- * that leave `website/` alone) and branches with `website` in their name
- * (previews) create a deployment at all. Vercel matches branch names with
- * minimatch, and a branch deploys if any matching rule is `true`
- * (https://vercel.com/docs/project-configuration/git-configuration), which
- * this test reproduces.
+ * The site moved to Cloudflare Workers static assets (`wrangler.jsonc`,
+ * `.github/workflows/site-deploy.yml`): Vercel's Hobby plan allows personal
+ * or non-commercial use only (https://vercel.com/legal/terms, section 4),
+ * and the site will promote a paid hosted version. The Vercel project keeps
+ * its last production deployment, built before the move, as the rollback
+ * target while DNS points at Cloudflare, until the owner deletes the project
+ * (docs/agents/website.md, "Hosting"). A new Vercel deployment from this
+ * tree would serve a static export without the redirects and cache rules
+ * Cloudflare reads from `_redirects` and `_headers`, so none may start:
+ * not from `main`, not from a branch named for the website. `false`
+ * switches automatic deployments off for every branch
+ * (https://vercel.com/docs/project-configuration/git-configuration#git.deploymentenabled).
  */
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { minimatch } from "minimatch";
 import { describe, expect, it } from "vitest";
-
-type Rules = Record<string, boolean>;
 
 const config = JSON.parse(
   readFileSync(fileURLToPath(new URL("../vercel.json", import.meta.url)), "utf8"),
-) as { git?: { deploymentEnabled?: Rules | boolean }; ignoreCommand?: string };
+) as { git?: { deploymentEnabled?: Record<string, boolean> | boolean } };
 
-/** Vercel's rule: any matching `true` deploys; no match means the default, `true`. */
-function deploys(branch: string): boolean {
-  const rules = config.git?.deploymentEnabled;
-  if (typeof rules === "boolean") return rules;
-  if (!rules) return true;
-  const matching = Object.entries(rules).filter(([pattern]) => minimatch(branch, pattern));
-  return matching.length === 0 || matching.some(([, on]) => on);
-}
-
-describe("vercel.json decides which branches deploy", () => {
-  it("production deploys from main", () => {
-    expect(deploys("main")).toBe(true);
-  });
-
-  it.each([
-    "claude/fix/website-font",
-    "claude/feature/website-changelog-v0.6",
-    "claude/docs/website",
-    "website-hotfix",
-  ])("a branch named for the website gets a preview: %s", (branch) => {
-    expect(deploys(branch)).toBe(true);
-  });
-
-  it.each([
-    "claude/fix/live-store-registry",
-    "claude/feature/whisper-log-mel",
-    "claude/chore/release-0.6.0",
-    "dependabot/cargo/serde-1.0.230",
-    "some-branch",
-  ])("any other branch creates no deployment: %s", (branch) => {
-    expect(deploys(branch)).toBe(false);
-  });
-
-  it("main still skips the build when a commit leaves website/ alone", () => {
-    expect(config.ignoreCommand).toContain("-- .");
+describe("vercel.json", () => {
+  it("switches every automatic deployment off", () => {
+    expect(config.git?.deploymentEnabled).toBe(false);
   });
 });

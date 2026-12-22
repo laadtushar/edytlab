@@ -550,7 +550,7 @@ jobs:
             apps/desktop/test-results
           retention-days: 7
 
-  # The website is outside the pnpm workspace so Vercel can build it
+  # The website is outside the pnpm workspace so it builds
   # standalone, which also put its logic outside every test run: #241's
   # release picker 404'd for ~186 dev builds with nothing able to catch
   # it (#303). Its own install, its own lockfile, Node only — seconds,
@@ -593,12 +593,12 @@ jobs:
         run: pnpm typecheck
 
       # Lint and a production build, which the tests and the typecheck do
-      # not cover (#1209): Vercel previews only main and branches named
-      # *website*, so a build-only error used to surface first as a failed
-      # production deploy. The release fetch falls back to a placeholder
+      # not cover (#1209): a build-only error used to surface first as a
+      # failed production deploy. The build is the same static export
+      # site-deploy.yml deploys, with its _headers and _redirects. The release fetch falls back to a placeholder
       # when GitHub refuses, so the build needs no token. It does need
       # fonts.googleapis.com: next/font/google downloads Inter at build time
-      # and the build fails without it (as a Vercel deploy would), so a red
+      # and the build fails without it (as a deploy would), so a red
       # Build that names Google Fonts is an outage to re-run, not the PR.
       - name: Lint
         run: pnpm lint

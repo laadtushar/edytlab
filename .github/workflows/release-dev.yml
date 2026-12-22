@@ -736,6 +736,28 @@ jobs:
             >/dev/null
           echo "Published ${CHANNEL} release ${TAG} (latest=$MAKE_LATEST)"
 
+  # The website is a static export (site-deploy.yml): its download buttons
+  # and version badge hold whatever release GitHub named when it was built.
+  # A real release rebuilds it, so the site names the new version within
+  # minutes rather than at the next daily build. A dev build never moves the
+  # site: it shows the newest versioned release. workflow_dispatch is one of
+  # the two events GITHUB_TOKEN may start a run with
+  # (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
+  refresh-site:
+    name: rebuild the website
+    needs: [create-release, publish]
+    permissions:
+      actions: write  # dispatch site-deploy.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ !inputs.dry_run && needs.publish.result == 'success' && needs.create-release.outputs.channel == 'release' }}
+    steps:
+      - name: Dispatch site-deploy.yml on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run site-deploy.yml --repo "$REPO" --ref main
+
   # A superseded auto dev build (see `concurrency:` above) is cancelled
   # partway, so its draft holds only the legs that finished. Nobody will
   # publish it, so delete it rather than leave it for someone to clear by

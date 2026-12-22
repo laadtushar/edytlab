@@ -1,7 +1,7 @@
 /**
  * Error reports from this website to Sentry (#958).
  *
- * The DSN comes from `NEXT_PUBLIC_SENTRY_DSN`, a Vercel environment variable;
+ * The DSN comes from `NEXT_PUBLIC_SENTRY_DSN`, set at build time (site-deploy.yml passes none today);
  * none is committed. Without one (or with a value that is not a DSN) Sentry is
  * never initialised, the browser never loads its code, and the privacy page
  * does not name it (`SENTRY_DSN` below decides all three).

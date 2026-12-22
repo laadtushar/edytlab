@@ -83,11 +83,38 @@ function toAssets(release: GitHubRelease): ReleaseAssets {
   };
 }
 
+/**
+ * The site is a static export, so this runs once, when the site is built,
+ * and the answer stays until the next build. The deploy workflow
+ * (`site-deploy.yml`) rebuilds when a release is published and once a day.
+ * It passes its `GITHUB_TOKEN`, which lifts the 60-an-hour limit GitHub puts
+ * on anonymous requests from a shared runner's address; the token is only
+ * sent to the GitHub API, at build time, and never reaches a page.
+ */
 const ask = (url: string) =>
   fetch(url, {
-    headers: { Accept: "application/vnd.github+json" },
-    next: { revalidate: 3600 }, // ISR: refresh every hour
+    headers: {
+      Accept: "application/vnd.github+json",
+      ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+    },
+    cache: "force-cache",
   });
+
+/**
+ * The placeholder, unless the build was told it must have a real answer.
+ *
+ * A static page keeps what its build fetched until the next build, so a
+ * placeholder baked into a deploy would hide the download buttons for a day
+ * or more. The deploy workflow sets `SITE_REQUIRE_RELEASE=1`: there a failed
+ * lookup fails the build, and the deploy before it stays live. CI's own build
+ * does not set it, so a GitHub outage does not turn a pull request red.
+ */
+function placeholder(): ReleaseAssets {
+  if (process.env.SITE_REQUIRE_RELEASE === "1") {
+    throw new Error("[releases] no release from GitHub, and SITE_REQUIRE_RELEASE=1 forbids the placeholder");
+  }
+  return FALLBACK;
+}
 
 /**
  * The release a visitor should download, for the version badge and the
@@ -130,7 +157,7 @@ export async function getLatestRelease(): Promise<ReleaseAssets> {
       console.error(
         `[releases] GitHub returned ${res.status} ${res.statusText} for ${LIST_ENDPOINT}; serving the placeholder`,
       );
-      return FALLBACK;
+      return placeholder();
     }
 
     const release = pickLatestRelease(await res.json());
@@ -138,11 +165,11 @@ export async function getLatestRelease(): Promise<ReleaseAssets> {
       console.error(
         `[releases] no non-draft release in the first page from ${LIST_ENDPOINT}; serving the placeholder`,
       );
-      return FALLBACK;
+      return placeholder();
     }
     return toAssets(release);
   } catch (e) {
     console.error(`[releases] fetching the latest release threw; serving the placeholder`, e);
-    return FALLBACK;
+    return placeholder();
   }
 }

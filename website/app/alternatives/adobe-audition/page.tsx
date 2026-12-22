@@ -18,8 +18,8 @@ import {
   pageAlternates,
   pageSocial,
 } from "@/lib/seo";
-import { GA_MEASUREMENT_ID } from "@/lib/consent";
 import { siteConfig } from "@/lib/site";
+import { SITE_ANALYTICS } from "@/lib/siteAnalytics";
 import { formatDuration, getVideo } from "@/lib/videos";
 
 const title = "Adobe Audition alternative: free and open source";
@@ -282,8 +282,8 @@ export default function AuditionAlternativePage() {
         </p>
         <p>
           edytlab&apos;s side is in the table above, and the <Link href="/use-cases/local-ai-audio-editor">local-first page</Link>{" "}
-          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website records
-          visits with anonymous Vercel analytics{GA_MEASUREMENT_ID ? " and, only if you accept it in the cookie banner, Google Analytics" : ""}; the <Link href="/privacy">privacy page</Link> says what.
+          lists what stays, what leaves, and what to expect from local models. The app has no update check. This website runs
+          {SITE_ANALYTICS}; the <Link href="/privacy">privacy page</Link> says what.
         </p>
 
         <h2 id="platforms-and-cost">An Adobe Audition alternative for Linux, macOS and Windows</h2>

@@ -1,5 +1,8 @@
 import type { MetadataRoute } from "next";
 
+// Written once at build time: the site is a static export.
+export const dynamic = "force-static";
+
 import { modifiedOf, posts } from "@/lib/blog";
 import { escapeXml } from "@/lib/feed";
 import { areaPath } from "@/lib/docs/reference";

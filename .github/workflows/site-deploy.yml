@@ -1,0 +1,97 @@
+# Builds the website (website/) as a static export and deploys it to
+# Cloudflare Workers static assets, on the free plan
+# (docs/agents/website.md, "Hosting").
+#
+# When it runs:
+#   - a push to main that touches website/ or this file;
+#   - a published release: release-dev.yml's `refresh-site` job dispatches it,
+#     because the download buttons and the version badge are fixed when the
+#     site is built (website/lib/releases.ts);
+#   - once a day, as a backstop for a release made another way
+#     (release-signed.yml) or a dispatch that failed;
+#   - by hand (workflow_dispatch).
+#
+# It needs two repository secrets, CLOUDFLARE_API_TOKEN (an API token with
+# the "Edit Cloudflare Workers" template, scoped to the one account) and
+# CLOUDFLARE_ACCOUNT_ID. Until both exist the job builds and checks the site
+# and skips the deploy, so it stays green.
+#
+# Ubuntu only: it never takes a macOS runner.
+name: Site deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/site-deploy.yml"
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one replaces a waiting one, and a running
+# deploy finishes, so the site is never left half-uploaded.
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: build and deploy the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+
+      # As ci.yml's `website (test)` job: no install scripts (SonarCloud
+      # S6505). Wrangler's runtime comes from its optional platform package.
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts
+
+      # SITE_REQUIRE_RELEASE=1: a failed release lookup fails the build, so a
+      # placeholder with no download links is never deployed; the deploy
+      # before stays live. GITHUB_TOKEN lifts GitHub's anonymous rate limit
+      # for that lookup and is used at build time only.
+      - name: Build (static export, _headers, _redirects)
+        env:
+          SITE_REQUIRE_RELEASE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm build
+
+      - name: Check the Cloudflare secrets
+        id: secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; built the site and skipped the deploy"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Cloudflare
+        if: steps.secrets.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm exec wrangler deploy

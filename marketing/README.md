@@ -131,13 +131,15 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
   claim (other marks: <https://openai.com/brand/>, partnercomms@openai.com).
 - A user count, download count, star count, testimonial, press quote or
   benchmark. None exists in the repo to cite.
-- That the website has no analytics. The desktop app sends no telemetry (from 0.9.5 the only thing it can send is a crash report the user turns on, see `press-kit.md`), but
-  the website uses Vercel Web Analytics and Speed Insights (anonymous, no
-  cookies) and, once `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set in the site's
-  build, Google Analytics 4 behind a consent banner (nothing from Google loads
-  before a visitor accepts; it sets cookies), as `website/app/privacy/page.tsx`
-  says. Keep the two apart: "the app has no telemetry" is true; "no analytics"
-  about the site is not, and "no cookies" holds for the Vercel pair only.
+- Anything about the website's analytics beyond what `website/app/privacy/page.tsx`
+  says. Since the site moved to Cloudflare it loads no analytics script of its
+  own (Vercel Web Analytics and Speed Insights went with Vercel); once
+  `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set in the site's build it runs Google
+  Analytics 4 behind a consent banner (nothing from Google loads before a
+  visitor accepts; it sets cookies), and the privacy page then says so. The
+  desktop app sends no telemetry (from 0.9.5 the only thing it can send is a
+  crash report the user turns on, see `press-kit.md`). Keep the two claims
+  apart, and check the privacy page before saying the site has none.
 - That builds are signed. They are not
   ([#386](https://github.com/laadtushar/edytlab/issues/386)). Say so wherever a
   download link appears.
@@ -154,7 +156,7 @@ These are the claims that are easy to get wrong. Each has bitten a draft once.
 | Ollama needs no key and can keep the chat on your machine | `website/app/privacy/page.tsx`, user guide |
 | The ChatGPT plan has no key: its sign-in keeps one refresh token in the keychain and a small registration file; signing out does not disconnect edytlab in ChatGPT (the user does that in ChatGPT settings) | `website/app/privacy/page.tsx` ("Signing in with ChatGPT"), user guide ("Using your ChatGPT plan"); OpenAI's Help Center article 20001542 |
 | Audio is never uploaded; only the chat goes to the provider (Settings also asks it for its model list, with your key and no prompt or audio) | `website/app/privacy/page.tsx` |
-| The desktop app sends no telemetry. From 0.9.5 the only thing it can send is a crash report, and only if the user turns on Send crash reports in Settings → Account: it is off by default, a build with no report address (every build from source) cannot send, and the report is scrubbed of paths, quoted text, keys, emails and host and user names; it never carries audio or chat text. The website uses anonymous Vercel analytics, and Google Analytics 4 only after a visitor accepts the cookie banner, in a build that has a measurement ID | `apps/desktop/src-tauri/src/crash_reports.rs` (module docs list what is sent); `website/app/privacy/page.tsx`; `<Analytics />`, `<SpeedInsights />` and `<GoogleAnalyticsConsent />` in `website/app/layout.tsx` |
+| The desktop app sends no telemetry. From 0.9.5 the only thing it can send is a crash report, and only if the user turns on Send crash reports in Settings → Account: it is off by default, a build with no report address (every build from source) cannot send, and the report is scrubbed of paths, quoted text, keys, emails and host and user names; it never carries audio or chat text. The website runs no analytics except Google Analytics 4, and that only after a visitor accepts the cookie banner, in a build that has a measurement ID | `apps/desktop/src-tauri/src/crash_reports.rs` (module docs list what is sent); `website/app/privacy/page.tsx`; `website/lib/siteAnalytics.ts`; `<GoogleAnalyticsConsent />` in `website/app/layout.tsx` |
 | Branchable session graph, fork, A/B compare, undo | `crates/tools/src/tool/fork_node.rs`, `compare_nodes.rs`, README |
 | Plan first is an optional toggle in the chat box | `apps/desktop/src/components/Chat.tsx` |
 | Export to WAV, AIFF, FLAC, MP3 and OGG (Opus), the whole session or a range of it (AIFF, OGG and the range from v0.9.4) | `crates/tools/src/tool/render_final.rs`, the v0.9.4 changelog entry |
@@ -297,9 +299,9 @@ own community.
 - Answer criticism with the issue number if one exists, and open an issue if
   one does not.
 - No one is asked to star, upvote or share.
-- Measurement: the website runs Vercel Web Analytics and Speed Insights
-  (anonymous page views and page performance, no cookies), and the owner sees
-  them as aggregates in the Vercel dashboard. The desktop app sends no
+- Measurement: the website runs no analytics script of its own since it moved
+  to Cloudflare (Vercel Web Analytics and Speed Insights went with Vercel), so
+  there are no page-view numbers to quote. The desktop app sends no
   telemetry. Google Analytics 4 is wired in behind a consent banner (#684) and
   is off until `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set; with it set, the privacy
   page names it. The other built-in signals are GitHub release download counts,

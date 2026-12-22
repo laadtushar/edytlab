@@ -160,8 +160,6 @@ describe("the polyfills Next puts in every page", () => {
     const packages = [
       "gsap",
       "@gsap/react",
-      "@vercel/analytics",
-      "@vercel/speed-insights",
       "@radix-ui/react-accordion",
       "@radix-ui/react-slot",
       "lucide-react",

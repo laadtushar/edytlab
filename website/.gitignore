@@ -33,3 +33,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts.bak
 .claude\worktrees
+# Cloudflare: wrangler's local state, and the video sizes the build writes for worker/index.js
+/.wrangler/
+/.cloudflare/

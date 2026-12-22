@@ -1,0 +1,28 @@
+// Cloudflare Workers static assets: the static export in out/ (`pnpm build`
+// writes it, `scripts/write-host-files.mjs` adds _headers and _redirects).
+// Deployed by .github/workflows/site-deploy.yml; free plan only.
+// https://developers.cloudflare.com/workers/static-assets/
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "edytlab-site",
+  "compatibility_date": "2026-12-17",
+  // Only the videos reach this script, for byte ranges (worker/index.js);
+  // every other request is a static asset, which costs no Worker request.
+  "main": "worker/index.js",
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    // /about serves about.html and /about.html redirects to /about, the
+    // canonical form every page names. /about/ gets a 308 from _redirects
+    // (this handling alone would answer 307).
+    "html_handling": "auto-trailing-slash",
+    // A missing page gets out/404.html with status 404, as on Vercel.
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/demos/*.mp4", "/videos/*.mp4"]
+  },
+  // The workers.dev address is where a deploy is checked before (and after)
+  // edytlab.com points here. _headers marks every page there noindex, so it
+  // is never a second copy of the site in search results.
+  "workers_dev": true,
+  "preview_urls": false
+}

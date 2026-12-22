@@ -438,13 +438,11 @@ Tell me which app you connect it to.
   the v0.5.0 and older warnings stay in this file's archive copy and in the
   Q&A and `marketing/README.md`.
 - Show HN says "The desktop app has no telemetry" and does **not** repeat the
-  older draft's "the website has no analytics". `website/app/privacy/page.tsx`
-  says the website uses anonymous Vercel analytics, and
-  the older Show HN draft (retired 2026-12-20), `marketing/README.md` and
-  `marketing/press-kit.md` said the same (#472). Since #684 the site can
-  also run Google Analytics 4 behind a consent banner once a measurement ID is
-  set; those three files name it, and none of them says "no cookies" without
-  scoping it to Vercel's pair.
+  older draft's "the website has no analytics". Since the move to Cloudflare
+  the site runs no analytics of its own, but since #684 it can run Google
+  Analytics 4 behind a consent banner once a measurement ID is set, so a
+  flat "no analytics" can turn false. `website/app/privacy/page.tsx`,
+  `marketing/README.md` and `marketing/press-kit.md` say which applies.
 - The newsletter and Discord text list release changes only, and not all of
   them (the Discord post names the headline ones): the full list is on the
   changelog page if your audience wants it.

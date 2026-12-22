@@ -151,6 +151,41 @@ describe("getLatestRelease", () => {
     expect((await getLatestRelease()).isFallback).toBe(true);
   });
 
+  describe("with SITE_REQUIRE_RELEASE=1 (the deploy build)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("fails instead of baking the placeholder into a static page", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.stubEnv("SITE_REQUIRE_RELEASE", "1");
+      answer([404, { message: "Not Found" }], [503, { message: "Unavailable" }]);
+      await expect(getLatestRelease()).rejects.toThrow(/SITE_REQUIRE_RELEASE/);
+      vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("offline"))));
+      await expect(getLatestRelease()).rejects.toThrow(/SITE_REQUIRE_RELEASE/);
+    });
+
+    it("still serves a real release", async () => {
+      vi.stubEnv("SITE_REQUIRE_RELEASE", "1");
+      answer([200, stable], [200, [published]]);
+      expect((await getLatestRelease()).version).toBe("v0.4.0");
+    });
+  });
+
+  it("sends GITHUB_TOKEN to GitHub when the build has one, and nothing otherwise", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "");
+    answer([200, stable], [200, [published]]);
+    await getLatestRelease();
+    const bare = (vi.mocked(fetch).mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(bare.Authorization).toBeUndefined();
+    vi.stubEnv("GITHUB_TOKEN", "t0ken");
+    answer([200, stable], [200, [published]]);
+    await getLatestRelease();
+    const sent = (vi.mocked(fetch).mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(sent.Authorization).toBe("Bearer t0ken");
+    vi.unstubAllEnvs();
+  });
+
   it("still serves a release that lacks an installer, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     answer([200, { ...stable, assets: [asset("edytlab_0.4.0_universal.dmg")] }], [200, [published]]);

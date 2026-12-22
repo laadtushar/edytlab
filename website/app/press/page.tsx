@@ -3,9 +3,9 @@ import Link from "next/link";
 
 import { JsonLd } from "@/components/json-ld";
 import { PageLinks, PageShell, Prose } from "@/components/landing/page-shell";
-import { GA_MEASUREMENT_ID } from "@/lib/consent";
 import { DEFAULT_OG_IMAGE, breadcrumbJsonLd, pageAlternates, pageBreadcrumbs } from "@/lib/seo";
 import { siteConfig } from "@/lib/site";
+import { SITE_ANALYTICS } from "@/lib/siteAnalytics";
 
 const title = "Press kit: logos, fact sheet and demo video";
 const description =
@@ -149,9 +149,7 @@ export default function PressPage() {
             <tr>
               <th scope="row">Telemetry</th>
               <td>
-                None in the app. This website uses anonymous Vercel analytics
-                (Web Analytics and Speed Insights)
-                {GA_MEASUREMENT_ID ? " and, only if you accept it in the cookie banner, Google Analytics" : ""}; see{" "}
+                None in the app. This website runs {SITE_ANALYTICS}; see{" "}
                 <Link href="/privacy">Privacy</Link>.
               </td>
             </tr>

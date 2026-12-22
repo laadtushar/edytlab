@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 
 import { GoogleAnalyticsConsent } from "@/components/analytics/google-analytics-consent";
 import { SiteMotion } from "@/components/motion/site-motion";
@@ -79,8 +77,6 @@ export default function RootLayout({
       <body className="grain min-h-screen bg-background font-sans antialiased">
         <SiteMotion />
         {children}
-        <Analytics />
-        <SpeedInsights />
         <GoogleAnalyticsConsent measurementId={GA_MEASUREMENT_ID} />
       </body>
     </html>

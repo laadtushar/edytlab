@@ -62,7 +62,7 @@ describe("the privacy page and Google Analytics", () => {
   it("says it does not run Google Analytics only when the build does not", () => {
     const page = read("app/privacy/page.tsx");
     expect(page).toMatch(
-      /GA_MEASUREMENT_ID\s*\?\s*"Apart from those two and the Google Analytics described below[^"]*"\s*:\s*"We do not run Google Analytics/,
+      /GA_MEASUREMENT_ID\s*\?\s*" Google Analytics, if you accept it, is described below\."\s*:\s*" It does not run Google Analytics either\."/,
     );
   });
 });

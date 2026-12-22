@@ -167,17 +167,19 @@ describe("footer and marketing pages", () => {
 /**
  * What the site says about its own analytics.
  *
- * `app/layout.tsx` mounts Vercel Web Analytics and Speed Insights, and
- * `/privacy` says so while promising that the desktop app sends no
- * telemetry. Two marketing pages once said "no analytics on this
- * website", which the privacy page, one click away, contradicted. The
- * claim about the app and the claim about the site are different facts;
- * only the first is "none".
+ * Two marketing pages once said "no analytics on this website" while the
+ * site ran Vercel Web Analytics and `/privacy`, one click away, said so.
+ * Since the move to Cloudflare the site runs no analytics script of its own
+ * (Google Analytics only in a build with a measurement ID, after consent),
+ * so a claim of none can be true; what must not happen is a page wording it
+ * differently from the privacy page. Every page says it through
+ * `SITE_ANALYTICS` (`lib/siteAnalytics.ts`), and the layout mounts nothing
+ * else that measures visits.
  */
 describe("analytics claims", () => {
-  /** "no analytics", "without tracking", "analytics-free" and the like. */
-  const deniesSiteAnalytics =
-    /\b(?:no|without|zero)\s+(?:web\s+|site\s+)?(?:analytics|tracking|trackers)\b|\banalytics[- ]free\b/i;
+  /** "no analytics", "without tracking", "Vercel analytics" and the like. */
+  const statesSiteAnalytics =
+    /\b(?:no|without|zero)\s+(?:web\s+|site\s+)?(?:analytics|tracking|trackers)\b|\banalytics[- ]free\b|\bVercel\s+(?:Web\s+)?analytics\b|Speed Insights/i;
 
   /** Every hand-written source file that renders text for a visitor. */
   function siteSources(): string[] {
@@ -193,29 +195,45 @@ describe("analytics claims", () => {
     return out;
   }
 
-  it("mounts the analytics that the privacy page discloses", () => {
+  it("mounts no analytics but the consent-gated Google Analytics", () => {
     const layout = read(join(WEBSITE, "app/layout.tsx"));
-    const privacy = read(join(WEBSITE, "app/privacy/page.tsx"));
-    expect(layout).toContain("<Analytics />");
-    expect(layout).toContain("<SpeedInsights />");
-    expect(privacy).toContain("Vercel Web Analytics");
-    expect(privacy).toContain("Vercel Speed Insights");
+    expect(layout).not.toMatch(/@vercel\/(?:analytics|speed-insights)/);
+    expect(layout).toContain("<GoogleAnalyticsConsent");
+    const pkg = read(join(WEBSITE, "package.json"));
+    expect(pkg).not.toMatch(/@vercel\/(?:analytics|speed-insights)/);
   });
 
-  it("does not claim, on any page, that the website has no analytics", () => {
-    const offenders = siteSources().filter((file) =>
-      deniesSiteAnalytics.test(read(join(WEBSITE, file))),
+  it("states the site's analytics only through SITE_ANALYTICS, outside the privacy page", () => {
+    // The privacy page is the disclosure itself and spells out what the site
+    // does not load; every other page points to it.
+    const own = [join("lib", "siteAnalytics.ts"), join("app", "privacy", "page.tsx")];
+    const offenders = siteSources().filter(
+      (file) => !own.includes(file) && statesSiteAnalytics.test(read(join(WEBSITE, file))),
     );
     expect(offenders).toEqual([]);
   });
 
   it.each([
+    "app/privacy/page.tsx",
     "app/press/page.tsx",
     "app/use-cases/local-ai-audio-editor/page.tsx",
-  ])("%s discloses the site's analytics and links the privacy page", (file) => {
-    const source = read(join(WEBSITE, file));
-    expect(source).toMatch(/Vercel\s+analytics/);
-    expect(source).toContain('href="/privacy"');
+    "app/alternatives/adobe-audition/page.tsx",
+    "app/alternatives/audacity/page.tsx",
+  ])("%s uses SITE_ANALYTICS", (file) => {
+    expect(read(join(WEBSITE, file))).toContain("{SITE_ANALYTICS}");
+  });
+
+  it.each(["app/press/page.tsx", "app/use-cases/local-ai-audio-editor/page.tsx"])(
+    "%s links the privacy page beside it",
+    (file) => {
+      expect(read(join(WEBSITE, file))).toContain('href="/privacy"');
+    },
+  );
+
+  it("names the host on the privacy page", () => {
+    const privacy = read(join(WEBSITE, "app/privacy/page.tsx"));
+    expect(privacy).toContain("served by Cloudflare");
+    expect(privacy).toContain('href="https://www.cloudflare.com/privacypolicy/"');
   });
 });
 

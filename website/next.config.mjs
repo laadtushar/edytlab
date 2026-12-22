@@ -37,6 +37,11 @@ const REMOVED_VIDEOS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // A static export (`out/`), served by Cloudflare Workers static assets.
+  // Static export runs neither `redirects()` nor `headers()` below; they
+  // stay the one list of rules, and `scripts/write-host-files.mjs` turns
+  // them into the `_redirects` and `_headers` files Cloudflare reads.
+  output: "export",
   reactStrictMode: true,
   poweredByHeader: false,
   turbopack: {

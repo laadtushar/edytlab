@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
+// Drawn once at build time: the site is a static export.
+export const dynamic = "force-static";
 export const alt = "edytlab — Describe it. Get pro-grade audio edits.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
