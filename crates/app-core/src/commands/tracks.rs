@@ -92,6 +92,7 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
     // multi-clip track writes its result into the project's own derived
     // directory (#156), after the lock is let go.
     let (node, project_dir_for_flatten) = open_project::head_node_and_dir(ws)?;
+    let web = tools::confine::current().is_some();
     let sr = node.state.sample_rate.max(1) as f64;
     let tracks: Vec<TrackSummary> = node
         .state
@@ -157,7 +158,7 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
             // arrangement and finds the file already written every time
             // after. A failure is not worth failing the listing over: the
             // lane falls back to blank.
-            audio_path: tools::lane_audio_path(&project_dir_for_flatten, &t.clips)
+            audio_path: listed_lane_path(&project_dir_for_flatten, &t.clips, web)
                 .map(|p| p.to_string_lossy().into_owned()),
         })
         .collect();
@@ -168,6 +169,38 @@ pub fn list_tracks(ws: &Workspace, host: &dyn Host) -> Result<Vec<TrackSummary>,
         host.grant_read_file(std::path::Path::new(path));
     }
     Ok(tracks)
+}
+
+/// The file `list_tracks` names for a track's lane ([`tools::lane_audio_path`]).
+///
+/// On the hosted server (`web`: a path guard in scope) a listing writes
+/// nothing (#1281): a track whose clip names a file outside the project's
+/// store folders has no lane path, and one that would need a flattened copy
+/// is given the copy's name, written or not. Its lane draws from
+/// [`get_lane_peaks`], which checks the clips, meters the flatten and writes
+/// the copy; the name is only the lane's media source, which a lane drawn
+/// from peaks never fetches. A listing that flattened for free let every
+/// edit cost the server a write no meter saw, also while the user was over
+/// quota, and left `get_lane_peaks` finding the copy already there.
+fn listed_lane_path(
+    project_dir: &std::path::Path,
+    clips: &[session::state::Clip],
+    web: bool,
+) -> Option<std::path::PathBuf> {
+    if !web {
+        return tools::lane_audio_path(project_dir, clips);
+    }
+    if clips
+        .iter()
+        .any(|c| !session::audio_store::in_store(project_dir, &c.source_path))
+    {
+        return None;
+    }
+    match clips {
+        [] => None,
+        [clip] if !tools::lane_needs_flatten(clips) => Some(clip.source_path.clone()),
+        _ => Some(tools::flattened_track_path(project_dir, clips)),
+    }
 }
 
 /// Most buckets a second [`get_lane_peaks`] answers: one per two pixels at
@@ -1304,5 +1337,65 @@ mod tests {
         on_the_web(&state, tmp.path(), &meter);
         let err = web_peaks(&state).expect_err("not a WAV");
         assert!(err.to_string().contains("only WAV"), "{err}");
+    }
+
+    fn web_listing(state: &Workspace) -> Vec<TrackSummary> {
+        state.in_command_scope(|| list_tracks(state, &CollectingHost::default()).expect("listed"))
+    }
+
+    /// On the web a listing writes nothing (#1281): a moved clip's lane is
+    /// named by the flattened copy's path, which is not written, so the
+    /// first `get_lane_peaks` writes it and is charged for it. The desktop
+    /// listing still writes the copy.
+    #[test]
+    fn on_the_web_a_listing_names_the_flattened_copy_without_writing_it() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let clips = head_tracks(&state)[0].clips.clone();
+        let copy = tools::flattened_track_path(tmp.path(), &clips);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 60.0;
+        on_the_web(&state, tmp.path(), &meter);
+
+        let listed = web_listing(&state);
+        assert_eq!(
+            listed[0].audio_path.as_deref(),
+            Some(copy.to_string_lossy().as_ref())
+        );
+        assert!(!copy.exists(), "the listing wrote the copy");
+
+        web_peaks(&state).expect("drawn");
+        assert!(copy.exists());
+        assert_eq!(
+            *meter.charged.lock().unwrap(),
+            vec![2.0],
+            "the lane paid for it"
+        );
+    }
+
+    #[test]
+    fn on_the_desktop_a_listing_still_writes_the_flattened_copy() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let clips = head_tracks(&state)[0].clips.clone();
+        list_tracks(&state, &CollectingHost::default()).expect("listed");
+        assert!(tools::flattened_track_path(tmp.path(), &clips).exists());
+    }
+
+    /// On the web a track whose clip names a file outside the store has no
+    /// lane path: the listing hands the browser nothing it may not read.
+    #[test]
+    fn on_the_web_a_listing_gives_no_lane_path_for_a_clip_outside_the_store() {
+        let tmp = tempdir().unwrap();
+        let outside = tmp.path().join("elsewhere").join("theirs.wav");
+        write_wav(&outside, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), outside, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        assert_eq!(web_listing(&state)[0].audio_path, None);
     }
 }
