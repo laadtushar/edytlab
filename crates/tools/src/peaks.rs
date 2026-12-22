@@ -129,27 +129,10 @@ fn buckets_for(frames: u64, rate: u32, per_sec: u32) -> usize {
 /// which must not see where a user's files live (#1245). The caller says
 /// which track it was.
 pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
-    let per_sec = per_sec.max(1);
-    if let Ok(mut reader) = audio_decoder::WavStreamReader::open(path) {
-        let channels = reader.channels().max(1);
-        let mut folder = Folder::new(
-            reader.sample_rate(),
-            channels,
-            per_sec,
-            reader.total_frames(),
-        );
-        let mut buf = vec![0.0f32; BATCH_FRAMES * channels as usize];
-        loop {
-            let n = reader
-                .read_frames(&mut buf)
-                .map_err(|e| format!("could not read the audio: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            folder.fold(&buf[..n * channels as usize]);
-        }
-        return Ok(folder.finish());
+    if let Some(peaks) = wav_peaks(path, per_sec) {
+        return peaks;
     }
+    let per_sec = per_sec.max(1);
     let decoded =
         audio_decoder::decode_file(path).map_err(|e| format!("could not read the audio: {e}"))?;
     let channels = decoded.channels.max(1);
@@ -157,6 +140,40 @@ pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
     let mut folder = Folder::new(decoded.sample_rate, channels, per_sec, frames);
     folder.fold(&decoded.samples);
     Ok(folder.finish())
+}
+
+/// [`lane_peaks`] for a WAV the streaming reader opens, and a refusal for
+/// anything else rather than the whole-file decode, which holds every
+/// sample of the file at once (#1245, the hosted server: its clips are WAVs
+/// it imported, and a decode there is unbounded until #1217).
+pub fn lane_peaks_wav_only(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
+    wav_peaks(path, per_sec).unwrap_or_else(|| Err("only WAV audio can be drawn here".to_string()))
+}
+
+/// The outline of a WAV read a batch at a time, or `None` when the
+/// streaming reader cannot open `path`.
+fn wav_peaks(path: &Path, per_sec: u32) -> Option<Result<LanePeaks, String>> {
+    let per_sec = per_sec.max(1);
+    let mut reader = audio_decoder::WavStreamReader::open(path).ok()?;
+    let channels = reader.channels().max(1);
+    let mut folder = Folder::new(
+        reader.sample_rate(),
+        channels,
+        per_sec,
+        reader.total_frames(),
+    );
+    let mut buf = vec![0.0f32; BATCH_FRAMES * channels as usize];
+    loop {
+        let n = match reader.read_frames(&mut buf) {
+            Ok(n) => n,
+            Err(e) => return Some(Err(format!("could not read the audio: {e}"))),
+        };
+        if n == 0 {
+            break;
+        }
+        folder.fold(&buf[..n * channels as usize]);
+    }
+    Some(Ok(folder.finish()))
 }
 
 #[cfg(test)]

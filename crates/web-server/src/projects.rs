@@ -278,30 +278,12 @@ fn is_fresh(dir: &Path) -> bool {
 /// made here has none; the open refuses one that does, as a backstop to the
 /// tool-path guard.
 pub fn foreign_clips(dir: &Path, nodes: &[session::SessionNode]) -> Vec<PathBuf> {
-    use session::relocate::{clipboard_dir, derived_dir, generated_dir};
-    let allowed = [derived_dir(dir), clipboard_dir(dir), generated_dir(dir)];
     let mut out: Vec<PathBuf> = nodes
         .iter()
         .flat_map(|n| n.state.tracks.iter())
         .flat_map(|t| t.clips.iter())
         .map(|c| c.source_path.clone())
-        .filter(|p| {
-            let plain = p.components().all(|c| {
-                matches!(
-                    c,
-                    std::path::Component::Normal(_)
-                        | std::path::Component::RootDir
-                        | std::path::Component::Prefix(_)
-                )
-            });
-            // A link in a store folder could point anywhere, so it counts
-            // as outside (a missing file is not foreign: replays rebuild it).
-            let link = std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
-            !(plain
-                && !link
-                && p.parent()
-                    .is_some_and(|parent| allowed.iter().any(|a| a == parent)))
-        })
+        .filter(|p| !session::audio_store::in_store(dir, p))
         .collect();
     out.sort();
     out.dedup();

@@ -196,6 +196,15 @@ pub const MAX_WINDOW_BUCKETS: usize = 200_000;
 /// it, at most [`MAX_WINDOW_BUCKETS`] a channel from `start_sec`. Errors
 /// name the track, never the file's path: on the hosted server they reach
 /// the browser.
+///
+/// On the hosted server (a workspace with a path guard,
+/// [`Workspace::confine_tools`]) it also holds to what the security review
+/// asked of it (#1245): every clip of the track must name a file in the
+/// project's store folders ([`session::audio_store::in_store`]), checked here
+/// on every call, as any edit after the open could have recorded a clip; a
+/// flattened copy not yet written is charged to the workspace's render meter
+/// for the track's length before it is written, and refunded if the write
+/// fails; and only a WAV is read, never the whole-file decode.
 pub fn get_lane_peaks(
     ws: &Workspace,
     _host: &dyn Host,
@@ -221,8 +230,29 @@ pub fn get_lane_peaks(
             node.state.tracks.len()
         ))
     })?;
-    let path = tools::lane_audio_path(&project_dir, &t.clips)
-        .ok_or_else(|| CommandError::MissingAudio(format!("track {track} has no audio to draw")))?;
+    let web = tools::confine::current().is_some();
+    if web
+        && t.clips
+            .iter()
+            .any(|c| !session::audio_store::in_store(&project_dir, &c.source_path))
+    {
+        return Err(CommandError::MissingAudio(format!(
+            "track {track} names audio outside this project, so it cannot be drawn"
+        )));
+    }
+    let charge = if web {
+        charge_flatten(&project_dir, &t.clips)?
+    } else {
+        None
+    };
+    let Some(path) = tools::lane_audio_path(&project_dir, &t.clips) else {
+        if let Some(charge) = charge {
+            charge.refund();
+        }
+        return Err(CommandError::MissingAudio(format!(
+            "track {track} has no audio to draw"
+        )));
+    };
     // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
         CommandError::MissingAudio(format!("could not read track {track}'s audio: {e}"))
@@ -236,8 +266,13 @@ pub fn get_lane_peaks(
     let peaks = match ws.lane_peaks.get(&key) {
         Some(hit) => hit,
         None => {
+            let read = if web {
+                tools::lane_peaks_wav_only
+            } else {
+                tools::lane_peaks
+            };
             let peaks = std::sync::Arc::new(
-                tools::lane_peaks(&path, per_sec)
+                read(&path, per_sec)
                     .map_err(|e| CommandError::MissingAudio(format!("track {track}: {e}")))?,
             );
             ws.lane_peaks.put(key, peaks.clone());
@@ -245,6 +280,49 @@ pub fn get_lane_peaks(
         }
     };
     Ok(peaks.window(per_sec, start_sec, end_sec, MAX_WINDOW_BUCKETS))
+}
+
+/// A flatten charged to the render meter, given back if it is not written.
+struct FlattenCharge {
+    meter: std::sync::Arc<dyn audio_engine::meter::RenderMeter>,
+    secs: f64,
+    at: std::time::SystemTime,
+}
+
+impl FlattenCharge {
+    fn refund(self) {
+        self.meter.refund(self.secs, self.at);
+    }
+}
+
+/// Charges the render meter in scope, if any, for the flattened copy of
+/// `clips` that [`tools::lane_audio_path`] is about to write: the track's
+/// length, as a render of it would be charged. Nothing when no copy is
+/// written (one clip that is its whole source, or a copy already written,
+/// which a repeat call or a zoom finds). A refusal fails the call with the
+/// meter's sentence, as a render over the budget does.
+fn charge_flatten(
+    project_dir: &std::path::Path,
+    clips: &[session::state::Clip],
+) -> Result<Option<FlattenCharge>, CommandError> {
+    let Some(meter) = audio_engine::meter::current() else {
+        return Ok(None);
+    };
+    if !tools::lane_needs_flatten(clips) || tools::flattened_track_path(project_dir, clips).exists()
+    {
+        return Ok(None);
+    }
+    // A clip whose header cannot be read fails the flatten itself; it is
+    // charged nothing here.
+    let secs = clips
+        .iter()
+        .filter_map(|c| tools::clip_frames_to_seconds(c, c.start_in_track + c.length).ok())
+        .fold(0.0_f64, f64::max);
+    let at = std::time::SystemTime::now();
+    meter
+        .charge(secs)
+        .map_err(|sentence| CommandError::Engine(audio_engine::Error::OverBudget(sentence)))?;
+    Ok(Some(FlattenCharge { meter, secs, at }))
 }
 
 // ---------------------------------------------------------------------------
@@ -874,6 +952,12 @@ mod tests {
     /// One track holding one clip: a silent 16-bit WAV of `frames` frames,
     /// whole.
     fn state_with_clip(tmp: &std::path::Path, rate: u32, channels: u16, frames: u32) -> Workspace {
+        write_wav(&tmp.join("clip.wav"), rate, channels, frames);
+        state_with_clip_at(tmp, tmp.join("clip.wav"), 0, u64::from(frames))
+    }
+
+    /// A 16-bit PCM WAV of silence, written by hand (no `hound` here).
+    fn write_wav(path: &std::path::Path, rate: u32, channels: u16, frames: u32) {
         let data_len = frames * channels as u32 * 2;
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF");
@@ -889,18 +973,30 @@ mod tests {
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&data_len.to_le_bytes());
         wav.resize(wav.len() + data_len as usize, 0);
-        std::fs::write(tmp.join("clip.wav"), wav).unwrap();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(path, wav).unwrap();
+    }
 
+    /// One track holding one clip of `source`, `length` frames from its
+    /// start, placed at `start_in_track`.
+    fn state_with_clip_at(
+        tmp: &std::path::Path,
+        source: std::path::PathBuf,
+        start_in_track: u64,
+        length: u64,
+    ) -> Workspace {
         let state = state_with_tracks(tmp, 1);
         let handle = state.store_handle().unwrap();
         let mut store = handle.lock().unwrap();
         let head = store.head().unwrap();
         let mut session_state = store.get(head).unwrap().state;
         session_state.tracks[0].clips.push(session::Clip {
-            source_path: tmp.join("clip.wav"),
-            start_in_track: 0,
+            source_path: source,
+            start_in_track,
             source_offset: 0,
-            length: frames as u64,
+            length,
             content_hash: None,
             time_stretch_factor: None,
             pitch_shift_semitones: None,
@@ -1085,5 +1181,128 @@ mod tests {
             "{err:?}"
         );
         assert!(err.to_string().contains("out of range"), "{err}");
+    }
+
+    /// A render meter for the web tests: a budget in seconds and what it
+    /// was charged.
+    #[derive(Default)]
+    struct TestMeter {
+        left: std::sync::Mutex<f64>,
+        charged: std::sync::Mutex<Vec<f64>>,
+    }
+
+    impl audio_engine::meter::RenderMeter for TestMeter {
+        fn charge(&self, secs: f64) -> Result<(), String> {
+            let mut left = self.left.lock().unwrap();
+            if secs > *left {
+                return Err("render minutes limit reached for today".into());
+            }
+            *left -= secs;
+            self.charged.lock().unwrap().push(secs);
+            Ok(())
+        }
+        fn refund(&self, secs: f64, _at: std::time::SystemTime) {
+            *self.left.lock().unwrap() += secs;
+        }
+    }
+
+    /// `state` made a web user's workspace (a path guard, as the server's
+    /// registry gives it) with `meter` counting its renders.
+    fn on_the_web(state: &Workspace, jail: &std::path::Path, meter: &std::sync::Arc<TestMeter>) {
+        state.confine_tools(jail, &[]).expect("confine");
+        state.set_render_meter(meter.clone());
+    }
+
+    fn web_peaks(state: &Workspace) -> Result<tools::LaneWindow, CommandError> {
+        state.in_command_scope(|| {
+            get_lane_peaks(state, &CollectingHost::default(), 0, 10, 0.0, 60.0)
+        })
+    }
+
+    /// On the web a clip naming a file outside the project's store folders
+    /// is refused on every call, without its path, whatever recorded it
+    /// after the open (#1245, condition 1); the desktop draws it.
+    #[test]
+    fn on_the_web_a_clip_outside_the_store_is_refused_without_its_path() {
+        let tmp = tempdir().unwrap();
+        let outside = tmp.path().join("elsewhere").join("theirs.wav");
+        write_wav(&outside, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), outside.clone(), 0, 8_000);
+        assert!(
+            get_lane_peaks(&state, &CollectingHost::default(), 0, 10, 0.0, 60.0).is_ok(),
+            "the desktop draws a clip from anywhere"
+        );
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("refused on the web");
+        let text = err.to_string();
+        assert!(text.contains("outside this project"), "{text}");
+        assert!(!text.contains("elsewhere"), "no path in {text}");
+    }
+
+    /// A clip that is its whole source in `derived/`, at zero, is drawn on
+    /// the web as it is and charged nothing: no copy is written.
+    #[test]
+    fn on_the_web_a_whole_source_in_the_store_is_drawn_and_not_charged() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let w = web_peaks(&state).expect("drawn");
+        assert_eq!(w.total_buckets, 10);
+        assert!(meter.charged.lock().unwrap().is_empty());
+    }
+
+    /// A clip moved to 1 s is flattened into a copy; on the web the copy is
+    /// charged the track's length (2 s) before it is written, once: the
+    /// next call finds it written (#1245, condition 2).
+    #[test]
+    fn on_the_web_a_new_flattened_copy_is_charged_once() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 60.0;
+        on_the_web(&state, tmp.path(), &meter);
+        let w = web_peaks(&state).expect("drawn");
+        assert_eq!(w.total_buckets, 20, "two seconds on the session's axis");
+        assert_eq!(*meter.charged.lock().unwrap(), vec![2.0]);
+        web_peaks(&state).expect("drawn again");
+        assert_eq!(meter.charged.lock().unwrap().len(), 1, "charged once");
+    }
+
+    /// A meter that refuses the copy fails the call with its sentence (the
+    /// server answers it 429) and nothing is written.
+    #[test]
+    fn on_the_web_a_flatten_over_the_budget_is_refused_and_not_written() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src.clone(), 8_000, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 1.0;
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("over the budget");
+        assert!(err.to_string().contains("limit reached for today"), "{err}");
+        let clips = head_tracks(&state)[0].clips.clone();
+        assert!(!tools::flattened_track_path(tmp.path(), &clips).exists());
+    }
+
+    /// On the web only a WAV is read: anything else is refused rather than
+    /// decoded whole (#1245, condition 3).
+    #[test]
+    fn on_the_web_only_a_wav_is_read() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.mp3");
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"ID3 not really audio").unwrap();
+        let state = state_with_clip_at(tmp.path(), src, 0, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let err = web_peaks(&state).expect_err("not a WAV");
+        assert!(err.to_string().contains("only WAV"), "{err}");
     }
 }
