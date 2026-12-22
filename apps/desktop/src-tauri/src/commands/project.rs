@@ -23,12 +23,6 @@ pub(crate) fn allow_assets_in_dir<R: Runtime>(app: &AppHandle<R>, dir: &std::pat
     app_core::host::grant_project_read(&crate::host::TauriHost::new(app.clone()), dir);
 }
 
-/// One file the webview is about to load; see [`allow_assets_in_dir`].
-pub(crate) fn allow_asset_file<R: Runtime>(app: &AppHandle<R>, file: &std::path::Path) {
-    use app_core::host::Host as _;
-    crate::host::TauriHost::new(app.clone()).grant_read_file(file);
-}
-
 #[tauri::command]
 pub async fn open_project<R: Runtime>(
     app: AppHandle<R>,
