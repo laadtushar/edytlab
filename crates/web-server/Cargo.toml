@@ -1,8 +1,5 @@
 [package]
 name = "web-server"
-# `ServeFile`/`ServeDir`: the web app and the file route (ADR 0013 §2).
-tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["fs"] }
 version.workspace = true
 edition.workspace = true
 license.workspace = true
