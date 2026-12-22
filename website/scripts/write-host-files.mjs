@@ -119,7 +119,9 @@ export function headerRules(nextRules, files, readHead) {
 
   // The card images: extensionless PNGs. Those in a folder per post share
   // one placeholder rule (`/blog/:slug/opengraph-image`).
-  const cards = files.filter((f) => !/\.[^/]+$/.test(f) && readHead(f).equals(PNG_MAGIC));
+  // No extension: no dot before the last character of the last segment.
+  const hasExtension = (f) => f.slice(f.lastIndexOf("/") + 1, -1).includes(".");
+  const cards = files.filter((f) => !hasExtension(f) && readHead(f).equals(PNG_MAGIC));
   for (const f of cards) {
     const parts = f.split("/");
     const shared = parts.length > 3 && cards.filter((g) => g.split("/").length === parts.length).length > 1;
