@@ -767,7 +767,18 @@ impl Store {
             return Ok(());
         }
         node.parent = None;
-        self.write_node_overwrite(&node)
+
+        let hex = id.to_hex();
+        let shard_dir = self.shard_dir(&hex);
+        let final_path = shard_dir.join(format!("{hex}.json"));
+        let json = serde_json::to_vec_pretty(&node)?;
+        let mut tmp = NamedTempFile::new_in(&shard_dir)?;
+        tmp.write_all(&json)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&final_path)?;
+        fsync_dir(&shard_dir)?;
+        self.forget_header(&final_path);
+        Ok(())
     }
 
     pub fn get(&self, id: NodeId) -> Result<SessionNode> {
@@ -1115,9 +1126,9 @@ impl Store {
         Ok(())
     }
 
-    /// Force-overwrite atomic write — used by `set_label`, `set_op` and
-    /// `detach_parent`. Always rewrites the file, even if a copy already
-    /// exists on disk, and drops it from the header cache.
+    /// Force-overwrite atomic write — used by `set_label` and `set_op`.
+    /// Always rewrites the file, even if a copy already exists on disk, and
+    /// drops it from the header cache.
     fn write_node_overwrite(&self, node: &SessionNode) -> Result<()> {
         let hex = node.id.to_hex();
         let shard_dir = self.shard_dir(&hex);
@@ -1129,12 +1140,18 @@ impl Store {
         tmp.as_file().sync_all()?;
         tmp.persist(&final_path)?;
         fsync_dir(&shard_dir)?;
+        self.forget_header(&final_path);
+        Ok(())
+    }
+
+    /// Drop what [`Store::list_node_headers`] read from the node file at
+    /// `path`, after this store rewrote it.
+    fn forget_header(&self, path: &Path) {
         self.headers
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&final_path);
-        Ok(())
+            .remove(path);
     }
 
     fn shard_dir(&self, hex: &str) -> PathBuf {

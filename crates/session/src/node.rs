@@ -228,9 +228,13 @@ pub struct SessionNode {
 /// still lists here, as long as the file is valid JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct NodeHeader {
+    /// The node's id: the hash of its state.
     pub id: NodeId,
+    /// The node it was made from; `None` for a root.
     pub parent: Option<NodeId>,
+    /// When it was made.
     pub created_at: DateTime<Utc>,
+    /// The label its edit or the user gave it.
     pub label: Option<String>,
 }
 
