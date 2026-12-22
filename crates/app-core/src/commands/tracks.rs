@@ -237,7 +237,8 @@ pub const MAX_WINDOW_BUCKETS: usize = 200_000;
 /// on every call, as any edit after the open could have recorded a clip; a
 /// flattened copy not yet written is charged to the workspace's render meter
 /// for the track's length before it is written, and refunded if the write
-/// fails; and only a WAV is read, never the whole-file decode.
+/// fails ([`tools::flatten_track_file`], #1284); and only a WAV is read, never the
+/// whole-file decode.
 pub fn get_lane_peaks(
     ws: &Workspace,
     _host: &dyn Host,
@@ -273,18 +274,22 @@ pub fn get_lane_peaks(
             "track {track} names audio outside this project, so it cannot be drawn"
         )));
     }
-    let charge = if web {
-        charge_flatten(&project_dir, &t.clips)?
+    // A track copy is charged to the render meter in scope when it is
+    // written (`tools::flatten_track_file`, #1284); a refusal answers as a render
+    // over the budget does. Its failure names no path.
+    let path = if tools::lane_needs_flatten(&t.clips) {
+        tools::flatten_track_file(&project_dir, &t.clips).map_err(|e| match e {
+            tools::FlattenError::OverBudget(sentence) => {
+                CommandError::Engine(audio_engine::Error::OverBudget(sentence))
+            }
+            tools::FlattenError::Failed(_) => CommandError::MissingAudio(format!(
+                "track {track}'s clips could not be laid out to draw"
+            )),
+        })?
     } else {
-        None
-    };
-    let Some(path) = tools::lane_audio_path(&project_dir, &t.clips) else {
-        if let Some(charge) = charge {
-            charge.refund();
-        }
-        return Err(CommandError::MissingAudio(format!(
-            "track {track} has no audio to draw"
-        )));
+        tools::lane_audio_path(&project_dir, &t.clips).ok_or_else(|| {
+            CommandError::MissingAudio(format!("track {track} has no audio to draw"))
+        })?
     };
     // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
@@ -313,49 +318,6 @@ pub fn get_lane_peaks(
         }
     };
     Ok(peaks.window(per_sec, start_sec, end_sec, MAX_WINDOW_BUCKETS))
-}
-
-/// A flatten charged to the render meter, given back if it is not written.
-struct FlattenCharge {
-    meter: std::sync::Arc<dyn audio_engine::meter::RenderMeter>,
-    secs: f64,
-    at: std::time::SystemTime,
-}
-
-impl FlattenCharge {
-    fn refund(self) {
-        self.meter.refund(self.secs, self.at);
-    }
-}
-
-/// Charges the render meter in scope, if any, for the flattened copy of
-/// `clips` that [`tools::lane_audio_path`] is about to write: the track's
-/// length, as a render of it would be charged. Nothing when no copy is
-/// written (one clip that is its whole source, or a copy already written,
-/// which a repeat call or a zoom finds). A refusal fails the call with the
-/// meter's sentence, as a render over the budget does.
-fn charge_flatten(
-    project_dir: &std::path::Path,
-    clips: &[session::state::Clip],
-) -> Result<Option<FlattenCharge>, CommandError> {
-    let Some(meter) = audio_engine::meter::current() else {
-        return Ok(None);
-    };
-    if !tools::lane_needs_flatten(clips) || tools::flattened_track_path(project_dir, clips).exists()
-    {
-        return Ok(None);
-    }
-    // A clip whose header cannot be read fails the flatten itself; it is
-    // charged nothing here.
-    let secs = clips
-        .iter()
-        .filter_map(|c| tools::clip_frames_to_seconds(c, c.start_in_track + c.length).ok())
-        .fold(0.0_f64, f64::max);
-    let at = std::time::SystemTime::now();
-    meter
-        .charge(secs)
-        .map_err(|sentence| CommandError::Engine(audio_engine::Error::OverBudget(sentence)))?;
-    Ok(Some(FlattenCharge { meter, secs, at }))
 }
 
 // ---------------------------------------------------------------------------
