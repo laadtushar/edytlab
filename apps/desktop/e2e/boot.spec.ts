@@ -208,8 +208,15 @@ test.describe("whatever brings a session's audio in, the timeline follows", () =
     await app.boot({
       ...readyToLoad(),
       start_recording: ok("recording started"),
-      // `stop_recording` answers `{ path, sample_rate, channels }`.
-      stop_recording: ok({ path: take, sample_rate: 44_100, channels: 1 }),
+      // `stop_recording` answers `SavedTake::to_json`.
+      stop_recording: ok({
+        path: take,
+        sample_rate: 44_100,
+        channels: 1,
+        lost_sec: 0,
+        device_error: false,
+        too_long: false,
+      }),
       // `batch_load` answers `BatchLoadResult`.
       batch_load: ok({ tracks_loaded: 1, last_node_id: nodeId(5), failures: [] }),
     });

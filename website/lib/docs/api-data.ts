@@ -419,12 +419,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "startRecording()",
             returns: "string",
-            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
+            desc: "Begin capturing from the default input device. The take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
           },
           {
             name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels }, path absolute. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
             name: "timerRecord(schedule)",
