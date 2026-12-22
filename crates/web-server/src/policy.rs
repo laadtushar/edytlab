@@ -82,6 +82,20 @@ pub const SERVED: &[&str] = &[
     // config folder. The scope is a name from a fixed list, never a path.
     "read_memory",
     "write_memory",
+    // Provider settings that carry no base URL: the user's own keys and
+    // choices, kept per user. Saving settings and testing a key against a
+    // base URL stay off (`BASE_URL`).
+    "get_base_url_for",
+    "default_base_url_for",
+    "get_effort_for",
+    "has_api_key",
+    "has_api_key_for",
+    "get_keychain_persistence",
+    "clear_api_key_for",
+    "test_api_key",
+    "list_providers",
+    "get_active_provider",
+    "get_active_model",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take
@@ -121,6 +135,7 @@ pub const OFF: &[(&str, &str)] = &[
     ("render_range", PATHS),
     ("save_provider_settings", BASE_URL),
     ("test_api_key_for", BASE_URL),
+    ("list_models_for", BASE_URL),
     ("upsert_mcp_server", STDIO_MCP),
     ("restart_mcp_server", STDIO_MCP),
     ("install_bundled_skills", BUNDLED_SKILLS),
