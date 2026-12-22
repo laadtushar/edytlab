@@ -10,8 +10,10 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use app_core::state::Workspace;
-use web_server::AppState;
+use std::sync::Arc;
+
+use web_server::registry::Limits;
+use web_server::{AppState, WorkspaceRegistry};
 
 pub const OWNER: &str = "dana";
 
@@ -44,13 +46,40 @@ pub fn project() -> tempfile::TempDir {
     dir
 }
 
-/// A dev-mode state serving `dir`, opened, to [`OWNER`].
-pub fn state_with(dir: &std::path::Path) -> AppState {
-    let ws = Workspace::new();
-    app_core::open_project::open_project_with(&ws, dir.to_path_buf(), |_, _| {}).expect("open");
-    let mut state = AppState::new(ws, OWNER);
-    state.dev_login = true;
+/// A dev-mode state signing in as [`OWNER`] over a registry with `limits`
+/// and no data root.
+pub fn state(limits: Limits) -> AppState {
+    let mut state = AppState::new(Arc::new(WorkspaceRegistry::new(limits, None)));
+    state.dev_user = Some(OWNER.into());
     state
+}
+
+/// Opens `dir` as `user`'s workspace in `state`.
+pub fn open(state: &AppState, user: &str, dir: &std::path::Path) {
+    let lease = state
+        .registry
+        .open(user, dir, |ws| {
+            app_core::open_project::open_project_with(ws, dir.to_path_buf(), |_, _| {}).map(drop)
+        })
+        .expect("room")
+        .expect("open");
+    drop(lease);
+}
+
+/// A dev-mode state with `dir` open as [`OWNER`]'s workspace.
+pub fn state_with(dir: &std::path::Path) -> AppState {
+    let state = state(Limits::default());
+    open(&state, OWNER, dir);
+    state
+}
+
+/// A session cookie for `user`, without the dev route.
+pub fn cookie_for(state: &AppState, user: &str) -> String {
+    format!(
+        "{}={}",
+        web_server::auth::COOKIE,
+        state.sessions.start(user)
+    )
 }
 
 /// Signs in through the dev route and returns the cookie to send.
