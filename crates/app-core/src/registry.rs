@@ -135,18 +135,13 @@ pub async fn call(
 /// Runs a blocking body on the calling thread. A body that runs a tool or
 /// rebuilds history with a dispatcher of its own (`rederive`) does so under
 /// the workspace's path guard, if it has one (the web server's,
-/// [`Workspace::confine_tools`], ADR 0013 §7).
+/// [`Workspace::confine_tools`], ADR 0013 §7). An async body has no one
+/// thread for that scope: the tools a chat turn calls go through the
+/// workspace's dispatcher, which carries the guard itself, and the work it
+/// puts on the blocking pool runs under the scope there
+/// (`commands::agent`'s `blocking`).
 fn run(body: BlockingFn, ws: &Workspace, host: &dyn Host, args: Value) -> Result<Value, CallError> {
-    let guard = ws
-        .dispatcher
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .guard()
-        .cloned();
-    match guard {
-        Some(guard) => tools::confine::scoped(&guard, || body(ws, host, args)),
-        None => body(ws, host, args),
-    }
+    ws.in_tool_guard(|| body(ws, host, args))
 }
 
 /// Reads a command's arguments; `null` is no arguments.
