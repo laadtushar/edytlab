@@ -191,6 +191,10 @@ pub async fn invoke(
             Err(limited) => limited_answer(&state, &user, limited),
         };
     }
+    // Projects are ids on the web; these few run here, not in the registry.
+    if let Some(answer) = crate::projects::server_command(&state, &user, &name, &args).await {
+        return answer;
+    }
     // An unknown, unserved or not-yet-moved name answers before the rate is
     // charged: the answer costs a table lookup, and the app's boot still asks
     // for commands this server does not serve, which must not eat a reload's
@@ -221,13 +225,16 @@ pub async fn invoke(
             return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
         }
     };
-    let project = lease
-        .workspace()
-        .project_dir
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Err(why) = check_args(&name, &args, project.as_deref()) {
+    // A tab whose project is no longer the open one would act on another.
+    let open = app_core::open_project::project_dir(lease.workspace()).ok();
+    if let Err(text) =
+        crate::projects::check_tab_project(state.registry.data(), &user, &headers, open.as_deref())
+    {
+        // `reload` lets the page offer a reload without matching the text.
+        let body = json!({ "error": text, "reload": true });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
+    }
+    if let Err(why) = check_args(&name, &args, open.as_deref()) {
         return error_body(StatusCode::BAD_REQUEST, &why).into_response();
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {

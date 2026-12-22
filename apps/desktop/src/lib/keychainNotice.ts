@@ -25,12 +25,26 @@ export interface KeychainNotice {
  * The notice to show, or null when there is nothing to say.
  *
  * `readError` wins: if the keychain cannot be read, whether it would
- * have persisted is beside the point.
+ * have persisted is beside the point. `where` is `"web"` in the browser
+ * build, which keeps keys on the server, not in a keychain (#1187).
  */
 export function keychainNotice(
   readError: string | null,
   persistence: KeychainPersistence | null,
+  where: "desktop" | "web" = "desktop",
 ): KeychainNotice | null {
+  if (readError && where === "web") {
+    // The browser has no keychain: the key is kept on the server, sealed
+    // (#1185), so a failed read is the server's, and restarting is not a
+    // way out.
+    return {
+      kind: "read-error",
+      message:
+        "Couldn't check the server for your saved API key, so edytlab can't tell whether one is stored. " +
+        "Reload the page, or enter your key again in Settings. " +
+        `(${readError})`,
+    };
+  }
   if (readError) {
     return {
       kind: "read-error",

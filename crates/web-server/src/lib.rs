@@ -45,6 +45,8 @@ pub mod limits;
 pub mod ml_meter;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
+/// Projects as ids under each user's folder (#1187).
+pub mod projects;
 /// The line renders wait in, and `job://queued`.
 pub mod queue;
 /// The per-user storage quota.
