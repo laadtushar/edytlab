@@ -53,7 +53,7 @@ A PR or a main commit is **green** when every required check on its head commit 
 Do these in order; each step is done only when its criterion holds.
 
 1. **Release PR merges first.** The `claude/chore/release-<version>` PR bumps every manifest and `Cargo.lock`, adds the changelog entry in `website/app/changelog/page.tsx`, and moves the version's rows in the "Shipped in" table (`docs/agents/ci-release.md`). Done when it is squash-merged green.
-2. **Hold other pushes while it waits on CI.** macOS runners are scarce, and every push to a PR queues another macOS leg ahead of it. Done when the release PR has merged.
+2. **Hold other pushes while it waits on CI.** macOS runners are scarce, and every push to a PR queues another macOS leg ahead of it. Keep holding merges to main until main's CI run on the release merge commit has started: main runs share one concurrency group, and a newer push replaces one still pending. Done when that run is in progress.
 3. **Main is green.** Done when the `CI` run on the merge commit succeeded.
 4. **Dispatch the release.** `gh workflow run release-dev.yml --ref main -f tag=vX.Y.Z -f channel=release -f notes='…'`. Done when that run succeeded.
 5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 9 assets; the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
@@ -64,7 +64,7 @@ Do these in order; each step is done only when its criterion holds.
 
 - Tauri 2 desktop app under `apps/desktop/`. Frontend in `apps/desktop/src/`, Rust backend in `apps/desktop/src-tauri/`.
 - Architecture decisions are recorded in `docs/adr/` (one record per decision; read the record for an area before reshaping it, and supersede a record with a new one rather than editing it); domain terms are defined in `GLOSSARY.md`.
-- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), others.
+- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), `web-server` (`edytlab-server`, the command registry over HTTP for the hosted version, ADR 0013), others.
 - App version is canonical in `apps/desktop/src-tauri/tauri.conf.json` — the `package.json` files and Cargo's `[workspace.package] version` mirror it, and `appVersion.test.ts` fails if they drift.
 
 ## Area guides
