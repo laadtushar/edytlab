@@ -118,3 +118,19 @@ async fn an_empty_list_is_a_bad_request() {
     let (status, _) = support::invoke(&app, &cookie, "batch_load", json!({ "paths": [] })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn nothing_loads_before_a_project_is_open() {
+    let (_project, _elsewhere, uploaded, _) = fixture();
+    let app = router(support::state(web_server::registry::Limits::default()));
+    let cookie = support::sign_in(&app).await;
+    let (status, body) = support::invoke(
+        &app,
+        &cookie,
+        "batch_load",
+        json!({ "paths": [uploaded.to_str().unwrap()] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("open a project first"), "{body}");
+}
