@@ -33,7 +33,7 @@ Project-level instructions for Claude Code sessions in this repository. These pe
 
 ## Green
 
-A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success, and so do `frontend (test)` and `e2e (chromium)` when it touches only docs or marketing files; that counts. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it.
+A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success, and so do `frontend (test)` and `e2e (chromium)` when it touches only docs or marketing files; that counts. So does a `build (macos-arm64)` leg GitHub gave no machine on three attempts on one head commit (a run and two re-runs, each "not acquired by Runner", no step run; Tushar, 22 Dec 2026). A leg that got a machine and then failed, timed out or was cancelled still blocks, and a new push restarts the count. Merge such PRs one at a time and let main's macOS run, which catches a Mac-only break, finish between them. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it (not the macOS allowance: link those three jobs by hand).
 
 ## Advisory bots
 
@@ -79,7 +79,7 @@ Each guide in `docs/agents/` holds one area's design notes and rules. Read it be
 - Touching which files import (decoders, M4A, Opus) → `docs/agents/formats.md`
 - Touching how project audio is named, written or deleted, a writer's destination, clip frames, envelopes or what a render reports → `docs/agents/audio-store.md`
 - Touching playback, recording, latency calibration or punch-in → `docs/agents/recording.md`
-- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer, dialogs or the browser sign-in's bot check → `docs/agents/frontend-state.md`
+- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer or dialogs → `docs/agents/frontend-state.md`
 - Adding or documenting a Tauri command, taking a lock, the plan gate, opening a store, thinking-block replay or bundled skills → `docs/agents/tauri-conventions.md`
 - Adding or changing an agent tool → `docs/agents/agent-tools.md`
 - Touching a workflow, a release, a dependency's notices, the ML workflow, the Mintlify docs, or whether a feature has shipped → `docs/agents/ci-release.md`
