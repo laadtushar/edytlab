@@ -11,7 +11,7 @@ use axum::middleware;
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::Router;
 
-use crate::{auth, cmd, AppState};
+use crate::{auth, cmd, security, AppState};
 
 /// One route: method, path (axum syntax) and whether it needs no session.
 #[derive(Debug, Clone, Copy)]
@@ -77,7 +77,14 @@ pub fn router(state: AppState) -> Router {
         state.clone(),
         auth::require_user,
     ));
-    public.merge(private).with_state(state)
+    let headers = state.security.clone();
+    public
+        .merge(private)
+        .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            headers,
+            security::add_headers,
+        ))
 }
 
 /// The method of a route as `http` names it.
