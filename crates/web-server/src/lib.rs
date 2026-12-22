@@ -13,6 +13,10 @@
 //! and enforces the storage quota ([`quota`]), and limits each user's request
 //! rate and work in flight ([`limits`]).
 //!
+//! Row 10 adds sign-in through Supabase Auth: `POST /auth/session` verifies
+//! the browser's Supabase access token ([`supabase`]) and starts a session
+//! whose user id is the token's `sub`.
+//!
 //! Not here yet: the event stream (row 4).
 
 use std::path::PathBuf;
@@ -39,6 +43,8 @@ pub mod registry;
 pub mod routes;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// Supabase Auth access tokens, verified locally.
+pub mod supabase;
 
 pub use host::ServerHost;
 pub use registry::WorkspaceRegistry;
@@ -60,6 +66,9 @@ pub struct AppState {
     /// The user `POST /auth/dev-login` signs anyone in as, if any. Only the
     /// binary's `--dev-user`, which binds loopback only, sets it.
     pub dev_user: Option<String>,
+    /// The Supabase project `POST /auth/session` verifies tokens against;
+    /// without one that route answers 404.
+    pub supabase: Option<Arc<supabase::Supabase>>,
     /// The origin a request that changes something must come from, when it
     /// sends an `Origin` header (§2).
     pub origin: Option<String>,
@@ -91,6 +100,7 @@ impl AppState {
             limits: Arc::new(limits::RateLimits::default()),
             sessions: auth::Sessions::default(),
             dev_user: None,
+            supabase: None,
             origin: None,
             job_after: JOB_AFTER,
             uploads_dir: std::env::temp_dir().join("edytlab-server").join("uploads"),
