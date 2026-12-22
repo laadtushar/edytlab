@@ -86,13 +86,13 @@ fn same_origin(state: &AppState, method: &Method, headers: &HeaderMap) -> bool {
     }
 }
 
-/// `POST /auth/dev-login`: signs the caller in as the workspace's owner.
-/// Answers 404 unless the server was started with `--dev-user`.
+/// `POST /auth/dev-login`: signs the caller in as the dev user. Answers 404
+/// unless the server was started with `--dev-user`.
 pub async fn dev_login(State(state): State<AppState>) -> Response {
-    if !state.dev_login {
+    let Some(user) = &state.dev_user else {
         return error_body(StatusCode::NOT_FOUND, "no such route").into_response();
-    }
-    let token = state.sessions.start(&state.owner);
+    };
+    let token = state.sessions.start(user);
     let cookie = format!("{COOKIE}={token}; HttpOnly; Secure; SameSite=Lax; Path=/");
     match HeaderValue::from_str(&cookie) {
         Ok(value) => (StatusCode::NO_CONTENT, [(header::SET_COOKIE, value)]).into_response(),
@@ -125,7 +125,8 @@ mod tests {
 
     #[test]
     fn a_change_from_another_origin_is_refused_and_a_read_is_not() {
-        let mut state = AppState::new(app_core::state::Workspace::new(), "dana");
+        let registry = crate::WorkspaceRegistry::new(crate::registry::Limits::default(), None);
+        let mut state = AppState::new(std::sync::Arc::new(registry));
         state.origin = Some("https://edytlab.example".into());
         let mut headers = HeaderMap::new();
         headers.insert(

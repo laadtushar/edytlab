@@ -50,6 +50,21 @@ pub const SERVED: &[&str] = &[
     "upsert_skill",
     "delete_skill",
     "list_capabilities",
+    // tracks and clips: edits by track and clip index inside the open
+    // project, no path argument
+    "list_tracks",
+    "set_track_gain",
+    "set_track_pan",
+    "set_track_muted",
+    "set_track_soloed",
+    "rename_track",
+    "remove_track",
+    "duplicate_track",
+    "set_sync_lock",
+    "get_sync_lock",
+    "set_clip_envelope",
+    "move_clip",
+    "remove_clip",
 ];
 
 /// The §8 commands the web refuses, each with its reason. The six that take

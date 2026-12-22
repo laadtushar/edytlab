@@ -24,6 +24,8 @@ use serde_json::{json, Value};
 
 use crate::auth::User;
 use crate::policy::{policy, Policy};
+use crate::quota::{allowed_over_quota, OVER_QUOTA};
+use crate::registry::Refusal;
 use crate::AppState;
 
 /// The event a command answered with a job finishes with.
@@ -32,6 +34,19 @@ pub const JOB_DONE: &str = "job://done";
 /// A failure as the page reads it: `{"error": text}` with `status`.
 pub fn error_body(status: StatusCode, text: &str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": text })))
+}
+
+/// The status a workspace refusal answers with (§1): 409 while the user's
+/// other project works, 503 when the process is full, 404 when there is no
+/// workspace to attach to.
+pub fn refusal_status(refusal: &Refusal) -> StatusCode {
+    match refusal {
+        Refusal::Busy => StatusCode::CONFLICT,
+        Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
+        Refusal::NotOpen => StatusCode::NOT_FOUND,
+        Refusal::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
+        Refusal::NoFolder => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 /// The status a failed call answers with (§2): 404 for an unknown name, 501
@@ -122,7 +137,10 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
         .map_err(|e| error_body(StatusCode::BAD_REQUEST, &format!("invalid arguments: {e}")))
 }
 
-/// The command route.
+/// The command route. The command runs on the caller's own workspace, which
+/// it holds busy until it finishes, even when the request was answered 202.
+/// Over the storage quota only commands that read or delete run (507
+/// otherwise), and the folder is summed again after each command.
 pub async fn invoke(
     State(state): State<AppState>,
     Extension(User(user)): Extension<User>,
@@ -130,9 +148,6 @@ pub async fn invoke(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if user != state.owner {
-        return error_body(StatusCode::FORBIDDEN, "this workspace is not yours").into_response();
-    }
     let args = match arguments(&headers, &body) {
         Ok(args) => args,
         Err(refused) => return refused.into_response(),
@@ -144,9 +159,28 @@ pub async fn invoke(
             return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
         }
     }
-    let host: Arc<dyn Host> = state.host.clone();
-    let (ws, call_host) = (state.workspace.clone(), Arc::clone(&host));
-    let work = async move { registry::call(&name, ws, call_host, args).await };
+    let lease = match state.registry.lease(&user) {
+        Ok(lease) => lease,
+        Err(refusal) => {
+            return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
+        }
+    };
+    if lease.quota().is_over() && !allowed_over_quota(&name) {
+        return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
+    }
+    let host: Arc<dyn Host> = lease.host().clone();
+    let (ws, call_host) = (lease.workspace().clone(), Arc::clone(&host));
+    let work = async move {
+        let result = registry::call(&name, ws, call_host, args).await;
+        // Summed after the answer, not before it: about 60 ms for a
+        // 20,000-file folder (measured on a stand-in), which the reply need
+        // not wait for. The lease is let go first: a count in flight must
+        // not answer the user's next open_project with "busy".
+        let entry = lease.handle();
+        drop(lease);
+        tokio::task::spawn_blocking(move || entry.quota().recount());
+        result
+    };
     match answer_or_job(work, state.job_after, host).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => error_body(status_of(&err), &err.to_string()).into_response(),
