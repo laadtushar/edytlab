@@ -27,7 +27,9 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::auth::User;
-use crate::cmd::error_body;
+use crate::cmd::{error_body, refusal_status};
+use crate::quota::OVER_QUOTA;
+use crate::registry::Entry;
 use crate::AppState;
 
 /// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
@@ -105,13 +107,22 @@ fn spelled_under(granted: &[PathBuf], path: &Path) -> bool {
         && granted.iter().any(|root| path.starts_with(root))
 }
 
-fn not_yours() -> Response {
-    error_body(StatusCode::FORBIDDEN, "this workspace is not yours").into_response()
+/// The user's live workspace, without making one: a read or an upload needs
+/// a workspace a command already opened (`registry.existing`). The lease is
+/// let go at once, so a long download or upload never makes the user's next
+/// `open_project` answer "busy"; the entry stays alive while it is held.
+fn entry_of(state: &AppState, user: &str) -> Result<std::sync::Arc<Entry>, Response> {
+    match state.registry.existing(user) {
+        Ok(lease) => Ok(lease.handle()),
+        Err(refusal) => {
+            Err(error_body(refusal_status(&refusal), &refusal.to_string()).into_response())
+        }
+    }
 }
 
-fn open_project_dir(state: &AppState) -> Option<PathBuf> {
-    state
-        .workspace
+fn open_project_dir(entry: &Entry) -> Option<PathBuf> {
+    entry
+        .workspace()
         .project_dir
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -131,13 +142,15 @@ pub async fn file(
     Query(FileQuery { p }): Query<FileQuery>,
     req: Request,
 ) -> Response {
-    if user != state.owner {
-        return not_yours();
-    }
+    let entry = match entry_of(&state, &user) {
+        Ok(entry) => entry,
+        Err(refused) => return refused,
+    };
     if p.contains('\0') {
         return error_body(StatusCode::BAD_REQUEST, "the path holds a NUL").into_response();
     }
-    let granted = state.host.granted();
+    let granted = entry.host().granted();
+    drop(entry);
     let path = PathBuf::from(&p);
     // Canonicalising touches the disk: off the async workers.
     let found = tokio::task::spawn_blocking(move || match readable(&granted, &path) {
@@ -228,13 +241,16 @@ pub async fn export(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
-    if user != state.owner {
-        return not_yours();
-    }
+    let entry = match entry_of(&state, &user) {
+        Ok(entry) => entry,
+        Err(refused) => return refused,
+    };
     let Some(name) = plain_name(&name) else {
         return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
     };
-    let Some(project) = open_project_dir(&state) else {
+    let project = open_project_dir(&entry);
+    drop(entry);
+    let Some(project) = project else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
     let exports = project.join("exports");
@@ -285,13 +301,14 @@ pub async fn upload(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
-    if user != state.owner {
-        return not_yours();
-    }
+    let entry = match entry_of(&state, &user) {
+        Ok(entry) => entry,
+        Err(refused) => return refused,
+    };
     let Some(name) = plain_name(&name).map(str::to_owned) else {
         return error_body(StatusCode::BAD_REQUEST, "not a file name").into_response();
     };
-    let Some(project) = open_project_dir(&state) else {
+    let Some(project) = open_project_dir(&entry) else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
     let limit = state.max_upload_bytes;
@@ -317,6 +334,13 @@ pub async fn upload(
     if declared.is_some_and(|n| n > limit) {
         return too_big();
     }
+    // The upload holds the space it may take until the import is counted, so
+    // two uploads at once cannot each pass a check the pair would fail. With
+    // no Content-Length, it holds the most an upload may be.
+    let _held = match entry.quota().reserve(declared.unwrap_or(limit)) {
+        Ok(held) => held,
+        Err(_) => return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response(),
+    };
 
     // One folder per upload, so two uploads of one name never meet, and the
     // whole folder goes when the import is done or refused.
@@ -389,6 +413,12 @@ pub async fn upload(
     .await;
     // Best effort: a leftover staging folder holds nothing a clip names.
     let _ = tokio::fs::remove_dir_all(&staging).await;
+    if outcome.is_ok() {
+        // Counted before the reservation is given back, so the new file is
+        // never in neither figure.
+        let counted = std::sync::Arc::clone(&entry);
+        let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+    }
     match outcome {
         Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
         Err(refused) => refused,

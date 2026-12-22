@@ -18,8 +18,8 @@ use web_server::{router, AppState};
 /// `open_project` grants them; the state is returned for its knobs.
 async fn app() -> (tempfile::TempDir, Router, String, AppState) {
     let dir = support::project();
+    // Opening through the registry grants the project's folders.
     let state = support::state_with(dir.path());
-    app_core::host::grant_project_read(&*state.host, dir.path());
     let uploads = dir.path().parent().unwrap().join(format!(
         "uploads-{}",
         dir.path().file_name().unwrap().to_string_lossy()
@@ -238,9 +238,12 @@ async fn another_users_session_reads_nothing() {
         get("/api/exports/notes.txt", &theirs),
         Request::put("/api/uploads/take.wav").header(header::COOKIE, theirs.as_str()),
     ] {
+        // Each user reaches only their own workspace, and eve has none: the
+        // owner's is never looked at, and none is made for her.
         let res = send(&app, req, Body::empty()).await;
-        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
     }
+    assert_eq!(state.registry.users(), vec![support::OWNER.to_owned()]);
 }
 
 fn wav_bytes(rate: u32, channels: u16) -> Vec<u8> {
@@ -488,10 +491,23 @@ async fn an_upload_name_is_one_file_name() {
 
 #[tokio::test]
 async fn an_upload_needs_an_open_project() {
-    let mut state = AppState::new(app_core::state::Workspace::new(), support::OWNER);
-    state.dev_login = true;
-    let app = router(state);
+    let state = support::state(web_server::registry::Limits::default());
+    let app = router(state.clone());
     let cookie = support::sign_in(&app).await;
+    // No workspace yet: nothing to upload into, and none is made for it.
+    let res = send(
+        &app,
+        put("/api/uploads/x.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert!(
+        state.registry.users().is_empty(),
+        "an upload made a workspace"
+    );
+    // A workspace with no project open.
+    drop(state.registry.lease(support::OWNER).expect("room"));
     let res = send(
         &app,
         put("/api/uploads/x.wav", &cookie),
@@ -550,4 +566,26 @@ async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
         .await;
         assert_eq!(res.status(), want, "{name}");
     }
+}
+
+#[tokio::test]
+async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(1024),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-q-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let body = wav_bytes(48_000, 1);
+    assert!(body.len() > 1024);
+    let res = send(&app, put("/api/uploads/big.wav", &cookie), Body::from(body)).await;
+    assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
 }

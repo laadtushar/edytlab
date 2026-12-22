@@ -65,7 +65,7 @@ fn only_the_health_check_and_sign_in_are_public() {
 async fn the_dev_sign_in_is_off_unless_dev_mode_is_on() {
     let dir = support::project();
     let mut state = support::state_with(dir.path());
-    state.dev_login = false;
+    state.dev_user = None;
     let res = router(state)
         .oneshot(
             Request::post("/auth/dev-login")

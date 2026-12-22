@@ -32,6 +32,7 @@ httpdate = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 session = { path = "../session" }
+thiserror = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
 tools = { path = "../tools" }
 # `ServeFile`: `Range`, `If-Range`, 206 and 416 for the file route (ADR 0013 §2).
@@ -49,3 +50,5 @@ audio-engine = { path = "../audio-engine" }
 chrono = "0.4"
 http-body-util = "0.1"
 tempfile = "3"
+# The user-folder test writes memory through the store, as the memory commands do.
+memory = { path = "../memory" }
