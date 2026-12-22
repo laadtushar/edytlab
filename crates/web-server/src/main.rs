@@ -29,7 +29,7 @@ use web_server::registry::{
     DataRoot, Limits, DEFAULT_MAX_WORKSPACES, DEFAULT_QUOTA_BYTES, IDLE_TTL,
 };
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
-use web_server::supabase::Supabase;
+use web_server::supabase::{read_secret_key_file, Supabase};
 use web_server::usage::{
     Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES,
     DEFAULT_TRANSCRIBE_MINUTES,
@@ -155,6 +155,12 @@ struct Args {
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+    /// A file holding the Supabase project's secret key (`sb_secret_...`),
+    /// which account deletion needs to delete the user at Supabase. A file,
+    /// so the key is not in the process list or shell history. It must be
+    /// readable by its owner only (chmod 600) and outside `--data-root`.
+    #[arg(long)]
+    supabase_secret_key_file: Option<PathBuf>,
     /// Accounts the server holds at most; past it new users join a
     /// waitlist. Needs `--data-root`.
     #[arg(long, default_value_t = DEFAULT_MAX_ACCOUNTS)]
@@ -339,7 +345,24 @@ async fn main() -> ExitCode {
     if let Err(why) = configure_dirs(&args) {
         return refuse(&why);
     }
-    let supabase = supabase.map(Arc::new);
+    let supabase = match (supabase, &args.supabase_secret_key_file) {
+        (Some(supabase), Some(file)) => {
+            match read_secret_key_file(file, args.data_root.as_deref()) {
+                Ok(key) => Some(supabase.with_secret_key(key)),
+                Err(e) => return refuse(&e),
+            }
+        }
+        (None, Some(_)) => return refuse("--supabase-secret-key-file needs --supabase-url"),
+        (supabase, None) => {
+            if supabase.is_some() {
+                eprintln!(
+                    "edytlab-server: no --supabase-secret-key-file, so accounts cannot be deleted"
+                );
+            }
+            supabase
+        }
+    }
+    .map(Arc::new);
     let data = args.data_root.clone().map(DataRoot::new);
     let admission = match &data {
         Some(data) => {
@@ -417,6 +440,7 @@ async fn main() -> ExitCode {
         }
     }
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
+    let _deletions = admission.spawn_sweeper(Duration::from_secs(60 * 60));
     let mut state = AppState::new(registry);
     state.dev_user = dev_user;
     state.supabase = supabase;

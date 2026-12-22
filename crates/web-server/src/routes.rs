@@ -86,6 +86,11 @@ pub const ROUTES: &[Route] = &[
         path: "/api/account",
         public: false,
     },
+    Route {
+        method: "POST",
+        path: "/api/account/delete",
+        public: false,
+    },
 ];
 
 async fn healthz() -> StatusCode {
@@ -113,6 +118,7 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
         "/api/uploads/{name}" => on(filter, files::upload),
         "/api/exports/{name}" => on(filter, files::export),
         "/api/account" => on(filter, account::status),
+        "/api/account/delete" => on(filter, account::delete),
         other => unreachable!("ROUTES names a path with no handler: {other}"),
     }
 }

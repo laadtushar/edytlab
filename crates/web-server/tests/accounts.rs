@@ -1,24 +1,34 @@
-//! Open sign-up's limits (#1194) over HTTP: the account cap and waitlist,
-//! the server-wide disk mark and the per-address sign-in limit.
+//! Open sign-up's limits (#1194) and account deletion (#1195) over HTTP:
+//! the account cap and waitlist, the server-wide disk mark, the per-address
+//! sign-in limit, and deletion against a mock Supabase project.
 
+#[path = "../../ai/tests/oauth_support/mod.rs"]
+mod oauth_support;
 mod support;
 
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+use oauth_support::{jwt, TestRsaKey};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use web_server::admission::{Admission, AdmissionSettings, Disk, DiskUsage};
 use web_server::registry::{DataRoot, Limits, SystemClock};
 use web_server::supabase::Supabase;
 use web_server::{router, AppState, WorkspaceRegistry};
-use wiremock::MockServer;
+use wiremock::matchers::{header as has_header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const ANN: &str = "0b1f6c1e-0000-4000-8000-00000000000a";
+const BOB: &str = "0b1f6c1e-0000-4000-8000-00000000000b";
+const SECRET: &str = "sb_secret_test";
 
 /// A volume whose fill the test sets.
 #[derive(Default)]
@@ -64,6 +74,14 @@ async fn send(app: &Router, req: Request<Body>) -> (StatusCode, Value) {
 
 async fn account(app: &Router, cookie: &str) -> (StatusCode, Value) {
     let req = Request::get("/api/account")
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .expect("request");
+    send(app, req).await
+}
+
+async fn delete(app: &Router, cookie: &str) -> (StatusCode, Value) {
+    let req = Request::post("/api/account/delete")
         .header(header::COOKIE, cookie)
         .body(Body::empty())
         .expect("request");
@@ -149,19 +167,287 @@ async fn past_the_disk_mark_writes_stop_for_everyone_and_reads_go_on() {
     }
 }
 
-fn hosted(root: &Path, server: &MockServer) -> AppState {
+fn rsa() -> &'static TestRsaKey {
+    static KEY: OnceLock<TestRsaKey> = OnceLock::new();
+    KEY.get_or_init(TestRsaKey::generate)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs()
+}
+
+/// A token for `user` whose last email-link sign-in was at `signed_in_at`.
+fn token(server: &MockServer, user: &str, signed_in_at: u64) -> String {
+    let claims = json!({
+        "iss": format!("{}/auth/v1", server.uri()),
+        "sub": user,
+        "aud": "authenticated",
+        "role": "authenticated",
+        "exp": now() + 3600,
+        "iat": now(),
+        "amr": [
+            {"method": "otp", "timestamp": signed_in_at},
+            {"method": "token_refresh", "timestamp": now()},
+        ],
+        "is_anonymous": false,
+    });
+    let header = json!({"alg": "RS256", "typ": "JWT", "kid": "rsa1"});
+    jwt(&header, &claims, |m| rsa().sign_rs256(m))
+}
+
+/// A mock project: its key set, and the Admin API answering `admin` to a
+/// delete sent with the secret key.
+async fn project(admin: u16) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/auth/v1/.well-known/jwks.json"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"keys": [rsa().jwk("rsa1")]})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(has_header("apikey", SECRET))
+        .and(has_header(
+            "authorization",
+            format!("Bearer {SECRET}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(admin))
+        .mount(&server)
+        .await;
+    server
+}
+
+fn hosted(root: &Path, server: &MockServer, secret: bool) -> AppState {
     let mut state = state(root, 10, Arc::default());
-    state.supabase = Some(Arc::new(
-        Supabase::new(&server.uri()).expect("loopback project"),
-    ));
+    let mut supabase = Supabase::new(&server.uri()).expect("loopback project");
+    if secret {
+        supabase = supabase.with_secret_key(SECRET.into());
+    }
+    state.supabase = Some(Arc::new(supabase));
     state
+}
+
+async fn sign_in(app: &Router, token: &str) -> (StatusCode, Option<String>) {
+    let req = Request::post("/auth/session")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let cookie = res
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::to_owned);
+    (res.status(), cookie)
+}
+
+/// Every file under `dir`, relative to it.
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                stack.push(entry.path());
+            } else {
+                let rel = entry.path().strip_prefix(dir).expect("under").to_owned();
+                out.push(rel.display().to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(200).await;
+    let mut state = hosted(root.path(), &server, true);
+    state.uploads_dir = root.path().join("staging");
+    let staged = state.uploads_dir.join(ANN).join("half-sent");
+    std::fs::create_dir_all(&staged).expect("mkdir");
+    std::fs::write(staged.join("take.wav"), b"RIFF").expect("write");
+    let registry = state.registry.clone();
+    let app = router(state);
+    let ann_token = token(&server, ANN, now() - 60);
+    let (status, ann) = sign_in(&app, &ann_token).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let ann = ann.expect("cookie");
+    let (_, bob) = sign_in(&app, &token(&server, BOB, now())).await;
+    let bob = bob.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    assert_eq!(account(&app, &bob).await.0, StatusCode::OK);
+    // A live workspace with a config folder, and files like a user's.
+    drop(registry.lease(ANN).expect("lease"));
+    let data = DataRoot::new(root.path());
+    std::fs::create_dir_all(data.user_dir(ANN).join("p/x/derived")).expect("mkdir");
+    std::fs::write(data.user_dir(ANN).join("cfg/secrets.json"), b"sealed").expect("write");
+    std::fs::write(data.user_dir(ANN).join("p/x/derived/a.wav"), b"audio").expect("write");
+
+    let (status, body) = delete(&app, &ann).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    assert!(
+        !root.path().join("staging").join(ANN).exists(),
+        "a half-sent upload goes too"
+    );
+    assert!(
+        !data.user_dir(ANN).exists(),
+        "left: {:?}",
+        files_under(&data.user_dir(ANN))
+    );
+    assert_eq!(
+        files_under(&data.users_dir())
+            .iter()
+            .filter(|f| f.contains(ANN))
+            .count(),
+        0
+    );
+    let deletes: Vec<_> = server
+        .received_requests()
+        .await
+        .expect("recorded")
+        .into_iter()
+        .filter(|r| r.method.as_str() == "DELETE")
+        .collect();
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].url.path(), format!("/auth/v1/admin/users/{ANN}"));
+    assert!(
+        !registry.users().contains(&ANN.to_owned()),
+        "workspace closed"
+    );
+
+    let (status, _) = support::invoke(&app, &ann, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "every session ended");
+    let (status, cookie) = sign_in(&app, &ann_token).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "a token from before cannot sign back in"
+    );
+    assert!(cookie.is_none());
+    assert!(!data.user_dir(ANN).exists(), "and makes no new folder");
+    assert_eq!(
+        account(&app, &bob).await,
+        (StatusCode::OK, json!({"status": "active"}))
+    );
+}
+
+#[tokio::test]
+async fn an_open_event_stream_ends_when_the_account_is_deleted() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(200).await;
+    let state = hosted(root.path(), &server, true);
+    let registry = state.registry.clone();
+    let app = router(state);
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now() - 60)).await;
+    let ann = ann.expect("cookie");
+    // A live workspace, as an open tab has.
+    drop(registry.lease(ANN).expect("lease"));
+    let req = Request::get("/api/events")
+        .header(header::COOKIE, ann.as_str())
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let mut stream = res.into_body();
+
+    let (status, body) = delete(&app, &ann).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while let Some(Ok(_)) = stream.frame().await {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the deleted user's event stream stayed open");
+}
+
+#[tokio::test]
+async fn deletion_needs_an_email_link_sign_in_from_the_last_ten_minutes() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(200).await;
+    let app = router(hosted(root.path(), &server, true));
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now() - 11 * 60)).await;
+    let ann = ann.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    let (status, body) = delete(&app, &ann).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["signInAgain"], json!(true));
+    assert!(
+        DataRoot::new(root.path()).user_dir(ANN).is_dir(),
+        "nothing deleted"
+    );
+}
+
+#[tokio::test]
+async fn when_supabase_refuses_nothing_is_deleted() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(500).await;
+    let app = router(hosted(root.path(), &server, true));
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now())).await;
+    let ann = ann.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    let (status, _) = delete(&app, &ann).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(DataRoot::new(root.path()).user_dir(ANN).is_dir());
+    assert_eq!(
+        account(&app, &ann).await,
+        (StatusCode::OK, json!({"status": "active"})),
+        "the account stands and the session still works"
+    );
+}
+
+#[tokio::test]
+async fn without_the_secret_key_deletion_is_refused_before_anything_changes() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server = project(200).await;
+    let app = router(hosted(root.path(), &server, false));
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now())).await;
+    let ann = ann.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    assert_eq!(delete(&app, &ann).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(DataRoot::new(root.path()).user_dir(ANN).is_dir());
+}
+
+#[tokio::test]
+async fn deletion_waits_while_the_users_work_is_running() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path(), 10, Arc::default());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let registry = state.registry.clone();
+    let limits = state.limits.clone();
+    let app = router(state);
+    assert_eq!(account(&app, &dana).await.0, StatusCode::OK);
+
+    let lease = registry.lease(support::OWNER).expect("lease");
+    assert_eq!(delete(&app, &dana).await.0, StatusCode::CONFLICT);
+    drop(lease);
+    let upload = limits.admit(support::OWNER, "upload").expect("slot");
+    assert_eq!(delete(&app, &dana).await.0, StatusCode::CONFLICT);
+    drop(upload);
+    assert_eq!(
+        account(&app, &dana).await,
+        (StatusCode::OK, json!({"status": "active"})),
+        "a refused deletion changes nothing"
+    );
+    assert_eq!(
+        delete(&app, &dana).await.0,
+        StatusCode::NO_CONTENT,
+        "dev mode: no Supabase"
+    );
+    assert!(!DataRoot::new(root.path()).user_dir(support::OWNER).exists());
 }
 
 #[tokio::test]
 async fn sign_in_is_limited_per_client_address() {
     let root = tempfile::tempdir().expect("tempdir");
-    let server = MockServer::start().await;
-    let mut state = hosted(root.path(), &server);
+    let server = project(200).await;
+    let mut state = hosted(root.path(), &server, true);
     state.sign_in_limits = Arc::new(web_server::limits::RateLimits::new(2, 1));
     state.proxy_hops = 1;
     let app = router(state);

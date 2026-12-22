@@ -221,6 +221,11 @@ const ROUTE_INPUTS: &[(&str, &str, Input)] = &[
         "/api/events",
         Input::NotAPath("reads only the Last-Event-ID header, a number"),
     ),
+    (
+        "POST",
+        "/api/account/delete",
+        Input::NotAPath("deletes the signed-in user's own data; takes no path"),
+    ),
 ];
 
 /// Argument and field names that mean a path.

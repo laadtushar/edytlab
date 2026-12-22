@@ -233,6 +233,11 @@ impl RateLimits {
         }
     }
 
+    /// Whether `user` has a turn, a render or an upload in flight.
+    pub fn in_flight(&self, user: &str) -> bool {
+        lock(&self.running).keys().any(|(u, _)| u == user)
+    }
+
     /// How long until `user` may send one more request; zero if now.
     pub fn retry_after(&self, user: &str) -> Duration {
         let buckets = lock(&self.buckets);
@@ -382,6 +387,17 @@ mod tests {
         clock.advance(Duration::from_secs(2));
         drop(limits.admit("ip:y", "sign_in"));
         assert!(lock(&limits.buckets).len() <= 2, "refilled buckets went");
+    }
+
+    #[test]
+    fn work_in_flight_is_seen_until_its_slot_drops() {
+        let limits = RateLimits::new(100, 100);
+        assert!(!limits.in_flight("dana"));
+        let upload = limits.admit("dana", "upload").expect("upload");
+        assert!(limits.in_flight("dana"));
+        assert!(!limits.in_flight("eve"));
+        drop(upload);
+        assert!(!limits.in_flight("dana"));
     }
 
     #[test]
