@@ -241,11 +241,16 @@ Removes the row. Does not touch the project.
 
 ---
 
-### `batchLoad(paths: string[]) → BatchLoadResult`
+### `batchLoad(paths: string[], names?: string[]) → BatchLoadResult`
 
 Load several files in one call, each as its own track. Every file goes through
 the same `load` tool the agent uses, one after another, so each appends its own
 node: undo takes back one file at a time, not the whole batch.
+
+`names`, when given, names each new track, one entry per path (a blank entry
+keeps the file's name). The window names a recorded take "Recording N" this
+way, because the take is stored under the hash of its bytes (#1201). A `names`
+whose length differs from `paths` is refused before anything loads.
 
 **Returns:**
 ```typescript
@@ -1191,9 +1196,15 @@ other by the caller, so surface the message rather than a generic failure.
 
 ---
 
-### `stopRecording(outputPath: string) → RecordingResult`
+### `stopRecording() → RecordingResult`
 
-Stop capturing and write the take to `outputPath`.
+Stop capturing and write the take into the open project (#1201). The backend
+chooses where: the project's `.audiograph/clipboard/` folder, under the name of
+the file's bytes, written to a staging file there and renamed into place, as a
+punch-in's take is. With no project open it goes to the system's temporary
+folder. `path` is always absolute. (It used to take an `outputPath`, and the
+window passed a bare file name, which landed in the process's working
+directory: read-only for an app opened from the Finder, so the take was lost.)
 
 **Returns:**
 ```typescript
@@ -1205,19 +1216,23 @@ interface RecordingResult {
 ```
 
 The WAV is written but **not** added to the session — call `batchLoad([path])`
-to import it. The two steps fail separately, and the distinction matters: a
+to import it; the clip then uses that file where it is. The two steps fail separately, and the distinction matters: a
 failed write means the take is gone, while a failed import means it is on disk
 at the path this returned.
 
 ---
 
-### `timerRecord(outputPath: string, schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
+### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
 
-Record on a timer: wait `startAfterSec`, capture for `durationSec`.
+Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
+is written where `stopRecording` writes it.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
-`cancelLongRunningTool()` ended it early, in which case `path` may be absent.
+`cancelLongRunningTool()` ended it early. A take already under way when it is
+cancelled is still written, and `path` names it (`error` says why when that
+write failed; the window then loads it like any take); `path` is absent when it
+was cancelled during the countdown.
 
 **Errors:** a latency measurement or a punch-in is running. While a timer is
 armed (waiting or recording), `calibrateRecordingLatency` and `punchRecord` are

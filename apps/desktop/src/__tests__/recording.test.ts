@@ -18,7 +18,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { startTake, stopTake } from "../lib/recording";
+import { nextRecordingName, scheduledTake, startTake, stopTake } from "../lib/recording";
 
 describe("starting a take", () => {
   it("reports recording when the device opens", async () => {
@@ -94,6 +94,51 @@ describe("stopping a take", () => {
       outcome.kind === "loadFailed" && outcome.message,
       "the take is on disk, so it must not be described as lost",
     ).not.toMatch(/lost/i);
+  });
+});
+
+describe("naming a recorded track (#1201)", () => {
+  it("starts at Recording 1", () => {
+    expect(nextRecordingName([])).toBe("Recording 1");
+    expect(nextRecordingName([{ name: "vocals" }])).toBe("Recording 1");
+  });
+
+  it("goes one past the highest, not the count", () => {
+    const tracks = [{ name: "Recording 1" }, { name: "Recording 4" }, { name: "drums" }];
+    expect(nextRecordingName(tracks)).toBe("Recording 5");
+  });
+
+  it("ignores names that only start like one", () => {
+    const tracks = [{ name: "Recording 3 (copy)" }, { name: "Recording x" }];
+    expect(nextRecordingName(tracks)).toBe("Recording 1");
+  });
+});
+
+describe("a scheduled take that was cancelled (#1201)", () => {
+  const load = vi.fn(async () => ({ last_node_id: "n1" }));
+
+  it("loads what was already recorded", async () => {
+    load.mockClear();
+    const record = async () => ({ cancelled: true, path: "/p/take.wav" });
+    const outcome = await scheduledTake(record, load);
+    expect(load).toHaveBeenCalledWith(["/p/take.wav"]);
+    expect(outcome).toEqual({ kind: "loaded", path: "/p/take.wav", nodeId: "n1" });
+  });
+
+  it("is only a cancel when nothing was recorded", async () => {
+    load.mockClear();
+    const outcome = await scheduledTake(async () => ({ cancelled: true, path: null }), load);
+    expect(load).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ kind: "cancelled" });
+  });
+
+  it("says so when what was recorded could not be saved", async () => {
+    load.mockClear();
+    const record = async () => ({ cancelled: true, path: null, error: "disk full" });
+    const outcome = await scheduledTake(record, load);
+    expect(load).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("failed");
+    expect(outcome.kind === "failed" && outcome.message).toContain("disk full");
   });
 });
 
