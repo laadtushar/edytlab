@@ -750,6 +750,10 @@ jobs:
       actions: write  # dispatch site-deploy.yml
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The release is already public here; a failed dispatch must not mark the
+    # release run failed. The daily Site deploy run picks the release up anyway,
+    # and Release day step 6 checks the site separately.
+    continue-on-error: true
     if: ${{ !inputs.dry_run && needs.publish.result == 'success' && needs.create-release.outputs.channel == 'release' }}
     steps:
       - name: Dispatch site-deploy.yml on main

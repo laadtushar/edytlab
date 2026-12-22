@@ -50,7 +50,7 @@ Next.js 16 removed `next lint`.
 The site is a static export served by Cloudflare Workers static assets on the
 free plan. `.github/workflows/site-deploy.yml` builds and deploys it on a push
 to `main` that touches `website/`, after each release and once a day; it needs
-the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
+the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets of the `site-production` environment (deployment branches: `main` only).
 `pnpm build` writes `out/` plus its `_redirects` and `_headers`, and
 `pnpm preview` serves it locally through Cloudflare's runtime. How it fits
 together, and the zone settings it relies on: "Hosting" in

@@ -43,6 +43,10 @@ jobs:
     name: build and deploy the website
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The Cloudflare secrets live in this environment, whose deployment
+    # branches are limited to main, so a dispatch on another ref cannot read
+    # them; the ref check on the deploy step below says the same in the file.
+    environment: site-production
     defaults:
       run:
         working-directory: website
@@ -89,7 +93,7 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare
-        if: steps.secrets.outputs.deploy == 'true'
+        if: github.ref == 'refs/heads/main' && steps.secrets.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
