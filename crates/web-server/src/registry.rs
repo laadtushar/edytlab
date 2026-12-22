@@ -39,6 +39,7 @@ use app_core::host::Host;
 use app_core::state::Workspace;
 
 use crate::quota::Quota;
+use crate::secrets::Secrets;
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -295,6 +296,7 @@ pub struct WorkspaceRegistry {
     limits: Limits,
     data: Option<DataRoot>,
     bundled_skills: Option<PathBuf>,
+    secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
 }
 
@@ -312,6 +314,7 @@ impl WorkspaceRegistry {
             limits,
             data,
             bundled_skills: None,
+            secrets: None,
             clock,
         }
     }
@@ -321,6 +324,14 @@ impl WorkspaceRegistry {
     /// launch. The sync never overwrites a skill the user changed.
     pub fn with_bundled_skills(mut self, dir: PathBuf) -> Self {
         self.bundled_skills = Some(dir);
+        self
+    }
+
+    /// Keeps each user's provider settings and API keys in their config
+    /// folder through `secrets` (#1185). Without it, or without a data root,
+    /// a workspace refuses to save a key (`app_core::secrets::Unconfigured`).
+    pub fn with_secrets(mut self, secrets: Arc<Secrets>) -> Self {
+        self.secrets = Some(secrets);
         self
     }
 
@@ -461,13 +472,20 @@ impl WorkspaceRegistry {
     /// A new workspace for `user`: with a data root, on their own config
     /// folder with the bundled skills synced into it.
     fn new_workspace(&self, user: &str) -> Result<Workspace, Refusal> {
-        let ws = Workspace::new();
+        // The machine is too small for stems ever to run: not offered, so
+        // the agent is not told about a tool that only says no.
+        let offered = |ws: Workspace| {
+            if !tools::ml_permit::stems_possible() {
+                lock(&ws.dispatcher).unregister("separate_stems");
+            }
+            ws
+        };
         let Some(data) = &self.data else {
             // Only a registry with no data root, which the binary never makes
             // (it refuses to start without `--data-root`): tests that open a
             // temporary project anywhere. Its agent is not confined (§7).
             tracing::warn!("a workspace with no data root: the agent's tools are not confined");
-            return Ok(ws);
+            return Ok(offered(Workspace::new()));
         };
         let cfg = match data.make_user_dirs(user) {
             Ok(cfg) => cfg,
@@ -476,6 +494,17 @@ impl WorkspaceRegistry {
                 return Err(Refusal::NoFolder);
             }
         };
+        let ws = offered(match &self.secrets {
+            Some(secrets) => {
+                let ws = Workspace::with_secrets(Arc::new(secrets.for_user(user, cfg.clone())));
+                // What the desktop reads at launch: the active provider, its
+                // key and each provider's model. A file that does not open
+                // is kept as the read error `has_api_key` reports.
+                app_core::agent_settings::load_at_startup(&ws);
+                ws
+            }
+            None => Workspace::new(),
+        });
         if let Some(bundled) = &self.bundled_skills {
             let synced = app_core::bundled_skills::sync(
                 bundled,

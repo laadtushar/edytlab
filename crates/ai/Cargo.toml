@@ -10,6 +10,13 @@ publish = false
 workspace = true
 
 [features]
+default = ["os-keychain"]
+# The OS keychain (`keychain::os`: `load_api_key`, `save_model`, ... and the
+# settings file beside it) and the `keyring` crate it needs. The desktop app
+# and the CLI take `ai` with its defaults; `app-core` takes it without, since
+# it reaches secrets only through `SecretStore`, so `edytlab-server` links no
+# keyring (ADR 0013, "How we will know"; crates/web-server/tests/dependency_tree.rs).
+os-keychain = ["dep:keyring"]
 # Lets `chatgpt::Endpoints::loopback_for_tests` point the ChatGPT session at a
 # mock issuer on this machine. Nothing in the app enables it: only `ai`'s own
 # dev-dependency on itself (below) does, so it is on for this crate's tests
@@ -32,9 +39,9 @@ serde_json = "1"
 eventsource-stream = "0.2"
 futures-util = "0.3"
 thiserror = "2"
-# Linux: the Secret Service (persistent), with keyutils kept for the session-only fallback and the migration; see crates/ai/src/keychain.rs.
+# Linux: the Secret Service (persistent), with keyutils kept for the session-only fallback and the migration; see crates/ai/src/keychain/os.rs.
 # `crypto-rust` makes keyring's Cargo.lock entry list the async `secret-service`/`zbus` crates too (its weak `secret-service?/crypto-rust`); they are not built.
-keyring = { version = "3", default-features = false, features = ["linux-native", "sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+keyring = { version = "3", optional = true, default-features = false, features = ["linux-native", "sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 tracing = "0.1"
 # The OAuth client (src/oauth/, #474). Each was already in Cargo.lock as a
 # dependency of reqwest/rustls/tokio, so none adds a crate to the build.

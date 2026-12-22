@@ -30,6 +30,14 @@
 //!    Free memory is the container's when the process runs under a cgroup v2
 //!    limit ([`available_bytes`]), because `/proc/meminfo` shows the host's.
 //!
+//! 4. **Each user's daily allowance** (#1189). Where the server scoped an
+//!    [`MlMeter`] around the call ([`scoped_meter`], which the dispatcher does
+//!    for its workspace: `ToolDispatcher::set_ml_meter`), the audio's length
+//!    is charged to it before the job waits, so a user cannot queue past
+//!    their allowance. A job that is refused, cancelled or fails is refunded
+//!    when its permit drops; one that finishes is kept by
+//!    [`MlPermit::commit`].
+//!
 //! [`stems_possible`] says whether stem separation can ever run here (the
 //! machine's whole memory is under the stems floor), for the server to show
 //! it as off rather than let every call be refused.
@@ -108,8 +116,11 @@ const GIB: u64 = 1024 * MIB;
 /// The free memory each job needs before it starts, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryFloor {
+    /// Bytes free before a transcription starts.
     pub transcribe: u64,
+    /// Bytes free before a diarization starts.
     pub diarize: u64,
+    /// Bytes free before a stem separation starts.
     pub stems: u64,
 }
 
@@ -146,6 +157,10 @@ pub struct ServerLimits {
     /// The free memory each job needs, or `None` to start jobs whatever is
     /// free (a developer's server).
     pub memory_floor: Option<MemoryFloor>,
+    /// Jobs that may wait for a place at once; one more is refused at once.
+    /// Each waiting job holds its decoded audio, so this bounds the memory
+    /// the line itself takes.
+    pub max_waiting: usize,
 }
 
 impl Default for ServerLimits {
@@ -160,9 +175,14 @@ impl Default for ServerLimits {
             max_wait: Duration::from_secs(10 * 60),
             max_job: Duration::from_secs(10 * 60),
             memory_floor: Some(MemoryFloor::MEASURED),
+            max_waiting: DEFAULT_MAX_WAITING,
         }
     }
 }
+
+/// Jobs that may wait at once unless the operator says otherwise: with one
+/// turn at a time per user, four people in line behind the running job.
+pub const DEFAULT_MAX_WAITING: usize = 4;
 
 /// Why a job was not started. Nothing was changed in any of these cases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,12 +192,30 @@ pub enum Refusal {
         audio: Duration,
         max_audio: Duration,
     },
+    /// The audio is longer than this server takes for the job, found while
+    /// decoding it (the decode stops at the limit, so its length is not
+    /// known).
+    LongerThan { max_audio: Duration },
     /// Other jobs held every place for the whole wait.
     Busy { waited: Duration },
     /// Less memory is free than the job needs.
     LowMemory { needed: u64, available: u64 },
+    /// The machine's whole memory is less than the job needs, so it can
+    /// never run here.
+    TooSmall { needed: u64, total: u64 },
+    /// [`ServerLimits::max_waiting`] jobs were already waiting.
+    LineFull { waiting: usize },
     /// The user pressed Cancel while the job waited.
     Cancelled,
+    /// The job ran for [`OVERRUN_FACTOR`] times the server's `max_job` and was
+    /// stopped ([`MlPermit::overran`]).
+    Overran { limit: Duration },
+    /// The audio is more than is left of the user's allowance for today.
+    OverAllowance {
+        audio: Duration,
+        used: Duration,
+        allowance: Duration,
+    },
 }
 
 impl Refusal {
@@ -194,6 +232,12 @@ impl Refusal {
                 minutes(max_audio.as_secs_f64()),
                 minutes(audio.as_secs_f64()),
             ),
+            Self::LongerThan { max_audio } => format!(
+                "{what} on this server takes up to {} of audio at a time, and this audio is \
+                 longer. Nothing was changed. Tell the user, and offer to run it on a shorter \
+                 section instead; do not call {tool} on the whole audio again.",
+                minutes(max_audio.as_secs_f64()),
+            ),
             Self::Busy { waited } => format!(
                 "{what} did not start: this server runs one audio job at a time, and other jobs \
                  kept it busy for the {} it waited. Nothing was changed. Tell the user the server \
@@ -208,9 +252,43 @@ impl Refusal {
                 gigabytes(*needed),
                 gigabytes(*available),
             ),
+            Self::TooSmall { needed, total } => format!(
+                "{what} is not available on this server: it needs about {} of memory, and the \
+                 server has {} in all. Nothing was changed. Tell the user it cannot run here; do \
+                 not call {tool} again in this conversation.",
+                gigabytes(*needed),
+                gigabytes(*total),
+            ),
+            Self::LineFull { waiting } => format!(
+                "{what} did not start: this server runs one audio job at a time, and {waiting} \
+                 jobs are already waiting for it. Nothing was changed. Tell the user the server \
+                 is busy and to try again in a few minutes; do not call {tool} again until they \
+                 ask."
+            ),
             Self::Cancelled => format!(
                 "{what} was cancelled by the user while it waited for its turn on the server. \
                  Nothing was changed. Do not run it again unless they ask."
+            ),
+            Self::Overran { limit } => format!(
+                "{what} was stopped after {}, about twice as long as this audio should take on \
+                 this server, so that it did not keep everyone else waiting. Nothing was changed. \
+                 It counts against the user's daily allowance, because it held the server for \
+                 that long. Tell the user the server is too slow for it right now and a shorter \
+                 section may work; do not call {tool} again unless they ask.",
+                minutes(limit.as_secs_f64()),
+            ),
+            Self::OverAllowance {
+                audio,
+                used,
+                allowance,
+            } => format!(
+                "{what} on this server is limited to {} of audio a day for each person. {} of \
+                 that is used today, and this audio is {}. Nothing was changed. Tell the user; \
+                 the allowance starts again at midnight UTC, and a shorter section may still fit \
+                 in what is left. Do not call {tool} again unless they ask.",
+                minutes(allowance.as_secs_f64()),
+                minutes(used.as_secs_f64()),
+                minutes(audio.as_secs_f64()),
             ),
         }
     }
@@ -220,11 +298,98 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLong { .. } => f.write_str("the audio is too long for this server"),
+            Self::LongerThan { .. } => f.write_str("the audio is too long for this server"),
             Self::Busy { .. } => f.write_str("the server was busy"),
             Self::LowMemory { .. } => f.write_str("the server is short of memory"),
+            Self::TooSmall { .. } => f.write_str("the server is too small for it"),
+            Self::LineFull { .. } => f.write_str("too many jobs were waiting"),
             Self::Cancelled => f.write_str("cancelled while waiting"),
+            Self::Overran { .. } => f.write_str("stopped for running too long"),
+            Self::OverAllowance { .. } => f.write_str("over the daily allowance"),
         }
     }
+}
+
+// ---------------------------------------------------------------------
+// Each user's allowance
+// ---------------------------------------------------------------------
+
+/// Why a charge was refused: what was used today and the day's allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverAllowance {
+    pub used: Duration,
+    pub allowance: Duration,
+}
+
+/// One user's daily allowance of audio for heavy jobs, kept by the server
+/// (outside the workspace, so an evicted workspace or a restart does not
+/// reset it). `charge` takes all of `audio` or nothing.
+///
+/// A job is charged in full when it is admitted. What is given back when it
+/// does not finish follows [`refund_for`]: all of it if the model never
+/// started, otherwise the share of the job's expected run time it did not
+/// use, so a job cancelled or failed near its end costs what it held the
+/// server's one place for.
+pub trait MlMeter: Send + Sync {
+    /// Charge `audio` of `job`, or refuse with nothing charged.
+    fn charge(&self, job: MlJob, audio: Duration) -> Result<(), OverAllowance>;
+    /// Give back `audio` of a charge made at `charged_at`. A meter that
+    /// counts by day gives nothing back once that day is over.
+    fn refund(&self, job: MlJob, audio: Duration, charged_at: std::time::SystemTime);
+}
+
+/// What a job that did not finish gets back of its `audio` charge: all of
+/// it when the model never `ran`, otherwise the share of `expected` run
+/// time it did not use; what is kept rounds up to a whole second of audio,
+/// so a job that started always keeps at least one second. A job that ran its
+/// expected time or longer (an overrun among them) gets nothing back.
+pub fn refund_for(audio: Duration, ran: Option<Duration>, expected: Duration) -> Duration {
+    let Some(ran) = ran else {
+        return audio;
+    };
+    let used = if expected.is_zero() {
+        1.0
+    } else {
+        (ran.as_secs_f64() / expected.as_secs_f64()).min(1.0)
+    };
+    let kept = Duration::from_secs((audio.as_secs_f64() * used).ceil() as u64).min(audio);
+    audio.saturating_sub(kept)
+}
+
+thread_local! {
+    static METER: std::cell::RefCell<Option<Arc<dyn MlMeter>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `meter` charged for the heavy jobs it starts on this thread.
+/// Nests, and restores the scope before it afterwards, also on a panic.
+pub fn scoped_meter<R>(meter: &Arc<dyn MlMeter>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Arc<dyn MlMeter>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            METER.with(|m| *m.borrow_mut() = previous);
+        }
+    }
+    let previous = METER.with(|m| m.borrow_mut().replace(Arc::clone(meter)));
+    let _restore = Restore(previous);
+    f()
+}
+
+fn current_meter() -> Option<Arc<dyn MlMeter>> {
+    METER.with(|m| m.borrow().clone())
+}
+
+/// A charge held by a permit until the job finishes or does not.
+struct Charge {
+    meter: Arc<dyn MlMeter>,
+    job: MlJob,
+    audio: Duration,
+    charged_at: std::time::SystemTime,
+    /// The job's estimated run time ([`MlJob::estimate`]).
+    expected: Duration,
+    /// When the model was let start: set once the permit is handed out.
+    started: Option<Instant>,
 }
 
 /// `sec` as whole minutes, or seconds under two minutes.
@@ -260,6 +425,7 @@ struct Queue {
 struct Inner {
     limits: ServerLimits,
     available: ReadAvailable,
+    total: ReadAvailable,
     queue: Mutex<Queue>,
     turn: Condvar,
 }
@@ -280,22 +446,42 @@ impl fmt::Debug for MlGate {
 /// The queue as it stands: jobs holding a place and jobs waiting for one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueueState {
+    /// Jobs holding a place now (at most one on a server).
     pub running: usize,
+    /// Jobs waiting for a place, in arrival order.
     pub waiting: usize,
 }
+
+/// How many times its `max_job` a job may run before it is stopped. The
+/// estimate comes from the slower of two runs on one runner type, and runs
+/// of the same runner differed by 2 to 3 times, so twice the limit leaves
+/// the estimate's own room and then stops a job that has gone wrong.
+pub const OVERRUN_FACTOR: u32 = 2;
 
 /// How often a waiter wakes to read its Cancel switch and the clock.
 const POLL: Duration = Duration::from_millis(200);
 
 impl MlGate {
-    /// A gate with `limits`, reading free memory with `available`.
+    /// A gate with `limits`, reading free memory with `available`. The
+    /// machine's whole memory is taken as unknown.
     pub fn new(limits: ServerLimits, available: ReadAvailable) -> Self {
+        Self::with_total(limits, available, || None)
+    }
+
+    /// [`Self::new`], reading the machine's whole memory with `total`, so a
+    /// job that can never fit is refused before it charges or waits.
+    pub fn with_total(
+        limits: ServerLimits,
+        available: ReadAvailable,
+        total: ReadAvailable,
+    ) -> Self {
         Self(Arc::new(Inner {
             limits: ServerLimits {
                 jobs_at_once: limits.jobs_at_once.max(1),
                 ..limits
             },
             available,
+            total,
             queue: Mutex::new(Queue::default()),
             turn: Condvar::new(),
         }))
@@ -330,16 +516,87 @@ impl MlGate {
         cancelled: &dyn Fn() -> bool,
         waiting: &dyn Fn(usize),
     ) -> Result<MlPermit, Refusal> {
+        self.acquire_charging(job, audio_sec, None, cancelled, waiting)
+    }
+
+    /// [`Self::acquire`], charging `meter` (when given) for the audio before
+    /// the job waits. The charge is refunded if the job is refused here or
+    /// its permit drops without [`MlPermit::commit`].
+    pub fn acquire_charging(
+        &self,
+        job: MlJob,
+        audio_sec: f64,
+        meter: Option<Arc<dyn MlMeter>>,
+        cancelled: &dyn Fn() -> bool,
+        waiting: &dyn Fn(usize),
+    ) -> Result<MlPermit, Refusal> {
+        self.acquire_resident(job, audio_sec, 0, meter, cancelled, waiting)
+    }
+
+    /// [`Self::acquire_charging`] for a job whose model already holds
+    /// `resident` bytes in this process (kept loaded from an earlier run).
+    /// The floor is a cold start's peak, model load included, so the model's
+    /// own bytes are taken off it rather than counted twice.
+    pub fn acquire_resident(
+        &self,
+        job: MlJob,
+        audio_sec: f64,
+        resident: u64,
+        meter: Option<Arc<dyn MlMeter>>,
+        cancelled: &dyn Fn() -> bool,
+        waiting: &dyn Fn(usize),
+    ) -> Result<MlPermit, Refusal> {
         let limits = self.0.limits;
+        let audio = Duration::from_secs_f64(audio_sec.max(0.0));
         if job.estimate(audio_sec) > limits.max_job {
             return Err(Refusal::TooLong {
-                audio: Duration::from_secs_f64(audio_sec.max(0.0)),
+                audio,
                 max_audio: job.max_audio(limits.max_job),
             });
         }
+        if let Some(floor) = limits.memory_floor {
+            let needed = floor.of(job);
+            if let Some(total) = (self.0.total)() {
+                if total < needed {
+                    return Err(Refusal::TooSmall { needed, total });
+                }
+            }
+        }
+        let charge = match meter {
+            Some(meter) => match meter.charge(job, audio) {
+                Ok(()) => Some(Charge {
+                    meter,
+                    job,
+                    audio,
+                    charged_at: std::time::SystemTime::now(),
+                    expected: job.estimate(audio_sec),
+                    started: None,
+                }),
+                Err(over) => {
+                    return Err(Refusal::OverAllowance {
+                        audio,
+                        used: over.used,
+                        allowance: over.allowance,
+                    })
+                }
+            },
+            None => None,
+        };
+        // From here on, dropping `pending` refunds the charge.
+        let pending = MlPermit {
+            gate: None,
+            charge,
+            deadline: None,
+        };
 
         let started = Instant::now();
         let mut queue = self.lock();
+        let free_now = queue.waiting.is_empty() && queue.running < limits.jobs_at_once;
+        if !free_now && queue.waiting.len() >= limits.max_waiting {
+            let waiting = queue.waiting.len();
+            drop(queue);
+            return Err(Refusal::LineFull { waiting });
+        }
         let ticket = queue.next_ticket;
         queue.next_ticket += 1;
         queue.waiting.push_back(ticket);
@@ -390,9 +647,12 @@ impl MlGate {
         drop(queue);
         // This job's place is held, so nothing else of ours is running: what
         // is free now is what it will have.
-        let permit = MlPermit(Some(self.clone()));
+        let mut permit = pending;
+        permit.gate = Some(self.clone());
+        let limit = limits.max_job.saturating_mul(OVERRUN_FACTOR);
+        permit.deadline = Instant::now().checked_add(limit).map(|at| (at, limit));
         if let Some(floor) = limits.memory_floor {
-            let needed = floor.of(job);
+            let needed = floor.of(job).saturating_sub(resident);
             match (self.0.available)() {
                 Some(available) if available < needed => {
                     drop(permit);
@@ -404,6 +664,11 @@ impl MlGate {
                     "free memory could not be read; starting the job without the memory floor"
                 ),
             }
+        }
+        // From here the model runs: a job that stops short pays for the
+        // time it held the place (`refund_for`).
+        if let Some(charge) = permit.charge.as_mut() {
+            charge.started = Some(Instant::now());
         }
         Ok(permit)
     }
@@ -417,10 +682,25 @@ impl MlGate {
 }
 
 /// A place to run one heavy job, released on drop (so also on a panic or an
-/// early return). On the desktop it holds nothing.
-#[derive(Debug)]
+/// early return), with the user's charge for it, refunded on drop unless the
+/// job [`commit`](Self::commit)s it. On the desktop it holds nothing.
 #[must_use = "the place is released when this is dropped"]
-pub struct MlPermit(Option<MlGate>);
+pub struct MlPermit {
+    gate: Option<MlGate>,
+    charge: Option<Charge>,
+    /// When the job has run for twice its server's `max_job` and is stopped,
+    /// and that time.
+    deadline: Option<(Instant, Duration)>,
+}
+
+impl fmt::Debug for MlPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MlPermit")
+            .field("holds_a_place", &self.gate.is_some())
+            .field("charged", &self.charge.as_ref().map(|c| c.audio))
+            .finish()
+    }
+}
 
 impl MlPermit {
     /// The place for `job` on `audio_sec` of audio under the server's limits,
@@ -432,16 +712,70 @@ impl MlPermit {
         cancelled: &dyn Fn() -> bool,
         waiting: &dyn Fn(usize),
     ) -> Result<Self, Refusal> {
+        Self::acquire_resident(job, audio_sec, 0, cancelled, waiting)
+    }
+
+    /// [`Self::acquire`] for a job whose model already holds `resident`
+    /// bytes in this process; see [`MlGate::acquire_resident`].
+    pub fn acquire_resident(
+        job: MlJob,
+        audio_sec: f64,
+        resident: u64,
+        cancelled: &dyn Fn() -> bool,
+        waiting: &dyn Fn(usize),
+    ) -> Result<Self, Refusal> {
         match SERVER.get() {
-            Some(gate) => gate.acquire(job, audio_sec, cancelled, waiting),
-            None => Ok(Self(None)),
+            Some(gate) => gate.acquire_resident(
+                job,
+                audio_sec,
+                resident,
+                current_meter(),
+                cancelled,
+                waiting,
+            ),
+            None => Ok(Self {
+                gate: None,
+                charge: None,
+                deadline: None,
+            }),
         }
+    }
+
+    /// Whether the job has run for [`OVERRUN_FACTOR`] times its server's
+    /// `max_job`. The tool reads it with its Cancel switch and stops, so a
+    /// job that runs far slower than estimated (a busy or slower machine)
+    /// cannot hold the one place for everyone; the answer is then
+    /// [`Refusal::Overran`]. Never on the desktop.
+    pub fn overran(&self) -> bool {
+        self.overrun().is_some()
+    }
+
+    /// [`Refusal::Overran`] once [`Self::overran`], for the tool's answer.
+    pub fn overrun(&self) -> Option<Refusal> {
+        self.deadline
+            .filter(|(at, _)| Instant::now() >= *at)
+            .map(|(_, limit)| Refusal::Overran { limit })
+    }
+
+    /// The job finished: keep the user's charge for it.
+    pub fn commit(&mut self) {
+        self.charge = None;
     }
 }
 
 impl Drop for MlPermit {
     fn drop(&mut self) {
-        if let Some(gate) = self.0.take() {
+        if let Some(charge) = self.charge.take() {
+            let back = refund_for(
+                charge.audio,
+                charge.started.map(|at| at.elapsed()),
+                charge.expected,
+            );
+            if !back.is_zero() {
+                charge.meter.refund(charge.job, back, charge.charged_at);
+            }
+        }
+        if let Some(gate) = self.gate.take() {
             gate.release();
         }
     }
@@ -454,7 +788,19 @@ static SERVER: OnceLock<MlGate> = OnceLock::new();
 /// ([`models_are_the_operators`]). Once, at launch, by the server only.
 /// Returns `false` if it was configured already, and keeps the first.
 pub fn configure_server(limits: ServerLimits) -> bool {
-    SERVER.set(MlGate::new(limits, available_bytes)).is_ok()
+    SERVER
+        .set(MlGate::with_total(limits, available_bytes, total_bytes))
+        .is_ok()
+}
+
+/// The longest audio this server takes for `job`, or `None` where no server
+/// configured limits (the desktop). A tool decodes no more than this
+/// ([`crate::tool::local_model::decode_for`]), so a far longer file is
+/// turned down without being decoded whole.
+pub fn server_max_audio(job: MlJob) -> Option<Duration> {
+    SERVER
+        .get()
+        .map(|gate| job.max_audio(gate.limits().max_job))
 }
 
 /// The server's queue as it stands, for a status report; `None` where no
@@ -502,12 +848,19 @@ fn possible_with(floor: Option<u64>, total: Option<u64>) -> bool {
 /// neither can be read.
 pub fn available_bytes() -> Option<u64> {
     let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemAvailable"));
-    let cgroup = cgroup_dir().and_then(|dir| {
-        let max = read(&format!("{dir}/memory.max"))?;
-        let current = read(&format!("{dir}/memory.current"))?;
-        let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
-        cgroup_available(&max, &current, &stat)
-    });
+    // A limit can sit on any group above the process's own (a systemd slice
+    // with `MemoryMax=`, a pod), so every level counts and the tightest wins.
+    let cgroup = cgroup_dir()
+        .map(|dir| cgroup_levels(&dir))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|dir| {
+            let max = read(&format!("{dir}/memory.max"))?;
+            let current = read(&format!("{dir}/memory.current"))?;
+            let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
+            cgroup_available(&max, &current, &stat)
+        })
+        .min();
     smaller(system, cgroup)
 }
 
@@ -516,8 +869,11 @@ pub fn available_bytes() -> Option<u64> {
 pub fn total_bytes() -> Option<u64> {
     let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemTotal"));
     let cgroup = cgroup_dir()
-        .and_then(|dir| read(&format!("{dir}/memory.max")))
-        .and_then(|max| cgroup_limit(&max));
+        .map(|dir| cgroup_levels(&dir))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|dir| read(&format!("{dir}/memory.max")).and_then(|max| cgroup_limit(&max)))
+        .min();
     smaller(system, cgroup)
 }
 
@@ -547,6 +903,24 @@ fn cgroup_dir_from(proc_self_cgroup: &str) -> Option<String> {
     // Inside a cgroup namespace (a container) the path is "/", and the files
     // are the container's own at the root.
     Some(format!("/sys/fs/cgroup{}", path.trim_end_matches('/')))
+}
+
+/// `leaf` and each group above it, up to the `/sys/fs/cgroup` root. The
+/// host's root has no `memory.max` and reads as nothing; inside a cgroup
+/// namespace (a container) the root is the container's own group.
+fn cgroup_levels(leaf: &str) -> Vec<String> {
+    const ROOT: &str = "/sys/fs/cgroup";
+    let mut levels = Vec::new();
+    let mut dir = leaf.trim_end_matches('/');
+    while dir.len() > ROOT.len() && dir.starts_with(ROOT) {
+        levels.push(dir.to_string());
+        match dir.rfind('/') {
+            Some(i) => dir = &dir[..i],
+            None => break,
+        }
+    }
+    levels.push(ROOT.to_string());
+    levels
 }
 
 /// A `<key>: <n> kB` line of `/proc/meminfo`, in bytes.
@@ -606,7 +980,8 @@ mod tests {
             panic!("the desktop never waits")
         })
         .unwrap();
-        assert!(permit.0.is_none());
+        assert!(permit.gate.is_none() && permit.charge.is_none());
+        assert!(!permit.overran(), "the desktop never stops a job");
         assert_eq!(queue_state(), None);
         assert!(stems_possible());
     }
@@ -811,6 +1186,14 @@ mod tests {
                 available: GIB,
             },
             Refusal::Cancelled,
+            Refusal::Overran {
+                limit: Duration::from_secs(1_200),
+            },
+            Refusal::OverAllowance {
+                audio: Duration::from_secs(1_200),
+                used: Duration::from_secs(1_500),
+                allowance: Duration::from_secs(1_800),
+            },
         ] {
             for job in [MlJob::Transcribe, MlJob::Diarize, MlJob::Stems] {
                 let text = refusal.answer(job);
@@ -852,7 +1235,319 @@ mod tests {
             Some("/sys/fs/cgroup/system.slice/edytlab.service")
         );
         assert_eq!(cgroup_dir_from("12:memory:/docker/abc\n"), None);
+        assert_eq!(
+            cgroup_levels("/sys/fs/cgroup/system.slice/edytlab.service"),
+            [
+                "/sys/fs/cgroup/system.slice/edytlab.service",
+                "/sys/fs/cgroup/system.slice",
+                "/sys/fs/cgroup",
+            ]
+        );
+        assert_eq!(cgroup_levels("/sys/fs/cgroup"), ["/sys/fs/cgroup"]);
         assert_eq!(smaller(Some(3), Some(5)), Some(3));
         assert_eq!(smaller(None, Some(5)), Some(5));
+    }
+
+    /// A day's allowance of `allowance`, as a server keeps one user's.
+    struct Allowance {
+        allowance: Duration,
+        used: std::sync::Mutex<Duration>,
+    }
+
+    impl Allowance {
+        fn new(minutes: u64) -> Arc<Self> {
+            Arc::new(Self {
+                allowance: Duration::from_secs(minutes * 60),
+                used: std::sync::Mutex::new(Duration::ZERO),
+            })
+        }
+        fn used(&self) -> Duration {
+            *self.used.lock().unwrap()
+        }
+    }
+
+    impl MlMeter for Allowance {
+        fn charge(&self, _job: MlJob, audio: Duration) -> Result<(), OverAllowance> {
+            let mut used = self.used.lock().unwrap();
+            if *used + audio > self.allowance {
+                return Err(OverAllowance {
+                    used: *used,
+                    allowance: self.allowance,
+                });
+            }
+            *used += audio;
+            Ok(())
+        }
+        fn refund(&self, _job: MlJob, audio: Duration, _at: std::time::SystemTime) {
+            let mut used = self.used.lock().unwrap();
+            *used = used.saturating_sub(audio);
+        }
+    }
+
+    fn meter(a: &Arc<Allowance>) -> Option<Arc<dyn MlMeter>> {
+        Some(Arc::clone(a) as Arc<dyn MlMeter>)
+    }
+
+    #[test]
+    fn a_finished_job_keeps_its_charge_and_an_unfinished_one_is_refunded() {
+        let gate = gate(ServerLimits::default());
+        let day = Allowance::new(30);
+        let mut done = gate
+            .acquire_charging(MlJob::Stems, 300.0, meter(&day), &never, &quiet)
+            .unwrap();
+        assert_eq!(
+            day.used(),
+            Duration::from_secs(300),
+            "charged before the run"
+        );
+        done.commit();
+        drop(done);
+        assert_eq!(day.used(), Duration::from_secs(300), "kept");
+        let failed = gate
+            .acquire_charging(MlJob::Stems, 120.0, meter(&day), &never, &quiet)
+            .unwrap();
+        drop(failed);
+        // It started, so it keeps the one second a started job always keeps.
+        assert_eq!(
+            day.used(),
+            Duration::from_secs(301),
+            "refunded but a second"
+        );
+    }
+
+    #[test]
+    fn audio_past_what_is_left_today_is_refused_without_waiting_or_charging() {
+        let gate = gate(ServerLimits::default());
+        let day = Allowance::new(10);
+        // The place is held, so a job that got past the allowance would wait.
+        let _holder = gate.acquire(MlJob::Stems, 60.0, &never, &quiet).unwrap();
+        let refused = gate
+            .acquire_charging(MlJob::Transcribe, 900.0, meter(&day), &never, &|_| {
+                panic!("an over-allowance job never waits")
+            })
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            Refusal::OverAllowance {
+                audio: Duration::from_secs(900),
+                used: Duration::ZERO,
+                allowance: Duration::from_secs(600),
+            }
+        );
+        assert_eq!(day.used(), Duration::ZERO);
+        let text = refused.answer(MlJob::Transcribe);
+        assert!(text.contains("10 minutes of audio a day"), "{text}");
+        assert!(text.contains("midnight UTC"), "{text}");
+    }
+
+    #[test]
+    fn a_job_refused_after_it_was_charged_is_refunded() {
+        // Busy: the wait ran out.
+        let gate = gate(ServerLimits {
+            max_wait: Duration::from_millis(200),
+            ..ServerLimits::default()
+        });
+        let day = Allowance::new(30);
+        let holder = gate.acquire(MlJob::Stems, 60.0, &never, &quiet).unwrap();
+        let busy = gate
+            .acquire_charging(MlJob::Stems, 60.0, meter(&day), &never, &quiet)
+            .unwrap_err();
+        assert!(matches!(busy, Refusal::Busy { .. }), "{busy:?}");
+        assert_eq!(day.used(), Duration::ZERO);
+        drop(holder);
+        // Short of memory once its turn came.
+        FREE.store(GIB, Ordering::SeqCst);
+        let low = MlGate::new(ServerLimits::default(), fake_free)
+            .acquire_charging(MlJob::Stems, 60.0, meter(&day), &never, &quiet)
+            .unwrap_err();
+        assert!(matches!(low, Refusal::LowMemory { .. }), "{low:?}");
+        assert_eq!(day.used(), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_scoped_meter_is_the_one_the_permit_charges_and_scopes_nest() {
+        assert!(current_meter().is_none());
+        let outer: Arc<dyn MlMeter> = Allowance::new(1);
+        let inner: Arc<dyn MlMeter> = Allowance::new(2);
+        scoped_meter(&outer, || {
+            assert!(Arc::ptr_eq(&current_meter().unwrap(), &outer));
+            scoped_meter(&inner, || {
+                assert!(Arc::ptr_eq(&current_meter().unwrap(), &inner));
+            });
+            assert!(Arc::ptr_eq(&current_meter().unwrap(), &outer));
+        });
+        assert!(current_meter().is_none());
+    }
+
+    #[test]
+    fn a_job_that_runs_twice_its_limit_is_told_to_stop() {
+        let limit = Duration::from_millis(100);
+        let gate = gate(ServerLimits {
+            max_job: limit,
+            ..ServerLimits::default()
+        });
+        // The deadline is set inside `acquire`, so it is at least `before`
+        // plus twice the limit. Asserting "not yet" only while that is
+        // certain keeps a slow runner (a sleep that overshoots) from
+        // failing the test.
+        let before = Instant::now();
+        let permit = gate
+            .acquire(MlJob::Transcribe, 0.0, &never, &quiet)
+            .unwrap();
+        assert!(!permit.overran(), "not at once");
+        std::thread::sleep(limit + limit / 4);
+        if before.elapsed() < 2 * limit {
+            assert!(!permit.overran(), "past the limit, inside twice it");
+        }
+        std::thread::sleep(2 * limit);
+        assert!(permit.overran(), "past twice the limit");
+        let text = Refusal::Overran {
+            limit: Duration::from_secs(1_200),
+        }
+        .answer(MlJob::Stems);
+        assert!(text.contains("stopped after 20 minutes"), "{text}");
+        assert!(text.contains("counts against"), "{text}");
+    }
+
+    #[test]
+    fn a_refund_is_what_the_job_did_not_use_of_its_expected_time() {
+        let audio = Duration::from_secs(600);
+        let expected = Duration::from_secs(400);
+        assert_eq!(refund_for(audio, None, expected), audio, "never started");
+        assert_eq!(
+            refund_for(audio, Some(Duration::ZERO), expected),
+            audio,
+            "stopped at once"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_millis(10)), expected),
+            Duration::from_secs(599),
+            "a started job keeps a second"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(100)), expected),
+            Duration::from_secs(450),
+            "a quarter used"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(396)), expected),
+            Duration::from_secs(6),
+            "cancelled near the end"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_secs(800)), expected),
+            Duration::ZERO,
+            "overran"
+        );
+        assert_eq!(
+            refund_for(audio, Some(Duration::from_millis(1)), Duration::ZERO),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn running_then_cancelling_uses_up_the_allowance_until_it_is_refused() {
+        // Transcription of 2 s of audio is expected to take about 0.12 s.
+        let gate = gate(ServerLimits::default());
+        let day = Arc::new(Allowance {
+            allowance: Duration::from_secs(6),
+            used: std::sync::Mutex::new(Duration::ZERO),
+        });
+        let mut runs = 0;
+        loop {
+            match gate.acquire_charging(MlJob::Transcribe, 2.0, meter(&day), &never, &quiet) {
+                Ok(permit) => {
+                    runs += 1;
+                    // The model runs past its expected time, then the user
+                    // cancels: the permit drops without a commit.
+                    std::thread::sleep(Duration::from_millis(150));
+                    drop(permit);
+                }
+                Err(refusal) => {
+                    assert!(
+                        matches!(refusal, Refusal::OverAllowance { .. }),
+                        "{refusal:?}"
+                    );
+                    break;
+                }
+            }
+            assert!(runs <= 3, "a run-then-cancel loop is never refused");
+        }
+        assert_eq!(runs, 3);
+        assert_eq!(day.used(), Duration::from_secs(6));
+    }
+
+    fn three_gib() -> Option<u64> {
+        Some(3 * GIB)
+    }
+
+    #[test]
+    fn a_job_the_machine_can_never_fit_is_refused_before_it_charges_or_waits() {
+        let gate = MlGate::with_total(ServerLimits::default(), plenty, three_gib);
+        let day = Allowance::new(30);
+        let _holder = gate
+            .acquire(MlJob::Transcribe, 60.0, &never, &quiet)
+            .unwrap();
+        let refused = gate
+            .acquire_charging(MlJob::Stems, 60.0, meter(&day), &never, &|_| {
+                panic!("a job that can never fit never waits")
+            })
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            Refusal::TooSmall {
+                needed: 4 * GIB,
+                total: 3 * GIB
+            }
+        );
+        assert_eq!(day.used(), Duration::ZERO);
+        let text = refused.answer(MlJob::Stems);
+        assert!(text.contains("not available on this server"), "{text}");
+        assert!(text.contains("Nothing was changed"), "{text}");
+    }
+
+    #[test]
+    fn a_job_past_the_line_is_refused_at_once_and_refunded() {
+        let gate = gate(ServerLimits {
+            max_waiting: 1,
+            ..ServerLimits::default()
+        });
+        let day = Allowance::new(30);
+        let holder = gate.acquire(MlJob::Stems, 60.0, &never, &quiet).unwrap();
+        let (told, heard) = mpsc::channel();
+        let waiter = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                gate.acquire(MlJob::Stems, 60.0, &never, &|n| {
+                    let _ = told.send(n);
+                })
+                .map(drop)
+            })
+        };
+        heard.recv().unwrap();
+        let refused = gate
+            .acquire_charging(MlJob::Stems, 60.0, meter(&day), &never, &|_| {
+                panic!("a job past the line never waits")
+            })
+            .unwrap_err();
+        assert_eq!(refused, Refusal::LineFull { waiting: 1 });
+        assert_eq!(day.used(), Duration::ZERO);
+        drop(holder);
+        waiter.join().unwrap().unwrap();
+    }
+
+    fn three_and_a_half_gib_free() -> Option<u64> {
+        Some(3 * GIB + 512 * MIB)
+    }
+
+    #[test]
+    fn a_loaded_models_bytes_come_off_the_floor() {
+        let gate = MlGate::new(ServerLimits::default(), three_and_a_half_gib_free);
+        let cold = gate
+            .acquire(MlJob::Stems, 60.0, &never, &quiet)
+            .unwrap_err();
+        assert!(matches!(cold, Refusal::LowMemory { .. }), "{cold:?}");
+        let warm = gate.acquire_resident(MlJob::Stems, 60.0, 600 * MIB, None, &never, &quiet);
+        assert!(warm.is_ok(), "{warm:?}");
     }
 }

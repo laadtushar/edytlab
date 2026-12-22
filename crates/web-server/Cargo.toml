@@ -24,10 +24,15 @@ path = "src/main.rs"
 
 [dependencies]
 app-core = { path = "../app-core" }
+# `ai::keychain::{KeychainError, Persistence}` and `ai::Effort`, which the
+# `SecretStore` trait names. Without default features, so the OS keychain
+# (`keyring`) stays out of the server (#1184).
+ai = { path = "../ai", default-features = false }
 audio-decoder = { path = "../audio-decoder" }
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 # Supabase access tokens (src/supabase.rs): ES256/RS256 checks, the key set
-# fetched over rustls. Each is already in Cargo.lock through `ai`.
+# fetched over rustls. Each is already in Cargo.lock through `ai`. Also the
+# users' key store's file encoding (#1185).
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 # The UTC day the usage ledger counts by; already in the tree.
@@ -40,6 +45,8 @@ httpdate = "1"
 # downloader: no `download` feature), and the heavy-job limits (#1188).
 ml-pipeline = { path = "../ml-pipeline" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# AES-256-GCM and the OS random source for the users' key store (#1185), as
+# well as the Supabase checks; the same `ring` that `ai` and `rustls` link.
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -54,6 +61,12 @@ tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+# Wipes decrypted keys and key-file text when they are dropped (#1185).
+zeroize = "1"
+
+# `O_NOFOLLOW | O_NONBLOCK` when a user's secrets file is opened (#1185).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # `CollectingHost`, to see the events a job sends.
@@ -71,3 +84,5 @@ tower = { version = "0.5", features = ["util"] }
 # that `ai`'s ID-token tests generate at run time (no private key committed).
 num-bigint = "0.5"
 wiremock = "0.6"
+# A subscriber that captures every log line, to show no key reaches one.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
