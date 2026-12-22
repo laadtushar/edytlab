@@ -1381,17 +1381,25 @@ mod tests {
 
     #[test]
     fn a_job_that_runs_twice_its_limit_is_told_to_stop() {
+        let limit = Duration::from_millis(100);
         let gate = gate(ServerLimits {
-            max_job: Duration::from_millis(60),
+            max_job: limit,
             ..ServerLimits::default()
         });
+        // The deadline is set inside `acquire`, so it is at least `before`
+        // plus twice the limit. Asserting "not yet" only while that is
+        // certain keeps a slow runner (a sleep that overshoots) from
+        // failing the test.
+        let before = Instant::now();
         let permit = gate
             .acquire(MlJob::Transcribe, 0.0, &never, &quiet)
             .unwrap();
         assert!(!permit.overran(), "not at once");
-        std::thread::sleep(Duration::from_millis(80));
-        assert!(!permit.overran(), "past the limit, inside twice it");
-        std::thread::sleep(Duration::from_millis(80));
+        std::thread::sleep(limit + limit / 4);
+        if before.elapsed() < 2 * limit {
+            assert!(!permit.overran(), "past the limit, inside twice it");
+        }
+        std::thread::sleep(2 * limit);
         assert!(permit.overran(), "past twice the limit");
         let text = Refusal::Overran {
             limit: Duration::from_secs(1_200),
