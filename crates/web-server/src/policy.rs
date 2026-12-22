@@ -68,6 +68,10 @@ pub const SERVED: &[&str] = &[
     "set_clip_envelope",
     "move_clip",
     "remove_clip",
+    // transcript: track and word indexes only; a cut runs through the
+    // dispatcher, which is confined to the user's projects (#1191)
+    "get_transcript",
+    "cut_transcript_words",
     // MCP servers: the user's own registration file, kept per user. Adding
     // or restarting one stays off (`STDIO_MCP`); listing, reading and
     // removing an entry start nothing.
