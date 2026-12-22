@@ -309,6 +309,15 @@ pub async fn upload(
         Ok(slot) => slot,
         Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
     };
+    // Past the server's disk high-water mark nothing new is written (#1194),
+    // checked before a byte of the body is read.
+    if !state.registry.admission().disk_ok() {
+        return error_body(
+            StatusCode::INSUFFICIENT_STORAGE,
+            crate::admission::DISK_FULL,
+        )
+        .into_response();
+    }
     // Held busy until the import is in, so the sweeper cannot evict the
     // workspace, nor a project or account delete go ahead, while the file is
     // on its way into the project.

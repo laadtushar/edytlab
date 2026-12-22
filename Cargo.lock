@@ -7090,6 +7090,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
+ "fs4",
  "futures-util",
  "hound",
  "http-body-util",

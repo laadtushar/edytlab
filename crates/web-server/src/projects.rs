@@ -31,6 +31,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
+use crate::admission::DISK_FULL;
 use crate::cmd::{error_body, refusal_status};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{DataRoot, WorkspaceRegistry};
@@ -432,6 +433,11 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 }
 
 async fn create_command(state: &AppState, data: &DataRoot, user: &str, args: &Value) -> Response {
+    // Past the server's disk high-water mark nothing new is written (#1194):
+    // a new project, or a copy that may be gigabytes.
+    if !state.registry.admission().disk_ok() {
+        return refused(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL);
+    }
     let name = match string_arg(args, "name") {
         Ok(name) => name.to_owned(),
         Err(res) => return res,
@@ -549,6 +555,11 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
 }
 
 async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &Value) -> Response {
+    // Past the server's disk high-water mark nothing new is written (#1194):
+    // a new project, or a copy that may be gigabytes.
+    if !state.registry.admission().disk_ok() {
+        return refused(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL);
+    }
     let id = match string_arg(args, "dest") {
         Ok(id) => id.to_owned(),
         Err(res) => return res,
