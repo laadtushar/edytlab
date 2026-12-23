@@ -2,35 +2,14 @@
 //! #1191): the web's tools only, and tool paths that land only in that user's own project.
 //! The two users here share one process, as they do on the server.
 
+mod support;
+
 use std::path::Path;
 
 use serde_json::{json, Value};
 use tools::{ToolContext, ToolResult};
 use web_server::registry::{DataRoot, Limits};
 use web_server::WorkspaceRegistry;
-
-/// A one-second silent mono 8 kHz WAV.
-fn write_wav(path: &Path) {
-    let data: u32 = 16_000;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    for v in [1u16, 1] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    for v in [8_000u32, 16_000] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    for v in [2u16, 16] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data.to_le_bytes());
-    b.resize(44 + data as usize, 0);
-    std::fs::write(path, b).unwrap();
-}
 
 fn registry(root: &Path) -> WorkspaceRegistry {
     let limits = Limits {
@@ -110,8 +89,8 @@ fn a_user_reads_their_own_project_and_never_another_users() {
     let erin = root.path().join("u/erin/p/mix");
     std::fs::create_dir_all(&dana).unwrap();
     std::fs::create_dir_all(&erin).unwrap();
-    write_wav(&dana.join("take.wav"));
-    write_wav(&erin.join("secret.wav"));
+    support::write_wav(&dana.join("take.wav"));
+    support::write_wav(&erin.join("secret.wav"));
     let erins = erin.join("secret.wav").to_string_lossy().into_owned();
 
     allowed(load_as(&reg, "dana", &dana, "take.wav"));
@@ -136,7 +115,7 @@ fn a_project_outside_the_users_projects_folder_gets_no_file() {
     // there, so no tool may read them as project files.
     let cfg = root.path().join("u/dana/cfg");
     std::fs::create_dir_all(&cfg).unwrap();
-    write_wav(&cfg.join("private.wav"));
+    support::write_wav(&cfg.join("private.wav"));
     let why = refused(load_as(&reg, "dana", &cfg, "private.wav"));
     assert!(why.contains("not in your folder"), "{why}");
 }

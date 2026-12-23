@@ -3,35 +3,14 @@
 //! confined dispatcher. The ceiling is process-wide, so this file is its own
 //! test binary.
 
+mod support;
+
 use std::path::Path;
 
 use serde_json::{json, Value};
 use tools::{ToolContext, ToolResult};
 use web_server::registry::{DataRoot, Limits};
 use web_server::WorkspaceRegistry;
-
-/// A one-second silent mono 8 kHz WAV.
-fn write_wav(path: &Path) {
-    let data: u32 = 16_000;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    for v in [1u16, 1] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    for v in [8_000u32, 16_000] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    for v in [2u16, 16] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data.to_le_bytes());
-    b.resize(44 + data as usize, 0);
-    std::fs::write(path, b).unwrap();
-}
 
 /// Runs `tool` with `args` in `user`'s project at `dir`, as the agent would.
 fn run(reg: &WorkspaceRegistry, user: &str, dir: &Path, tool: &str, args: Value) -> ToolResult {
@@ -68,7 +47,7 @@ fn an_edit_past_the_servers_ceiling_is_refused_and_one_at_it_is_not() {
     );
     let dir = root.path().join("u/dana/p/talk");
     std::fs::create_dir_all(&dir).unwrap();
-    write_wav(&dir.join("in.wav"));
+    support::write_wav(&dir.join("in.wav"));
     let path = dir.join("in.wav").to_string_lossy().into_owned();
     assert!(matches!(
         run(&reg, "dana", &dir, "load", json!({ "path": path })),
