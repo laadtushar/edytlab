@@ -45,3 +45,15 @@ fn no_keychain_no_tauri_no_rmcp() {
         assert!(!all.iter().any(|c| c == banned), "{banned} is in the tree");
     }
 }
+
+/// The deploy build has no stand-in model: `app-core`'s `test-support`
+/// feature (which carries `Workspace::set_model_exchange`) is off unless the
+/// browser suite's build asks for `stand-in-model`.
+#[test]
+fn the_deploy_build_has_no_stand_in_model() {
+    let features = tree(&["-e", "normal,features", "-i", "app-core"]);
+    assert!(
+        !features.contains("app-core feature \"test-support\""),
+        "a deploy build turns on app-core's test-support:\n{features}"
+    );
+}

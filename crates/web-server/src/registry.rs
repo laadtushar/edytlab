@@ -841,6 +841,8 @@ impl WorkspaceRegistry {
         // point the server's requests at its own network (§8).
         let offered = |ws: Workspace| {
             ws.agent_settings.offer_fixed_hosts_only();
+            #[cfg(feature = "stand-in-model")]
+            crate::stand_in_model::equip(&ws);
             if !tools::ml_permit::stems_possible() {
                 lock(&ws.dispatcher).unregister("separate_stems");
             }

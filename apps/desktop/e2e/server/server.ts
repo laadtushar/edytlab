@@ -76,8 +76,20 @@ export const TRACK_LIMIT = site("track-limit", 5277, 5278, "--max-track-minutes 
 /** 8 MiB of decoded audio at once (#1188's memory budget): a minute-long upload does not fit. */
 export const AUDIO_BUDGET = site("audio-budget", 5275, 5276, "--audio-memory-mib 8");
 
+/**
+ * A chat turn on the real server: every agent talks to the stand-in model
+ * (`--stand-in-model`, a test build's flag), which calls the tool a message
+ * names (`/tool <name> <json>`) or waits (`/sleep <ms>`).
+ */
+export const CHAT = site("chat", 5271, 5272, "--stand-in-model");
+/** The same, with 8 MiB for decoded audio, so a tool's decode can find the budget full. */
+export const CHAT_BUDGET = site("chat-budget", 5273, 5274, "--stand-in-model --audio-memory-mib 8");
+/** The same, with 2 MB of storage: a short upload fits and a tool's long write does not. */
+export const CHAT_QUOTA = site("chat-quota", 5269, 5270, "--stand-in-model --quota-bytes 2000000");
+
 export const SITES = [
   MAIN, EDITOR, PROJECTS, WAITLIST, FULL_DISK, RATE, QUOTA, RENDER_LIMIT, SHARED, SELF_SERVED, TRACK_LIMIT, AUDIO_BUDGET,
+  CHAT, CHAT_BUDGET, CHAT_QUOTA,
 ];
 
 export const pageUrl = (s: Site) => `http://127.0.0.1:${s.page}`;

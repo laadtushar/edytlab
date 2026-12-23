@@ -69,6 +69,9 @@ pub mod routes;
 pub mod secrets;
 /// CSP, HSTS and `nosniff` on every response (§7, #1192).
 pub mod security;
+/// A stand-in for the model, for the browser suite's build only.
+#[cfg(feature = "stand-in-model")]
+pub mod stand_in_model;
 /// `workspace_status`, a command only the server has.
 pub mod status;
 /// Supabase Auth access tokens, verified locally.
