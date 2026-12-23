@@ -32,8 +32,10 @@ pub mod audio_budget;
 pub mod confine;
 pub mod destination;
 pub mod dispatcher;
+pub mod edit_slot;
 /// One heavy model job at a time on a server, a memory floor and each user's
 /// daily allowance (#1188, #1189); free and unchecked on the desktop.
+pub mod line;
 pub mod ml_permit;
 pub mod names;
 /// How long an edit's result may be, checked before it is allocated: one
@@ -63,7 +65,7 @@ pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,
     READS_RANGE_FROM_MESSAGE, SNAPS_FROM_MESSAGE, SNAP_MARKER,
 };
-pub use peaks::{lane_peaks, lane_peaks_wav_only, LanePeaks, LaneWindow};
+pub use peaks::{lane_peaks, lane_peaks_wav_only, wav_length, LanePeaks, LaneWindow};
 pub use preview_cache::{Hit as PreviewHit, PreviewCache};
 pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};
@@ -74,9 +76,9 @@ pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
 /// outside this crate that need something to draw. Re-exported rather
 /// than made module-public so the rest of `tool::util` stays internal.
 pub use tool::util::{
-    clip_frames_to_seconds, clip_source_rate, flatten_track_file, flattened_track_path,
-    flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames,
-    track_take_format, FlattenError,
+    clip_frames_to_seconds, clip_source_rate, flatten_lane_copy_paid, flatten_track_file,
+    flattened_track_path, flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten,
+    seconds_to_clip_frames, track_take_format, FlattenError,
 };
 
 /// Result returned by an individual tool invocation.

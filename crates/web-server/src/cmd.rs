@@ -69,7 +69,9 @@ pub fn status_of(err: &CallError) -> StatusCode {
     // text, so it is known by the one sentence every refusal shares.
     if let CallError::Failed(failed) = err {
         let text = failed.to_string();
-        if text.contains(tools::audio_budget::BUSY) {
+        // Every edit slot taken for longer than a call may wait (#1340):
+        // busy the same way.
+        if text.contains(tools::audio_budget::BUSY) || text.contains(tools::edit_slot::BUSY) {
             return StatusCode::SERVICE_UNAVAILABLE;
         }
         // Past the whole budget (#1309): no wait makes room, so it is a
@@ -328,7 +330,7 @@ pub async fn invoke(
                 if status == StatusCode::SERVICE_UNAVAILABLE {
                     res.headers_mut().insert(
                         header::RETRY_AFTER,
-                        header::HeaderValue::from(crate::files::NO_ROOM_RETRY_AFTER),
+                        header::HeaderValue::from(retry_after(&err)),
                     );
                 }
                 res
@@ -388,18 +390,33 @@ impl RenderRun {
     }
 }
 
-/// A command that failed because its render went past the user's budget
-/// (the workspace's meter refused it in the audio engine) answers like a
-/// refusal before it ran: 429 with the budget body.
+/// Seconds a busy answer tells the caller to wait: an edit slot frees in
+/// seconds (most edits take under one, #1340), the audio budget in about a
+/// minute.
+pub const EDIT_SLOT_RETRY_AFTER: u64 = 5;
+
+fn retry_after(err: &CallError) -> u64 {
+    if err.to_string().contains(tools::edit_slot::BUSY) {
+        EDIT_SLOT_RETRY_AFTER
+    } else {
+        crate::files::NO_ROOM_RETRY_AFTER
+    }
+}
+
+/// A command that failed because its work went past one of the user's
+/// daily budgets (the workspace's render meter refused it in the audio
+/// engine, or its edit meter a tool it ran, #1340) answers like a refusal
+/// before it ran: 429 with that meter's budget body. The meter is the one
+/// the sentence names.
 fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response> {
     let text = err.to_string();
-    if !text.contains(LIMIT_REACHED) {
-        return None;
-    }
-    let budget = state.usage.budgets().of(Meter::Render)?;
+    let meter = Meter::ALL
+        .into_iter()
+        .find(|m| text.contains(&format!("{} {LIMIT_REACHED}", m.name())))?;
+    let budget = state.usage.budgets().of(meter)?;
     let over = OverBudget {
-        meter: Meter::Render,
-        left: state.usage.left(user, Meter::Render).unwrap_or(0.0),
+        meter,
+        left: state.usage.left(user, meter).unwrap_or(0.0),
         budget,
     };
     let mut body = state.usage.refusal_body(user, &over);
@@ -483,6 +500,20 @@ mod tests {
                 StatusCode::SERVICE_UNAVAILABLE
             );
         }
+    }
+
+    /// A busy edit slot answers 503 with a short Retry-After, as a slot
+    /// frees in seconds; a full audio budget keeps its minute (#1340).
+    #[test]
+    fn a_busy_edit_slot_says_retry_in_seconds() {
+        let slot = CallError::Failed(CommandError::EditFailed(format!(
+            "drawing lane 1: {}; try again in a few seconds",
+            tools::edit_slot::BUSY
+        )));
+        assert_eq!(status_of(&slot), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(retry_after(&slot), EDIT_SLOT_RETRY_AFTER);
+        let budget = CallError::Failed(CommandError::Engine(audio_engine::Error::NoRoom));
+        assert_eq!(retry_after(&budget), crate::files::NO_ROOM_RETRY_AFTER);
     }
 
     /// A command that is still running when the threshold passes is answered
@@ -601,6 +632,38 @@ mod tests {
         assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
         let other = CallError::Failed(app_core::error::CommandError::NoSession);
         assert!(over_budget(&state, "dana", &other).is_none());
+    }
+
+    /// A window edit whose tool the editing meter refused (#1340) answers
+    /// 429 with the editing budget's body, not the render meter's.
+    #[tokio::test]
+    async fn an_edit_refused_by_the_editing_meter_answers_429_naming_it() {
+        let mut state = AppState::new(Arc::new(crate::WorkspaceRegistry::new(
+            crate::registry::Limits::default(),
+            None,
+        )));
+        state.usage = Arc::new(UsageLedger::new(
+            crate::usage::Budgets {
+                edit: Some(60.0),
+                ..crate::usage::Budgets::default()
+            },
+            None,
+        ));
+        state.usage.record("dana", Meter::Edit, 60.0);
+        let meter = crate::usage::UserEditMeter::new(Arc::clone(&state.usage), "dana");
+        let sentence = tools::edit_slot::EditMeter::check(&meter).unwrap_err();
+        assert!(sentence.contains("resets at midnight UTC"), "{sentence}");
+        let err = CallError::Failed(app_core::error::CommandError::EditFailed(sentence));
+        let res = over_budget(&state, "dana", &err).expect("a budget refusal");
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(body["limit"], "editing");
+        assert!(body["resetsAt"].is_string(), "{body}");
     }
 
     /// A render behind another becomes a job that is listed with its place,

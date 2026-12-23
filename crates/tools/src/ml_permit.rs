@@ -53,9 +53,10 @@
 //! row for a user to press Download on, so [`models_are_the_operators`] tells
 //! the tools to say the feature is not set up on this server instead.
 
-use std::collections::VecDeque;
 use std::fmt;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, OnceLock};
+
+use crate::line::{Line, Place, Refused};
 use std::time::{Duration, Instant};
 
 /// A heavy model job.
@@ -414,21 +415,13 @@ fn gigabytes(bytes: u64) -> String {
 /// The free memory now, in bytes, or `None` where it cannot be read.
 pub type ReadAvailable = fn() -> Option<u64>;
 
-#[derive(Debug, Default)]
-struct Queue {
-    /// Jobs holding a place.
-    running: usize,
-    /// Tickets waiting, first come first.
-    waiting: VecDeque<u64>,
-    next_ticket: u64,
-}
-
 struct Inner {
     limits: ServerLimits,
     available: ReadAvailable,
     total: ReadAvailable,
-    queue: Mutex<Queue>,
-    turn: Condvar,
+    /// The first-come, first-served line for the places, shared in shape
+    /// with the editing tools' slots ([`crate::line`]).
+    line: Arc<Line>,
 }
 
 /// The limits and the queue of one process. The server's is the one
@@ -459,9 +452,6 @@ pub struct QueueState {
 /// the estimate's own room and then stops a job that has gone wrong.
 pub const OVERRUN_FACTOR: u32 = 2;
 
-/// How often a waiter wakes to read its Cancel switch and the clock.
-const POLL: Duration = Duration::from_millis(200);
-
 impl MlGate {
     /// A gate with `limits`, reading free memory with `available`. The
     /// machine's whole memory is taken as unknown.
@@ -476,15 +466,15 @@ impl MlGate {
         available: ReadAvailable,
         total: ReadAvailable,
     ) -> Self {
+        let limits = ServerLimits {
+            jobs_at_once: limits.jobs_at_once.max(1),
+            ..limits
+        };
         Self(Arc::new(Inner {
-            limits: ServerLimits {
-                jobs_at_once: limits.jobs_at_once.max(1),
-                ..limits
-            },
+            limits,
             available,
             total,
-            queue: Mutex::new(Queue::default()),
-            turn: Condvar::new(),
+            line: Line::new(limits.jobs_at_once, limits.max_waiting, limits.max_wait),
         }))
     }
 
@@ -495,16 +485,11 @@ impl MlGate {
 
     /// The queue as it stands now.
     pub fn state(&self) -> QueueState {
-        let queue = self.lock();
+        let line = self.0.line.state();
         QueueState {
-            running: queue.running,
-            waiting: queue.waiting.len(),
+            running: line.running,
+            waiting: line.waiting,
         }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Queue> {
-        // The queue only changes under the lock: poisoning is ignored.
-        self.0.queue.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Wait for a place for `job` on `audio_sec` of audio. `cancelled` is read
@@ -585,71 +570,25 @@ impl MlGate {
         };
         // From here on, dropping `pending` refunds the charge.
         let pending = MlPermit {
-            gate: None,
+            place: None,
             charge,
             deadline: None,
         };
 
-        let started = Instant::now();
-        let mut queue = self.lock();
-        let free_now = queue.waiting.is_empty() && queue.running < limits.jobs_at_once;
-        if !free_now && queue.waiting.len() >= limits.max_waiting {
-            let waiting = queue.waiting.len();
-            drop(queue);
-            return Err(Refusal::LineFull { waiting });
-        }
-        let ticket = queue.next_ticket;
-        queue.next_ticket += 1;
-        queue.waiting.push_back(ticket);
-        let mut told: Option<usize> = None;
-        loop {
-            let position = queue
-                .waiting
-                .iter()
-                .position(|t| *t == ticket)
-                .expect("a waiting ticket stays in the queue until it leaves");
-            if position == 0 && queue.running < limits.jobs_at_once {
-                queue.waiting.pop_front();
-                queue.running += 1;
-                break;
-            }
-            let ahead = position + queue.running;
-            if told != Some(ahead) {
-                told = Some(ahead);
-                // Not under the lock: the callback reports progress.
-                drop(queue);
-                waiting(ahead);
-                queue = self.lock();
-                continue;
-            }
-            let waited = started.elapsed();
-            let refusal = if cancelled() {
-                Some(Refusal::Cancelled)
-            } else if waited >= limits.max_wait {
-                Some(Refusal::Busy { waited })
-            } else {
-                None
-            };
-            if let Some(refusal) = refusal {
-                queue.waiting.retain(|t| *t != ticket);
-                drop(queue);
-                // The job behind this one may be next now.
-                self.0.turn.notify_all();
-                return Err(refusal);
-            }
-            let wait = POLL.min(limits.max_wait - waited);
-            queue = self
-                .0
-                .turn
-                .wait_timeout(queue, wait)
-                .unwrap_or_else(|p| p.into_inner())
-                .0;
-        }
-        drop(queue);
+        // Model jobs wait as no one's: the line passes over no one.
+        let place =
+            self.0
+                .line
+                .take(None, cancelled, waiting)
+                .map_err(|refused| match refused {
+                    Refused::Full { waiting } => Refusal::LineFull { waiting },
+                    Refused::Busy { waited } => Refusal::Busy { waited },
+                    Refused::Cancelled => Refusal::Cancelled,
+                })?;
         // This job's place is held, so nothing else of ours is running: what
         // is free now is what it will have.
         let mut permit = pending;
-        permit.gate = Some(self.clone());
+        permit.place = Some(place);
         let limit = limits.max_job.saturating_mul(OVERRUN_FACTOR);
         permit.deadline = Instant::now().checked_add(limit).map(|at| (at, limit));
         if let Some(floor) = limits.memory_floor {
@@ -673,13 +612,6 @@ impl MlGate {
         }
         Ok(permit)
     }
-
-    fn release(&self) {
-        let mut queue = self.lock();
-        queue.running = queue.running.saturating_sub(1);
-        drop(queue);
-        self.0.turn.notify_all();
-    }
 }
 
 /// A place to run one heavy job, released on drop (so also on a panic or an
@@ -687,7 +619,8 @@ impl MlGate {
 /// job [`commit`](Self::commit)s it. On the desktop it holds nothing.
 #[must_use = "the place is released when this is dropped"]
 pub struct MlPermit {
-    gate: Option<MlGate>,
+    /// The place in the line, given back when this drops.
+    place: Option<Place>,
     charge: Option<Charge>,
     /// When the job has run for twice its server's `max_job` and is stopped,
     /// and that time.
@@ -697,7 +630,7 @@ pub struct MlPermit {
 impl fmt::Debug for MlPermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MlPermit")
-            .field("holds_a_place", &self.gate.is_some())
+            .field("holds_a_place", &self.place.is_some())
             .field("charged", &self.charge.as_ref().map(|c| c.audio))
             .finish()
     }
@@ -735,7 +668,7 @@ impl MlPermit {
                 waiting,
             ),
             None => Ok(Self {
-                gate: None,
+                place: None,
                 charge: None,
                 deadline: None,
             }),
@@ -776,9 +709,8 @@ impl Drop for MlPermit {
                 charge.meter.refund(charge.job, back, charge.charged_at);
             }
         }
-        if let Some(gate) = self.gate.take() {
-            gate.release();
-        }
+        // The place goes last, after the refund.
+        drop(self.place.take());
     }
 }
 
@@ -1138,7 +1070,7 @@ mod tests {
             panic!("the desktop never waits")
         })
         .unwrap();
-        assert!(permit.gate.is_none() && permit.charge.is_none());
+        assert!(permit.place.is_none() && permit.charge.is_none());
         assert!(!permit.overran(), "the desktop never stops a job");
         assert_eq!(queue_state(), None);
         assert!(stems_possible());

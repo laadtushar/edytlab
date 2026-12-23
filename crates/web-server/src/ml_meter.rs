@@ -81,6 +81,7 @@ mod tests {
                 transcribe: None,
                 diarize: None,
                 import: None,
+                edit: None,
             },
             None,
         ))

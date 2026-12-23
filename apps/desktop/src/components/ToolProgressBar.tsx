@@ -45,6 +45,9 @@ const PROGRESS_KINDS = new Set([
   "transcribe",
   "diarize",
   "separate_stems",
+  // A tool waiting its turn for an edit slot on the hosted server
+  // (#1340): "1 of 1" with the tool and how many edits are ahead.
+  "edit",
 ]);
 
 /**

@@ -1,4 +1,6 @@
-//! Every track copy is charged to the render meter in scope (#1284).
+//! Every track copy is charged to the render meter in scope (#1284),
+//! except a lane drawing's whose edit slot already pays for it (#1369,
+//! `tests/edit_slot_drawing.rs`).
 //!
 //! On the hosted server a user's renders count against a daily budget. A
 //! track that is not one whole clip at zero is flattened into a copy before

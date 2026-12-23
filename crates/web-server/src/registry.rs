@@ -44,7 +44,7 @@ use tools::ml_permit::MlMeter;
 use crate::ml_meter::UserMeter;
 use crate::quota::{Quota, UserWriteGate};
 use crate::secrets::Secrets;
-use crate::usage::{UsageLedger, UserRenderMeter};
+use crate::usage::{UsageLedger, UserEditMeter, UserRenderMeter};
 use crate::ServerHost;
 
 /// The event an evicted workspace's subscribers receive before their stream
@@ -988,6 +988,10 @@ impl WorkspaceRegistry {
                 // Every render the workspace makes counts against the user's
                 // render minutes, whichever command or tool makes it (#1215).
                 ws.set_render_meter(Arc::new(UserRenderMeter::new(Arc::clone(ledger), user)));
+                // The seconds its tools hold an edit slot count against the
+                // user's editing minutes (#1340).
+                lock(&ws.dispatcher)
+                    .set_edit_meter(Arc::new(UserEditMeter::new(Arc::clone(ledger), user)));
             }
             ws
         };

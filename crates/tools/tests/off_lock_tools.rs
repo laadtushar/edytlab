@@ -322,6 +322,15 @@ const REACHABLE: &[&str] = &[
     // nothing; it only measures and trims a string. Owner-approved on a card,
     // 2026-12-22.
     "names",
+    // #1357: the one call every render goes through, which waits for the
+    // render permit (ADR 0011) so renders run one at a time; `measure` and
+    // `mix_to_new_track` render through it. Read for this entry (only this
+    // function, not the rest of `render`): it takes the permit, a counter
+    // under a process-wide mutex and condvar that never waits on a store
+    // or a dispatcher, and calls `audio_engine::render_state_to_wav`; it
+    // opens no store, builds no dispatcher, spawns nothing and reports no
+    // progress. Owner-approved on a card, 2026-12-23.
+    "render::render_to_wav",
     "schema",
     // Only these three items of `provenance` (#1313): the module also stores
     // and loads clipboard blobs for `copy_region` and `paste_region`, which an
@@ -482,6 +491,7 @@ const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
     ("output_size", "output_size.rs", None),
     ("names", "names.rs", None),
     ("schema", "schema.rs", None),
+    ("render::render_to_wav", "render.rs", Some("render_to_wav")),
     (
         "provenance::model_inputs",
         "provenance.rs",

@@ -730,11 +730,12 @@ impl Workspace {
     /// (`ToolDispatcher::set_audio_user`, #1309), so a render or decode `f`
     /// makes counts to that user. A command body behind the registry runs
     /// this way, blocking or on the blocking pool from an async body. The
-    /// dispatcher lock is taken only to read the guard, the gate and the
+    /// dispatcher lock is taken only to read the guard, the gate, the edit meter and the
     /// user. Nesting matches the dispatcher's: guard, then gate, then user,
-    /// then meter.
+    /// then render meter, then edit meter: the one a lane drawing's edit
+    /// slot is charged to (`tools::edit_slot::scoped_meter`, #1356).
     pub fn in_command_scope<R>(&self, f: impl FnOnce() -> R) -> R {
-        let (guard, gate, user) = {
+        let (guard, gate, user, edit_meter) = {
             let d = self
                 .dispatcher
                 .lock()
@@ -743,10 +744,12 @@ impl Workspace {
                 d.guard().cloned(),
                 d.write_gate().cloned(),
                 d.audio_user().cloned(),
+                d.edit_meter().cloned(),
             )
         };
         let meter = self.render_meter();
-        let metered = || audio_engine::meter::scoped(meter.as_ref(), f);
+        let edited = || tools::edit_slot::scoped_meter(edit_meter.as_ref(), f);
+        let metered = || audio_engine::meter::scoped(meter.as_ref(), edited);
         let counted = || match &user {
             Some(user) => tools::audio_budget::as_user(user, metered),
             None => metered(),

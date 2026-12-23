@@ -227,6 +227,8 @@ pub struct Prepared {
     /// The user the dispatcher's audio memory is counted to, for the same
     /// reason.
     audio_user: Option<Arc<str>>,
+    /// The dispatcher's editing minutes, for the same reason.
+    edit_meter: Option<Arc<dyn crate::edit_slot::EditMeter>>,
 }
 
 impl Prepared {
@@ -274,6 +276,10 @@ pub struct ToolDispatcher {
     /// counted to on the shared budget ([`crate::audio_budget::as_user`],
     /// #1309); `None` everywhere but the hosted server.
     audio_user: Option<Arc<str>>,
+    /// The user's daily editing minutes, charged the seconds this
+    /// dispatcher's tools hold an edit slot ([`crate::edit_slot`], #1340);
+    /// `None` everywhere but the hosted server.
+    edit_meter: Option<Arc<dyn crate::edit_slot::EditMeter>>,
 }
 
 impl ToolDispatcher {
@@ -310,11 +316,23 @@ impl ToolDispatcher {
         self.write_gate = Some(gate);
     }
 
+    /// Charge the seconds this dispatcher's tools hold an edit slot to one
+    /// user's daily editing minutes ([`crate::edit_slot`], #1340).
+    pub fn set_edit_meter(&mut self, meter: Arc<dyn crate::edit_slot::EditMeter>) {
+        self.edit_meter = Some(meter);
+    }
+
     /// Count the audio memory the tools this dispatcher runs hold to `user`
     /// on the server's shared budget, so one user cannot crowd out the rest
-    /// ([`crate::audio_budget::as_user`], #1309).
+    /// ([`crate::audio_budget::as_user`], #1309). It is also whose turn an
+    /// edit slot is ([`crate::edit_slot`]).
     pub fn set_audio_user(&mut self, user: Arc<str>) {
         self.audio_user = Some(user);
+    }
+
+    /// The meter set by [`Self::set_edit_meter`], if any.
+    pub fn edit_meter(&self) -> Option<&Arc<dyn crate::edit_slot::EditMeter>> {
+        self.edit_meter.as_ref()
     }
 
     /// The user set by [`Self::set_audio_user`], if any.
@@ -720,6 +738,7 @@ impl ToolDispatcher {
             ml_meter: self.ml_meter.clone(),
             write_gate: self.write_gate.clone(),
             audio_user: self.audio_user.clone(),
+            edit_meter: self.edit_meter.clone(),
         })
     }
 
@@ -776,20 +795,41 @@ impl ToolDispatcher {
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
         // The guard's scope the same way, the storage check, the render meter
         // (#1215) and the user's allowance (#1189): with no meter, a nested
-        // dispatcher's calls are charged to its caller's. Nesting: guard,
+        // dispatcher's calls are charged to its caller's, and its edit slot to
+        // the command's edit meter (#1356). Nesting: guard,
         // then write gate, then audio user (#1309), then render meter, then
-        // progress, then ML meter, then the tool.
+        // progress, then edit slot (#1340), then ML meter, then the tool.
         let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
             Some(meter) => {
                 crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
         };
+        // On a server, the call waits its turn for an edit slot (#1340),
+        // inside the progress scope so the wait shows on the strip and the
+        // Cancel button stops it; the slot is let go when the tool returns.
+        let slotted = |ctx: &mut ToolContext| {
+            let _slot = match crate::edit_slot::EditSlot::acquire(
+                name,
+                &args,
+                prepared.audio_user.clone(),
+                prepared
+                    .edit_meter
+                    .clone()
+                    .or_else(crate::edit_slot::current_meter),
+                &crate::progress::cancelled,
+                &|ahead| crate::edit_slot::report_waiting(name, ahead),
+            ) {
+                Ok(slot) => slot,
+                Err(refusal) => return Ok(ToolResult::Error(refusal)),
+            };
+            metered(ctx)
+        };
         let invoke = |ctx: &mut ToolContext| {
             audio_engine::meter::scoped(prepared.render_meter.as_ref(), || {
                 match &prepared.progress {
-                    Some(progress) => crate::progress::scoped(progress, || metered(ctx)),
-                    None => metered(ctx),
+                    Some(progress) => crate::progress::scoped(progress, || slotted(ctx)),
+                    None => slotted(ctx),
                 }
             })
         };
