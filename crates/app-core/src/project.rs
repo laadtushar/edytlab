@@ -235,7 +235,7 @@ pub struct CopyReport {
 
 /// Which part of a copy a path in the project belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Part {
+pub(crate) enum Part {
     /// The store's own state, copied under the store's lock.
     State,
     /// A cache folder, left behind.
@@ -245,7 +245,7 @@ enum Part {
 }
 
 /// The part `rel`, a path relative to the project, belongs to.
-fn part_of(rel: &Path, is_dir: bool) -> Part {
+pub(crate) fn part_of(rel: &Path, is_dir: bool) -> Part {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     if rel.parent() == Some(Path::new(session::STORE_DIR)) {
         if !is_dir || name == session::store::NODES_DIR {
@@ -270,7 +270,7 @@ fn part_of(rel: &Path, is_dir: bool) -> Part {
 /// them). Only what is there now counts, so a copy is never refused for a
 /// file the project had already lost (history audio a sweep removed, which a
 /// replay puts back). Read under the store's lock.
-fn needed_by_head(store: &Store) -> Vec<PathBuf> {
+pub(crate) fn needed_by_head(store: &Store) -> Vec<PathBuf> {
     let Some(head) = store.head() else {
         return Vec::new();
     };
