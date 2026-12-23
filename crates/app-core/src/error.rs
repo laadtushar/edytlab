@@ -21,7 +21,9 @@ pub enum CommandError {
     #[error("session error: {0}")]
     Session(#[from] session::Error),
 
-    #[error("audio engine error: {0}")]
+    /// A meter's refusal or a server memory refusal is already a sentence
+    /// for the person and is shown as it is; anything else names the engine.
+    #[error("{}", engine_text(.0))]
     Engine(#[from] audio_engine::Error),
 
     #[error("ai error: {0}")]
@@ -228,5 +230,35 @@ pub fn no_agent_error(state: &Workspace) -> CommandError {
             CommandError::NoAgentChatGpt
         }
         None => CommandError::NoAgent,
+    }
+}
+
+/// What [`CommandError::Engine`] shows: a limit's own sentence alone, so a
+/// refused render reads "render limit reached for today: …" rather than
+/// "audio engine error: render limit …".
+fn engine_text(e: &audio_engine::Error) -> String {
+    match e {
+        audio_engine::Error::OverBudget(_) | audio_engine::Error::NoRoom => e.to_string(),
+        _ => format!("audio engine error: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod engine_text_tests {
+    use super::CommandError;
+
+    #[test]
+    fn a_limit_shows_its_own_sentence_and_other_engine_errors_name_the_engine() {
+        let limit =
+            "render limit reached for today: all 120 minutes are used; it resets at midnight UTC";
+        let refused = CommandError::from(audio_engine::Error::OverBudget(limit.into()));
+        assert_eq!(refused.to_string(), limit);
+        let short = CommandError::from(audio_engine::Error::NoRoom);
+        assert!(
+            !short.to_string().starts_with("audio engine error"),
+            "{short}"
+        );
+        let other = CommandError::from(audio_engine::Error::Encode("bad".into()));
+        assert_eq!(other.to_string(), "audio engine error: encoder error: bad");
     }
 }

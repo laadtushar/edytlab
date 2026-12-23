@@ -764,9 +764,9 @@ fn import(
                 error_body(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     &format!(
-                        "this file took longer than {} minutes to read, so it was not added; \
+                        "this file took longer than {} to read, so it was not added; \
                          convert it to WAV or FLAC and upload that",
-                        budget.as_secs().div_ceil(60)
+                        crate::usage::minutes(budget.as_secs().div_ceil(60) as f64)
                     ),
                 )
                 .into_response(),

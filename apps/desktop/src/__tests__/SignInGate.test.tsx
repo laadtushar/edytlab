@@ -276,7 +276,7 @@ describe("SignInGate", () => {
     act(() =>
       notices.report({
         kind: "dailyLimit",
-        message: "render limit reached for today: 0 of 120 minutes left; it resets at midnight UTC",
+        message: "render limit reached for today: all 120 minutes are used; it resets at midnight UTC",
         limit: "render",
         resetsAt: "2026-12-22T00:00:00Z",
       }),

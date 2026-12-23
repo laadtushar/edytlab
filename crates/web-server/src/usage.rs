@@ -142,8 +142,12 @@ impl Budgets {
 }
 
 /// A charge that would go past the day's budget. Nothing was charged.
-#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
-#[error("{} limit reached for today: {:.0} of {:.0} minutes left; it resets at midnight UTC", .meter.name(), .left / 60.0, .budget / 60.0)]
+///
+/// Its sentence is what the window shows: which limit, what is left and
+/// when it resets. With a few minutes left it says they are not enough for
+/// this work, since "2 of 120 minutes left" alone reads as if the work
+/// should have run.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OverBudget {
     /// The meter that is out.
     pub meter: Meter,
@@ -152,6 +156,42 @@ pub struct OverBudget {
     /// The day's budget in seconds.
     pub budget: f64,
 }
+
+impl std::fmt::Display for OverBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, left, budget) = (self.meter.name(), self.left / 60.0, self.budget / 60.0);
+        if left.round() < 1.0 {
+            let used = if budget.round() == 1.0 {
+                "the 1 minute is used".to_string()
+            } else {
+                format!("all {} are used", minutes(budget))
+            };
+            write!(
+                f,
+                "{name} {LIMIT_REACHED}: {used}; it resets at midnight UTC"
+            )
+        } else {
+            write!(
+                f,
+                "{name} {LIMIT_REACHED}: {left:.0} of {} left, not enough for this; \
+                 it resets at midnight UTC",
+                minutes(budget)
+            )
+        }
+    }
+}
+
+/// `n` whole minutes in words: "1 minute", "30 minutes".
+pub fn minutes(n: f64) -> String {
+    let n = n.round();
+    if n == 1.0 {
+        "1 minute".to_string()
+    } else {
+        format!("{n:.0} minutes")
+    }
+}
+
+impl std::error::Error for OverBudget {}
 
 /// The clock the ledger reads the day from.
 pub type Now = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
@@ -558,7 +598,38 @@ mod tests {
         assert_eq!(ledger.used("dana", Meter::Render), 420.0);
         assert_eq!(ledger.charge("dana", Meter::Render, 180.0), Ok(Some(0.0)));
         assert!(ledger.check("dana", Meter::Render).is_err());
-        assert!(refused.to_string().contains("3 of 10 minutes left"));
+        assert_eq!(
+            refused.to_string(),
+            "render limit reached for today: 3 of 10 minutes left, not enough for this; \
+             it resets at midnight UTC"
+        );
+        let out = ledger.check("dana", Meter::Render).unwrap_err();
+        assert_eq!(
+            out.to_string(),
+            "render limit reached for today: all 10 minutes are used; it resets at midnight UTC"
+        );
+        let one = OverBudget {
+            meter: Meter::Render,
+            left: 0.0,
+            budget: 60.0,
+        };
+        assert_eq!(
+            one.to_string(),
+            "render limit reached for today: the 1 minute is used; it resets at midnight UTC"
+        );
+        let one_left = OverBudget {
+            meter: Meter::Render,
+            left: 60.0,
+            budget: 60.0,
+        };
+        assert_eq!(
+            one_left.to_string(),
+            "render limit reached for today: 1 of 1 minute left, not enough for this; \
+             it resets at midnight UTC"
+        );
+        assert_eq!(minutes(1.0), "1 minute");
+        assert_eq!(minutes(0.0), "0 minutes");
+        assert_eq!(minutes(30.0), "30 minutes");
         let body = ledger.refusal_body("dana", &refused);
         assert_eq!(body["limit"], "render");
         assert_eq!(body["used"], 600.0, "what is used now");
