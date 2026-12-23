@@ -9,10 +9,18 @@
  * project rides along on every request.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { failureToShow, type ServerNotice } from "../lib/serverNotices";
-import { WRITE_DROPPED, WRITE_GAVE_UP, createHttpTransport, createServerSession } from "../lib/transport/http";
+import {
+  STREAM_CHECK_FIRST_MS,
+  STREAM_CHECK_MOST_MS,
+  STREAM_HEALTHY_MS,
+  WRITE_DROPPED,
+  WRITE_GAVE_UP,
+  createHttpTransport,
+  createServerSession,
+} from "../lib/transport/http";
 import { transportKindOf } from "../lib/transport";
 
 interface Call {
@@ -25,6 +33,7 @@ class FakeEventSource {
   static instances: FakeEventSource[] = [];
   listeners = new Map<string, Set<(e: MessageEvent) => void>>();
   closed = false;
+  readyState = 0;
   constructor(
     public url: string,
     public init?: EventSourceInit,
@@ -41,6 +50,11 @@ class FakeEventSource {
   }
   close() {
     this.closed = true;
+  }
+  /** The browser's `error`: still retrying by itself, or given up (`CLOSED`, 2). */
+  fail(gaveUp: boolean) {
+    this.readyState = gaveUp ? 2 : 0;
+    for (const l of [...(this.listeners.get("error") ?? [])]) l({} as MessageEvent);
   }
   emit(name: string, payload: unknown) {
     const data = JSON.stringify(payload);
@@ -59,6 +73,7 @@ function json(status: number, body: unknown): Response {
 function setup(
   answer: (call: Call) => Response | Promise<Response> = () => json(200, null),
   sleep: (ms: number) => Promise<void> = () => Promise.resolve(),
+  random = 0.25,
 ) {
   FakeEventSource.instances = [];
   const notices: ServerNotice[] = [];
@@ -82,7 +97,7 @@ function setup(
       clock += ms;
       return sleep(ms);
     },
-    random: () => 0.25,
+    random: () => random,
     now: () => clock,
   });
   const stream = () => FakeEventSource.instances[FakeEventSource.instances.length - 1];
@@ -353,6 +368,30 @@ describe("a write the rate limit turns away for a moment", () => {
     (releaseCancel as unknown as () => void)();
     await expect(edit).resolves.toBe(WRITE_DROPPED);
     expect(sent(calls).filter((c) => c.startsWith("set_track_gain"))).toHaveLength(1);
+  });
+
+  it("is dropped when the stream's check finds the session ended while its refusal is let go", async () => {
+    let releaseCancel: (() => void) | null = null;
+    let refuseOnce = true;
+    const { transport, calls, stream } = setup((c) => {
+      if (c.url.endsWith("/api/account")) return json(401, { error: "sign in first" });
+      if (refuseOnce && c.url.endsWith("/set_track_gain")) {
+        refuseOnce = false;
+        return slow429((r) => (releaseCancel = r));
+      }
+      return json(200, { ok: true });
+    });
+    await transport.invoke("open_project", { path: "a" });
+    await transport.listen("marker-changed", vi.fn());
+    const edit = transport.invoke("set_track_gain", { gainDb: -3 }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(releaseCancel).not.toBeNull());
+    stream().fail(true);
+    await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/account"))).toBe(true), {
+      timeout: 5_000,
+    });
+    (releaseCancel as unknown as () => void)();
+    await expect(edit).resolves.toBe(WRITE_DROPPED);
+    expect(calls.filter((c) => c.url.endsWith("/set_track_gain"))).toHaveLength(1);
   });
 
   it("waits at most 45 s in all, then fails plainly without going", async () => {
@@ -908,6 +947,148 @@ describe("listen", () => {
     stop();
     stop();
     expect(stream().listeners.get("marker-changed")?.size).toBe(0);
+  });
+});
+
+/**
+ * A stream the browser gave up on (a 401 after a server restart, a proxy's
+ * 502 while it restarts) is checked with a plain request, whose status the
+ * page can read (#1352).
+ */
+describe("a stream the browser gave up on", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reports signed out when the server answers 401, so the page recovers before anyone acts", async () => {
+    vi.useFakeTimers();
+    const { transport, stream, notices, calls } = setup((call) =>
+      call.url.endsWith("/api/account") ? json(401, { error: "sign in first" }) : json(200, null),
+    );
+    await transport.listen("marker-changed", vi.fn());
+    stream().fail(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls.filter((c) => c.url.endsWith("/api/account"))).toHaveLength(0);
+    stream().fail(true);
+    expect(stream().closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(STREAM_CHECK_FIRST_MS);
+    expect(calls.filter((c) => c.url.endsWith("/api/account"))).toHaveLength(1);
+    expect(notices).toEqual([{ kind: "signedOut" }]);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(calls.filter((c) => c.url.endsWith("/api/account"))).toHaveLength(1);
+  });
+
+  it("keeps asking, further apart, while the server is down or restarting, then opens the stream again", async () => {
+    vi.useFakeTimers();
+    const answers: (Response | Error)[] = [
+      new Error("connection refused"),
+      json(502, undefined),
+      json(503, undefined),
+      json(200, { status: "active" }),
+    ];
+    const at: number[] = [];
+    const start = Date.now();
+    const { transport, stream, notices } = setup((call) => {
+      if (!call.url.endsWith("/api/account")) return json(200, null);
+      at.push(Date.now() - start);
+      const next = answers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    }, undefined, 0.5);
+    const handler = vi.fn();
+    await transport.listen("marker-changed", handler);
+    const first = stream();
+    first.fail(true);
+    await vi.advanceTimersByTimeAsync(STREAM_CHECK_FIRST_MS * 16);
+    expect(at).toEqual([1_000, 3_000, 7_000, 15_000]);
+    expect(notices).toEqual([]);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(stream()).not.toBe(first);
+    stream().emit("marker-changed", { id: 1 });
+    expect(handler).toHaveBeenCalledWith({ payload: { id: 1 } });
+  });
+
+  it("stops asking when the server is up but refuses the stream, and opens it again once a command answers", async () => {
+    // A tab left idle: its workspace is evicted, so the stream answers 404
+    // while the account answers 200. Asking again changes nothing.
+    vi.useFakeTimers();
+    const { transport, stream, calls } = setup((call) =>
+      call.url.endsWith("/api/account") ? json(200, { status: "active" }) : json(200, null),
+    );
+    await transport.listen("marker-changed", vi.fn());
+    stream().fail(true);
+    // The account answers 200, so the stream is opened again: refused too.
+    await vi.advanceTimersByTimeAsync(STREAM_CHECK_FIRST_MS * 2);
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    stream().fail(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(calls.filter((c) => c.url.endsWith("/api/account"))).toHaveLength(1);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    // The person acts: the command opens the workspace, then the stream opens.
+    await transport.invoke("set_track_gain", { track: 0, db: -1 });
+    expect(FakeEventSource.instances).toHaveLength(3);
+    expect(stream().closed).toBe(false);
+  });
+
+  it("starts its waits from the first only after a reopened stream has stayed up", async () => {
+    vi.useFakeTimers();
+    const at: number[] = [];
+    const start = Date.now();
+    const { transport, stream } = setup(
+      (call) => {
+        if (!call.url.endsWith("/api/account")) return json(200, null);
+        at.push(Date.now() - start);
+        return at.length === 1 ? json(502, undefined) : json(200, { status: "active" });
+      },
+      undefined,
+      0.5,
+    );
+    await transport.listen("marker-changed", vi.fn());
+    stream().fail(true);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(at).toEqual([1_000, 3_000]);
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    // Reopened, and up for long enough.
+    stream().emit("open", null);
+    await vi.advanceTimersByTimeAsync(STREAM_HEALTHY_MS);
+    const ended = Date.now() - start;
+    stream().fail(true);
+    await vi.advanceTimersByTimeAsync(STREAM_CHECK_FIRST_MS);
+    expect(at).toEqual([1_000, 3_000, ended + STREAM_CHECK_FIRST_MS]);
+  });
+
+  it("spreads its waits so a restarted server's tabs do not all ask at once, up to a most", async () => {
+    vi.useFakeTimers();
+    const firstAsk = async (random: number) => {
+      const start = Date.now();
+      let at = -1;
+      const { transport, stream } = setup(
+        (call) => {
+          if (call.url.endsWith("/api/account") && at < 0) at = Date.now() - start;
+          return call.url.endsWith("/api/account") ? json(502, undefined) : json(200, null);
+        },
+        undefined,
+        random,
+      );
+      await transport.listen("marker-changed", vi.fn());
+      stream().fail(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      return at;
+    };
+    expect(await firstAsk(0)).toBe(500);
+    expect(await firstAsk(0.99)).toBe(1_490);
+    // Down for long: never more than the most apart, spread included.
+    const at: number[] = [];
+    const start = Date.now();
+    const { transport, stream } = setup((call) => {
+      if (call.url.endsWith("/api/account")) at.push(Date.now() - start);
+      return call.url.endsWith("/api/account") ? json(502, undefined) : json(200, null);
+    }, undefined, 0.99);
+    await transport.listen("marker-changed", vi.fn());
+    stream().fail(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]);
+    expect(Math.max(...gaps)).toBe(STREAM_CHECK_MOST_MS);
   });
 });
 

@@ -84,7 +84,8 @@ vi.mock("../lib/tauri-bridge", () => ({
   onPlanRejected: vi.fn(() => Promise.resolve(() => undefined)),
 }));
 
-import { Chat, wireTime } from "../components/Chat";
+import { CUT_OFF_NOTE, Chat, wireTime } from "../components/Chat";
+import { RELOADED_FOR_RESTART_AT, TURN_IN_FLIGHT, setTabPerson } from "../lib/restartRecovery";
 import { MODEL_STORAGE_KEY_PREFIX } from "../lib/model-storage";
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -618,6 +619,134 @@ describe("Chat", () => {
  * names the model and offers the provider's default as one explicit click:
  * nothing is switched without it.
  */
+/**
+ * A turn a server restart cut off (#1377). The send is remembered in the
+ * tab's sessionStorage; the page reloads once the server is back, and the
+ * message comes back to the box with a note, never sent again by itself.
+ */
+describe("Chat, after a server restart cut a turn off", () => {
+  beforeEach(() => {
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue(undefined);
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    setTabPerson("person-ana");
+  });
+
+  const PROJECT = "projects/tone";
+  const turn = (record: object) =>
+    window.sessionStorage.setItem(
+      TURN_IN_FLIGHT,
+      JSON.stringify({ person: "person-ana", project: PROJECT, ...record }),
+    );
+
+  it("puts the message back in the box with a note, and sends nothing", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.getByTestId("chat-cut-off")).toHaveTextContent(CUT_OFF_NOTE);
+    expect(screen.getByLabelText("Message")).toHaveValue("fade the intro");
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("waits for the project to reopen, and gives it back only there and only to its sender", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    const { rerender } = render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    // Taken as the page loads: nothing is left for a later reload.
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    rerender(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.getByLabelText("Message")).toHaveValue("fade the intro");
+  });
+
+  it("gives nothing back in another project, or to another person", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    const { unmount } = render(<Chat project="projects/other" />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    unmount();
+
+    turn({ text: "fade the intro", at: 1_000 });
+    setTabPerson("person-ben");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+  });
+
+  it("gives nothing back after a reload that was not for a restart", async () => {
+    turn({ text: "fade the intro", at: 9_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("remembers what was typed while the turn runs, forgets it when it ends, and drops the note on the next send", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    let finish: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(new Promise<void>((r) => (finish = r)));
+    const user = userEvent.setup();
+    render(<Chat selection={{ start: 0, end: 1 }} project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    // The wire text carries the selection; the box gets back what was typed.
+    expect(sendMessageMock.mock.calls[0][0]).toMatch(/^\[apply to .*\] fade the intro$/);
+    expect(JSON.parse(window.sessionStorage.getItem(TURN_IN_FLIGHT) ?? "{}")).toMatchObject({
+      text: "fade the intro",
+      person: "person-ana",
+      project: PROJECT,
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    await act(async () => {
+      finish();
+      await flush();
+    });
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("keeps a failed send, so a restart that follows can still give it back", async () => {
+    sendMessageMock.mockRejectedValue("Failed to fetch");
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    await user.type(screen.getByLabelText("Message"), "louder");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await act(async () => {
+      await flush();
+    });
+    const kept = JSON.parse(window.sessionStorage.getItem(TURN_IN_FLIGHT) ?? "{}");
+    expect(kept.text).toBe("louder");
+    expect(typeof kept.failedAt).toBe("number");
+  });
+});
+
 describe("Chat, when the chosen model is gone", () => {
   beforeEach(() => {
     sendMessageMock.mockReset().mockResolvedValue(undefined);

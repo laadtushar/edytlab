@@ -52,6 +52,7 @@ import { useInterruptedTakes } from "./hooks/useInterruptedTakes";
 import { useMarkers } from "./hooks/useMarkers";
 import { useSession, type EditArgs, type EditName, type HeldInput } from "./hooks/useSession";
 import { useTranscript } from "./hooks/useTranscript";
+import { retryReopen, sessionStorageIfAny, takeReopenAfterRestart } from "./lib/restartRecovery";
 import { SessionQueryProvider } from "./lib/sessionQueries";
 import {
   getKeychainPersistence,
@@ -332,6 +333,10 @@ function AppSession() {
   // Bumped when a project is opened, so what is asked of each project as
   // it opens (the takes a crash cut off, #1240) is asked again.
   const [projectOpens, setProjectOpens] = useState(0);
+  // The project open now, as it was opened (a recents path, or Save As's
+  // destination); null before one is. The chat gives back a message a
+  // restart cut off only in the project it was sent in (#1377).
+  const [openProjectPath, setOpenProjectPath] = useState<string | null>(null);
   // A scheduled recording is armed (waiting or recording), which `isRecording`
   // also covers; named apart so the Punch control can say which it is.
   const [timerArmed, setTimerArmed] = useState(false);
@@ -877,35 +882,48 @@ function AppSession() {
    * row moves to the top and `project.json` records the visit exactly
    * as it would from the file dialog.
    */
+  const openRecent = useCallback(
+    async (path: string) => {
+      // The view of the project being left is written to it first, and
+      // the pending debounced write is cancelled: fired during the open,
+      // it would write this project's view into the one being opened. The
+      // web server also opens another project only with no other request
+      // in flight (#1336).
+      if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+      await persistView();
+      // In line: an edit made before this goes to the project being
+      // left, and one made after it to the project being opened (#498).
+      // The held controls of the project that was left are let go of, and
+      // every read is made again.
+      await move({
+        kind: "open",
+        path,
+        restore: async () => {
+          projectGenerationRef.current += 1;
+          return restoreView();
+        },
+      });
+      setProjectOpens((n) => n + 1);
+      setOpenProjectPath(path);
+      setRecents(await listRecentProjects());
+    },
+    [restoreView, move, persistView],
+  );
+  /**
+   * Counts the person's own moves to another project (an open, a Save As),
+   * so the reopen after a server restart stops once they have made one.
+   */
+  const personMovesRef = useRef(0);
   const handleOpenRecent = useCallback(
     async (path: string) => {
+      personMovesRef.current += 1;
       try {
-        // The view of the project being left is written to it first, and
-        // the pending debounced write is cancelled: fired during the open,
-        // it would write this project's view into the one being opened. The
-        // web server also opens another project only with no other request
-        // in flight (#1336).
-        if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
-        await persistView();
-        // In line: an edit made before this goes to the project being
-        // left, and one made after it to the project being opened (#498).
-        // The held controls of the project that was left are let go of, and
-        // every read is made again.
-        await move({
-          kind: "open",
-          path,
-          restore: async () => {
-            projectGenerationRef.current += 1;
-            return restoreView();
-          },
-        });
-        setProjectOpens((n) => n + 1);
-        setRecents(await listRecentProjects());
+        await openRecent(path);
       } catch (e) {
         setRenderError(failureToShow(e));
       }
     },
-    [restoreView, move, persistView],
+    [openRecent],
   );
 
   useEffect(() => {
@@ -978,6 +996,7 @@ function AppSession() {
     try {
       const dir = await pickProjectDirectory("saveAs");
       if (!dir) return;
+      personMovesRef.current += 1;
       if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
       await persistView();
       // In line: it moves the session to the copy, as opening does (#498).
@@ -988,6 +1007,7 @@ function AppSession() {
           projectGenerationRef.current += 1;
         },
       });
+      setOpenProjectPath(dir);
       setRecents(await listRecentProjects());
       // Not an error, so it does not go through the error banner — but
       // the numbers are worth seeing, since a copy that skipped the
@@ -1016,11 +1036,31 @@ function AppSession() {
   // Load the recents list once at startup. A failure here is not worth
   // an error banner — the list is a convenience, and the Open button
   // still works without it.
+  //
+  // After the sign-in page reloaded for a hosted server restart (#1352),
+  // reopen the project the person was in: the most recent one, once.
+  const openRecentRef = useRef(openRecent);
+  openRecentRef.current = openRecent;
   useEffect(() => {
     let cancelled = false;
     listRecentProjects()
       .then((list) => {
-        if (!cancelled) setRecents(list);
+        if (cancelled) return;
+        setRecents(list);
+        // Taken here, not when the effect starts: a development build runs
+        // the effect twice, and the first run's answer is dropped.
+        const latest = list[0];
+        if (takeReopenAfterRestart(sessionStorageIfAny()) && latest && !latest.missing) {
+          // The hosted server refuses an open while the person's other calls
+          // run (one project per person), and this page's first reads are
+          // running now: an open is safe to repeat, so try a few times. A
+          // project the person opens meanwhile wins: the tries stop.
+          const moves = personMovesRef.current;
+          const stop = () => cancelled || personMovesRef.current !== moves;
+          void retryReopen(() => openRecentRef.current(latest.path), stop).catch((e: unknown) => {
+            if (!stop()) setRenderError(failureToShow(e));
+          });
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -1767,6 +1807,7 @@ function AppSession() {
         <aside className="h-full min-h-0 bg-[var(--surface)]">
           <Chat ref={chatRef} 
             providerEpoch={providerEpoch}
+            project={openProjectPath}
             rendering={rendering}
             onRequestRenderPreview={handleRenderPreview}
             selection={selection}

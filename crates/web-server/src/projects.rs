@@ -34,7 +34,7 @@ use serde_json::{json, Value};
 use crate::admission::DISK_FULL;
 use crate::cmd::{error_body, refusal_status};
 use crate::quota::OVER_QUOTA;
-use crate::registry::{DataRoot, WorkspaceRegistry};
+use crate::registry::{DataRoot, Refusal, Replace, WorkspaceRegistry};
 use crate::AppState;
 
 /// The folder under a user's own that holds their projects.
@@ -225,6 +225,9 @@ pub fn delete(
         Ok(dir) => dir,
         Err(e) => return Ok(Err(e)),
     };
+    // Never beside an open or a Save As of the user's: one that had not yet
+    // made its workspace live would write the folder back (#1380).
+    let _hold = registry.hold_projects(user);
     registry.close_project(user, &dir)?;
     Ok(std::fs::remove_dir_all(&dir).map_err(|e| ProjectError::Io(e.to_string())))
 }
@@ -288,6 +291,9 @@ pub fn foreign_clips(dir: &Path, nodes: &[session::SessionNode]) -> Vec<PathBuf>
 enum OpenFailed {
     Command(app_core::error::CommandError),
     Foreign(usize),
+    /// The folder was deleted before the open got to it: opening would
+    /// make it again, empty (#1380).
+    Gone,
 }
 
 /// Refuses a command sent from a tab whose project is not the one its
@@ -497,11 +503,44 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
         .registry
         .settle(user, |e| e.project_dir().as_deref() != Some(dir.as_path()))
         .await;
+    let opened = open_dir(state, user, dir, Replace::AnyIdle).await;
+    match opened {
+        Err(r) => refused(refusal_status(&r), &r.to_string()),
+        Ok(Err(OpenFailed::Foreign(n))) => refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!("this project names {n} audio file(s) outside its own folder, so it cannot be opened here"),
+        ),
+        Ok(Err(OpenFailed::Gone)) => project_refused(&ProjectError::NotFound),
+        Ok(Err(OpenFailed::Command(e))) => {
+            tracing::error!(error = %e, "open_project failed");
+            refused(StatusCode::INTERNAL_SERVER_ERROR, "could not open the project")
+        }
+        Ok(Ok(info)) => match serde_json::to_value(info) {
+            Ok(v) => Json(with_id(v, &id)).into_response(),
+            Err(e) => refused(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        },
+    }
+}
+
+/// Opens `dir`, the user's own project folder, in their workspace: the
+/// foreign-clip refusal, the orphan sweep and the permission tightening
+/// every open makes. When it was already open, answers as an open would.
+async fn open_dir(
+    state: &AppState,
+    user: &str,
+    dir: PathBuf,
+    replace: Replace,
+) -> Result<Result<app_core::support::ProjectInfo, OpenFailed>, Refusal> {
     let registry = state.registry.clone();
     let owner = user.to_owned();
-    let opened = blocking(move || {
+    blocking(move || {
         let mut fresh = None;
-        let leased = registry.open(&owner, &dir, |ws| {
+        let body = |ws: &app_core::state::Workspace| {
+            // Under the user's projects hold (`open_replacing`), so a delete
+            // either finished before this or starts after the open.
+            if !dir.is_dir() {
+                return Err(OpenFailed::Gone);
+            }
             let mut foreign = Vec::new();
             let info =
                 app_core::open_project::open_project_with(ws, dir.clone(), |store, nodes| {
@@ -528,7 +567,8 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
             app_core::agent_settings::reapply_soon(ws);
             fresh = Some(info);
             Ok(())
-        })?;
+        };
+        let leased = registry.open_replacing(&owner, &dir, replace, body)?;
         // `open` grants the folder's reads itself. When the project was
         // already open, answer as an open would have.
         Ok(leased.map(|lease| {
@@ -538,21 +578,32 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
             })
         }))
     })
-    .await;
-    match opened {
-        Err(r) => refused(refusal_status(&r), &r.to_string()),
-        Ok(Err(OpenFailed::Foreign(n))) => refused(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &format!("this project names {n} audio file(s) outside its own folder, so it cannot be opened here"),
-        ),
+    .await
+}
+
+/// A command from a tab whose workspace was evicted while it idled (15
+/// minutes, or to make room) arrives at a fresh workspace with no project
+/// open, and would be refused as from a stale tab. Opens the project the
+/// tab names again first, so the person's next edit goes through: only
+/// their own project, only while no project is open, so a project another
+/// of their tabs opened meanwhile is never replaced. True when it opened.
+pub async fn reopen_for_evicted_tab(state: &AppState, user: &str, headers: &HeaderMap) -> bool {
+    let Some(data) = state.registry.data() else {
+        return false;
+    };
+    let Some(id) = headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let Ok(dir) = existing(data, user, id) else {
+        return false;
+    };
+    match open_dir(state, user, dir, Replace::OnlyEmpty).await {
+        Ok(Ok(_)) => true,
         Ok(Err(OpenFailed::Command(e))) => {
-            tracing::error!(error = %e, "open_project failed");
-            refused(StatusCode::INTERNAL_SERVER_ERROR, "could not open the project")
+            tracing::error!(error = %e, "reopening an evicted tab's project failed");
+            false
         }
-        Ok(Ok(info)) => match serde_json::to_value(info) {
-            Ok(v) => Json(with_id(v, &id)).into_response(),
-            Err(e) => refused(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-        },
+        Ok(Err(OpenFailed::Foreign(_) | OpenFailed::Gone)) | Err(_) => false,
     }
 }
 
@@ -583,7 +634,18 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
         return refused(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA);
     }
     let host = std::sync::Arc::clone(lease.host());
+    let registry = state.registry.clone();
+    let owner = user.to_owned();
     let copied = blocking(move || {
+        // Never beside a delete of the user's: a copy into a destination
+        // deleted meanwhile would make it again (#1380).
+        let _hold = registry.hold_projects(&owner);
+        if !dest.is_dir() {
+            return Err(ProjectError::NotFound);
+        }
+        if !is_fresh(&dest) {
+            return Err(ProjectError::NotEmpty);
+        }
         // The copy refuses a folder that is not empty, so the name
         // `create_project` wrote is set aside and put back on the copy.
         let name = Some(read_meta(&dest).name);
@@ -605,9 +667,13 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
             app_core::agent_settings::reapply_soon(lease.workspace());
         }
         lease.quota().recount();
-        report
+        Ok(report)
     })
     .await;
+    let copied = match copied {
+        Ok(copied) => copied,
+        Err(e) => return project_refused(&e),
+    };
     match copied {
         Ok(report) => match serde_json::to_value(report) {
             Ok(v) => Json(v).into_response(),

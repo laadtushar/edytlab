@@ -58,6 +58,22 @@ export interface HttpTransportEnv {
   now?: () => number;
 }
 
+/**
+ * The wait before checking on a stream the browser gave up on, doubled each
+ * time up to the most, and spread by up to half either way so that every tab
+ * of a restarted server does not come back in the same moment.
+ */
+export const STREAM_CHECK_FIRST_MS = 1_000;
+export const STREAM_CHECK_MOST_MS = 30_000;
+
+/**
+ * How long a stream must stay open before its waits start again from the
+ * first. A stream the server refuses while the account answers (its
+ * workspace evicted after idling, or past the streams a person may hold)
+ * gives up at once after opening, and must not reset them.
+ */
+export const STREAM_HEALTHY_MS = 5_000;
+
 /** What `job://done` carries: the 202's job id and the outcome. */
 interface JobDone {
   job: string;
@@ -71,6 +87,8 @@ interface Outcome {
 }
 
 const JOB_DONE = "job://done";
+/** `EventSource.CLOSED`, which jsdom has no class to read it from. */
+const CLOSED = 2;
 /** Outcomes that arrived before their 202 did; the server keeps one 10 minutes. */
 const EARLY_OUTCOMES_KEPT = 64;
 
@@ -514,12 +532,102 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
     sourceListeners.delete(name);
   }
 
-  /** Open the page's one stream, for the current project, if it is not open. */
+  /** Open the page's one stream, for the current project, if it is not open and not parked. */
   function ensureSource() {
-    if (source) return;
-    source = new env.EventSource(`${base}/api/events?${query({})}`, { withCredentials: true });
+    if (source || parked) return;
+    const opened = new env.EventSource(`${base}/api/events?${query({})}`, { withCredentials: true });
+    source = opened;
+    // Up for a while: the next time it ends, the waits start from the first.
+    opened.addEventListener("open", () => {
+      if (healthy !== null) clearTimeout(healthy);
+      healthy = setTimeout(() => {
+        healthy = null;
+        if (source !== opened) return;
+        streamChecks = 0;
+        reopenedAfterCheck = false;
+      }, STREAM_HEALTHY_MS);
+    });
+    // The browser retries a dropped stream by itself, but gives up for good
+    // on an answer that is not the stream: a 401 once a restart has ended
+    // the server's sessions, or a proxy's 502 while it restarts (#1352).
+    opened.addEventListener("error", () => {
+      if (source === opened && opened.readyState === CLOSED) streamGaveUp();
+    });
     addSourceListener(JOB_DONE);
     for (const name of handlers.keys()) addSourceListener(name);
+  }
+
+  let streamCheck: ReturnType<typeof setTimeout> | null = null;
+  let streamChecks = 0;
+  /** Set once a stream has been open for [`STREAM_HEALTHY_MS`]. */
+  let healthy: ReturnType<typeof setTimeout> | null = null;
+  /** The stream was opened again because the account answered 2xx, and has not stayed up since. */
+  let reopenedAfterCheck = false;
+  /**
+   * The server is up and the person signed in, yet it refuses the stream:
+   * no workspace open (evicted after idling) or too many streams. Asking
+   * again changes nothing, so the page stops asking until a command
+   * answers, which opens the workspace again, and then opens the stream.
+   */
+  let parked = false;
+
+  function streamGaveUp() {
+    source?.close();
+    source = null;
+    sourceListeners.clear();
+    if (healthy !== null) clearTimeout(healthy);
+    healthy = null;
+    if (reopenedAfterCheck) {
+      reopenedAfterCheck = false;
+      parked = true;
+      return;
+    }
+    scheduleStreamCheck();
+  }
+
+  function scheduleStreamCheck() {
+    if (streamCheck !== null) return;
+    const wait = Math.min(STREAM_CHECK_MOST_MS, STREAM_CHECK_FIRST_MS * 2 ** streamChecks * (0.5 + random()));
+    streamChecks += 1;
+    streamCheck = setTimeout(() => {
+      streamCheck = null;
+      void checkStream();
+    }, wait);
+  }
+
+  /**
+   * Asks the server, with a plain request whose status the page can read
+   * (a stream's is hidden), why the stream ended. Signed out: the page-wide
+   * notice, which the sign-in gate recovers from. Up: the stream again.
+   * Down or restarting: ask again later.
+   */
+  async function checkStream() {
+    if (source) return;
+    let status: number | null = null;
+    try {
+      status = (await env.fetch(`${base}/api/account`, { method: "GET", credentials: "same-origin" })).status;
+    } catch {
+      status = null;
+    }
+    if (source) return;
+    if (status === 401 || status === 403) {
+      streamChecks = 0;
+      if (status === 401) {
+        // The session ended, as in `rejectionOf`: nothing asked under it
+        // waits into the next one.
+        forgetSharedReads();
+        newPageScope();
+      }
+      env.onNotice?.(status === 401 ? { kind: "signedOut" } : { kind: "accountCheck" });
+      return;
+    }
+    if (status !== null && status >= 200 && status < 300) {
+      // The count is reset only once the stream stays up (`healthy`).
+      reopenedAfterCheck = true;
+      ensureSource();
+      return;
+    }
+    scheduleStreamCheck();
   }
 
   /** The stream names its project; a new project needs a new stream. */
@@ -779,6 +887,7 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
 
   /** One command, sent and answered; a refused read goes again (#1349). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    // Parked: the stream opens once this command has opened the workspace.
     ensureSource();
     // Every send of this call, a retry too, goes under the project it was
     // asked under, never one the page moved to while it waited.
@@ -819,6 +928,10 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       response = await send();
     }
     if (!response.ok) throw await rejectionOf(response);
+    if (parked) {
+      parked = false;
+      ensureSource();
+    }
 
     let result: unknown;
     if (response.status === 202) {

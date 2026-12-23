@@ -248,6 +248,7 @@ function fakeAuth() {
         },
       ),
       signOut: vi.fn(async () => {}),
+      currentToken: vi.fn(async () => null),
     };
   return {
     auth,

@@ -40,6 +40,16 @@ import {
   FIRST_USE_STORAGE_KEY,
 } from "../lib/chatgptCopy";
 import { modelStorageKey } from "../lib/model-storage";
+import {
+  cutOffFor,
+  rememberTurn,
+  sessionStorageIfAny,
+  tabPerson,
+  takeCutOffTurn,
+  turnEnded,
+  turnFailed,
+  type CutOffTurn,
+} from "../lib/restartRecovery";
 import { nothingCanRun, type PlanStep } from "../lib/planSteps";
 
 import {
@@ -111,6 +121,12 @@ export interface ChatProps {
    * reads it again. The line also follows `chatgpt://status` on its own.
    */
   providerEpoch?: number;
+  /**
+   * The open project, as the app opened it; null before one is open. A
+   * message a restart cut off goes back only into the project it was sent
+   * in (#1377).
+   */
+  project?: string | null;
 }
 
 function isMessage(e: LogEntry): e is MessageEntry {
@@ -137,6 +153,10 @@ function stepCount(n: number): string {
   return `${n} step${n === 1 ? "" : "s"}`;
 }
 
+/** Shown when the page comes back after a restart that cut the last message's turn off (#1377). */
+export const CUT_OFF_NOTE =
+  "The server restarted before your last message finished. It was not sent again, because it may already have made edits: check the timeline first. Your message is back in the box if you want to send it again.";
+
 const CHAT_HINTS = [
   "make this 6 dB louder",
   "fade out the last 3 seconds",
@@ -159,6 +179,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   exporting,
   onOpenSettings,
   providerEpoch,
+  project = null,
 }: ChatProps, ref: React.Ref<ChatHandle>) {
   const {
     entries,
@@ -185,6 +206,10 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   // What a resumed turn says while it runs: the assistant carries on, or the
   // message is sent again.
   const [resumeNote, setResumeNote] = useState<string | null>(null);
+  // Set when the page came back after a server restart that cut the last
+  // message's turn off (#1377). The message is back in the box, never sent
+  // again by itself: the turn may already have made edits.
+  const [cutOff, setCutOff] = useState(false);
   // Set when the failure is a model the provider no longer has (#468).
   // `switchTo` is what the banner offers as one explicit click, and is
   // there only if the model that failed is the one chosen in Settings: an
@@ -257,6 +282,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSentRef = useRef<string>("");
+  // What the person typed for the last send, without the selection or marker
+  // prefix: what a cut-off turn gives back to the box (#1377).
+  const lastTypedRef = useRef<string>("");
   // The tools the last send switched off, so Retry sends with the same ones.
   const lastDisabledRef = useRef<string[]>([]);
 
@@ -286,6 +314,22 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       setTimeout(() => textareaRef.current?.focus(), 0);
     },
   }));
+
+  // Back after a server restart that cut a turn off (#1377): taken as the
+  // page loads, so no later reload finds it, and given back once the project
+  // reopens, if it is the same person's in the same project. Then say so, and
+  // put the message back in the box for the person to send again if they want.
+  const cutOffRef = useRef<CutOffTurn | null | undefined>(undefined);
+  if (cutOffRef.current === undefined) cutOffRef.current = takeCutOffTurn(sessionStorageIfAny());
+  useEffect(() => {
+    const turn = cutOffRef.current;
+    if (!turn || project === null) return;
+    cutOffRef.current = null;
+    const text = cutOffFor(turn, { person: tabPerson(), project });
+    if (text === null) return;
+    setInput(text);
+    setCutOff(true);
+  }, [project]);
 
   // Sync local plan steps when a new pending plan arrives.
   useEffect(() => {
@@ -392,8 +436,13 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     // session ended; send what the backend kept for it (G9), with the tools
     // that were switched off for that turn.
     resumed?: { disabledTools: string[]; note: string | null },
+    typed: string = resumed ? lastTypedRef.current : wireText,
   ) => {
     lastSentRef.current = wireText;
+    lastTypedRef.current = typed;
+    setCutOff(false);
+    const tab = sessionStorageIfAny();
+    rememberTurn(tab, typed, { person: tabPerson(), project }, Date.now());
     failureSeq.current += 1;
     setLocalError(null);
     setModelGone(null);
@@ -421,7 +470,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       lastDisabledRef.current = disabledTools;
       void maybeShowFirstUse();
       await bridgeSendMessage(wireText, disabledTools);
+      turnEnded(tab);
     } catch (err) {
+      turnFailed(tab, Date.now());
       // The request failed before any agent event could clear "thinking".
       stopAwaiting();
       setResumeNote(null);
@@ -492,7 +543,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     const wireText = selection
       ? `[apply to ${wireTime(selection.start)}-${wireTime(selection.end)}] ${snapCtx}${markerCtx}${text}`
       : snapCtx + markerCtx + text;
-    await sendInternal(wireText);
+    await sendInternal(wireText, undefined, text);
   };
 
   // Send a chip-suggested prompt as if the user had typed it. Selection
@@ -673,6 +724,21 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
 
         {awaiting && current.length === 0 ? (
           <ThinkingIndicator awaiting={awaiting} />
+        ) : null}
+
+        {cutOff ? (
+          <div
+            data-testid="chat-cut-off"
+            role="status"
+            className="
+              banner-in
+              rounded-md border border-[var(--warning-border)]
+              bg-[var(--warning-soft)]
+              px-3 py-2 text-xs text-[var(--text-dim)]
+            "
+          >
+            {CUT_OFF_NOTE}
+          </div>
         ) : null}
 
         {resumeNote ? (

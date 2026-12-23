@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { DELETE_AFTER_SIGN_IN, SignInGate } from "../components/SignInGate";
+import { RELOADED_FOR_RESTART_AT, REOPEN_AFTER_RESTART, TURN_IN_FLIGHT, tabPerson } from "../lib/restartRecovery";
 import { createNoticeChannel, type NoticeChannel } from "../lib/serverNotices";
 import { linkError, supabaseConfig, type SupabaseAuth } from "../lib/signIn";
 import {
@@ -22,13 +23,21 @@ import {
 function fakeAuth() {
   let onToken: (t: string, email: string | null, userId?: string) => void = () => {};
   let onSignedOut: () => void = () => {};
+  let current: string | null = null;
   const auth: SupabaseAuth & { sent: [string, string][] } = {
     sent: [],
     watch(t, s) {
-      onToken = t;
-      onSignedOut = s;
+      onToken = (token, email, userId) => {
+        current = token;
+        t(token, email, userId);
+      };
+      onSignedOut = () => {
+        current = null;
+        s();
+      };
       return () => {};
     },
+    currentToken: vi.fn(async () => current),
     sendLink: vi.fn(async (email: string, redirectTo: string) => {
       auth.sent.push([email, redirectTo]);
     }),
@@ -84,10 +93,29 @@ function memoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
   };
 }
 
+/** A page with nothing going on: the recovery reloads at once. */
+function quietNow(then: () => void): () => void {
+  then();
+  return () => {};
+}
+
+/** A Supabase access token's shape, issued to `sub`; the gate reads only `sub`. */
+function tokenFor(sub: string, n = 1): string {
+  const part = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
+  return `${part({ alg: "ES256" })}.${part({ sub, n })}.sig`;
+}
+
 function gate(
   auth: SupabaseAuth | string | null,
   server: ServerSession,
-  extra: { notices?: NoticeChannel; storage?: ReturnType<typeof memoryStorage>; now?: () => number } = {},
+  extra: {
+    notices?: NoticeChannel;
+    storage?: ReturnType<typeof memoryStorage>;
+    tabStorage?: ReturnType<typeof memoryStorage>;
+    reload?: () => void;
+    now?: () => number;
+    whenQuiet?: (then: () => void) => () => void;
+  } = {},
 ) {
   return render(
     <SignInGate
@@ -95,8 +123,11 @@ function gate(
       server={server}
       redirectTo="https://app.example/"
       storage={extra.storage ?? memoryStorage()}
+      tabStorage={extra.tabStorage ?? memoryStorage()}
+      reload={extra.reload ?? (() => {})}
       notices={extra.notices}
       now={extra.now}
+      whenQuiet={extra.whenQuiet ?? quietNow}
     >
       <p>the app</p>
     </SignInGate>,
@@ -173,6 +204,20 @@ describe("SignInGate", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in again" }));
     expect(auth.signOut).toHaveBeenCalled();
     expect(await screen.findByLabelText("Email")).toBeTruthy();
+  });
+
+  /** Supabase out of reach answers a sign-out with no sign-out event: the server's session ends anyway. */
+  it("ends the server's session on Sign out even when Supabase reports no sign-out", async () => {
+    const { auth, token } = fakeAuth();
+    const server = fakeServer();
+    gate(auth, server);
+    token("t1");
+    await screen.findByText("the app");
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Email")).toBeTruthy();
+    expect(auth.signOut).toHaveBeenCalled();
+    await waitFor(() => expect(server.ended).toBe(1));
   });
 
   it("ends the server's session when Supabase signs out", async () => {
@@ -267,15 +312,181 @@ describe("SignInGate", () => {
     expect(notice.compareDocumentPosition(app) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("goes back to sign-in when the server's session ends", async () => {
+  /**
+   * A server restart ends every server session (they live in memory), but
+   * the page still holds a good Supabase session (#1352). The page reloads,
+   * which trades that session again with no email, and asks the app to
+   * reopen the project the person was in. It does not sign out of Supabase.
+   */
+  it("reloads to sign back in with the Supabase session it holds when the server's session ends", async () => {
     const { auth, token } = fakeAuth();
     const notices = createNoticeChannel();
-    gate(auth, fakeServer(), { notices });
-    token("t1");
+    const server = fakeServer();
+    const tabStorage = memoryStorage();
+    const reload = vi.fn();
+    gate(auth, server, { notices, tabStorage, reload, now: () => 5_000_000 });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "signedOut" }));
+    act(() => notices.report({ kind: "signedOut" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(tabStorage.getItem(REOPEN_AFTER_RESTART)).toBe("1");
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.sent).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /**
+   * Sign out when Supabase's sign-out throws keeps its session; a call
+   * already in flight then answers 401. That must not reload and trade the
+   * kept session again: the person asked to be signed out.
+   */
+  it("does not reload to sign back in after the person signed out, even if Supabase kept its session", async () => {
+    const { auth, token } = fakeAuth();
+    vi.mocked(auth.signOut).mockRejectedValue(new Error("network down"));
+    const notices = createNoticeChannel();
+    const server = fakeServer();
+    const reload = vi.fn();
+    gate(auth, server, { notices, tabStorage: memoryStorage(), reload, now: () => 5_000_000 });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Email")).toBeTruthy();
+    act(() => notices.report({ kind: "signedOut" }));
+    await act(async () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+  });
+
+  /**
+   * The reload waits for a moment it loses nothing: text typed and not sent,
+   * a drag. Then it goes, and a sign-out meanwhile stops it.
+   */
+  it("waits for a quiet moment before reloading", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const reload = vi.fn();
+    let quiet: (() => void) | null = null;
+    const stopped = vi.fn();
+    const whenQuiet = (then: () => void) => {
+      quiet = then;
+      return stopped;
+    };
+    gate(auth, fakeServer(), { notices, tabStorage: memoryStorage(), reload, now: () => 5_000_000, whenQuiet });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "signedOut" }));
+    await waitFor(() => expect(quiet).not.toBeNull());
+    expect(reload).not.toHaveBeenCalled();
+    act(() => quiet!());
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks instead of reloading when another person signed in while it waited for quiet", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const reload = vi.fn();
+    let quiet: (() => void) | null = null;
+    const whenQuiet = (then: () => void) => {
+      quiet = then;
+      return () => {};
+    };
+    const tabStorage = memoryStorage();
+    tabStorage.setItem(TURN_IN_FLIGHT, JSON.stringify({ text: "trim", at: 1, person: "person-1", project: "p" }));
+    gate(auth, fakeServer(), { notices, tabStorage, reload, now: () => 5_000_000, whenQuiet });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "signedOut" }));
+    await waitFor(() => expect(quiet).not.toBeNull());
+    // Another tab signs in as someone else: the shared Supabase storage holds their session now.
+    vi.mocked(auth.currentToken).mockResolvedValue(tokenFor("person-2"));
+    act(() => quiet!());
+    expect(await screen.findByText(/Your session on the server ended/)).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+    // The kept message goes with it.
+    expect(tabStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("forgets a kept message on sign-out", async () => {
+    const { auth, token } = fakeAuth();
+    const tabStorage = memoryStorage();
+    gate(auth, fakeServer(), { tabStorage });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    tabStorage.setItem(TURN_IN_FLIGHT, JSON.stringify({ text: "trim", at: 1, person: "person-1", project: "p" }));
+    expect(tabPerson()).toBe("person-1");
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(tabStorage.getItem(TURN_IN_FLIGHT)).toBeNull());
+    expect(tabPerson()).toBeNull();
+  });
+
+  it("stops waiting to reload when the person signs out meanwhile", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const reload = vi.fn();
+    let quiet: (() => void) | null = null;
+    const stopped = vi.fn();
+    const whenQuiet = (then: () => void) => {
+      quiet = then;
+      return stopped;
+    };
+    gate(auth, fakeServer(), { notices, tabStorage: memoryStorage(), reload, now: () => 5_000_000, whenQuiet });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "signedOut" }));
+    await waitFor(() => expect(quiet).not.toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(stopped).toHaveBeenCalled();
+    act(() => quiet!());
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  /** Supabase now holds someone else's session (another tab): this page does not trade it. */
+  it("does not reload for a restart when the session Supabase holds is another person's", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const reload = vi.fn();
+    gate(auth, fakeServer(), { notices, tabStorage: memoryStorage(), reload, now: () => 5_000_000 });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    vi.mocked(auth.currentToken).mockResolvedValue(tokenFor("person-2"));
+    act(() => notices.report({ kind: "signedOut" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("session on the server ended");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  /** A server that ends the session again right after the reload would loop: the second time, ask. */
+  it("goes back to sign-in when the server's session ends again within a minute of reloading for it", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const tabStorage = memoryStorage();
+    const clock = 5_000_000;
+    tabStorage.setItem(RELOADED_FOR_RESTART_AT, String(clock - 30_000));
+    const reload = vi.fn();
+    gate(auth, fakeServer(), { notices, tabStorage, reload, now: () => clock });
+    token(tokenFor("person-1"));
     await screen.findByText("the app");
     act(() => notices.report({ kind: "signedOut" }));
     expect((await screen.findByRole("alert")).textContent).toContain("session on the server ended");
-    expect(screen.queryByText("the app")).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("goes back to sign-in when the server's session ends and Supabase holds none", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    const server = fakeServer();
+    const reload = vi.fn();
+    gate(auth, server, { notices, reload });
+    token(tokenFor("person-1"));
+    await screen.findByText("the app");
+    vi.mocked(auth.currentToken).mockResolvedValue(null);
+    act(() => notices.report({ kind: "signedOut" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("session on the server ended");
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("deletes the account only after the word is typed, then signs out", async () => {
