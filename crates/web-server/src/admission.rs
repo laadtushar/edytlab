@@ -410,17 +410,37 @@ impl Admission {
 
     /// Undoes [`Self::begin_delete`] when the deletion could not go ahead
     /// (the sign-in record could not be deleted): the account stands as it
-    /// was.
-    pub fn cancel_delete(&self, user: &str) {
+    /// was, and this answers true. If the tombstone cannot be removed it
+    /// would finish the deletion at the next start, so the deletion goes
+    /// ahead now instead: the user stays deleted, the sweep takes it over,
+    /// and this answers false.
+    pub fn cancel_delete(&self, user: &str) -> bool {
         let mut book = lock(&self.book);
-        book.deleted.remove(user);
-        book.owes_sign_in.remove(user);
         book.in_progress.remove(user);
         if let Some(data) = &self.data {
-            if let Err(e) = std::fs::remove_file(data.tombstone(user)) {
-                tracing::error!(error = %e, "could not remove a cancelled deletion's tombstone");
+            match std::fs::remove_file(data.tombstone(user)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    tracing::error!(
+                        error = %e,
+                        "could not take back a deletion's tombstone; the deletion goes ahead"
+                    );
+                    return false;
+                }
             }
         }
+        book.deleted.remove(user);
+        book.owes_sign_in.remove(user);
+        true
+    }
+
+    /// Hands a deletion a request was carrying out over to the sweep, as it
+    /// stands: called when the request's task ends however it ends, so a
+    /// panic cannot leave the deletion unfinished until the next start.
+    /// Does nothing once the request finished or took the deletion back.
+    pub fn release(&self, user: &str) {
+        lock(&self.book).in_progress.remove(user);
     }
 
     /// Deletes `user`'s folder and their waitlist place. The tombstone
@@ -1018,9 +1038,40 @@ mod tests {
         let adm = rig.admission(5);
         adm.admit("ann").expect("room");
         adm.begin_delete("ann").expect("tombstone");
-        adm.cancel_delete("ann");
+        assert!(adm.cancel_delete("ann"));
         assert!(adm.owed_sign_ins().is_empty());
         assert!(rig.admission(5).owed_sign_ins().is_empty());
+    }
+
+    /// A tombstone that cannot be taken back would delete the account at
+    /// the next start; the deletion goes ahead now instead, and the sweep
+    /// owes the sign-in.
+    #[test]
+    fn a_deletion_whose_tombstone_cannot_be_taken_back_goes_ahead() {
+        let rig = Rig::new();
+        let adm = rig.admission(5);
+        adm.admit("ann").expect("room");
+        adm.begin_delete("ann").expect("tombstone");
+        // A folder in the tombstone's place cannot be removed as a file,
+        // root or not.
+        let stone = rig.data().tombstone("ann");
+        std::fs::remove_file(&stone).expect("remove");
+        std::fs::create_dir_all(stone.join("stuck")).expect("folder");
+        assert!(!adm.cancel_delete("ann"));
+        assert!(adm.is_deleted("ann"));
+        assert_eq!(adm.owed_sign_ins(), vec!["ann".to_owned()]);
+    }
+
+    #[test]
+    fn a_released_deletion_is_left_to_the_sweep() {
+        let rig = Rig::new();
+        let adm = rig.admission(5);
+        adm.admit("ann").expect("room");
+        adm.begin_delete("ann").expect("tombstone");
+        assert!(adm.owed_sign_ins().is_empty(), "the request carries it out");
+        adm.release("ann");
+        assert_eq!(adm.owed_sign_ins(), vec!["ann".to_owned()]);
+        assert!(adm.is_deleted("ann"));
     }
 
     #[test]

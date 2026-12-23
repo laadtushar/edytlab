@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
@@ -203,6 +203,21 @@ fn token(server: &MockServer, user: &str, signed_in_at: u64) -> String {
 /// A mock project: its key set, and the Admin API answering `admin` to a
 /// delete sent with the secret key.
 async fn project(admin: u16) -> MockServer {
+    project_answering(ResponseTemplate::new(admin)).await
+}
+
+/// Supabase Auth's own answer for a user it does not know
+/// (supabase/auth `loadUser`, default API version).
+fn no_such_user() -> ResponseTemplate {
+    ResponseTemplate::new(404)
+        .insert_header("x-sb-error-code", "user_not_found")
+        .set_body_json(
+            json!({"code": 404, "error_code": "user_not_found", "msg": "User not found"}),
+        )
+}
+
+/// A mock project whose Admin API answers deletions with `answer`.
+async fn project_answering(answer: ResponseTemplate) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/auth/v1/.well-known/jwks.json"))
@@ -217,7 +232,7 @@ async fn project(admin: u16) -> MockServer {
             "authorization",
             format!("Bearer {SECRET}").as_str(),
         ))
-        .respond_with(ResponseTemplate::new(admin))
+        .respond_with(answer)
         .mount(&server)
         .await;
     server
@@ -488,10 +503,98 @@ async fn a_deletion_cut_short_before_supabase_finishes_there_after_a_restart() {
     drop(state);
     let state = self::state(root.path(), 10, Arc::default());
     let admission = state.registry.admission().clone();
-    let gone = project(404).await;
+    // Without Supabase this server cannot finish it: still owed.
+    web_server::account::finish_sign_in_deletions(&admission, None).await;
+    assert_eq!(admission.owed_sign_ins(), vec![BOB.to_owned()]);
+    // A 404 that is not Supabase's own "no such user" (a proxy's, a wrong
+    // project URL's) is a failure.
+    let bare = project(404).await;
+    web_server::account::finish_sign_in_deletions(&admission, Some(&admin(&bare))).await;
+    assert_eq!(admission.owed_sign_ins(), vec![BOB.to_owned()]);
+    let gone = project_answering(no_such_user()).await;
     web_server::account::finish_sign_in_deletions(&admission, Some(&admin(&gone))).await;
     assert!(admission.owed_sign_ins().is_empty());
     assert!(!data.user_dir(BOB).exists());
+}
+
+/// A client that hangs up while the server waits on Supabase does not cut
+/// the deletion short: it finishes everywhere, as if the client had stayed.
+#[tokio::test]
+async fn a_deletion_finishes_when_the_client_hangs_up_halfway() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server =
+        project_answering(ResponseTemplate::new(200).set_delay(Duration::from_millis(600))).await;
+    let state = hosted(root.path(), &server, true);
+    let admission = state.registry.admission().clone();
+    let app = router(state);
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now())).await;
+    let ann = ann.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    let req = Request::post("/api/account/delete")
+        .header(header::COOKIE, &ann)
+        .body(Body::empty())
+        .expect("request");
+    let data = DataRoot::new(root.path());
+    let client = tokio::spawn(app.clone().oneshot(req));
+    // Hang up once the deletion has started and waits on Supabase: the
+    // server drops the request's handler, as hyper does for a closed
+    // connection.
+    while !data.tombstone(ANN).exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client.abort();
+    assert!(
+        client.await.is_err_and(|e| e.is_cancelled()),
+        "the client left before the answer"
+    );
+    let finished = async {
+        while data.user_dir(ANN).exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), finished)
+        .await
+        .expect("the files went");
+    assert_eq!(deletes(&server).await.len(), 1);
+    let saved = std::fs::read_to_string(data.tombstone(ANN)).expect("tombstone");
+    assert!(saved.trim().parse::<u64>().is_ok(), "nothing owed: {saved}");
+    assert!(admission.owed_sign_ins().is_empty());
+    assert_eq!(account(&app, &ann).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// When Supabase fails and the tombstone cannot be taken back, the server
+/// does not claim nothing was deleted: the deletion goes ahead (202), the
+/// session ends, and the sweep owes the sign-in.
+#[tokio::test]
+async fn a_deletion_whose_tombstone_cannot_be_taken_back_goes_ahead() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let server =
+        project_answering(ResponseTemplate::new(500).set_delay(Duration::from_millis(400))).await;
+    let state = hosted(root.path(), &server, true);
+    let admission = state.registry.admission().clone();
+    let app = router(state);
+    let (_, ann) = sign_in(&app, &token(&server, ANN, now())).await;
+    let ann = ann.expect("cookie");
+    assert_eq!(account(&app, &ann).await.0, StatusCode::OK);
+    let data = DataRoot::new(root.path());
+    let stone = data.tombstone(ANN);
+    let swap = {
+        let stone = stone.clone();
+        tokio::spawn(async move {
+            while !stone.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // A folder in its place cannot be removed as a file.
+            std::fs::remove_file(&stone).expect("remove");
+            std::fs::create_dir_all(stone.join("stuck")).expect("folder");
+        })
+    };
+    let (status, _) = delete(&app, &ann).await;
+    swap.await.expect("swapped");
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(admission.is_deleted(ANN));
+    assert_eq!(admission.owed_sign_ins(), vec![ANN.to_owned()]);
+    assert_eq!(account(&app, &ann).await.0, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
