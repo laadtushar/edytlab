@@ -1,9 +1,12 @@
 //! Which commands the web serves (ADR 0013 §8). Refuses by default.
 //!
 //! A command reaches the web only once someone has decided it is safe
-//! there: its name is in [`SERVED`]. Every other command answers `501` with a
+//! there: it has a line in [`COMMANDS`]. Every other command answers `501` with a
 //! reason before the registry runs it, so a family that moves into the
-//! registry stays refused until its names are added here. [`OFF`] holds the
+//! registry stays refused until its lines are added here. A line also says
+//! what the command does to storage, the load it puts on the server and the
+//! paths it takes, so the quota, the rate limits and the path checks all read
+//! it rather than lists of their own. [`OFF`] holds the
 //! §8 commands with the reason the web gives for each, so moving one of them
 //! never serves it by accident; `tests/web_policy.rs` checks both lists
 //! against the registry.
@@ -31,125 +34,199 @@ const BASE_URL: &str =
 const STDIO_MCP: &str = "MCP servers that run a command are off on the web";
 const BUNDLED_SKILLS: &str = "bundled skills are installed when the account is created";
 
-/// The commands the web runs. A name joins this list in the PR that moves
-/// its body into the registry, and only if §8 counts it "served as it is".
-pub const SERVED: &[&str] = &[
+/// What a served command does to the user's storage. A command that only
+/// reads or frees space still runs over the quota and past the disk mark;
+/// one that may grow either is refused there (507).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Disk {
+    /// Writes nothing the quota counts.
+    Reads,
+    /// Leaves the user's files smaller: it deletes, or rewrites a small
+    /// file shorter (`delete_mcp_server` saves the shorter list).
+    Frees,
+    /// May write new files or make one larger.
+    Grows,
+}
+
+/// The load a served command puts on the server, which picks the limits it
+/// is charged against ([`crate::limits::Ask`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Load {
+    /// Only the request rate.
+    Light,
+    /// Sends a key to a provider to test it: also the daily key-test count.
+    KeyTest,
+    /// An agent turn: one at a time per user.
+    Turn,
+    /// A render: one at a time per user, the daily render budget and the
+    /// process's render line.
+    Render,
+}
+
+/// Which paths a served command may take, narrowed by
+/// [`Served::check_args`] before the registry runs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paths {
+    /// None.
+    NoPath,
+    /// Only files the page uploaded into the open project (`batch_load`).
+    UploadedOnly,
+    /// One file in the open project's exports folder (`render_range`).
+    ExportOnly,
+}
+
+/// One command's line in [`COMMANDS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rule {
+    disk: Disk,
+    load: Load,
+    paths: Paths,
+}
+
+/// A served command's line.
+pub const fn serve(disk: Disk, load: Load, paths: Paths) -> Rule {
+    Rule { disk, load, paths }
+}
+
+use Disk::{Frees, Grows, Reads};
+use Load::{KeyTest, Light, Render, Turn};
+use Paths::{ExportOnly, NoPath, UploadedOnly};
+
+/// Every command the web runs, with what it does to the user's storage,
+/// the load it puts on the server and the paths it may take. A name joins
+/// this table in the PR that moves its body into the registry, and only if
+/// §8 counts it "served as it is". The three facts have their own types and
+/// no defaults, so leaving one out or swapping two does not compile.
+pub const COMMANDS: &[(&str, Rule)] = &[
     // history
-    "get_session_head",
-    "get_node",
-    "get_graph",
-    "set_head_to",
-    "rename_node",
+    ("get_session_head", serve(Reads, Light, NoPath)),
+    ("get_node", serve(Reads, Light, NoPath)),
+    ("get_graph", serve(Reads, Light, NoPath)),
+    ("set_head_to", serve(Grows, Light, NoPath)),
+    ("rename_node", serve(Grows, Light, NoPath)),
     // markers
-    "add_marker",
-    "remove_marker",
-    "update_marker",
-    "list_markers",
+    ("add_marker", serve(Grows, Light, NoPath)),
+    ("remove_marker", serve(Grows, Light, NoPath)),
+    ("update_marker", serve(Grows, Light, NoPath)),
+    ("list_markers", serve(Reads, Light, NoPath)),
     // skills: the user's own skill library, kept per user (ADR 0013 §8)
-    "list_skills",
-    "read_skill",
-    "upsert_skill",
-    "delete_skill",
-    "list_capabilities",
+    ("list_skills", serve(Reads, Light, NoPath)),
+    ("read_skill", serve(Reads, Light, NoPath)),
+    ("upsert_skill", serve(Grows, Light, NoPath)),
+    ("delete_skill", serve(Frees, Light, NoPath)),
+    ("list_capabilities", serve(Reads, Light, NoPath)),
     // tracks and clips: edits by track and clip index inside the open
     // project, no path argument
-    "list_tracks",
+    ("list_tracks", serve(Reads, Light, NoPath)),
     // a lane's outline by track index: clips checked against the project's
     // store, a new flattened copy charged to the render meter and refused
     // over quota, WAV only, replies capped, no paths in errors (#1245); and
     // list_tracks writes nothing, so the meter sees every flatten (#1281)
-    "get_lane_peaks",
-    "set_track_gain",
-    "set_track_pan",
-    "set_track_muted",
-    "set_track_soloed",
-    "rename_track",
-    "remove_track",
-    "duplicate_track",
-    "set_sync_lock",
-    "get_sync_lock",
-    "set_clip_envelope",
-    "move_clip",
-    "remove_clip",
+    ("get_lane_peaks", serve(Grows, Light, NoPath)),
+    ("set_track_gain", serve(Grows, Light, NoPath)),
+    ("set_track_pan", serve(Grows, Light, NoPath)),
+    ("set_track_muted", serve(Grows, Light, NoPath)),
+    ("set_track_soloed", serve(Grows, Light, NoPath)),
+    ("rename_track", serve(Grows, Light, NoPath)),
+    ("remove_track", serve(Grows, Light, NoPath)),
+    ("duplicate_track", serve(Grows, Light, NoPath)),
+    ("set_sync_lock", serve(Grows, Light, NoPath)),
+    ("get_sync_lock", serve(Reads, Light, NoPath)),
+    ("set_clip_envelope", serve(Grows, Light, NoPath)),
+    ("move_clip", serve(Grows, Light, NoPath)),
+    ("remove_clip", serve(Grows, Light, NoPath)),
     // transcript: track and word indexes only; a cut runs through the
     // dispatcher, which is confined to the user's projects (#1191)
-    "get_transcript",
-    "cut_transcript_words",
+    ("get_transcript", serve(Reads, Light, NoPath)),
+    ("cut_transcript_words", serve(Grows, Light, NoPath)),
     // project details, view and head trail: the open project's own
     // metadata files, no path argument; set_project_meta bounds what it keeps
-    "get_project_meta",
-    "set_project_meta",
-    "get_view_state",
-    "save_view_state",
-    "get_head_trail",
-    "save_head_trail",
+    ("get_project_meta", serve(Reads, Light, NoPath)),
+    ("set_project_meta", serve(Grows, Light, NoPath)),
+    ("get_view_state", serve(Reads, Light, NoPath)),
+    ("save_view_state", serve(Grows, Light, NoPath)),
+    ("get_head_trail", serve(Reads, Light, NoPath)),
+    ("save_head_trail", serve(Grows, Light, NoPath)),
     // chat: the turn and its plan card, selection and cancel act on the
     // caller's own workspace; the agent runs on the user's own key against
     // the provider's fixed host (#1185) and its tools go through the
     // confined dispatcher (#1191)
-    "send_message",
-    "set_plan_first",
-    "get_plan_first",
-    "reject_plan",
-    "approve_plan",
-    "set_selection_context",
-    "cancel_long_running_tool",
+    ("send_message", serve(Grows, Turn, NoPath)),
+    ("set_plan_first", serve(Grows, Light, NoPath)),
+    ("get_plan_first", serve(Reads, Light, NoPath)),
+    ("reject_plan", serve(Grows, Light, NoPath)),
+    ("approve_plan", serve(Grows, Light, NoPath)),
+    ("set_selection_context", serve(Grows, Light, NoPath)),
+    ("cancel_long_running_tool", serve(Reads, Light, NoPath)),
     // MCP servers: the user's own registration file, kept per user. Adding
     // or restarting one stays off (`STDIO_MCP`); listing, reading and
     // removing an entry start nothing.
-    "list_mcp_servers",
-    "read_mcp_server",
-    "delete_mcp_server",
+    ("list_mcp_servers", serve(Reads, Light, NoPath)),
+    ("read_mcp_server", serve(Reads, Light, NoPath)),
+    ("delete_mcp_server", serve(Frees, Light, NoPath)),
     // Memory: the agent's notes, one file per fixed scope in the user's own
     // config folder. The scope is a name from a fixed list, never a path.
-    "read_memory",
-    "write_memory",
+    ("read_memory", serve(Reads, Light, NoPath)),
+    ("write_memory", serve(Grows, Light, NoPath)),
     // Provider settings: the user's own keys and choices, sealed per user
     // (#1185). Saving and testing take a provider at its own address only:
     // the server's workspaces refuse a base URL, Ollama and the ChatGPT
     // plan (`AgentSettings::offer_fixed_hosts_only`), and neither repeats
     // the key. Listing a provider's models stays off (`BASE_URL`).
-    "save_provider_settings",
-    "test_api_key_for",
-    "get_base_url_for",
-    "default_base_url_for",
-    "get_effort_for",
-    "has_api_key",
-    "has_api_key_for",
-    "get_keychain_persistence",
-    "clear_api_key_for",
-    "test_api_key",
-    "list_providers",
-    "get_active_provider",
-    "get_active_model",
+    ("save_provider_settings", serve(Grows, Light, NoPath)),
+    ("test_api_key_for", serve(Grows, KeyTest, NoPath)),
+    ("get_base_url_for", serve(Reads, Light, NoPath)),
+    ("default_base_url_for", serve(Grows, Light, NoPath)),
+    ("get_effort_for", serve(Reads, Light, NoPath)),
+    ("has_api_key", serve(Reads, Light, NoPath)),
+    ("has_api_key_for", serve(Reads, Light, NoPath)),
+    ("get_keychain_persistence", serve(Reads, Light, NoPath)),
+    ("clear_api_key_for", serve(Grows, Light, NoPath)),
+    ("test_api_key", serve(Grows, KeyTest, NoPath)),
+    ("list_providers", serve(Reads, Light, NoPath)),
+    ("get_active_provider", serve(Reads, Light, NoPath)),
+    ("get_active_model", serve(Reads, Light, NoPath)),
     // Agent profiles: one file per name in the user's own config folder. A
     // name is 1-64 ASCII letters, digits, `-` or `_` (`agent_profile_path`).
-    "list_agent_profiles",
-    "read_agent_profile",
-    "upsert_agent_profile",
-    "delete_agent_profile",
-    "get_active_agent_profile",
-    "set_active_agent_profile",
+    ("list_agent_profiles", serve(Reads, Light, NoPath)),
+    ("read_agent_profile", serve(Reads, Light, NoPath)),
+    ("upsert_agent_profile", serve(Grows, Light, NoPath)),
+    ("delete_agent_profile", serve(Frees, Light, NoPath)),
+    ("get_active_agent_profile", serve(Reads, Light, NoPath)),
+    ("set_active_agent_profile", serve(Grows, Light, NoPath)),
     // The operator's read-only resources folder (`--resources-dir`): templates
     // are found by the name inside each file, never by a path the page sends.
-    "list_templates",
-    "apply_template",
-    "third_party_notices",
+    ("list_templates", serve(Reads, Light, NoPath)),
+    ("apply_template", serve(Grows, Light, NoPath)),
+    ("third_party_notices", serve(Reads, Light, NoPath)),
     // import: only files already uploaded into the open project; see
-    // [`check_args`].
-    "batch_load",
+    // [`Served::check_args`].
+    ("batch_load", serve(Grows, Light, UploadedOnly)),
     // render: the transport's preview, its warnings, and an export, which
     // writes only into the open project's exports folder; see
-    // [`check_args`].
-    "render_preview",
-    "get_render_warnings",
-    "render_range",
+    // [`Served::check_args`].
+    ("render_preview", serve(Grows, Render, NoPath)),
+    ("get_render_warnings", serve(Reads, Light, NoPath)),
+    ("render_range", serve(Grows, Render, ExportOnly)),
     // A/B compare: its renders are counted against the user's daily render
     // budget and held as the user's one render at a time (#1215).
-    "prepare_compare",
-    "end_compare",
-    "accept_b",
+    ("prepare_compare", serve(Grows, Render, NoPath)),
+    ("end_compare", serve(Grows, Light, NoPath)),
+    ("accept_b", serve(Grows, Light, NoPath)),
 ];
+
+/// The names in [`COMMANDS`], in its order, built from it at compile time.
+pub const SERVED: &[&str] = &SERVED_NAMES;
+
+const SERVED_NAMES: [&str; COMMANDS.len()] = {
+    let mut names = [""; COMMANDS.len()];
+    let mut i = 0;
+    while i < COMMANDS.len() {
+        names[i] = COMMANDS[i].0;
+        i += 1;
+    }
+    names
+};
 
 /// The §8 commands the web refuses, each with its reason. The commands that take
 /// a path and the one that reads a base URL are restricted rather than off in §8;
@@ -193,50 +270,105 @@ pub const OFF: &[(&str, &str)] = &[
 ];
 
 /// The web's policy for the command named `name`: [`Policy::Served`] only
-/// for a name in [`SERVED`].
+/// for a name in [`COMMANDS`].
 pub fn policy(name: &str) -> Policy {
     if let Some((_, reason)) = OFF.iter().find(|(n, _)| *n == name) {
         return Policy::Off(reason);
     }
-    if SERVED.contains(&name) {
+    if served(name).is_some() {
         Policy::Served
     } else {
         Policy::Off(NOT_CLEARED)
     }
 }
 
+/// The line of a command the web serves, or `None` for one it refuses
+/// ([`policy`] gives the reason).
+pub fn served(name: &str) -> Option<Served> {
+    if OFF.iter().any(|(n, _)| *n == name) {
+        return None;
+    }
+    COMMANDS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, rule)| Served(*rule))
+}
+
+/// What the web requires of a command it serves, read from its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Served(Rule);
+
+impl Served {
+    /// Whether it may run while its user is over quota or the disk is past
+    /// its mark: it only reads, or it frees space.
+    pub fn runs_over_quota(self) -> bool {
+        matches!(self.0.disk, Reads | Frees)
+    }
+
+    /// What [`crate::limits::RateLimits::admit`] charges it.
+    pub fn ask(self) -> crate::limits::Ask {
+        use crate::limits::{Ask, Exclusive};
+        match self.0.load {
+            Light => Ask::Light,
+            KeyTest => Ask::KeyTest,
+            Turn => Ask::Exclusive(Exclusive::Turn),
+            Render => Ask::Exclusive(Exclusive::Render),
+        }
+    }
+
+    /// Whether it renders, so it spends the render budget and waits in the
+    /// render line.
+    pub fn renders(self) -> bool {
+        self.0.load == Render
+    }
+
+    /// What it does to the user's storage.
+    pub fn disk(self) -> Disk {
+        self.0.disk
+    }
+
+    /// The load it puts on the server.
+    pub fn load(self) -> Load {
+        self.0.load
+    }
+
+    /// The paths it may take.
+    pub fn paths(self) -> Paths {
+        self.0.paths
+    }
+
+    /// Checks and narrows its path arguments before the registry runs it;
+    /// the error is the `400` text. Two served commands take a path.
+    /// `batch_load` reads: every path must be a file the page uploaded into
+    /// the open project (ADR 0013 §5, "staged upload paths only"), so a
+    /// request cannot load another user's audio, the data root or any other
+    /// server file. `render_range` writes: its path becomes a file in the
+    /// open project's exports folder (see `export_only`). A new served
+    /// command that takes a path gets a [`Paths`] value of its own.
+    ///
+    /// The check holds only while the server is the single writer of every
+    /// store folder (ADR 0013 §7.4): a clip keeps the store path it loaded
+    /// from, and render, playback, export and `/api/file` reopen it by name
+    /// later, so a second writer that could swap a file there for a link
+    /// would win after the load however this check opened it. That is why it
+    /// checks paths and does not hold the file open: the guard is that no one
+    /// else can write the store, and no command or tool makes a link in it.
+    pub fn check_args(
+        self,
+        args: &mut serde_json::Value,
+        project: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        match self.0.paths {
+            NoPath => Ok(()),
+            UploadedOnly => uploaded_only(args, project),
+            ExportOnly => export_only(args, project),
+        }
+    }
+}
+
 /// Where an upload lands, under the open project: the audio store's
 /// folder of imported files (`tools::tool::load::import_into_project`).
 pub const UPLOADED: &str = ".audiograph/derived";
-
-/// Why the web refuses a served command's arguments (`400` with this text),
-/// checked before the registry runs it, and the place a served command's
-/// path is narrowed. Two served commands take a path. `batch_load` reads:
-/// every path must be a file the page uploaded into the open project (ADR
-/// 0013 §5, "staged upload paths only"), so a request cannot load another
-/// user's audio, the data root or any other server file. `render_range`
-/// writes: its path becomes a file in the open project's exports folder
-/// (see `export_only`). A new served command that takes a path gets its
-/// arm here.
-///
-/// The check holds only while the server is the single writer of every
-/// store folder (ADR 0013 §7.4): a clip keeps the store path it loaded
-/// from, and render, playback, export and `/api/file` reopen it by name
-/// later, so a second writer that could swap a file there for a link would
-/// win after the load however this check opened it. That is why it checks
-/// paths and does not hold the file open: the guard is that no one else
-/// can write the store, and no command or tool makes a link in it.
-pub fn check_args(
-    name: &str,
-    args: &mut serde_json::Value,
-    project: Option<&std::path::Path>,
-) -> Result<(), String> {
-    match name {
-        "batch_load" => uploaded_only(args, project),
-        "render_range" => export_only(args, project),
-        _ => Ok(()),
-    }
-}
 
 /// The folder an export is written to and downloaded from
 /// (`GET /api/exports/{name}`), under the open project.
@@ -308,7 +440,7 @@ fn plain_name(name: &str) -> Option<&str> {
     ok.then_some(name)
 }
 
-/// `batch_load`'s paths: see [`check_args`].
+/// `batch_load`'s paths: see [`Served::check_args`].
 fn uploaded_only(
     args: &serde_json::Value,
     project: Option<&std::path::Path>,
@@ -378,5 +510,49 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+}
+
+#[cfg(test)]
+mod same_as_before {
+    use super::*;
+
+    /// TEMPORARY (#1387 migration): every registry command gets the same
+    /// answers from its line as from the old name lists.
+    #[test]
+    fn every_command_answers_as_before() {
+        let mut checked = 0;
+        for c in app_core::registry::commands() {
+            let n = c.name;
+            let Some(s) = served(n) else {
+                assert!(matches!(policy(n), Policy::Off(_)), "{n}");
+                continue;
+            };
+            assert_eq!(
+                s.runs_over_quota(),
+                crate::quota::allowed_over_quota(n),
+                "{n} quota"
+            );
+            let excl = match s.load() {
+                Load::Turn => Some(crate::limits::Exclusive::Turn),
+                Load::Render => Some(crate::limits::Exclusive::Render),
+                _ => None,
+            };
+            assert_eq!(excl, crate::limits::Exclusive::of(n), "{n} exclusive");
+            assert_eq!(
+                s.load() == Load::KeyTest,
+                ["test_api_key", "test_api_key_for"].contains(&n),
+                "{n} key test"
+            );
+            let old_paths = match n {
+                "batch_load" => Paths::UploadedOnly,
+                "render_range" => Paths::ExportOnly,
+                _ => Paths::NoPath,
+            };
+            assert_eq!(s.paths(), old_paths, "{n} paths");
+            checked += 1;
+        }
+        assert_eq!(checked, SERVED.len());
+        assert_eq!(checked, 77);
     }
 }

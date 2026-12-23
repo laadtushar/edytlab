@@ -354,10 +354,10 @@ fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, Response> {
 /// Answers `name` if it is one of [`SERVER_COMMANDS`], or `None` so the
 /// caller goes on to the shared registry.
 ///
-/// Without a data root (local development, the e2e suite) a project is
-/// still a folder path: `open_project`, `save_project_as` and the recents
-/// go on to the registry as on the desktop, and only the id commands answer
-/// here, with 501.
+/// Without a data root (local development, the e2e suite) `open_project`,
+/// `save_project_as` and the recents go on to the registry, where the web's
+/// policy refuses them (501, `policy::OFF`: they take a path on the server),
+/// and the id commands answer here, with 501.
 pub async fn server_command(
     state: &AppState,
     user: &str,
@@ -371,7 +371,7 @@ pub async fn server_command(
     if data.is_none() && !matches!(name, "create_project" | "delete_project") {
         return None;
     }
-    let slot = match state.limits.admit(user, name) {
+    let slot = match state.limits.admit(user, crate::limits::Ask::Light) {
         Ok(slot) => slot,
         // Every refusal is worded in one place, Retry-After included.
         Err(limited) => return Some(crate::cmd::limited_answer(state, user, limited)),

@@ -338,7 +338,11 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0);
     let client = client_key(req.headers(), peer, state.proxy_hops);
-    if state.sign_in_limits.admit(&client, "sign_in").is_err() {
+    if state
+        .sign_in_limits
+        .admit(&client, crate::limits::Ask::Light)
+        .is_err()
+    {
         tools::counters::refused("sign_in_rate");
         let wait = state.sign_in_limits.retry_after(&client).as_secs().max(1);
         let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();

@@ -26,10 +26,10 @@ use serde_json::{json, Value};
 use crate::admission::DISK_FULL;
 use crate::auth::User;
 use crate::host::ServerHost;
-use crate::limits::{Exclusive, Limited, TOO_MANY, TOO_MANY_KEY_TESTS};
-use crate::policy::{check_args, policy, Policy};
+use crate::limits::{Ask, Limited, TOO_MANY, TOO_MANY_KEY_TESTS};
+use crate::policy::{policy, served, Policy};
 use crate::queue::{JobQueue, Ticket};
-use crate::quota::{allowed_over_quota, OVER_QUOTA};
+use crate::quota::OVER_QUOTA;
 use crate::registry::Refusal;
 use crate::status::{is_server_command, workspace_status};
 use crate::usage::{Meter, OverBudget, UsageLedger, LIMIT_REACHED};
@@ -266,7 +266,7 @@ pub async fn invoke(
         if let Err(refused) = state.registry.admission().admit(&user) {
             return error_body(refusal_status(&refused), &refused.to_string()).into_response();
         }
-        return match state.limits.admit(&user, &name) {
+        return match state.limits.admit(&user, Ask::Light) {
             Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
             Err(limited) => limited_answer(&state, &user, limited),
         };
@@ -279,24 +279,28 @@ pub async fn invoke(
     // charged: the answer costs a table lookup, and the app's boot still asks
     // for commands this server does not serve, which must not eat a reload's
     // tokens.
-    let command_name = match registry::find(&name) {
+    let (command_name, served) = match registry::find(&name) {
         None => {
             let err = CallError::Unknown(name);
             return error_body(status_of(&err), &err.to_string()).into_response();
         }
         Some(command) => {
             // Refused unless the web serves it (§8), moved or not.
-            if let Policy::Off(reason) = policy(&name) {
+            let Some(served) = served(&name) else {
+                let reason = match policy(&name) {
+                    Policy::Off(reason) => reason,
+                    Policy::Served => unreachable!("served() and policy() read one table"),
+                };
                 return error_body(StatusCode::NOT_IMPLEMENTED, reason).into_response();
-            }
+            };
             if matches!(command.body, registry::Body::NotMoved) {
                 let err = CallError::NotServed(registry::NOT_MOVED);
                 return error_body(status_of(&err), &err.to_string()).into_response();
             }
-            command.name
+            (command.name, served)
         }
     };
-    let slot = match state.limits.admit(&user, &name) {
+    let slot = match state.limits.admit(&user, served.ask()) {
         Ok(slot) => slot,
         Err(limited) => return limited_answer(&state, &user, limited),
     };
@@ -328,19 +332,19 @@ pub async fn invoke(
         let body = json!({ "error": text, "reload": true });
         return (StatusCode::CONFLICT, Json(body)).into_response();
     }
-    if let Err(why) = check_args(&name, &mut args, open.as_deref()) {
+    if let Err(why) = served.check_args(&mut args, open.as_deref()) {
         return error_body(StatusCode::BAD_REQUEST, &why).into_response();
     }
-    if lease.quota().is_over() && !allowed_over_quota(&name) {
+    if lease.quota().is_over() && !served.runs_over_quota() {
         tools::counters::refused("quota_full");
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
     }
-    if !allowed_over_quota(&name) && !state.registry.admission().disk_ok() {
+    if !served.runs_over_quota() && !state.registry.admission().disk_ok() {
         tools::counters::refused("disk_mark");
         return error_body(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
     }
     let user_for_answer = user.clone();
-    let mut run = if Exclusive::of(&name) == Some(Exclusive::Render) {
+    let mut run = if served.renders() {
         match RenderRun::begin(&state.usage, &state.renders, &user) {
             Ok(run) => Some(run),
             Err(over) => {
