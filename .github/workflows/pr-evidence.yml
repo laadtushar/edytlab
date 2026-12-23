@@ -1,0 +1,106 @@
+name: PR evidence
+
+# Screenshots and recordings that show a pull request's change, kept out of
+# git: they go to the `pr-evidence` release (a pre-release, never Latest), and
+# the PR comment embeds them by URL. Same idea as media-archive.yml (#939):
+# a session cannot write a release, so this workflow's token does.
+#
+# To post evidence for PR <n>:
+#   1. From current main, on a branch named evidence/pr-<n>, commit the files
+#      under evidence/ and nothing else. Names: letters, digits, dot, dash,
+#      underscore; PNG, JPEG, GIF, WebM or MP4; at most 20 MB each and 30 files.
+#   2. Push it. This run checks each file's real type, uploads it as
+#      pr<n>-<name>, and deletes that branch, so nothing reaches main or the PR.
+#   3. Embed https://github.com/<owner>/<repo>/releases/download/pr-evidence/pr<n>-<name>
+#
+# The repository and this release are public: only test accounts, test audio
+# and made-up names; no emails, ids, tokens or home paths in any picture.
+on:
+  push:
+    branches: ['evidence/pr-*']
+
+concurrency:
+  group: pr-evidence
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Releases and the branch delete need contents: write; nothing else.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the branch and the files
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The branch name and file names reach the shell only through
+          # variables, and each is matched against a fixed pattern first.
+          [[ "$BRANCH" =~ ^evidence/pr-([1-9][0-9]{0,6})$ ]] \
+            || { echo "::error::branch must be evidence/pr-<number>"; exit 1; }
+          echo "PR_NUMBER=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          # Only evidence/ may differ from main: no workflow or code rides along.
+          git fetch --no-tags --depth=1 origin main
+          changed=$(git diff --name-only FETCH_HEAD HEAD)
+          if grep -qv '^evidence/' <<<"$changed"; then
+            echo "::error::only files under evidence/ may differ from main"; grep -v '^evidence/' <<<"$changed"; exit 1
+          fi
+          count=0
+          while IFS= read -r -d '' f; do
+            name=${f#evidence/}
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpg|jpeg|gif|webm|mp4)$ ]] \
+              || { echo "::error::bad file name under evidence/"; exit 1; }
+            [ -f "$f" ] && [ ! -L "$f" ] || { echo "::error::$name is not a plain file"; exit 1; }
+            size=$(stat -c %s -- "$f")
+            (( size > 0 && size <= 20971520 )) || { echo "::error::$name is empty or over 20 MB"; exit 1; }
+            mime=$(file -b --mime-type -- "$f")
+            case "$mime" in
+              image/png|image/jpeg|image/gif|video/webm|video/mp4) ;;
+              *) echo "::error::$name is $mime, not an image or video"; exit 1 ;;
+            esac
+            count=$((count + 1))
+          done < <(find evidence -mindepth 1 -print0)
+          (( count >= 1 && count <= 30 )) || { echo "::error::evidence/ must hold 1 to 30 files"; exit 1; }
+      - name: Upload to the pr-evidence release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view pr-evidence >/dev/null 2>&1; then
+            gh release create pr-evidence --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Pull request evidence" \
+              --notes "Screenshots and recordings embedded in pull request comments. Not an app release: it has no installers."
+          fi
+          # GitHub holds at most 1000 assets in one release.
+          held=$(gh release view pr-evidence --json assets --jq '.assets | length')
+          (( held + $(ls evidence | wc -l) <= 1000 )) \
+            || { echo "::error::pr-evidence is nearly full ($held assets): rename it and let this run make a new one"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/up"
+          for f in evidence/*; do
+            name="pr${PR_NUMBER}-${f#evidence/}"
+            cp -- "$f" "$RUNNER_TEMP/up/$name"
+            gh release upload pr-evidence "$RUNNER_TEMP/up/$name" --clobber
+            echo "https://github.com/$GITHUB_REPOSITORY/releases/download/pr-evidence/$name" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Delete this carrier branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the branch this run was started by, and only if it is an
+          # evidence branch (checked again: this step runs even after a failure).
+          [[ "$GITHUB_REF" =~ ^refs/heads/evidence/pr-[1-9][0-9]{0,6}$ ]] || exit 0
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$GITHUB_REF"
+      - name: Check that the app release is still Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" != pr-evidence ]
