@@ -36,7 +36,7 @@ const faqs = [
   },
   {
     q: "Is it free?",
-    a: "The app is free. You pay your LLM provider directly for tokens, or use your ChatGPT plan's usage. A hosted subscription that bundles AI inference is on the roadmap; pricing isn't finalized.",
+    a: "The app is free. You pay your LLM provider directly for tokens, or use your ChatGPT plan's usage. A hosted version that runs in your browser is on the roadmap, and it will be free too. Its AI chat uses your own API key for a hosted provider, so you pay that provider for tokens there as well.",
   },
   {
     q: "Is it open source?",

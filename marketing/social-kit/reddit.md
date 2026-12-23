@@ -200,7 +200,7 @@ Where I'd love a hand:
 
 Things this crowd will ask:
 
-- Cost: the app is free. With a hosted AI you pay that provider under your own key, a local model through Ollama costs nothing, and you can use a ChatGPT Plus or Pro plan in place of a key, which is a preview. A hosted option is on the roadmap with pricing undecided. The desktop app and the engine are MIT today.
+- Cost: the app is free. With a hosted AI you pay that provider under your own key, a local model through Ollama costs nothing, and you can use a ChatGPT Plus or Pro plan in place of a key, which is a preview. A hosted version that runs in your browser is on the roadmap, and it will be free too; its AI chat uses your own API key. The desktop app and the engine are MIT today.
 - Telemetry: none in the desktop app; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default).
 - Signing: the installers are unsigned, so macOS and Windows warn on first launch. That's issue 386.
 
