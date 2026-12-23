@@ -155,6 +155,13 @@ pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
     Ok(folder.finish())
 }
 
+/// A WAV's length in frames and its rate, from its header alone; `None` for
+/// a file that is not a WAV the lane reader takes.
+pub fn wav_length(path: &Path) -> Option<(u64, u32)> {
+    let reader = audio_decoder::WavStreamReader::open(path).ok()?;
+    Some((reader.total_frames(), reader.sample_rate()))
+}
+
 /// [`lane_peaks`] for a WAV the streaming reader opens, and a refusal for
 /// anything else rather than the whole-file decode, which holds every
 /// sample of the file at once (#1245, the hosted server: its clips are WAVs

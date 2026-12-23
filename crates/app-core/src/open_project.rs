@@ -574,9 +574,9 @@ fn run_tool_at(
             failed(CommandError::InvalidTrackControl(format!("{tool}: {e}")).to_string())
         })? {
             tools::ToolResult::Ok(_) => {}
-            tools::ToolResult::Error(msg) => {
-                return Err(failed(CommandError::InvalidTrackControl(msg).to_string()))
-            }
+            // The tool's own sentence is written for the user; a prefix
+            // naming the error kind only got in its way (#1365).
+            tools::ToolResult::Error(msg) => return Err(failed(msg)),
         }
         store.head().map(|id| id.to_hex())
     };

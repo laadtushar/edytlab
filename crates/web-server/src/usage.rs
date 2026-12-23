@@ -34,16 +34,20 @@ pub enum Meter {
     /// Time an upload held the process's one import slot (#1286): real
     /// seconds of probing and decoding, not seconds of audio.
     Import,
+    /// Time the agent's tools held one of the server's edit slots (#1340):
+    /// real seconds of work on audio, not seconds of audio.
+    Edit,
 }
 
 impl Meter {
     /// Every meter, in the order [`UsageLedger::status`] lists them.
-    pub const ALL: [Meter; 5] = [
+    pub const ALL: [Meter; 6] = [
         Self::Render,
         Self::Stems,
         Self::Transcribe,
         Self::Diarize,
         Self::Import,
+        Self::Edit,
     ];
 
     /// The name in the usage file and in `workspace_status`.
@@ -54,6 +58,7 @@ impl Meter {
             Self::Transcribe => "transcribe",
             Self::Diarize => "diarize",
             Self::Import => "import",
+            Self::Edit => "editing",
         }
     }
 
@@ -75,6 +80,8 @@ pub struct Budgets {
     pub diarize: Option<f64>,
     /// Time spent importing uploads.
     pub import: Option<f64>,
+    /// Time the agent's tools spent working on audio.
+    pub edit: Option<f64>,
 }
 
 /// The render budget a day unless the operator sets one: two hours of
@@ -99,6 +106,14 @@ pub const DEFAULT_DIARIZE_MINUTES: u32 = 60;
 /// this is the most one user can keep everyone else's uploads waiting.
 pub const DEFAULT_IMPORT_MINUTES: u32 = 30;
 
+/// Minutes a user's agent tools may hold an edit slot a day unless the
+/// operator sets another (#1340; the coordinator's call, 23 Dec 2026). A
+/// time stretch of an hour-long track takes about 30 s and most edits of
+/// one 3 to 6 s (measured), so this is some sixty heavy edits or hundreds
+/// of ordinary ones of hour-long tracks a day, and it stops one user's
+/// looping chat keeping a core busy all day.
+pub const DEFAULT_EDIT_MINUTES: u32 = 30;
+
 impl Default for Budgets {
     fn default() -> Self {
         Self {
@@ -107,6 +122,7 @@ impl Default for Budgets {
             transcribe: Some(f64::from(DEFAULT_TRANSCRIBE_MINUTES) * 60.0),
             diarize: Some(f64::from(DEFAULT_DIARIZE_MINUTES) * 60.0),
             import: Some(f64::from(DEFAULT_IMPORT_MINUTES) * 60.0),
+            edit: Some(f64::from(DEFAULT_EDIT_MINUTES) * 60.0),
         }
     }
 }
@@ -120,6 +136,7 @@ impl Budgets {
             Meter::Transcribe => self.transcribe,
             Meter::Diarize => self.diarize,
             Meter::Import => self.import,
+            Meter::Edit => self.edit,
         }
     }
 }
@@ -203,6 +220,20 @@ impl UsageLedger {
             (Some(budget), Some(left)) if left <= 0.0 => Err(OverBudget {
                 meter,
                 left,
+                budget,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Self::check`] with `grace` seconds past the day's budget: refused
+    /// only once `user` has used the budget and the grace as well. For work
+    /// that must keep working at zero within reason (drawing a lane, #1356).
+    pub fn check_with_grace(&self, user: &str, meter: Meter, grace: f64) -> Result<(), OverBudget> {
+        match self.budgets.of(meter) {
+            Some(budget) if self.used(user, meter) >= budget + grace => Err(OverBudget {
+                meter,
+                left: 0.0,
                 budget,
             }),
             _ => Ok(()),
@@ -424,6 +455,49 @@ impl audio_engine::meter::RenderMeter for UserRenderMeter {
     }
 }
 
+/// How far past the day's editing minutes a user may still draw lanes
+/// (#1356): ten minutes. A project opens at zero (a cold open of twenty
+/// hour-long lanes holds a slot under a minute, measured), while drawing
+/// cannot become unbounded free audio work: past it, a drawing is refused
+/// like an edit, with when the day resets.
+pub const DRAWING_GRACE_SECS: f64 = 600.0;
+
+/// A user's editing minutes (#1340): the seconds the agent's tools, and the
+/// lanes the window draws (#1356), hold an
+/// edit slot, installed on each user's workspace when the registry makes it.
+pub struct UserEditMeter {
+    usage: Arc<UsageLedger>,
+    user: String,
+}
+
+impl UserEditMeter {
+    /// `user`'s editing meter over `usage`.
+    pub fn new(usage: Arc<UsageLedger>, user: &str) -> Self {
+        Self {
+            usage,
+            user: user.to_owned(),
+        }
+    }
+}
+
+impl tools::edit_slot::EditMeter for UserEditMeter {
+    fn check(&self) -> Result<(), String> {
+        self.usage
+            .check(&self.user, Meter::Edit)
+            .map_err(|over| over.to_string())
+    }
+
+    fn check_drawing(&self) -> Result<(), String> {
+        self.usage
+            .check_with_grace(&self.user, Meter::Edit, DRAWING_GRACE_SECS)
+            .map_err(|over| over.to_string())
+    }
+
+    fn record(&self, secs: f64) {
+        self.usage.record(&self.user, Meter::Edit, secs);
+    }
+}
+
 /// The words every [`OverBudget`] sentence carries, by which a command
 /// that failed on its render meter is told from one that failed otherwise.
 pub const LIMIT_REACHED: &str = "limit reached for today";
@@ -462,6 +536,7 @@ mod tests {
             transcribe: None,
             diarize: None,
             import: None,
+            edit: None,
         }
     }
 
@@ -522,6 +597,35 @@ mod tests {
             ledger.refusal_body("dana", &over)["used"],
             90.0,
             "the real figure"
+        );
+    }
+
+    #[test]
+    fn drawing_works_past_the_editing_minutes_until_their_grace_is_used() {
+        use tools::edit_slot::EditMeter;
+        let clock = Fake::at(2026, 12, 21, 10);
+        let budgets = Budgets {
+            edit: Some(1800.0),
+            ..render(1.0)
+        };
+        let ledger = Arc::new(UsageLedger::with_clock(budgets, None, clock.now()));
+        let meter = UserEditMeter::new(Arc::clone(&ledger), "dana");
+        ledger.record("dana", Meter::Edit, 1800.0);
+        let edit = meter.check().unwrap_err();
+        assert!(edit.contains("editing limit reached for today"), "{edit}");
+        meter
+            .check_drawing()
+            .expect("a project still draws at zero");
+        ledger.record("dana", Meter::Edit, DRAWING_GRACE_SECS - 1.0);
+        meter.check_drawing().expect("inside the grace");
+        ledger.record("dana", Meter::Edit, 1.0);
+        let drawing = meter.check_drawing().unwrap_err();
+        assert!(drawing.contains("it resets at midnight UTC"), "{drawing}");
+        assert!(
+            UserEditMeter::new(Arc::clone(&ledger), "eve")
+                .check_drawing()
+                .is_ok(),
+            "another user's day is their own"
         );
     }
 

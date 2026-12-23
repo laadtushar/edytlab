@@ -483,7 +483,13 @@ pub async fn upload(
         // Every second the slot was held counts, the import refused or not.
         usage.record(&user, Meter::Import, started.elapsed().as_secs_f64());
         let outcome = match imported {
-            Ok(Ok(path)) => Ok(path),
+            Ok(Ok(path)) => {
+                // Its first load is charged editing time but never refused
+                // for want of it, so a user out of time still sees the file
+                // they just uploaded (#1356).
+                tools::edit_slot::grant_first_load(&user, &path);
+                Ok(path)
+            }
             Ok(Err(Refused::Answer(refused))) => Err(refused),
             Ok(Err(Refused::OutOfImportTime)) => Err(match usage.check(&user, Meter::Import) {
                 Err(over) => over_import_time(&usage, &user, &over),

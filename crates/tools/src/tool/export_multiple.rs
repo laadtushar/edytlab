@@ -333,7 +333,7 @@ impl Tool for ExportMultipleTool {
                 vec![t]
             };
 
-            match audio_engine::render_state_to_wav(&single_state, &out_path, None) {
+            match crate::render::render_to_wav(&single_state, &out_path, None) {
                 Ok(_report) => {
                     exported.push(out_path.to_string_lossy().into_owned());
                 }

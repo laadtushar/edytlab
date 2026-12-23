@@ -203,6 +203,61 @@ fn listed_lane_path(
     }
 }
 
+/// The resolutions the page asks a lane's outline at (`PEAKS_STEPS` in
+/// `apps/desktop/src/lib/lanePeaks.ts`). On the web only these are
+/// answered, so the peaks cache holds every answer a user can ask for.
+pub const WEB_PEAKS_STEPS: [u32; 6] = [25, 50, 100, 200, 400, 800];
+
+/// Most buckets a channel a whole lane's outline may have on the web: the
+/// page's own `MAX_BUCKETS`, under which it steps down for a long lane. At
+/// 8 channels that is 32 MB, inside the peaks cache's budget, so every
+/// answer is kept and a repeat ask reads nothing (#1340).
+pub const WEB_MAX_LANE_BUCKETS: u64 = 1_000_000;
+
+/// Refuses a resolution off the page's steps. Checked before anything is
+/// read or written, so a bad ask costs nothing.
+fn check_web_lane_step(per_sec: u32) -> Result<(), CommandError> {
+    if WEB_PEAKS_STEPS.contains(&per_sec) {
+        Ok(())
+    } else {
+        Err(CommandError::InvalidTrackControl(format!(
+            "per_sec must be one of {WEB_PEAKS_STEPS:?}; got {per_sec}"
+        )))
+    }
+}
+
+/// Refuses more buckets than a long lane is held to. Reads only the WAV
+/// header of the file the lane draws (a flattened copy is the copy the
+/// lane needs at any step, so writing it first wastes nothing).
+fn check_web_lane_length(
+    path: &std::path::Path,
+    track: usize,
+    per_sec: u32,
+) -> Result<(), CommandError> {
+    let Some((frames, rate)) = tools::wav_length(path) else {
+        // Not a WAV: the read below answers that.
+        return Ok(());
+    };
+    let buckets_at = |step: u32| {
+        frames
+            .saturating_mul(u64::from(step))
+            .div_ceil(u64::from(rate.max(1)))
+    };
+    if buckets_at(per_sec) > WEB_MAX_LANE_BUCKETS {
+        let fits = WEB_PEAKS_STEPS
+            .iter()
+            .rev()
+            .find(|s| buckets_at(**s) <= WEB_MAX_LANE_BUCKETS);
+        return Err(CommandError::InvalidTrackControl(match fits {
+            Some(s) => {
+                format!("track {track} is too long to draw at {per_sec} a second; ask at most {s}")
+            }
+            None => format!("track {track} is too long to draw"),
+        }));
+    }
+    Ok(())
+}
+
 /// Most buckets a second [`get_lane_peaks`] answers: one per two pixels at
 /// the timeline's closest zoom (2000 px/s).
 pub const MAX_PEAKS_PER_SEC: u32 = 1000;
@@ -265,6 +320,9 @@ pub fn get_lane_peaks(
         ))
     })?;
     let web = tools::confine::current().is_some();
+    if web {
+        check_web_lane_step(per_sec)?;
+    }
     if web
         && t.clips
             .iter()
@@ -274,11 +332,38 @@ pub fn get_lane_peaks(
             "track {track} names audio outside this project, so it cannot be drawn"
         )));
     }
-    // A track copy is charged to the render meter in scope when it is
-    // written (`tools::flatten_track_file`, #1284); a refusal answers as a render
-    // over the budget does. Its failure names no path.
+    // A copy not yet written, or peaks not yet read, is work on audio: on a
+    // server it waits its turn for an edit slot like the agent's tools do
+    // (#1340), so moving clips cannot set off decodes that skip the line,
+    // and its seconds are charged to the user's editing minutes, refused
+    // only well past them (#1356). A copy written under that slot is paid
+    // by it, not by render minutes too (#1369, `flatten_lane_copy_paid`);
+    // with no charged slot (the
+    // desktop) it is charged to the render meter in scope, if any
+    // (`tools::flatten_track_file`, #1284), and a refusal answers as a
+    // render over the budget does. Its failure names no path.
+    // A drawing already made takes none.
+    let mut slot = None;
+    let mut take_slot = || -> Result<(), CommandError> {
+        if slot.is_none() {
+            let what = format!("track {track} could not be drawn");
+            slot = Some(
+                tools::edit_slot::EditSlot::for_command(&what)
+                    .map_err(CommandError::MissingAudio)?,
+            );
+        }
+        Ok(())
+    };
     let path = if tools::lane_needs_flatten(&t.clips) {
-        tools::flatten_track_file(&project_dir, &t.clips).map_err(|e| match e {
+        if !tools::flattened_track_path(&project_dir, &t.clips).exists() {
+            take_slot()?;
+        }
+        let flatten = if tools::edit_slot::paid_by_editing_time() {
+            tools::flatten_lane_copy_paid
+        } else {
+            tools::flatten_track_file
+        };
+        flatten(&project_dir, &t.clips).map_err(|e| match e {
             tools::FlattenError::OverBudget(sentence) => {
                 CommandError::Engine(audio_engine::Error::OverBudget(sentence))
             }
@@ -291,6 +376,9 @@ pub fn get_lane_peaks(
             CommandError::MissingAudio(format!("track {track} has no audio to draw"))
         })?
     };
+    if web {
+        check_web_lane_length(&path, track, per_sec)?;
+    }
     // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
         CommandError::MissingAudio(format!("could not read track {track}'s audio: {e}"))
@@ -304,6 +392,7 @@ pub fn get_lane_peaks(
     let peaks = match ws.lane_peaks.get(&key) {
         Some(hit) => hit,
         None => {
+            take_slot()?;
             let read = if web {
                 tools::lane_peaks_wav_only
             } else {
@@ -765,6 +854,13 @@ mod tests {
             .expect_err("track 7 does not exist");
         assert!(err.to_string().contains("out of range"), "got: {err}");
         assert_eq!(node_count(&state), before);
+        // The tool's own sentence, with no error-kind prefix in front
+        // (#1365), answered as a refused edit.
+        assert!(matches!(err, CommandError::EditFailed(_)), "{err:?}");
+        assert!(
+            !err.to_string().starts_with("invalid track control"),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -1236,7 +1332,7 @@ mod tests {
 
     fn web_peaks(state: &Workspace) -> Result<tools::LaneWindow, CommandError> {
         state.in_command_scope(|| {
-            get_lane_peaks(state, &CollectingHost::default(), 0, 10, 0.0, 60.0)
+            get_lane_peaks(state, &CollectingHost::default(), 0, 25, 0.0, 60.0)
         })
     }
 
@@ -1250,7 +1346,7 @@ mod tests {
         write_wav(&outside, 8_000, 1, 8_000);
         let state = state_with_clip_at(tmp.path(), outside.clone(), 0, 8_000);
         assert!(
-            get_lane_peaks(&state, &CollectingHost::default(), 0, 10, 0.0, 60.0).is_ok(),
+            get_lane_peaks(&state, &CollectingHost::default(), 0, 25, 0.0, 60.0).is_ok(),
             "the desktop draws a clip from anywhere"
         );
         let meter = std::sync::Arc::new(TestMeter::default());
@@ -1272,8 +1368,61 @@ mod tests {
         let meter = std::sync::Arc::new(TestMeter::default());
         on_the_web(&state, tmp.path(), &meter);
         let w = web_peaks(&state).expect("drawn");
-        assert_eq!(w.total_buckets, 10);
+        assert_eq!(w.total_buckets, 25);
         assert!(meter.charged.lock().unwrap().is_empty());
+    }
+
+    /// On the web only the page's resolutions are drawn, and a whole lane
+    /// is held to the page's bucket cap, so every answer fits the peaks
+    /// cache and a repeat reads nothing (#1340).
+    #[test]
+    fn on_the_web_only_the_pages_resolutions_are_drawn() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        // 1,300 s at 1 kHz: 800 a second would be 1,040,000 buckets.
+        write_wav(&src, 1_000, 1, 1_300_000);
+        let state = state_with_clip_at(tmp.path(), src, 0, 1_300_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        on_the_web(&state, tmp.path(), &meter);
+        let ask = |per_sec| {
+            state.in_command_scope(|| {
+                get_lane_peaks(&state, &CollectingHost::default(), 0, per_sec, 0.0, 60.0)
+            })
+        };
+        for off in [1, 10, 33, 1000] {
+            let err = ask(off).unwrap_err().to_string();
+            assert!(err.contains("per_sec must be one of"), "{err}");
+        }
+        let err = ask(800).unwrap_err().to_string();
+        assert!(err.contains("ask at most 400"), "{err}");
+        assert!(ask(400).is_ok());
+    }
+
+    /// On the web a resolution off the page's steps is refused before a
+    /// flattened copy is written or charged (#1340).
+    #[test]
+    fn on_the_web_a_bad_resolution_writes_and_charges_nothing() {
+        let tmp = tempdir().unwrap();
+        let src = session::audio_store::derived_dir(tmp.path()).join("a.wav");
+        write_wav(&src, 8_000, 1, 8_000);
+        let state = state_with_clip_at(tmp.path(), src, 8_000, 8_000);
+        let meter = std::sync::Arc::new(TestMeter::default());
+        *meter.left.lock().unwrap() = 60.0;
+        on_the_web(&state, tmp.path(), &meter);
+        let clips = {
+            let (node, _) = open_project::head_node_and_dir(&state).unwrap();
+            node.state.tracks[0].clips.clone()
+        };
+        let copy = tools::flattened_track_path(tmp.path(), &clips);
+        let err = state
+            .in_command_scope(|| {
+                get_lane_peaks(&state, &CollectingHost::default(), 0, 33, 0.0, 60.0)
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("per_sec must be one of"), "{err}");
+        assert!(!copy.exists(), "no copy is written for a refused ask");
+        assert!(meter.charged.lock().unwrap().is_empty(), "nothing charged");
     }
 
     /// A clip moved to 1 s is flattened into a copy; on the web the copy is
@@ -1289,7 +1438,7 @@ mod tests {
         *meter.left.lock().unwrap() = 60.0;
         on_the_web(&state, tmp.path(), &meter);
         let w = web_peaks(&state).expect("drawn");
-        assert_eq!(w.total_buckets, 20, "two seconds on the session's axis");
+        assert_eq!(w.total_buckets, 50, "two seconds on the session's axis");
         assert_eq!(*meter.charged.lock().unwrap(), vec![2.0]);
         web_peaks(&state).expect("drawn again");
         assert_eq!(meter.charged.lock().unwrap().len(), 1, "charged once");

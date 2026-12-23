@@ -31,8 +31,8 @@ use web_server::registry::{
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::{read_secret_key_file, Supabase};
 use web_server::usage::{
-    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_IMPORT_MINUTES, DEFAULT_RENDER_MINUTES,
-    DEFAULT_STEMS_MINUTES, DEFAULT_TRANSCRIBE_MINUTES,
+    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_EDIT_MINUTES, DEFAULT_IMPORT_MINUTES,
+    DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES, DEFAULT_TRANSCRIBE_MINUTES,
 };
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -116,6 +116,19 @@ struct Args {
     /// they hold the one import slot; 0 for no limit.
     #[arg(long, default_value_t = DEFAULT_IMPORT_MINUTES)]
     import_minutes_per_day: u32,
+    /// Minutes one user's agent tools may spend working on audio a day
+    /// (UTC), the time they hold an edit slot (#1340); 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_EDIT_MINUTES)]
+    edit_minutes_per_day: u32,
+    /// Agent tool calls that may work on audio at once across all users
+    /// (#1340). By default one fewer than the cores the process may use,
+    /// at least one, so commands, uploads and renders keep a core.
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    edit_slots: Option<u16>,
+    /// The longest an agent tool call waits for an edit slot, in seconds,
+    /// before it is refused with "the server is busy".
+    #[arg(long, default_value_t = tools::edit_slot::DEFAULT_MAX_WAIT.as_secs())]
+    edit_max_wait_secs: u64,
     /// The browser build to serve at `/` (the output folder of
     /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
     #[arg(long)]
@@ -347,6 +360,7 @@ fn configure_ml(args: &Args) -> Result<(), String> {
         ..tools::ml_permit::ServerLimits::default()
     };
     tools::ml_permit::configure_server(limits);
+    configure_edit_slots(args);
     // The ceiling only reads its flag, so a wrong one is named even on a
     // machine whose memory cannot be read (macOS, Windows), where the budget
     // below refuses to start without --audio-memory-mib.
@@ -359,6 +373,25 @@ fn configure_ml(args: &Args) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// The edit slots every agent tool that works on audio takes in turn
+/// (#1340): `--edit-slots`, else one fewer than the cores this process may
+/// use (std reads the cgroup's CPU quota on Linux).
+fn configure_edit_slots(args: &Args) {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let places = args
+        .edit_slots
+        .map_or_else(|| tools::edit_slot::places_for(cores), usize::from);
+    tools::edit_slot::configure_server(tools::edit_slot::EditSlots::new(
+        places,
+        tools::edit_slot::DEFAULT_MAX_WAITING,
+        Duration::from_secs(args.edit_max_wait_secs),
+    ));
+    eprintln!(
+        "edytlab-server: agent tools work on audio {places} at a time ({cores} cores); \
+         the rest wait their turn"
+    );
 }
 
 /// A day's budget in seconds from a minutes flag; 0 means no limit.
@@ -538,6 +571,7 @@ async fn main() -> ExitCode {
         transcribe: per_day(args.transcribe_minutes_per_day),
         diarize: per_day(args.diarize_minutes_per_day),
         import: per_day(args.import_minutes_per_day),
+        edit: per_day(args.edit_minutes_per_day),
     };
     let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
     let mut registry = WorkspaceRegistry::new(limits, data)

@@ -202,8 +202,29 @@ pub enum FlattenError {
 /// nothing, and with no meter in scope (the desktop, the CLI) nothing is
 /// charged. Every caller that makes a track copy comes through here (the
 /// lane, `analyze_track`, `generate_click_track`, `transcribe`,
-/// `local_model`), so this is the one place it is counted.
+/// `local_model`), so this is the one place it is counted; only a lane
+/// drawing whose edit slot already pays comes through
+/// [`flatten_lane_copy_paid`] instead (#1369).
 pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
+    flatten_track_file_charged(project_dir, clips, true)
+}
+
+/// [`flatten_track_file`] for a lane drawing whose work is already paid:
+/// on a server a drawing holds an edit slot charged to the user's editing
+/// minutes (#1356), so its copy charges no render minutes as well (#1369),
+/// where before every copy was charged the track's whole length and an
+/// hour of podcast editing ran a day's render minutes out after two cuts.
+/// The caller says the work is paid only when it is
+/// (`edit_slot::paid_by_editing_time`).
+pub fn flatten_lane_copy_paid(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
+    flatten_track_file_charged(project_dir, clips, false)
+}
+
+fn flatten_track_file_charged(
+    project_dir: &Path,
+    clips: &[Clip],
+    charge_render: bool,
+) -> Result<PathBuf, FlattenError> {
     if clips.is_empty() {
         return Err(FlattenError::Failed("track has no clips".to_string()));
     }
@@ -223,11 +244,13 @@ pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf,
     let put = store.put_with(AudioFolder::Derived, &name, |tmp| {
         // Only a miss reaches here: the store answers a written copy
         // without calling this.
-        match FlattenCharge::take(clips) {
-            Ok(c) => charge = c,
-            Err(sentence) => {
-                refused = Some(sentence.clone());
-                return Err(sentence);
+        if charge_render {
+            match FlattenCharge::take(clips) {
+                Ok(c) => charge = c,
+                Err(sentence) => {
+                    refused = Some(sentence.clone());
+                    return Err(sentence);
+                }
             }
         }
         let file = std::fs::OpenOptions::new()

@@ -129,7 +129,7 @@ impl Tool for MixToNewTrackTool {
         let stored = AudioStore::new(ctx.store.project_dir()).put_named_by_content(
             AudioFolder::Generated,
             |tmp| {
-                let r = audio_engine::render_state_to_wav(&filtered_state, tmp, None)
+                let r = crate::render::render_to_wav(&filtered_state, tmp, None)
                     .map_err(|e| format!("render failed: {e}"))?;
                 if r.frames_written == 0 {
                     return Err("render produced no audio".to_string());
