@@ -1,23 +1,23 @@
-//! A lane drawing on the server is charged as editing time (#1356) and its
-//! lane copy is charged once (#1369).
+//! A lane drawing on the server is charged as editing time (#1356), and a
+//! track copy is charged once (#1369, #1372).
 //!
 //! Drawing a lane that needs a new flattened copy or new peaks holds an
 //! edit slot ([`EditSlot::for_command`]). Its seconds go to the command's
 //! edit meter, which refuses it only well past the day's time, so a
 //! project still opens at zero. While that slot is held the work is paid
-//! ([`edit_slot::paid_by_editing_time`]), and the drawing writes its copy
-//! with [`flatten_lane_copy_paid`], which charges no render minutes: before,
-//! every copy was charged the track's whole length as a render, so an hour
-//! of podcast editing ran a day's render minutes out after two cuts. Every
-//! other copy ([`flatten_track_file`]: a tool's, a model's) charges the
-//! render meter as before. Its own test binary, because the server's slots
-//! are set once per process.
+//! ([`edit_slot::paid_by_editing_time`]), and [`flatten_track_file`] writes
+//! its copy charging no render minutes: before, every copy was charged the
+//! track's whole length as a render, so an hour of podcast editing ran a
+//! day's render minutes out after two cuts. The same holds for an editing
+//! tool's copy (`analyze_track` under its slot). Any other copy, a model
+//! tool's included, charges the render meter as before. Its own test binary, because
+//! the server's slots are set once per process.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use tools::edit_slot::{self, EditMeter, EditSlot, EditSlots};
-use tools::{flatten_lane_copy_paid, flatten_track_file, flattened_track_path};
+use tools::{flatten_track_file, flattened_track_path};
 
 #[path = "support/harness.rs"]
 mod harness;
@@ -134,7 +134,7 @@ fn a_drawing_is_charged_editing_time_and_its_copy_no_render_minutes() {
             assert!(slot.holds());
             assert!(edit_slot::paid_by_editing_time());
             std::thread::sleep(Duration::from_millis(50));
-            flatten_lane_copy_paid(s.dir.path(), &clips).unwrap();
+            flatten_track_file(s.dir.path(), &clips).unwrap();
             drop(slot);
             assert!(!edit_slot::paid_by_editing_time(), "only while it is held");
         });
@@ -171,7 +171,7 @@ fn a_drawing_still_starts_at_zero_and_is_refused_only_past_the_grace() {
 }
 
 #[test]
-fn any_other_copy_is_charged_render_minutes_as_before() {
+fn a_copy_nothing_else_pays_for_is_charged_render_minutes_as_before() {
     let _turn = server();
     let s = moved_clip_session();
     let clips = s.state().tracks[0].clips.clone();
@@ -185,17 +185,77 @@ fn any_other_copy_is_charged_render_minutes_as_before() {
         flatten_track_file(s.dir.path(), &clips).unwrap();
     });
     assert_eq!(*charged.0.lock().unwrap(), 3.0);
+}
 
-    // A tool's or a model's copy, even under a charged slot.
-    let s = moved_clip_session();
-    let clips = s.state().tracks[0].clips.clone();
+/// A heavy-job meter that refuses every job: a user with no model minutes.
+struct RefuseMl;
+impl tools::ml_permit::MlMeter for RefuseMl {
+    fn charge(
+        &self,
+        _: tools::ml_permit::MlJob,
+        _: Duration,
+    ) -> Result<(), tools::ml_permit::OverAllowance> {
+        Err(tools::ml_permit::OverAllowance {
+            used: Duration::from_secs(7200),
+            allowance: Duration::from_secs(7200),
+        })
+    }
+    fn refund(&self, _: tools::ml_permit::MlJob, _: Duration, _: std::time::SystemTime) {}
+}
+
+/// A model tool's copy is charged render minutes: its heavy-job meter is
+/// in scope around every call and charges only once the permit is granted,
+/// after the copy is laid out. Security's probe (#1372): with the model,
+/// editing and render allowances all used up, moving a clip (a light tool)
+/// and transcribing, over and over, must not write copies for free. Each
+/// copy is refused by the render meter, or charged by it.
+#[test]
+fn a_model_tools_copy_is_not_free_at_zero() {
+    let _turn = server();
+    let mut s = Session::with_sine(RATE, 6);
+    let (charged, render) = renders();
+    let minutes = Minutes::new(60.0, 600.0, 700.0);
+    s.dispatcher.set_render_meter(render);
+    s.dispatcher.set_edit_meter(as_edit(&minutes));
+    s.dispatcher.set_ml_meter(Arc::new(RefuseMl));
+    for i in 1..=4 {
+        let moved = s.call(
+            "move_clip",
+            serde_json::json!({"track": 0, "clip_index": 0, "start_sec": f64::from(i) * 0.37}),
+        );
+        assert!(matches!(moved, tools::ToolResult::Ok(_)), "{moved:?}");
+        let before = *charged.0.lock().unwrap();
+        let _ = s.call("transcribe", serde_json::json!({"track": 0}));
+        let written = flattened_track_path(s.dir.path(), &s.state().tracks[0].clips).exists();
+        let after = *charged.0.lock().unwrap();
+        assert!(
+            !written || after > before,
+            "cycle {i}: a copy was written and nothing charged it"
+        );
+    }
+    assert!(*charged.0.lock().unwrap() > 0.0);
+    assert_eq!(minutes.used(), 700.0, "and no editing time was given");
+}
+
+/// The whole path: `analyze_track` on a cut track, through the dispatcher
+/// with both meters set as the server sets them, pays editing time for its
+/// call and no render minutes for the copy it lays out. Before #1372 it was
+/// charged the track's length as a render as well.
+#[test]
+fn an_editing_tools_copy_is_paid_by_its_editing_time() {
+    let _turn = server();
+    let mut s = moved_clip_session();
     let (charged, render) = renders();
     let minutes = Minutes::new(60.0, 600.0, 0.0);
-    audio_engine::meter::scoped(Some(&render), || {
-        edit_slot::scoped_meter(Some(&as_edit(&minutes)), || {
-            let _slot = EditSlot::for_command("draw").unwrap();
-            flatten_track_file(s.dir.path(), &clips).unwrap();
-        });
-    });
-    assert_eq!(*charged.0.lock().unwrap(), 3.0);
+    s.dispatcher.set_render_meter(render);
+    s.dispatcher.set_edit_meter(as_edit(&minutes));
+    let analysed = s.call("analyze_track", serde_json::json!({"track": 0}));
+    assert!(matches!(analysed, tools::ToolResult::Ok(_)), "{analysed:?}");
+    assert!(flattened_track_path(s.dir.path(), &s.state().tracks[0].clips).exists());
+    assert_eq!(
+        *charged.0.lock().unwrap(),
+        0.0,
+        "no render minutes for the copy"
+    );
+    assert!(minutes.used() > 0.0, "the call's time was counted");
 }

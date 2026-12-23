@@ -195,36 +195,24 @@ pub enum FlattenError {
 
 /// [`flattened_track_wav`], telling a meter's refusal from a failure.
 ///
-/// A copy not yet written is charged to the render meter in scope
-/// ([`audio_engine::meter::current`]; the hosted server's, #1284) for the
-/// track's length before it is written, as a render of the track would
-/// be, and refunded if the write fails. A copy already written costs
-/// nothing, and with no meter in scope (the desktop, the CLI) nothing is
-/// charged. Every caller that makes a track copy comes through here (the
-/// lane, `analyze_track`, `generate_click_track`, `transcribe`,
-/// `local_model`), so this is the one place it is counted; only a lane
-/// drawing whose edit slot already pays comes through
-/// [`flatten_lane_copy_paid`] instead (#1369).
+/// Every caller that makes a track copy comes through here (the lane,
+/// `analyze_track`, `generate_click_track`, `transcribe`, `local_model`),
+/// so this is the one place it is counted. A call that holds an edit slot
+/// charged to the user's editing minutes (`edit_slot::paid_by_editing_time`:
+/// a lane drawing, #1369, or an editing tool such as `analyze_track`,
+/// #1372) already pays for the copy by that time, so it charges no render
+/// minutes as well: before, one drawing or analysis of a cut hour cost half
+/// a day's render minutes on top. Any other copy not yet written is charged
+/// to the render meter in scope ([`audio_engine::meter::current`]; the
+/// hosted server's, #1284) for the track's length before it is written, as
+/// a render of the track would be, and refunded if the write fails. That
+/// includes a model tool's: its heavy-job meter is in scope around every
+/// tool call and charges nothing until the tool's permit is granted, after
+/// the copy is laid out, so it cannot vouch for the copy (#1372). A copy
+/// already written costs nothing, and with no meter in scope (the desktop,
+/// the CLI) nothing is charged.
 pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
-    flatten_track_file_charged(project_dir, clips, true)
-}
-
-/// [`flatten_track_file`] for a lane drawing whose work is already paid:
-/// on a server a drawing holds an edit slot charged to the user's editing
-/// minutes (#1356), so its copy charges no render minutes as well (#1369),
-/// where before every copy was charged the track's whole length and an
-/// hour of podcast editing ran a day's render minutes out after two cuts.
-/// The caller says the work is paid only when it is
-/// (`edit_slot::paid_by_editing_time`).
-pub fn flatten_lane_copy_paid(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
-    flatten_track_file_charged(project_dir, clips, false)
-}
-
-fn flatten_track_file_charged(
-    project_dir: &Path,
-    clips: &[Clip],
-    charge_render: bool,
-) -> Result<PathBuf, FlattenError> {
+    let charge_render = !crate::edit_slot::paid_by_editing_time();
     if clips.is_empty() {
         return Err(FlattenError::Failed("track has no clips".to_string()));
     }

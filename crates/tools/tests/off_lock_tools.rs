@@ -331,6 +331,14 @@ const REACHABLE: &[&str] = &[
     // opens no store, builds no dispatcher, spawns nothing and reports no
     // progress. Owner-approved on a card, 2026-12-23.
     "render::render_to_wav",
+    // #1372: whether this thread holds an edit slot charged to an edit
+    // meter, which `flatten_track_file` asks so that a copy the call already
+    // pays for is not charged render minutes as well. Read for this entry
+    // (only this function, not the rest of `edit_slot`): it reads two
+    // thread-local `Cell<bool>`s and returns; it takes no lock, waits for
+    // nothing, opens no store, builds no dispatcher, spawns nothing and
+    // reports no progress. AWAITING THE OWNER'S OK (card, 2026-12-23).
+    "edit_slot::paid_by_editing_time",
     "schema",
     // Only these three items of `provenance` (#1313): the module also stores
     // and loads clipboard blobs for `copy_region` and `paste_region`, which an
@@ -492,6 +500,11 @@ const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
     ("names", "names.rs", None),
     ("schema", "schema.rs", None),
     ("render::render_to_wav", "render.rs", Some("render_to_wav")),
+    (
+        "edit_slot::paid_by_editing_time",
+        "edit_slot.rs",
+        Some("paid_by_editing_time"),
+    ),
     (
         "provenance::model_inputs",
         "provenance.rs",
