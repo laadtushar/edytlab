@@ -8,7 +8,7 @@
 //!   (`render_preview`, `render_range`, `prepare_compare`) in flight; a second is answered 409,
 //!   so a user cannot queue work behind their own (saas-eval §7). ML jobs run
 //!   inside a turn on the server, so the turn rule covers them. Uploads
-//!   (`"upload"`, the file route's class) allow [`MAX_UPLOADS_PER_USER`] at
+//!   ([`Exclusive::Upload`], asked by the file route) allow [`MAX_UPLOADS_PER_USER`] at
 //!   once, so one user cannot stage many 512 MiB bodies together.
 //! - **Key tests**: [`KEY_TESTS_PER_DAY`] tests of an API key a day
 //!   (`test_api_key`, `test_api_key_for`), so the server is no free checker
@@ -45,9 +45,6 @@ pub const TOO_MANY: &str = "too many requests; slow down and try again";
 /// own key a few times fits; a list of someone else's keys does not.
 pub const KEY_TESTS_PER_DAY: u32 = 30;
 
-/// The commands that send a key to a provider to test it.
-const KEY_TESTS: &[&str] = &["test_api_key", "test_api_key_for"];
-
 /// The length of the key-test window, which starts at a user's first test.
 const KEY_TEST_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -66,8 +63,9 @@ pub enum Exclusive {
 }
 
 impl Exclusive {
-    /// The kind of work `command` starts, if it is one a user may run only
-    /// once at a time.
+    /// TEMPORARY (#1387 migration): the old name list, kept only for the
+    /// equivalence test in `policy.rs`.
+    #[cfg(test)]
     pub fn of(command: &str) -> Option<Self> {
         match command {
             "send_message" => Some(Self::Turn),
@@ -102,6 +100,19 @@ impl Exclusive {
             Self::Upload => "too many uploads at once; wait for one to finish",
         }
     }
+}
+
+/// What one request asks of a user's limits: the rate always, and for some
+/// work a place it may hold only so many of, or a key test. A command's ask
+/// comes from its line in [`crate::policy::COMMANDS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// Only the request rate.
+    Light,
+    /// The rate and one of the day's [`KEY_TESTS_PER_DAY`].
+    KeyTest,
+    /// The rate and a place of this kind ([`Exclusive::cap`]).
+    Exclusive(Exclusive),
 }
 
 /// Why a request was refused.
@@ -162,16 +173,18 @@ impl RateLimits {
         }
     }
 
-    /// Admits one request by `user` for `command`. The returned [`Slot`]
-    /// holds the command's one-at-a-time place until dropped, so keep it for
-    /// as long as the command runs.
-    pub fn admit(&self, user: &str, command: &str) -> Result<Slot, Limited> {
+    /// Admits one request by `user` that asks `ask`. The returned [`Slot`]
+    /// holds an exclusive place until dropped, so keep it for as long as the
+    /// work runs.
+    pub fn admit(&self, user: &str, ask: Ask) -> Result<Slot, Limited> {
         self.take_token(user)?;
-        if KEY_TESTS.contains(&command) {
-            self.count_key_test(user)?;
-        }
-        let Some(kind) = Exclusive::of(command) else {
-            return Ok(Slot(None));
+        let kind = match ask {
+            Ask::Light => return Ok(Slot(None)),
+            Ask::KeyTest => {
+                self.count_key_test(user)?;
+                return Ok(Slot(None));
+            }
+            Ask::Exclusive(kind) => kind,
         };
         let key = (user.to_owned(), kind);
         {
@@ -290,6 +303,10 @@ mod tests {
 
     use super::*;
 
+    const TURN: Ask = Ask::Exclusive(Exclusive::Turn);
+    const RENDER: Ask = Ask::Exclusive(Exclusive::Render);
+    const UPLOAD: Ask = Ask::Exclusive(Exclusive::Upload);
+
     #[derive(Default)]
     struct Fake(Mutex<Option<Instant>>);
 
@@ -311,14 +328,14 @@ mod tests {
         let clock = Arc::new(Fake::default());
         let limits = RateLimits::with_clock(3, 60, clock.clone());
         for _ in 0..3 {
-            drop(limits.admit("dana", "get_graph").expect("in the burst"));
+            drop(limits.admit("dana", Ask::Light).expect("in the burst"));
         }
-        assert_eq!(limits.admit("dana", "get_graph").err(), Some(Limited::Rate));
+        assert_eq!(limits.admit("dana", Ask::Light).err(), Some(Limited::Rate));
         assert_eq!(limits.retry_after("dana"), Duration::from_secs(1));
-        assert!(limits.admit("eve", "get_graph").is_ok(), "per user");
+        assert!(limits.admit("eve", Ask::Light).is_ok(), "per user");
         clock.advance(Duration::from_secs(1));
         assert!(
-            limits.admit("dana", "get_graph").is_ok(),
+            limits.admit("dana", Ask::Light).is_ok(),
             "one token a second"
         );
     }
@@ -327,59 +344,51 @@ mod tests {
     fn key_tests_stop_at_the_daily_cap_and_come_back_a_day_later() {
         let clock = Arc::new(Fake::default());
         let limits = RateLimits::with_clock(1000, 1000, clock.clone());
-        for n in 0..KEY_TESTS_PER_DAY {
-            let command = if n % 2 == 0 {
-                "test_api_key_for"
-            } else {
-                "test_api_key"
-            };
-            drop(limits.admit("dana", command).expect("under the cap"));
+        for _ in 0..KEY_TESTS_PER_DAY {
+            drop(limits.admit("dana", Ask::KeyTest).expect("under the cap"));
         }
         assert_eq!(
-            limits.admit("dana", "test_api_key_for").err(),
+            limits.admit("dana", Ask::KeyTest).err(),
             Some(Limited::KeyTests)
         );
         assert_eq!(limits.key_tests_retry_after("dana"), KEY_TEST_WINDOW);
         assert!(
-            limits.admit("dana", "has_api_key").is_ok(),
+            limits.admit("dana", Ask::Light).is_ok(),
             "other commands go on"
         );
-        assert!(limits.admit("eve", "test_api_key_for").is_ok(), "per user");
+        assert!(limits.admit("eve", Ask::KeyTest).is_ok(), "per user");
         clock.advance(KEY_TEST_WINDOW);
-        assert!(
-            limits.admit("dana", "test_api_key_for").is_ok(),
-            "a new day"
-        );
+        assert!(limits.admit("dana", Ask::KeyTest).is_ok(), "a new day");
     }
 
     #[test]
     fn a_second_turn_is_refused_until_the_first_ends() {
         let limits = RateLimits::new(100, 100);
-        let turn = limits.admit("dana", "send_message").expect("first turn");
+        let turn = limits.admit("dana", TURN).expect("first turn");
         assert_eq!(
-            limits.admit("dana", "send_message").err(),
+            limits.admit("dana", TURN).err(),
             Some(Limited::Busy(Exclusive::Turn))
         );
-        let render = limits.admit("dana", "render_range");
+        let render = limits.admit("dana", RENDER);
         assert!(render.is_ok(), "a render beside a turn is allowed");
-        assert!(limits.admit("eve", "send_message").is_ok(), "per user");
+        assert!(limits.admit("eve", TURN).is_ok(), "per user");
         drop(turn);
-        assert!(limits.admit("dana", "send_message").is_ok());
+        assert!(limits.admit("dana", TURN).is_ok());
     }
 
     #[test]
     fn a_user_may_stream_two_uploads_at_once_not_three() {
         let limits = RateLimits::new(100, 100);
-        let a = limits.admit("dana", "upload").expect("first");
-        let _b = limits.admit("dana", "upload").expect("second");
+        let a = limits.admit("dana", UPLOAD).expect("first");
+        let _b = limits.admit("dana", UPLOAD).expect("second");
         assert_eq!(
-            limits.admit("dana", "upload").err(),
+            limits.admit("dana", UPLOAD).err(),
             Some(Limited::Busy(Exclusive::Upload))
         );
-        assert!(limits.admit("eve", "upload").is_ok(), "per user");
+        assert!(limits.admit("eve", UPLOAD).is_ok(), "per user");
         drop(a);
         assert!(
-            limits.admit("dana", "upload").is_ok(),
+            limits.admit("dana", UPLOAD).is_ok(),
             "a finished upload frees its place"
         );
     }
@@ -389,12 +398,12 @@ mod tests {
         let clock = Arc::new(Fake::default());
         let limits = RateLimits::with_clock(2, 60, clock.clone());
         for i in 0..=PRUNE_ABOVE {
-            drop(limits.admit(&format!("ip:{i}"), "sign_in"));
+            drop(limits.admit(&format!("ip:{i}"), Ask::Light));
         }
-        drop(limits.admit("ip:x", "sign_in"));
-        drop(limits.admit("ip:x", "sign_in"));
+        drop(limits.admit("ip:x", Ask::Light));
+        drop(limits.admit("ip:x", Ask::Light));
         clock.advance(Duration::from_secs(2));
-        drop(limits.admit("ip:y", "sign_in"));
+        drop(limits.admit("ip:y", Ask::Light));
         assert!(lock(&limits.buckets).len() <= 2, "refilled buckets went");
     }
 
@@ -402,7 +411,7 @@ mod tests {
     fn work_in_flight_is_seen_until_its_slot_drops() {
         let limits = RateLimits::new(100, 100);
         assert!(!limits.in_flight("dana"));
-        let upload = limits.admit("dana", "upload").expect("upload");
+        let upload = limits.admit("dana", UPLOAD).expect("upload");
         assert!(limits.in_flight("dana"));
         assert!(!limits.in_flight("eve"));
         drop(upload);
@@ -412,9 +421,9 @@ mod tests {
     #[test]
     fn both_render_commands_share_one_slot() {
         let limits = RateLimits::new(100, 100);
-        let _preview = limits.admit("dana", "render_preview").expect("first");
+        let _preview = limits.admit("dana", RENDER).expect("first");
         assert_eq!(
-            limits.admit("dana", "render_range").err(),
+            limits.admit("dana", RENDER).err(),
             Some(Limited::Busy(Exclusive::Render))
         );
     }

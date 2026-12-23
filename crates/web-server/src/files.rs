@@ -28,6 +28,7 @@ use tower_http::services::ServeFile;
 
 use crate::auth::User;
 use crate::cmd::{error_body, refusal_status};
+use crate::limits::{Ask, Exclusive};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{Entry, Lease};
 use crate::usage::{Meter, OverBudget, UsageLedger};
@@ -352,7 +353,7 @@ pub async fn upload(
 ) -> Response {
     // Charged to the user's rate, and one of the few uploads a user may have
     // in flight at once; held until the import is in.
-    let user_slot = match state.limits.admit(&user, "upload") {
+    let user_slot = match state.limits.admit(&user, Ask::Exclusive(Exclusive::Upload)) {
         Ok(slot) => slot,
         Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
     };

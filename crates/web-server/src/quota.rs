@@ -177,6 +177,8 @@ impl tools::write_gate::WriteGate for UserWriteGate {
 /// it deletes. Judged by name, as the frontend's command names follow these
 /// prefixes; a command that writes under another name is refused, and so is
 /// one that reads by name but may write ([`WRITES_DESPITE_NAME`]).
+/// TEMPORARY (#1387 migration): kept only for the equivalence test.
+#[cfg(test)]
 pub fn allowed_over_quota(command: &str) -> bool {
     const PREFIXES: &[&str] = &["get_", "list_", "read_", "has_", "delete_"];
     if WRITES_DESPITE_NAME.contains(&command) {
@@ -196,6 +198,7 @@ pub fn allowed_over_quota(command: &str) -> bool {
 /// Commands named as reads that may write a file into the project:
 /// `get_lane_peaks` writes a flattened copy of a track cut into clips the
 /// first time its lane is drawn (#1245).
+#[cfg(test)]
 const WRITES_DESPITE_NAME: &[&str] = &["get_lane_peaks"];
 
 /// The bytes of every file under `dir`, not following symlinks (a project

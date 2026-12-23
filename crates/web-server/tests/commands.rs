@@ -425,7 +425,10 @@ async fn a_second_turn_is_answered_409() {
     let state = support::state_with(dir.path());
     let running = state
         .limits
-        .admit(support::OWNER, "send_message")
+        .admit(
+            support::OWNER,
+            web_server::limits::Ask::Exclusive(web_server::limits::Exclusive::Turn),
+        )
         .expect("the first turn");
     let app = router(state);
     let cookie = support::sign_in(&app).await;

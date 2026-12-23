@@ -644,7 +644,12 @@ async fn deletion_waits_while_the_users_work_is_running() {
         (StatusCode::CONFLICT, json!({ "error": STILL_RUNNING }))
     );
     drop(lease);
-    let upload = limits.admit(support::OWNER, "upload").expect("slot");
+    let upload = limits
+        .admit(
+            support::OWNER,
+            web_server::limits::Ask::Exclusive(web_server::limits::Exclusive::Upload),
+        )
+        .expect("slot");
     assert_eq!(delete(&app, &dana).await.0, StatusCode::CONFLICT);
     drop(upload);
     assert_eq!(
