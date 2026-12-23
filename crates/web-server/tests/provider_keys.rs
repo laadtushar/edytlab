@@ -175,3 +175,80 @@ async fn an_address_ollama_and_the_plan_are_refused_and_nothing_is_sent() {
         json!(["anthropic", "openrouter", "openai", "groq", "gemini"])
     );
 }
+
+/// The order every new person meets: the key is saved in the first-run
+/// settings, before any project is open, so no agent can be built then.
+/// Opening a project must build it, as the desktop's open does; before,
+/// every message on the web answered "no agent configured".
+#[tokio::test]
+async fn a_key_saved_before_a_project_opens_gives_the_project_an_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state(dir.path());
+    let alice = support::cookie_for(&state, "alice");
+    let registry = Arc::clone(&state.registry);
+    let app = router(state);
+
+    let (status, body) = support::invoke(
+        &app,
+        &alice,
+        "save_provider_settings",
+        json!({"provider": "anthropic", "key": ALICE_KEY}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let has_agent = || async {
+        let lease = registry.existing("alice").expect("alice's workspace");
+        let agent = lease.workspace().agent.lock().await;
+        agent.is_some()
+    };
+    assert!(!has_agent().await, "no project is open yet");
+
+    let (status, body) =
+        support::invoke(&app, &alice, "create_project", json!({"name": "Song"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["path"].as_str().expect("an id").to_owned();
+    let (status, body) = support::invoke(&app, &alice, "open_project", json!({"path": id})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Built at once when nothing holds the agent's slot, else just after.
+    let mut built = false;
+    for _ in 0..50 {
+        if has_agent().await {
+            built = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(built, "opening the project built no agent");
+
+    // Save As moves the workspace to the copy; the agent is built again so
+    // it edits the copy, not the project left behind (#506 on the web).
+    let rebuilds = registry
+        .existing("alice")
+        .expect("alice's workspace")
+        .workspace()
+        .agent_settings
+        .rebuilds();
+    let (status, body) =
+        support::invoke(&app, &alice, "create_project", json!({"name": "Copy"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let copy = body["path"].as_str().expect("an id").to_owned();
+    let (status, body) =
+        support::invoke(&app, &alice, "save_project_as", json!({"dest": copy})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut rebuilt = false;
+    for _ in 0..50 {
+        let now = registry
+            .existing("alice")
+            .unwrap()
+            .workspace()
+            .agent_settings
+            .rebuilds();
+        if now > rebuilds {
+            rebuilt = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(rebuilt, "Save As left the agent on the old project");
+}
