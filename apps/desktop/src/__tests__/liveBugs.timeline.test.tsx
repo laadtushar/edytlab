@@ -13,7 +13,7 @@
  */
 
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { instances } = vi.hoisted(() => {
   const instances: {
@@ -140,6 +140,13 @@ describe("the zoom buttons, as wired", () => {
 });
 
 describe("a load rejection, as handled", () => {
+  // A lane asks for nothing until the timeline is measured (#1349).
+  beforeEach(() =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 1000 }),
+  );
+  afterEach(() =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 0 }),
+  );
   /**
    * An abort means *we* replaced this load. It used to land after the
    * next load had cleared the error, pinning "AbortError: Fetch is

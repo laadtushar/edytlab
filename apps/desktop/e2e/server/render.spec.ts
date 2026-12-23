@@ -63,5 +63,20 @@ test.describe("on a server with one rendered minute a day", () => {
     expect(await renderPreview(page)).toBe(429);
     await expect(page.getByTestId("server-notice")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("server-notice")).toContainText(/minute|limit|today/i);
+    // Said once: the notice above the app, not again in a red banner below
+    // it, from the preview or from Play.
+    const said = page.getByText(/render limit reached for today/i);
+    await page.waitForTimeout(1_000);
+    await expect(said).toHaveCount(1);
+    await page.getByTestId("play-pause-button").click();
+    await page.waitForTimeout(2_000);
+    await expect(said).toHaveCount(1);
+    // Closed, the notice comes back with the next refusal, still once.
+    await page.getByRole("button", { name: "Dismiss notice" }).click();
+    await expect(said).toHaveCount(0);
+    expect(await renderPreview(page)).toBe(429);
+    await expect(page.getByTestId("server-notice")).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await expect(said).toHaveCount(1);
   });
 });

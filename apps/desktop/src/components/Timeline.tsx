@@ -60,10 +60,12 @@ import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
 import { nextPeaksSpan, peaksPerSec, placeWindow, type PeaksSpan } from "../lib/lanePeaks";
 import { getLanePeaks } from "../lib/tauri-bridge";
+import { useNearView } from "../lib/useNearView";
 import { AutomationLane } from "./AutomationLane";
 import { TrackMenu } from "./TrackMenu";
 import { ClipStrip } from "./ClipStrip";
 import type { ClipSummary, EnvelopePoint } from "../lib/tauri-bridge";
+import { failureToShow } from "../lib/serverNotices";
 import { Ruler } from "./Ruler";
 import { MarkerLayer } from "./MarkerLayer";
 import {
@@ -437,6 +439,13 @@ interface LaneProps {
   spectrogramEnabled?: boolean;
 }
 
+/** The attribute on the box the lanes scroll in (`timeline-body`), which `useNearView` measures against. */
+const LANE_SCROLL_ATTRIBUTE = "data-lane-scroll";
+/** How far beyond the view a lane starts loading: a few lanes either side. */
+const LANE_LOAD_MARGIN_PX = 600;
+/** How long a lane must stay near the view before it loads (`useNearView`). */
+const LANE_LOAD_DWELL_MS = 120;
+
 function TrackLane({
   name,
   audioPath,
@@ -471,6 +480,7 @@ function TrackLane({
   spectrogramEnabled,
 }: LaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const laneRef = useRef<HTMLDivElement>(null);
   const spectrogramHostRef = useRef<HTMLDivElement>(null);
   const waveformWrapperRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
@@ -661,6 +671,21 @@ function isAbort(err: unknown): boolean {
   // the stretch around the view, kept until the view leaves it (#1245).
   // `nextPeaksSpan` returns the span it was given while that still covers
   // the view, so this settles on the same value however often it renders.
+  // Before the timeline has measured its width the zoom is unknown, so an
+  // outline's step would be the coarsest one and asked again a moment
+  // later: twice the outlines on every open, which a 20-track project on
+  // the web spent its request allowance on (#1349). An outline waits for
+  // the width; a decode (no track index, or the spectrogram) does not.
+  // A lane loads once it comes near the view, so a project of hundreds of
+  // tracks asks for the lanes on screen and those a scroll reaches, not
+  // every lane at once (#1363; `useNearView`).
+  const nearView = useNearView(laneRef, {
+    rootAttribute: LANE_SCROLL_ATTRIBUTE,
+    marginPx: LANE_LOAD_MARGIN_PX,
+    dwellMs: LANE_LOAD_DWELL_MS,
+  });
+  const drawsPeaks = peaksTrack !== undefined && !spectrogramEnabled;
+  const readyToLoad = nearView && (!drawsPeaks || viewport.widthPx > 0);
   const peaksSpanRef = useRef<PeaksSpan | null>(null);
   const peaksSpan = nextPeaksSpan(peaksSpanRef.current, viewport, peaksStep);
   peaksSpanRef.current = peaksSpan;
@@ -719,7 +744,13 @@ function isAbort(err: unknown): boolean {
     ws.on("error", fail);
     // The spectrogram reads decoded audio, so while it is on the lane
     // decodes as it always did; otherwise it draws the backend's outline.
-    const usePeaks = peaksTrack !== undefined && !spectrogramEnabled;
+    const usePeaks = drawsPeaks;
+    if (!readyToLoad) {
+      return () => {
+        current = false;
+        ws.un("error", fail);
+      };
+    }
     try {
       if (usePeaks) {
         getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end)
@@ -757,7 +788,7 @@ function isAbort(err: unknown): boolean {
       current = false;
       ws.un("error", fail);
     };
-  }, [audioPath, peaksTrack, peaksSpan, spectrogramEnabled]);
+  }, [audioPath, peaksTrack, peaksSpan, spectrogramEnabled, readyToLoad, drawsPeaks]);
 
   // A lane makes no sound, so its volume is not a preview of anything
   // — but it is set to zero anyway, so that a lane which somehow gets
@@ -980,6 +1011,7 @@ function isAbort(err: unknown): boolean {
 
   return (
     <div
+      ref={laneRef}
       data-testid="timeline-lane"
       style={{
         display: "flex",
@@ -1492,7 +1524,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
 
     const reportPlayFailure = useCallback((result: unknown) => {
       void Promise.resolve(result).catch((err: unknown) =>
-        setMixError(String(err)),
+        setMixError(failureToShow(err)),
       );
     }, []);
 
@@ -1686,7 +1718,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       let fade: Crossfade | null = null;
 
       const failed = (err: unknown) => {
-        setMixError(`Could not load the mix: ${String(err)}`);
+        const shown = failureToShow(err);
+        setMixError(shown === null ? null : `Could not load the mix: ${shown}`);
         failedMixPathRef.current = mixPath;
         // Nothing loaded to apply it to, and the playheads go back to the
         // transport that is there.
@@ -2121,7 +2154,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       }
       startingPlayRef.current = true;
       void Promise.resolve(ws.play())
-        .catch((err: unknown) => setMixError(String(err)))
+        .catch((err: unknown) => setMixError(failureToShow(err)))
         .finally(() => {
           startingPlayRef.current = false;
           setPendingPlay(false);
@@ -2534,6 +2567,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         */}
         <div
           data-testid="timeline-body"
+          data-lane-scroll=""
           style={{
             flex: 1,
             minHeight: 0,

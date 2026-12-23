@@ -4,13 +4,14 @@
  * Supabase stand-in for the emailed link, and `edytlab-server` in hosted mode.
  */
 
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { MAIN, ROOT_ENV, STANDIN, WAITLIST, pageUrl } from "./server";
-import { command, newEmail, signInByEmail } from "./signIn";
+import { MAIN, PROJECTS, ROOT_ENV, STANDIN, WAITLIST, pageUrl } from "./server";
+import { command, newEmail, projectWithTrack, signInByEmail, toneWav } from "./signIn";
 
 const gate = (page: Page) => page.getByTestId("sign-in");
 const accountButton = (page: Page) => page.getByRole("button", { name: "Account", exact: true });
@@ -144,4 +145,69 @@ test("after deleting the account, the same address signs up again to a new, empt
   expect((projects.body as { name: string }[]).map((p) => p.name)).not.toContain("Before");
   // The old account stays deleted: its folder is not made again.
   expect(existsSync(join(process.env[ROOT_ENV] ?? "", MAIN.name, "u", before))).toBe(false);
+});
+
+// The Account button floated over the status bar's end and covered the
+// version (#1365). It sits inside the bar now, and the bar leaves it room.
+test("the Account button sits at the status bar's end without covering the version", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInByEmail(page, newEmail("room"), MAIN, { key: false });
+  const button = await accountButton(page).boundingBox();
+  const bar = await page.getByTestId("status-bar").boundingBox();
+  const version = await page.getByTestId("status-bar-version").boundingBox();
+  expect(button && bar && version).toBeTruthy();
+  // Inside the bar's height, so it covers nothing above it either.
+  expect(button!.y).toBeGreaterThanOrEqual(bar!.y);
+  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y + bar!.height + 0.5);
+  // Clear of the version, to its right.
+  expect(version!.x + version!.width).toBeLessThanOrEqual(button!.x);
+});
+
+// Supabase can report only "signed in" when another person's emailed link,
+// opened in a second tab, replaces the session: the first tab must not go on
+// showing the last person's work to the new one (#1375). It reloads once, as
+// the new person, with nothing of the first in memory.
+test("another person's link opened in a second tab reloads the first tab once, as them", async ({
+  page,
+  context,
+}, testInfo) => {
+  await projectWithTrack(page, PROJECTS, toneWav(testInfo.outputDir, 2), "first");
+  await expect(page.getByTestId("timeline-lane")).toHaveCount(1);
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+
+  // The second tab asks for a link for someone else as auth-js would (PKCE):
+  // the verifier in this browser's storage, its challenge with the request.
+  const second = await context.newPage();
+  await second.goto(`${pageUrl(PROJECTS)}/`);
+  await expect(accountButton(second)).toBeVisible();
+  const verifier = randomBytes(32).toString("base64url");
+  await second.evaluate((v) => localStorage.setItem("edytlab-auth-code-verifier", JSON.stringify(v)), verifier);
+  const other = newEmail("second");
+  const otp = await second.request.post(
+    `${STANDIN.url}/auth/v1/otp?redirect_to=${encodeURIComponent(`${pageUrl(PROJECTS)}/`)}`,
+    {
+      data: {
+        email: other,
+        create_user: true,
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "s256",
+      },
+    },
+  );
+  expect(otp.status()).toBe(200);
+  const res = await second.request.get(`${STANDIN.url}/__test/link?email=${encodeURIComponent(other)}`);
+  const { link } = (await res.json()) as { link: string };
+  await second.goto(link);
+  // The second tab is the new person: a new account opens on first-run settings.
+  await expect(second.getByRole("dialog", { name: "Settings" })).toBeVisible();
+
+  // The first tab reloads once and is the new person too, with none of the
+  // first person's tracks; then it stays.
+  await expect.poll(() => loads, { timeout: 15_000 }).toBe(1);
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(page.getByTestId("timeline-lane")).toHaveCount(0);
+  await page.waitForTimeout(3_000);
+  expect(loads).toBe(1);
+  expect(new URL(page.url()).searchParams.get("code")).toBeNull();
 });

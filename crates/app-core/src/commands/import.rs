@@ -179,6 +179,35 @@ mod tests {
         );
     }
 
+    /// #1354: the import store keeps identical audio once, but a track is
+    /// named after the file it was loaded from, so two identical files on
+    /// the desktop keep their own names. (The browser hands over one stored
+    /// path for both and must pass the names; `lib/file-open` does.)
+    #[test]
+    fn identical_files_keep_their_own_names() {
+        let (tmp, ws) = project();
+        let a = tmp.path().join("kick.wav");
+        let b = tmp.path().join("snare.wav");
+        write_wav(&a, 4_800);
+        write_wav(&b, 4_800);
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+
+        let out = batch_load(
+            &ws,
+            &CollectingHost::default(),
+            vec![path(&a), path(&b)],
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(out.tracks_loaded, 2, "{out:?}");
+        let handle = ws.store_handle().unwrap();
+        let store = handle.lock().unwrap();
+        let head = store.get(store.head().unwrap()).unwrap();
+        let names: Vec<&str> = head.state.tracks.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["kick", "snare"]);
+    }
+
     #[tokio::test]
     async fn the_registry_loads_a_file() {
         let (tmp, ws) = project();

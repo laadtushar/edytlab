@@ -63,8 +63,10 @@ export async function pickAudioFiles(
  * `batch_load` keeps its own. A blank entry keeps that file's own name.
  */
 export function trackNamesFor(paths: string[]): string[] | undefined {
-  const names = paths.map((path) => {
-    const name = transport.originalName(path) ?? "";
+  const chosen = transport.originalNames(paths);
+  if (!chosen) return undefined;
+  const names = paths.map((_, i) => {
+    const name = chosen[i] ?? "";
     const dot = name.lastIndexOf(".");
     return fitTrackName(dot > 0 ? name.slice(0, dot) : name);
   });
@@ -95,12 +97,16 @@ function fitTrackName(name: string): string {
  * without saying so, which is the kind of silence that reads as a
  * broken drop rather than a deliberate limit.
  *
+ * `onFailed` hears why a drop could not be loaded, where it can fail (the
+ * browser uploads it first, #1350).
+ *
  * Returns an unlisten function. Safe to call outside a Tauri runtime
  * (e.g. in vitest / jsdom): the transport then returns a no-op unlisten so callers don't have to special-case
  * the test environment.
  */
 export async function listenToFileDrops(
   onDropped: (paths: string[]) => void,
+  onFailed?: (message: string) => void,
 ): Promise<() => void> {
-  return transport.onFileDrop(onDropped);
+  return transport.onFileDrop(onDropped, onFailed);
 }
