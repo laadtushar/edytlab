@@ -24,11 +24,6 @@ const { instances } = vi.hoisted(() => {
   return { instances };
 });
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 // Lanes ask the backend for their outline before they load (#1207).
 vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

@@ -781,8 +781,15 @@ function isAbort(err: unknown): boolean {
         // loads never sends one. This figure only releases that wait: the
         // lane's duration is read from the decoded audio.
         // Fetched into a blob, so the element plays a `blob:` source,
-        // which every webview can play.
-        ws.load(transport.fileUrl(audioPath), undefined, LANE_DURATION_HINT).catch(fail);
+        // which every webview can play. Fetched from the media server, the
+        // window's only way to read a file (#1370).
+        transport
+          .mediaUrl(audioPath)
+          .then((url) => {
+            if (!current) return;
+            return ws.load(url, undefined, LANE_DURATION_HINT);
+          })
+          .catch(fail);
       }
     } catch (err) {
       fail(err);

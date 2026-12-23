@@ -27,14 +27,9 @@ const { players, pending, MIX, MIX_URL } = vi.hoisted(() => {
     // The mix player's load, held open: resolved when its element recovers.
     pending: { resolve: null as (() => void) | null },
     MIX,
-    MIX_URL: `asset://localhost/${MIX}`,
+    MIX_URL: `http://127.0.0.1:1/media/file?p=${encodeURIComponent(MIX)}`,
   };
 });
-
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://localhost/${path}`,
-}));
 
 vi.mock("wavesurfer.js", async () => {
   const { eventedPlayer } = await import("./wavesurferStub");

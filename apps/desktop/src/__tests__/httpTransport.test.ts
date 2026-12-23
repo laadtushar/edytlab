@@ -920,18 +920,11 @@ describe("the open project", () => {
     expect(header(calls[1], "X-Edytlab-Project")).toBe("p7");
   });
 
-  it("names the project in file URLs", async () => {
+  it("names the project in file URLs, which answer Range (#1220)", async () => {
     const { transport } = setup();
-    expect(transport.fileUrl("/data/u/1/p/a b.wav")).toBe("/api/file?p=%2Fdata%2Fu%2F1%2Fp%2Fa+b.wav");
+    await expect(transport.mediaUrl("/data/u/1/p/a b.wav")).resolves.toBe("/api/file?p=%2Fdata%2Fu%2F1%2Fp%2Fa+b.wav");
     await transport.invoke("open_project", { path: "p1" });
-    expect(transport.fileUrl("/x.wav")).toBe("/api/file?project=p1&p=%2Fx.wav");
-  });
-
-  it("streams media from the same file URL, which answers Range (#1220)", async () => {
-    const { transport } = setup();
-    await expect(transport.mediaUrl("/data/u/1/p/a b.wav")).resolves.toBe(
-      transport.fileUrl("/data/u/1/p/a b.wav"),
-    );
+    await expect(transport.mediaUrl("/x.wav")).resolves.toBe("/api/file?project=p1&p=%2Fx.wav");
   });
 });
 

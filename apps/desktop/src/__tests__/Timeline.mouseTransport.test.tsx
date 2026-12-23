@@ -29,17 +29,13 @@ const { instances } = vi.hoisted(() => {
   return { instances };
 });
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 vi.mock("wavesurfer.js", async () => {
   const { eventedPlayer } = await import("./wavesurferStub");
   return { default: { create: () => eventedPlayer(instances) } };
 });
 
 import { Timeline, type Selection, type TimelineHandle } from "../components/Timeline";
+import { mediaFileUrl } from "./mediaBase";
 
 const PANE_WIDTH = 600;
 /** Seconds per pixel at fit: a 60-second session across 600 px. */
@@ -83,7 +79,7 @@ function pinWidth() {
 }
 
 const MIX = "/tmp/mix.wav";
-const holding = (path: string) => instances.find((i) => i.url === `asset://${path}`);
+const holding = (path: string) => instances.find((i) => i.url === mediaFileUrl(path));
 
 async function mount({
   mixPath = MIX as string | null,

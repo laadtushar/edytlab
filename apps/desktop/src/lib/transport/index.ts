@@ -4,7 +4,7 @@
  *
  * Everything the app needs from outside the page goes through this
  * interface: commands (`invoke`), backend events (`listen`), URLs for
- * audio files on disk (`fileUrl`), native dialogs and OS drag-and-drop.
+ * audio files on disk (`mediaUrl`), native dialogs and OS drag-and-drop.
  * The desktop build implements it over Tauri (`./tauri.ts`, the only
  * module allowed to import `@tauri-apps/*`; `transportImports.test.ts`
  * holds that). The browser build for the hosted mode (#389, ADR 0013)
@@ -46,14 +46,12 @@ export interface Transport {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   /** Subscribe to a backend event. */
   listen<T>(event: string, handler: (event: TransportEvent<T>) => void): Promise<Unlisten>;
-  /** A URL the page can load for an audio file at `path` on the backend's disk. */
-  fileUrl(path: string): string;
   /**
-   * A URL a media element can stream the audio file at `path` from, with
-   * byte ranges, without the page ever holding the whole file (#1220). The
-   * desktop answers with its loopback media server, because WebKitGTK cannot
-   * stream from `asset:`; the browser answers with `fileUrl`, which already
-   * streams.
+   * The URL the page reads the audio file at `path` on the backend's disk
+   * from: a media element streams it with byte ranges, without the page ever
+   * holding the whole file (#1220), and a lane fetches it whole to decode.
+   * The desktop answers with its loopback media server, the window's only
+   * way to read a file (#1370); the browser answers with `GET /api/file`.
    */
   mediaUrl(path: string): Promise<string>;
   /** True when a native shell (native dialogs, drag-drop) is present. */

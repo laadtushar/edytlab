@@ -3,7 +3,7 @@
  * that imports `@tauri-apps/*`.
  */
 
-import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
@@ -34,18 +34,13 @@ export function mediaServerUrl(base: string, path: string): string {
 }
 
 /**
- * The URL a media element streams `path` from (#1220): the media server's,
- * or, when the server cannot start (no port to bind, say), the asset
- * protocol's. That still streams on macOS and Windows; on WebKitGTK it fails
- * with the media error the mix player shows, which says more than a load
- * that never starts.
+ * The URL the window reads `path` from: the loopback media server's (#1220),
+ * its only way to read a file since the asset protocol was dropped (#1370).
+ * When the server cannot start (no port to bind, say) this rejects, and the
+ * player or lane that asked shows the error; the next ask tries again.
  */
 export async function tauriMediaUrl(path: string): Promise<string> {
-  try {
-    return mediaServerUrl(await mediaServerBase(), path);
-  } catch {
-    return convertFileSrc(path);
-  }
+  return mediaServerUrl(await mediaServerBase(), path);
 }
 
 /** Forget the server's base, for tests that start it more than once. */
@@ -59,8 +54,6 @@ export const tauriTransport: Transport = {
 
   listen: <T>(event: string, handler: (e: { payload: T }) => void) =>
     listen<T>(event, (e) => handler({ payload: e.payload })),
-
-  fileUrl: (path) => convertFileSrc(path),
 
   mediaUrl: tauriMediaUrl,
 

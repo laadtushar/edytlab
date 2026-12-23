@@ -61,11 +61,6 @@ vi.mock("wavesurfer.js", () => ({
   },
 }));
 
-vi.mock("@tauri-apps/api/core", async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  convertFileSrc: (p: string) => `asset://${p}`,
-}));
-
 import { Timeline } from "../components/Timeline";
 
 describe("a file that cannot be decoded", () => {

@@ -6,8 +6,12 @@
  * in a chat UI that renders model output would have been local file read
  * plus exfiltration. The policy was verified in the real WebKitGTK
  * webview (waveform, preview, compare, spectrogram worker, fonts all
- * working; a remote fetch and `/etc/hostname` over `asset:` refused), and
- * every e2e test runs under it. This pins the parts that make it a policy.
+ * working; a remote fetch and `/etc/hostname` refused), and every e2e test
+ * runs under it. This pins the parts that make it a policy.
+ *
+ * Since #1370 the window reads files only through the loopback media server
+ * (`commands/media.rs`), which serves what the app's read scope
+ * (`host::read_scope`) allows; the asset protocol is gone, and stays gone.
  */
 
 import { readFileSync } from "node:fs";
@@ -21,11 +25,12 @@ const conf = JSON.parse(
   app: {
     security: {
       csp: Record<string, string> | string | null;
-      assetProtocol: { enable: boolean; scope: string[] };
+      assetProtocol?: unknown;
     };
   };
 };
-const { csp, assetProtocol } = conf.app.security;
+const { csp } = conf.app.security;
+const cargoToml = readFileSync(resolve(__dirname, "../../src-tauri/Cargo.toml"), "utf8");
 
 function sources(directive: string): string[] {
   if (!csp || typeof csp === "string") return [];
@@ -50,7 +55,7 @@ describe("the shipped Content Security Policy", () => {
     }
   });
 
-  it("loads images only from the app, its assets and in-page data, so the bundled ChatGPT logo needs no remote host", () => {
+  it("loads images only from the app and in-page data, so the bundled ChatGPT logo needs no remote host", () => {
     // The logo files (assets/chatgpt/) are bundled: Vite emits each as a file
     // under /assets/ on the app's own origin (they are over its 4 kB inline
     // limit), which 'self' covers; a smaller build would inline them as data:,
@@ -61,35 +66,34 @@ describe("the shipped Content Security Policy", () => {
     for (const source of img) {
       const local =
         source === "'self'" ||
-        source === "asset:" ||
-        source === "http://asset.localhost" ||
         source === "data:" ||
         source === "blob:";
       expect(local, `img-src must not allow ${source}`).toBe(true);
     }
   });
 
-  it("connects only to the app, its IPC and its assets — nowhere remote", () => {
+  it("connects only to the app, its IPC and the loopback media server — nowhere remote", () => {
+    // http://127.0.0.1:* is the media server: a spectrogram lane fetches its
+    // file whole from it to decode (#1370). It answers CORS only for the
+    // app's own origins, binds 127.0.0.1 only, and every URL carries a
+    // per-run token.
     for (const source of sources("connect-src")) {
       const local =
         source === "'self'" ||
         source === "ipc:" ||
-        source === "asset:" ||
         source === "http://ipc.localhost" ||
-        source === "http://asset.localhost";
+        source === "http://127.0.0.1:*";
       expect(local, `connect-src allows ${source}`).toBe(true);
     }
   });
 
-  it("plays media only from the app, its assets, blobs and the loopback media server", () => {
+  it("plays media only from the app, blobs and the loopback media server", () => {
     // http://127.0.0.1:* is the mix player's media server (#1220): WebKitGTK
     // cannot stream from asset:, so the mix plays over loopback HTTP. The
     // server binds 127.0.0.1 only and every URL carries a per-run token.
     for (const source of sources("media-src")) {
       const local =
         source === "'self'" ||
-        source === "asset:" ||
-        source === "http://asset.localhost" ||
         source === "blob:" ||
         source === "http://127.0.0.1:*";
       expect(local, `media-src allows ${source}`).toBe(true);
@@ -103,11 +107,22 @@ describe("the shipped Content Security Policy", () => {
   });
 });
 
-describe("the asset protocol's scope", () => {
-  it("is the app's own data directory, not the whole disk", () => {
-    expect(assetProtocol.enable).toBe(true);
-    // Everything else — projects, track sources, compare renders — is
-    // granted at runtime, one directory or file at a time.
-    expect(assetProtocol.scope).toEqual(["$APPDATA/**"]);
+describe("the asset protocol", () => {
+  it("is not configured: its scope lives in the app's code now (#1370)", () => {
+    // The read scope starts at the app's own data directory, as this scope
+    // did; projects, track sources and compare renders are granted at run
+    // time, one directory or file at a time (`host::read_scope`).
+    expect(conf.app.security.assetProtocol).toBeUndefined();
+  });
+
+  it("is not compiled in", () => {
+    expect(cargoToml).not.toMatch(/protocol-asset/);
+  });
+
+  it("is named by no directive of the policy", () => {
+    if (!csp || typeof csp === "string") throw new Error("no policy");
+    for (const [directive, value] of Object.entries(csp)) {
+      expect(value, directive).not.toMatch(/asset:|asset\.localhost/);
+    }
   });
 });

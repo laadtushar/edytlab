@@ -251,7 +251,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "mediaServerUrl()",
             returns: "string (URL)",
-            desc: "From the next release, desktop only (transport.mediaUrl): the loopback server's base URL on 127.0.0.1, which streams the mix.",
+            desc: "From the next release, desktop only (transport.mediaUrl): the loopback server's base URL on 127.0.0.1, the only file reader.",
           },
           {
             name: "prepareCompare(a, b)",

@@ -17,9 +17,8 @@
  * failure is shown as it always was.
  *
  * WaveSurfer's own message for a failed fetch is
- * `Failed to fetch <url>: <status> (<text>)` (`fetcher.js`), and Tauri's
- * asset protocol answers 404 for a file that is not there
- * (`tauri/src/protocol/asset.rs`).
+ * `Failed to fetch <url>: <status> (<text>)` (`fetcher.js`), and the media
+ * server answers 404 for a file that is not there (`commands/media.rs`).
  */
 
 import { render, screen, waitFor } from "@testing-library/react";
@@ -34,11 +33,6 @@ const { loads } = vi.hoisted(() => {
   };
   return { loads };
 });
-
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://localhost/${path}`,
-}));
 
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, laneMembers } = await import("./wavesurferStub");
@@ -64,12 +58,13 @@ vi.mock("wavesurfer.js", async () => {
 
 import { Timeline } from "../components/Timeline";
 import { isMissingFileError } from "../lib/mixState";
+import { mediaFileUrl } from "./mediaBase";
 
 const MIX = "/proj/.audiograph/previews/aaa.wav";
-const MIX_URL = `asset://localhost/${MIX}`;
+const MIX_URL = mediaFileUrl(MIX);
 const TRACKS = [{ index: 0, name: "voice", audioPath: "/tmp/voice.wav", muted: false }];
 
-/** What WaveSurfer rejects with when the asset protocol answers `status`. */
+/** What WaveSurfer rejects with when the media server answers `status`. */
 const fetchFailed = (status: number, text = "") =>
   new Error(`Failed to fetch ${MIX_URL}: ${status} (${text})`);
 
@@ -126,9 +121,9 @@ describe("a mix whose file is gone", () => {
     loads.urls.length = 0;
     render(<Harness />);
 
-    await waitFor(() => expect(loadsOf(`asset://localhost/${other}`)).toBeGreaterThan(0));
+    await waitFor(() => expect(loadsOf(mediaFileUrl(other))).toBeGreaterThan(0));
     await settle();
-    expect(loadsOf(`asset://localhost/${other}`)).toBe(1);
+    expect(loadsOf(mediaFileUrl(other))).toBe(1);
     expect(loadsOf(MIX_URL), "the old path was tried once, and not again").toBe(1);
     expect(onMixMissing).toHaveBeenCalledTimes(1);
     expect(mixError()).toBeNull();
@@ -177,7 +172,7 @@ describe("a mix whose file is gone", () => {
 
 describe("a mix that fails to load for another reason", () => {
   it.each([
-    ["the asset protocol refuses the path", fetchFailed(403)],
+    ["the server refuses the request", fetchFailed(403)],
     ["the protocol fails", fetchFailed(500, "Internal Server Error")],
     ["the request fails", new TypeError("Failed to fetch")],
     ["the file is not audio", new Error("EncodingError: Unable to decode audio data")],
@@ -212,7 +207,7 @@ describe("one try for each path", () => {
   it("allows another when the mix is another file", async () => {
     // Two different mixes lost one after the other are two losses, not one.
     const second = "/proj/.audiograph/previews/bbb.wav";
-    const secondUrl = `asset://localhost/${second}`;
+    const secondUrl = mediaFileUrl(second);
     loads.answer = (url) => (url === MIX_URL || url === secondUrl ? Promise.reject(fetchFailed(404)) : Promise.resolve());
     const onMixMissing = vi.fn(async () => MIX);
     loads.urls.length = 0;
@@ -232,10 +227,10 @@ describe("isMissingFileError", () => {
     expect(isMissingFileError(fetchFailed(404, "Not Found"))).toBe(true);
     // The message as `String(err)` makes it.
     expect(isMissingFileError(String(fetchFailed(404)))).toBe(true);
-    // A Windows path, encoded as `convertFileSrc` encodes it.
+    // A Windows path, encoded as `mediaServerUrl` encodes it.
     expect(
       isMissingFileError(
-        new Error("Failed to fetch http://asset.localhost/C%3A%5Cproj%5Cp.wav: 404 ()"),
+        new Error("Failed to fetch http://127.0.0.1:5000/tok/file?p=C%3A%5Cproj%5Cp.wav: 404 ()"),
       ),
     ).toBe(true);
   });
@@ -248,7 +243,7 @@ describe("isMissingFileError", () => {
       new TypeError("Failed to fetch"),
       new Error("EncodingError: Unable to decode audio data"),
       // The status is in the url, not the answer.
-      new Error("Failed to fetch asset://localhost/x/404.wav: 500 ()"),
+      new Error("Failed to fetch http://127.0.0.1:5000/tok/file?p=%2Fx%2F404.wav: 500 ()"),
       new Error("no such file 404"),
       undefined,
       null,

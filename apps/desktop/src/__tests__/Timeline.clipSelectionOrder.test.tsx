@@ -12,11 +12,6 @@ import { describe, expect, it, vi } from "vitest";
 
 const { instances } = vi.hoisted(() => ({ instances: [] as unknown[] }));
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 vi.mock("wavesurfer.js", async () => {
   const { eventedPlayer } = await import("./wavesurferStub");
   return { default: { create: () => eventedPlayer(instances as never) } };

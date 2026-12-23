@@ -22,20 +22,14 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' asset: http://asset.localhost data: blob:",
-        "media-src": "'self' asset: http://asset.localhost blob: http://127.0.0.1:*",
-        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost",
+        "img-src": "'self' data: blob:",
+        "media-src": "'self' blob: http://127.0.0.1:*",
+        "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:*",
         "font-src": "'self'",
         "worker-src": "'self' blob:",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'none'"
-      },
-      "assetProtocol": {
-        "enable": true,
-        "scope": [
-          "$APPDATA/**"
-        ]
       }
     }
   },

@@ -14,7 +14,7 @@
  *   then, so callers cannot tell the difference.
  * - `listen` shares one `EventSource` per page on `GET /api/events`. Event
  *   names are the Tauri ones; each frame's `data` is the JSON payload.
- * - `fileUrl` is `GET /api/file`, which answers `Range` for WaveSurfer.
+ * - `mediaUrl` is `GET /api/file`, which answers `Range` for WaveSurfer.
  * - The open dialog and file drops upload each file (`PUT /api/uploads/:name`)
  *   and hand over the staged paths the server answers with; `originalNames`
  *   gives back each file's name as chosen, for the track (#1282), by the
@@ -1016,8 +1016,6 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       });
     },
 
-    fileUrl: (path) => `${base}/api/file?${query({ p: path })}`,
-
     // /api/file answers Range, so a media element streams it as it is.
     mediaUrl: (path) => Promise.resolve(`${base}/api/file?${query({ p: path })}`),
 
@@ -1300,7 +1298,6 @@ function browser(): HttpTransport {
 export const httpTransport: Transport = {
   invoke: (command, args) => browser().invoke(command, args),
   listen: (event, handler) => browser().listen(event, handler),
-  fileUrl: (path) => browser().fileUrl(path),
   mediaUrl: (path) => browser().mediaUrl(path),
   isNative: () => false,
   originalNames: (paths) => browser().originalNames(paths),
