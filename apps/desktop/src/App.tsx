@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
-import { getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
+import { getProjectMeta, getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
 import { transport, transportKind } from "./lib/transport";
 import { askForStoredKey } from "./lib/keyCheck";
 import { failureToShow } from "./lib/serverNotices";
@@ -91,6 +91,9 @@ import { useHeadMove } from "./hooks/useHeadMove";
 import { useGraphPreview } from "./hooks/useGraphPreview";
 import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
+
+/** How long the project download waits for the project's name before offering "project". */
+const DOWNLOAD_NAME_WAIT_MS = 1_000;
 
 interface CompareMode {
   a: string;
@@ -1024,6 +1027,33 @@ function AppSession() {
     }
   }, [persistView, move]);
 
+  /**
+   * Download the project as a ZIP (the browser only, #1389), offered under
+   * the project's own name. The view is flushed once the person has chosen
+   * where it goes, as for Save As, so the archive has the scroll position
+   * being looked at. The name is asked for with a short wait: the save
+   * picker must open while the click still counts as the person's.
+   */
+  const downloadProject = transport.downloadProject?.bind(transport);
+  const handleDownloadProject = useCallback(async () => {
+    if (!downloadProject) return;
+    try {
+      const name = await Promise.race([
+        getProjectMeta().then(
+          (meta) => meta.name,
+          () => "",
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve(""), DOWNLOAD_NAME_WAIT_MS)),
+      ]);
+      await downloadProject(name || "project", async () => {
+        if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+        await persistView();
+      });
+    } catch (e) {
+      setRenderError(failureToShow(e));
+    }
+  }, [downloadProject, persistView]);
+
   /** Forget the row, not the project. */
   const handleForgetRecent = useCallback(async (path: string) => {
     try {
@@ -1623,6 +1653,7 @@ function AppSession() {
           },
         }}
         onSaveAs={handleSaveProjectAs}
+        onDownloadProject={downloadProject ? handleDownloadProject : undefined}
         hasProject={Boolean(head)}
         onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}

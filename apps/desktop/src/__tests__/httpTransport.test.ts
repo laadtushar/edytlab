@@ -18,6 +18,7 @@ import {
   STREAM_HEALTHY_MS,
   WRITE_DROPPED,
   WRITE_GAVE_UP,
+  DOWNLOAD_PROJECT_CHANGED,
   createHttpTransport,
   createServerSession,
 } from "../lib/transport/http";
@@ -1248,6 +1249,188 @@ describe("dialogs, drops and downloads", () => {
     await transport.reveal(out ?? "");
     click.mockRestore();
     expect(clicked).toEqual([{ href: "/api/exports/export.wav?project=p1", download: "export.wav" }]);
+  });
+});
+
+// The whole project as one ZIP (#1389). Where the browser can write a
+// picked file the archive streams into it, so a refusal is said in words;
+// elsewhere the browser's own download takes the route.
+describe("downloadProject", () => {
+  /** A picked file that records what was written to it and whether it was removed. */
+  function pickedFile() {
+    const written: Uint8Array[] = [];
+    const file = {
+      removed: false,
+      aborted: false,
+      written,
+      createWritable: () =>
+        Promise.resolve(
+          new WritableStream<Uint8Array>({
+            write: (chunk) => {
+              written.push(chunk);
+            },
+            abort: () => {
+              file.aborted = true;
+            },
+          }),
+        ),
+      remove: () => {
+        file.removed = true;
+        return Promise.resolve();
+      },
+    };
+    return file;
+  }
+
+  function withPicker(pick: (options: { suggestedName: string }) => Promise<unknown>) {
+    const win = window as unknown as { showSaveFilePicker?: unknown };
+    win.showSaveFilePicker = vi.fn(pick);
+    return () => {
+      delete win.showSaveFilePicker;
+    };
+  }
+
+  it("without a save picker, hands the route to the browser's download", async () => {
+    const { transport, calls } = setup();
+    const clicked: { href: string | null; download: string }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.getAttribute("href"), download: this.download });
+    });
+    await expect(transport.downloadProject("p/Episode 12: a/b")).resolves.toBe("started");
+    click.mockRestore();
+    expect(clicked).toEqual([{ href: "/api/archive", download: "b.zip" }]);
+    expect(calls).toEqual([]);
+  });
+
+  it("streams the archive into the picked file", async () => {
+    const file = pickedFile();
+    let offered = "";
+    const restore = withPicker((o) => {
+      offered = o.suggestedName;
+      return Promise.resolve(file);
+    });
+    const { transport, calls } = setup(
+      () => new Response(new Uint8Array([0x50, 0x4b, 3, 4]), { status: 200 }),
+    );
+    try {
+      await expect(transport.downloadProject("Mix #2")).resolves.toBe("started");
+    } finally {
+      restore();
+    }
+    expect(offered).toBe("Mix _2.zip");
+    expect(calls[0].url).toBe("/api/archive");
+    expect(calls[0].init.method).toBe("GET");
+    expect(calls[0].init.credentials).toBe("same-origin");
+    expect(file.written.flatMap((c) => [...c])).toEqual([0x50, 0x4b, 3, 4]);
+    expect(file.removed).toBe(false);
+  });
+
+  it("prepares after the picker and before the archive is asked for", async () => {
+    const order: string[] = [];
+    const file = pickedFile();
+    const restore = withPicker(() => {
+      order.push("picker");
+      return Promise.resolve(file);
+    });
+    const { transport } = setup(() => {
+      order.push("archive");
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    try {
+      await transport.downloadProject("p", () => {
+        order.push("prepare");
+        return Promise.resolve();
+      });
+    } finally {
+      restore();
+    }
+    expect(order).toEqual(["picker", "prepare", "archive"]);
+  });
+
+  it("says the server's refusal in words and takes the empty file away", async () => {
+    const file = pickedFile();
+    const restore = withPicker(() => Promise.resolve(file));
+    const { transport } = setup(() =>
+      json(429, { error: "Today's download allowance is spent.", limit: "download" }),
+    );
+    try {
+      await expect(transport.downloadProject("p")).rejects.toBe("Today's download allowance is spent.");
+    } finally {
+      restore();
+    }
+    expect(file.removed).toBe(true);
+    expect(file.written).toEqual([]);
+  });
+
+  it("is cancelled, asking nothing of the server, when the picker is closed", async () => {
+    const restore = withPicker(() => Promise.reject(new DOMException("closed", "AbortError")));
+    const { transport, calls } = setup();
+    try {
+      await expect(transport.downloadProject("p")).resolves.toBe("cancelled");
+    } finally {
+      restore();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("sends nothing when the project changed while the picker was open", async () => {
+    const file = pickedFile();
+    let release: (v: unknown) => void = () => undefined;
+    const restore = withPicker(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    );
+    const { transport, calls } = setup();
+    await transport.invoke("open_project", { path: "p1" });
+    try {
+      const asked = transport.downloadProject("p1");
+      await new Promise((r) => setTimeout(r, 0));
+      await transport.invoke("open_project", { path: "p2" });
+      release(file);
+      await expect(asked).rejects.toBe(DOWNLOAD_PROJECT_CHANGED);
+    } finally {
+      restore();
+    }
+    expect(calls.filter((c) => c.url.includes("/api/archive"))).toEqual([]);
+    expect(file.removed).toBe(true);
+  });
+
+  it("removes the empty file when the archive cannot be asked for", async () => {
+    const file = pickedFile();
+    const restore = withPicker(() => Promise.resolve(file));
+    const { transport } = setup(() => Promise.reject(new TypeError("Failed to fetch")));
+    try {
+      await expect(transport.downloadProject("p")).rejects.toThrow("Failed to fetch");
+    } finally {
+      restore();
+    }
+    expect(file.removed).toBe(true);
+    expect(file.written).toEqual([]);
+  });
+
+  it("aborts and removes the file when the archive stops part way", async () => {
+    const file = pickedFile();
+    const restore = withPicker(() => Promise.resolve(file));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.error(new Error("connection reset"));
+      },
+    });
+    const { transport } = setup(() => new Response(body, { status: 200 }));
+    try {
+      await expect(transport.downloadProject("p")).rejects.toBe(
+        "The download stopped before the end: connection reset",
+      );
+    } finally {
+      restore();
+    }
+    expect(file.aborted).toBe(true);
+    expect(file.removed).toBe(true);
   });
 });
 

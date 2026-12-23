@@ -447,6 +447,8 @@ export interface HttpTransport extends Transport {
    * still waiting their turn, which belong to that session.
    */
   sessionEnded(): void;
+  /** Always here in the browser. */
+  downloadProject(name: string, prepare?: () => Promise<void>): Promise<"started" | "cancelled">;
 }
 
 export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
@@ -1072,7 +1074,101 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       link.click();
       return Promise.resolve();
     },
+
+    // Where the browser can write a file the person picks (Chromium's File
+    // System Access), the archive streams into it, so a refusal is shown in
+    // words before a byte is written and nothing is held in memory. Elsewhere
+    // the browser's own download takes it, which shows a refusal only as a
+    // failed download.
+    async downloadProject(name, prepare) {
+      const url = `${base}/api/archive`;
+      const fileName = `${zipStem(name)}.zip`;
+      const win = env.document.defaultView as SaveFileWindow | null;
+      if (typeof win?.showSaveFilePicker !== "function") {
+        await prepare?.();
+        const link = env.document.createElement("a");
+        link.href = url;
+        link.download = fileName;
+        link.click();
+        return "started";
+      }
+      // The picker waits on the person; the project may change meanwhile,
+      // and this route always sends the one open now.
+      const ticket = pageTicket();
+      let handle: SaveFileHandle;
+      try {
+        handle = await win.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{ description: "ZIP archive", accept: { "application/zip": [".zip"] } }],
+        });
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
+        throw messageOf(e);
+      }
+      // The picker has made an empty file: anything that stops the download
+      // from here on takes it away again, where the browser lets it.
+      const discard = () => handle.remove?.().catch(() => undefined);
+      let response: Response;
+      try {
+        if (!ticket.current()) throw DOWNLOAD_PROJECT_CHANGED;
+        await prepare?.();
+        if (!ticket.current()) throw DOWNLOAD_PROJECT_CHANGED;
+        response = await env.fetch(url, {
+          method: "GET",
+          credentials: "same-origin",
+          signal: ticket.signal,
+        });
+      } catch (e) {
+        await discard();
+        throw e;
+      }
+      if (!response.ok || !response.body) {
+        const message = response.ok ? "The server sent no archive." : await errorOf(response);
+        await discard();
+        throw message;
+      }
+      try {
+        const writable = await handle.createWritable();
+        // A failed read aborts the file, which then keeps nothing.
+        await response.body.pipeTo(writable);
+      } catch (e) {
+        await discard();
+        throw `The download stopped before the end: ${messageOf(e)}`;
+      }
+      return "started";
+    },
   };
+}
+
+/** The open project changed between the save picker and the download. */
+export const DOWNLOAD_PROJECT_CHANGED =
+  "The project changed before the download began. Download it again from the project you want.";
+
+/** The parts of Chromium's File System Access the project download uses. */
+interface SaveFileHandle {
+  createWritable(): Promise<WritableStream<Uint8Array>>;
+  /** Chromium only, and not in every version. */
+  remove?(): Promise<void>;
+}
+type SaveFileWindow = Window & {
+  showSaveFilePicker?(options: {
+    suggestedName: string;
+    types: { description: string; accept: Record<string, string[]> }[];
+  }): Promise<SaveFileHandle>;
+};
+
+/**
+ * A file name's stem from a project's name: the characters every system
+ * takes, the rest as `_`, and "project" for none (the server names the
+ * folder inside the same way).
+ */
+export function zipStem(name: string): string {
+  const stem = baseName(name.trim())
+    .replace(/\.zip$/i, "")
+    .replace(/[^A-Za-z0-9 ._-]/g, "_")
+    .replace(/^[ .]+|[ .]+$/g, "")
+    .slice(0, 100);
+  return stem === "" ? "project" : stem;
 }
 
 /**
@@ -1213,4 +1309,5 @@ export const httpTransport: Transport = {
   confirm: (message) => browser().confirm(message),
   onFileDrop: (handler, onError) => browser().onFileDrop(handler, onError),
   reveal: (path) => browser().reveal(path),
+  downloadProject: (name, prepare) => browser().downloadProject(name, prepare),
 };

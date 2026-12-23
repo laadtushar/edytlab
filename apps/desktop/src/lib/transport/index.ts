@@ -85,6 +85,21 @@ export interface Transport {
    * where it is already on their disk; a download in the browser.
    */
   reveal(path: string): Promise<void>;
+  /**
+   * Hand the whole open project to the person as one ZIP they can open in
+   * the desktop app (#1389). The browser only: on the desktop the project
+   * is already a folder on their disk, so this is absent there.
+   *
+   * `name` is the file name offered, before the server's own. `prepare`
+   * runs once the person has chosen where it goes and before the archive
+   * is asked for (the page flushes its view there): after, so the save
+   * picker opens while the click still counts as theirs. Resolves
+   * "started" once the download is under way (or, where the browser can
+   * write a chosen file, written), "cancelled" if the person closed the
+   * save picker. Rejects with the server's error string: the day's download
+   * allowance, a download already running, no project open.
+   */
+  downloadProject?(name: string, prepare?: () => Promise<void>): Promise<"started" | "cancelled">;
 }
 
 export type TransportKind = "tauri" | "http";

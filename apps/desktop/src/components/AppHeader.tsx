@@ -53,6 +53,11 @@ export interface AppHeaderProps {
    * project open — the button is not drawn: there is nothing to copy.
    */
   onSaveAs?: () => void;
+  /**
+   * Download the whole project as a ZIP (the browser only, #1389). Omitted,
+   * or with no project open, the button is not drawn.
+   */
+  onDownloadProject?: () => void;
   hasProject?: boolean;
   /**
    * Start a project in an empty folder, and open an existing one.
@@ -76,6 +81,7 @@ export function AppHeader({
   onTimerRecord,
   punch,
   onSaveAs,
+  onDownloadProject,
   hasProject,
   onNewProject,
   onOpenProject,
@@ -167,6 +173,22 @@ export function AppHeader({
             "
           >
             Save as…
+          </button>
+        ) : null}
+        {onDownloadProject && hasProject ? (
+          <button
+            type="button"
+            data-testid="download-project-button"
+            onClick={onDownloadProject}
+            title="Download this project as a ZIP, to keep or to open in the desktop app"
+            className="
+              btn-tool inline-flex items-center gap-2
+              rounded-md px-3 py-1.5
+              font-mono text-[11px] uppercase tracking-wider
+              transition
+            "
+          >
+            Download…
           </button>
         ) : null}
         <button
