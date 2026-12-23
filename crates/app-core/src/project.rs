@@ -53,6 +53,7 @@ pub use session::meta::{meta_path, read_meta, write_meta, ProjectMeta, PROJECT_F
 /// project that has never been closed cleanly, or one opened by a build
 /// that did not write this, still opens — just at the top.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
@@ -67,6 +68,7 @@ pub struct ViewState {
 
 /// One entry in the recents list.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RecentProject {
     pub path: String,
     pub name: String,
@@ -225,6 +227,7 @@ pub fn copy_project_with(
 
 /// What a copy moved, so the caller can say something true about it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CopyReport {
     pub files: usize,
     pub bytes: u64,

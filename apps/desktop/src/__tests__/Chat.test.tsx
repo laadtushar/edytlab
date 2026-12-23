@@ -361,6 +361,7 @@ describe("Chat", () => {
       cbs.toolCallEnd[0]("tool-2", true, {
         type: "spectrum",
         points: [{ hz: 440, db: -6 }],
+        summary: null,
       });
     });
 

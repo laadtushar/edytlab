@@ -9,6 +9,8 @@ use crate::state::Workspace;
 
 /// One transcribed word, as the transcript pane needs it.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TranscriptWord"))]
 pub struct TranscriptWordOut {
     /// The word as transcribed.
     pub text: String,
@@ -30,6 +32,8 @@ pub struct TranscriptWordOut {
 /// or `unknown` (a transcript that does not say, such as one written before it
 /// was recorded). Only `track` allows a cut.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TranscriptSource"))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TranscriptSourceOut {
     /// Made from the track now at this index.
@@ -47,6 +51,8 @@ pub enum TranscriptSourceOut {
 
 /// The transcript at the current head, and where it came from.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "Transcript"))]
 pub struct TranscriptOut {
     /// Its words in order.
     pub words: Vec<TranscriptWordOut>,

@@ -192,6 +192,7 @@ describe("an audition result", () => {
       target: 'bus "Drums"',
       start_sec: 1,
       end_sec: 4,
+      summary: null,
     });
     expect(screen.getByTestId("audition-player").textContent).toMatch(
       /bus "Drums"/,
@@ -212,7 +213,7 @@ describe("an audition result", () => {
    * guard is on the tag, not on the presence of a view.
    */
   it("does not appear for a spectrum view", async () => {
-    await fire({ type: "spectrum", points: [{ hz: 440, db: -6 }] });
+    await fire({ type: "spectrum", points: [{ hz: 440, db: -6 }], summary: null });
     expect(screen.queryByTestId("audition-player")).not.toBeInTheDocument();
   });
 });

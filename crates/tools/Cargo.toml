@@ -9,7 +9,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# TypeScript declarations of this crate's wire types (#1388): see the
+# `ts-rs` note in the workspace manifest.
+ts = ["dep:ts-rs"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 session = { path = "../session" }
 audio-engine = { path = "../audio-engine" }
 audio-decoder = { path = "../audio-decoder" }

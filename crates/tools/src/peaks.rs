@@ -30,6 +30,7 @@ pub struct LanePeaks {
 /// reply stays a few MB however long the track is: an hour of stereo at
 /// 1,000 buckets a second is about 70 MB of JSON whole.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LaneWindow {
     /// Length of the whole audio in seconds.
     pub duration_sec: f64,

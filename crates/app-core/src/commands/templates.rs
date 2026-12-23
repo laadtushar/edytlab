@@ -11,6 +11,7 @@ use crate::state::Workspace;
 
 /// One template as the New Project dialog lists it.
 #[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TemplateInfo {
     /// The name `apply_template` takes.
     pub name: String,

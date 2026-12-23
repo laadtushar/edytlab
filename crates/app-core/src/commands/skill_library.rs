@@ -22,6 +22,7 @@ use crate::state::Workspace;
 /// users when a skill fires without re-implementing the parser on the
 /// TS side.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SkillSummary {
     /// The skill's id: its file name without `.md`.
     pub name: String,
@@ -35,6 +36,7 @@ pub struct SkillSummary {
     /// file's path. Such a row has no description or trigger and is not a
     /// skill the agent sees (#1368).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub unreadable: Option<String>,
 }
 
@@ -101,12 +103,14 @@ fn trigger_summary(t: &skills::Trigger) -> String {
 /// a frontmatter `name` that doesn't match, so we keep it implicit on
 /// write and let the user rename via the dedicated UI affordance.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SkillContent {
     /// The skill's id: its file name without `.md`.
     pub name: String,
     /// The frontmatter's `description`.
     pub description: String,
     /// `"always"` | `"keywords"` | `"regex"`.
+    #[cfg_attr(feature = "ts", ts(type = "\"always\" | \"keywords\" | \"regex\""))]
     pub trigger: String,
     /// The words a `keywords` trigger fires on.
     #[serde(default)]
@@ -222,6 +226,7 @@ pub fn delete_skill(ws: &Workspace, _host: &dyn Host, name: String) -> Result<()
 /// map so the popover can group tools without the dispatcher having
 /// to grow a category field.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CapabilityDescriptor {
     /// The identifier the rest of the system uses for this capability —
     /// what a disabled-list entry has to contain to actually match.
@@ -251,6 +256,7 @@ pub struct CapabilityDescriptor {
 /// today. Shipping them as part of the response keeps the TS shape
 /// stable when we wire real implementations in later.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Capabilities {
     /// The registered built-in tools, sorted by name.
     pub tools: Vec<CapabilityDescriptor>,

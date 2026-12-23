@@ -35,6 +35,15 @@ Every command added or changed is documented in `docs/api-reference.md` and `web
   - `docs/architecture.md` (the "~N commands" box), `docs/development-guide.md` ("~N of them") and `website/app/docs/developer-guide/page.tsx` all say about 110. That holds until the count passes 115 or drops below 105 (the recording-latency commands took it past 105, so all three copies moved to a new round number).
   - `docs/saas-evaluation.md` gives the exact count with its async and plain split and the line count of `commands/`, so it moves with every command.
 
+## The frontend's types for a command
+
+A command's argument and result types reach the frontend in one of two ways, and a new or changed one uses the first.
+
+- Generated (#1388): the Rust type derives `ts_rs::TS` behind its crate's `ts` feature (`#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`), is named in `declarations()` in `crates/app-core/tests/ts_bindings.rs`, and `tauri-bridge.ts` re-exports it from `src/lib/generated/commandTypes.ts`. Regenerate with `UPDATE_TS_BINDINGS=1 cargo test -p app-core --test ts_bindings` and commit the file: the test fails while it is stale, and `pnpm typecheck` then shows every frontend use the change breaks.
+- Derive on the type the command actually serializes. A DTO the command converts to (`ModelInfoDto`, `TranscriptOut`) is the wire type, not the library type it is made from; give it the frontend's name with `#[cfg_attr(feature = "ts", ts(rename = "..."))]`. A `String` the command validates to a fixed set (`SkillContent.trigger`) can say so with `ts(type = "...")` on the field. An `Option` field with `skip_serializing_if` but no `serde(default)` prints as `T | null` though the key is absent on the wire: add `ts(optional)` (`SkillSummary.unreadable`, which the editor tests with `=== undefined`).
+- Hand-written: the rest of `tauri-bridge.ts`. Nothing compares those with Rust; move one to the generated file when you touch its command.
+- `ts-rs` is pinned with `=` and only app-core's own tests turn the feature on, so no shipped binary links it (the notices file does not list it).
+
 ## The plan gate
 
 - The plan gate is one `ai::PlanGate` (`crates/ai/src/plan_gate.rs`, ADR 0002): a `tokio::sync::oneshot` per card, with the sender in the gate's slot.

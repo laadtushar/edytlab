@@ -16,6 +16,7 @@ use crate::http::HttpClient;
 use crate::transport::{StdioClient, ToolDescriptor};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum McpServerStatus {
     Stopped,
