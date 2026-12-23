@@ -246,8 +246,8 @@ fn configure_track_ceiling(args: &Args) -> Result<(), String> {
     // Server mode: the limits, and reads confined to each project.
     tools::output_size::configure(seconds);
     eprintln!(
-        "edytlab-server: an edit may make a track up to {} minutes long",
-        args.max_track_minutes
+        "edytlab-server: an edit may make a track up to {} long",
+        web_server::usage::minutes(f64::from(args.max_track_minutes))
     );
     Ok(())
 }
