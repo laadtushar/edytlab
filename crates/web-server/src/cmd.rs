@@ -68,8 +68,14 @@ pub fn status_of(err: &CallError) -> StatusCode {
     // comes back as other work ends. The refusal reaches here as a command's
     // text, so it is known by the one sentence every refusal shares.
     if let CallError::Failed(failed) = err {
-        if failed.to_string().contains(tools::audio_budget::BUSY) {
+        let text = failed.to_string();
+        if text.contains(tools::audio_budget::BUSY) {
             return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        // Past the whole budget (#1309): no wait makes room, so it is a
+        // refusal of this request, not busy, and carries no Retry-After.
+        if text.contains(tools::audio_budget::TOO_LARGE) {
+            return StatusCode::UNPROCESSABLE_ENTITY;
         }
     }
     match err {
@@ -437,6 +443,20 @@ mod tests {
         assert_eq!(status_of(&control), StatusCode::BAD_REQUEST);
         let refused = CallError::Failed(CommandError::EditFailed("too long".into()));
         assert_eq!(status_of(&refused), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn work_past_the_whole_audio_budget_is_refused_not_busy() {
+        for err in [
+            CommandError::EditFailed(tools::audio_budget::TOO_LARGE.into()),
+            CommandError::Engine(audio_engine::Error::TooLarge),
+            CommandError::MissingAudio(format!("track 0: {}", tools::audio_budget::TOO_LARGE)),
+        ] {
+            assert_eq!(
+                status_of(&CallError::Failed(err)),
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
     }
 
     #[test]

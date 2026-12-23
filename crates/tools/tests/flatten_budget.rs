@@ -90,14 +90,15 @@ fn a_render_whose_clip_buffers_do_not_fit_is_refused_before_it_starts() {
     let budget = tools::audio_budget::configured().unwrap();
 
     // A render keeps a second of audio twice per clip, and a reader: ten
-    // clips fit in 16 MiB, three hundred do not.
+    // clips fit in 16 MiB, three hundred never do, so they are refused as
+    // too large for this server, not as busy (#1309).
     let mut s = split(10);
     s.ok("mix_to_new_track", json!({"track_indices": [0]}));
 
     let mut s = split(300);
     let (head, count) = (s.head(), s.node_count());
     let msg = s.err("mix_to_new_track", json!({"track_indices": [0]}));
-    assert!(msg.contains("short of memory"), "{msg}");
+    assert!(msg.contains(tools::audio_budget::TOO_LARGE), "{msg}");
     assert_eq!((s.head(), s.node_count()), (head, count));
     assert_eq!(budget.used(), 0, "the refused render holds nothing");
 }

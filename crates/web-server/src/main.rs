@@ -171,6 +171,12 @@ struct Args {
     /// 2 GiB for the rest of the process, and never under 2 GiB.
     #[arg(long)]
     audio_memory_mib: Option<u64>,
+    /// The share of that memory, in percent, one user may hold while another
+    /// user holds any (#1309). A user alone may use all of it; 100 turns the
+    /// share off (first come, first served).
+    #[arg(long, default_value_t = tools::audio_budget::DEFAULT_USER_PERCENT,
+          value_parser = clap::value_parser!(u8).range(1..=100))]
+    audio_memory_user_percent: u8,
     /// A file holding the Supabase project's secret key (`sb_secret_...`),
     /// which account deletion needs to delete the user at Supabase. A file,
     /// so the key is not in the process list or shell history. It must be
@@ -285,7 +291,7 @@ fn configure_audio_budget(args: &Args) -> Result<(), String> {
         total.map(|(bytes, _)| bytes),
         ml_permit::MemoryFloor::MEASURED.stems,
     )?;
-    audio_budget::configure(limit);
+    audio_budget::configure_shared(limit, args.audio_memory_user_percent);
     let mib = |bytes: u64| bytes / (1024 * 1024);
     // Say where the figure came from, so an operator can see a container
     // limit that was missed (a cgroup v2 parent's, or no memory controller
@@ -302,8 +308,10 @@ fn configure_audio_budget(args: &Args) -> Result<(), String> {
         (None, None) => unreachable!("server_limit refuses with neither"),
     };
     eprintln!(
-        "edytlab-server: decoded audio may hold {} MiB at once, {source}",
-        mib(limit)
+        "edytlab-server: decoded audio may hold {} MiB at once, {source}; \
+         one user at most {}% of it while another user holds any",
+        mib(limit),
+        args.audio_memory_user_percent
     );
     Ok(())
 }

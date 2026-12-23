@@ -224,6 +224,9 @@ pub struct Prepared {
     ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
     /// The dispatcher's storage check, for the same reason.
     write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
+    /// The user the dispatcher's audio memory is counted to, for the same
+    /// reason.
+    audio_user: Option<Arc<str>>,
 }
 
 impl Prepared {
@@ -267,6 +270,10 @@ pub struct ToolDispatcher {
     /// storage on the hosted server ([`crate::write_gate`]); `None`
     /// everywhere else.
     write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
+    /// The user the audio memory the tools this dispatcher runs hold is
+    /// counted to on the shared budget ([`crate::audio_budget::as_user`],
+    /// #1309); `None` everywhere but the hosted server.
+    audio_user: Option<Arc<str>>,
 }
 
 impl ToolDispatcher {
@@ -301,6 +308,18 @@ impl ToolDispatcher {
     /// rather than only being checked when it starts ([`crate::write_gate`]).
     pub fn set_write_gate(&mut self, gate: Arc<dyn crate::write_gate::WriteGate>) {
         self.write_gate = Some(gate);
+    }
+
+    /// Count the audio memory the tools this dispatcher runs hold to `user`
+    /// on the server's shared budget, so one user cannot crowd out the rest
+    /// ([`crate::audio_budget::as_user`], #1309).
+    pub fn set_audio_user(&mut self, user: Arc<str>) {
+        self.audio_user = Some(user);
+    }
+
+    /// The user set by [`Self::set_audio_user`], if any.
+    pub fn audio_user(&self) -> Option<&Arc<str>> {
+        self.audio_user.as_ref()
     }
 
     /// The gate set by [`Self::set_write_gate`], if any.
@@ -700,6 +719,7 @@ impl ToolDispatcher {
             render_meter: self.render_meter.clone(),
             ml_meter: self.ml_meter.clone(),
             write_gate: self.write_gate.clone(),
+            audio_user: self.audio_user.clone(),
         })
     }
 
@@ -757,8 +777,8 @@ impl ToolDispatcher {
         // The guard's scope the same way, the storage check, the render meter
         // (#1215) and the user's allowance (#1189): with no meter, a nested
         // dispatcher's calls are charged to its caller's. Nesting: guard,
-        // then write gate, then render meter, then progress, then ML meter,
-        // then the tool.
+        // then write gate, then audio user (#1309), then render meter, then
+        // progress, then ML meter, then the tool.
         let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
             Some(meter) => {
                 crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
@@ -773,9 +793,13 @@ impl ToolDispatcher {
                 }
             })
         };
-        let gated = |ctx: &mut ToolContext| match &prepared.write_gate {
-            Some(gate) => crate::write_gate::scoped(gate, || invoke(ctx)),
+        let counted = |ctx: &mut ToolContext| match &prepared.audio_user {
+            Some(user) => crate::audio_budget::as_user(user, || invoke(ctx)),
             None => invoke(ctx),
+        };
+        let gated = |ctx: &mut ToolContext| match &prepared.write_gate {
+            Some(gate) => crate::write_gate::scoped(gate, || counted(ctx)),
+            None => counted(ctx),
         };
         let result = match &prepared.guard {
             Some(guard) => crate::confine::scoped(guard, || gated(ctx)),
