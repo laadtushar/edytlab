@@ -16,12 +16,19 @@
  *   sign-in gets a fresh link first and the delete box opens again when the
  *   person comes back through it.
  *
+ * When the build names a bot-check origin (`lib/botCheck`), each link waits
+ * for a Turnstile token from a frame on that origin, the fresh link before
+ * deleting included: Supabase asks for one on every link once its CAPTCHA
+ * protection is on.
+ *
  * The desktop build never mounts this (`main.tsx`).
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { BotCheck } from "./BotCheck";
 import { ErrorBanner } from "./ErrorBanner";
+import { botCheckSetting, type BotCheckSetting } from "../lib/botCheck";
 import { loadSupabaseAuth, supabaseConfig, type SupabaseAuth } from "../lib/signIn";
 import { localTime, serverNotices, type NoticeChannel, type ServerNotice } from "../lib/serverNotices";
 import { serverSession, type ServerSession } from "../lib/transport/http";
@@ -56,6 +63,8 @@ interface SignInGateProps {
   notices?: NoticeChannel;
   /** Where the emailed link returns; the page's own address by default. */
   redirectTo?: string;
+  /** The bot check's origin; `null` (the default) sends links without a token. */
+  botCheck?: string | null;
   /** Where a pending delete is remembered; the page's `localStorage` by default. */
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => number;
@@ -76,6 +85,7 @@ export function SignInGate({
   server,
   notices,
   redirectTo,
+  botCheck = null,
   storage = safely(() => window.localStorage, undefined),
   now = Date.now,
   children,
@@ -85,6 +95,10 @@ export function SignInGate({
   const [banner, setBanner] = useState<BannerNotice | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  /** The bot check's token for the next link; each is good for one. */
+  const [checkToken, setCheckToken] = useState<string | null>(null);
+  /** Bumped once a token is used, so the check fetches the next. */
+  const [checkResets, setCheckResets] = useState(0);
   /** The signed-in account's address, from Supabase, for a fresh link before deleting. */
   const accountEmail = useRef<string | null>(null);
   const link = redirectTo ?? window.location.origin + window.location.pathname;
@@ -214,7 +228,7 @@ export function SignInGate({
   }
 
   /** Remember the delete, then send a fresh link to the account's address (or sign out to get one). */
-  async function freshSignInForDelete(): Promise<string> {
+  async function freshSignInForDelete(captchaToken?: string): Promise<string> {
     const address = accountEmail.current;
     if (address) {
       const pending = JSON.stringify({ email: address, at: now() });
@@ -224,7 +238,7 @@ export function SignInGate({
       await startOver();
       return "";
     }
-    await auth.sendLink(address, link);
+    await auth.sendLink(address, link, captchaToken);
     return address;
   }
 
@@ -245,6 +259,7 @@ export function SignInGate({
         {deleting && (
           <DeleteAccountDialog
             server={server}
+            botCheck={botCheck}
             onCancel={() => setDeleting(false)}
             onDeleted={() => void deleted()}
             onFreshSignIn={freshSignInForDelete}
@@ -257,13 +272,21 @@ export function SignInGate({
   async function send(e: FormEvent) {
     e.preventDefault();
     if (!auth || typeof auth === "string") return;
+    if (botCheck && !checkToken) return;
     const address = email.trim();
+    const token = checkToken ?? undefined;
     setPhase({ kind: "sending" });
     try {
-      await auth.sendLink(address, link);
+      await auth.sendLink(address, link, token);
       setPhase({ kind: "sent", email: address });
     } catch (error) {
       setPhase({ kind: "failed", message: `The link could not be sent: ${String(error)}` });
+    } finally {
+      // Sent or refused, Supabase has spent the token.
+      if (botCheck) {
+        setCheckToken(null);
+        setCheckResets((n) => n + 1);
+      }
     }
   }
 
@@ -295,9 +318,12 @@ export function SignInGate({
                 className="rounded border border-[var(--border-strong)] bg-transparent px-2 py-1.5"
               />
             </label>
+            {botCheck && (
+              <BotCheck origin={botCheck} onToken={setCheckToken} resetCount={checkResets} />
+            )}
             <button
               type="submit"
-              disabled={phase.kind === "sending"}
+              disabled={phase.kind === "sending" || (botCheck !== null && checkToken === null)}
               className="rounded bg-[var(--accent)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
             >
               {phase.kind === "sending" ? "Sending…" : "Email me a sign-in link"}
@@ -455,6 +481,8 @@ function AccountMenu({
 
 type DeleteStep =
   | { kind: "confirm" }
+  /** The server wants a fresh sign-in, and the link waits for the bot check. */
+  | { kind: "check" }
   | { kind: "working" }
   | { kind: "linkSent"; email: string }
   | { kind: "failed"; message: string };
@@ -464,18 +492,38 @@ const CONFIRM_WORD = "delete";
 
 function DeleteAccountDialog({
   server,
+  botCheck,
   onCancel,
   onDeleted,
   onFreshSignIn,
 }: {
   server: ServerSession;
+  /** The bot check's origin, or `null` when links need no token. */
+  botCheck: string | null;
   onCancel: () => void;
   onDeleted: () => void;
-  /** Sends a fresh link and resolves with its address ("" when it signed out instead). */
-  onFreshSignIn: () => Promise<string>;
+  /** Sends a fresh link (with the bot check's token) and resolves with its address ("" when it signed out instead). */
+  onFreshSignIn: (captchaToken?: string) => Promise<string>;
 }) {
   const [typed, setTyped] = useState("");
   const [step, setStep] = useState<DeleteStep>({ kind: "confirm" });
+  const [checkToken, setCheckToken] = useState<string | null>(null);
+  const [checkResets, setCheckResets] = useState(0);
+
+  async function sendFreshLink(captchaToken?: string) {
+    setStep({ kind: "working" });
+    try {
+      const address = await onFreshSignIn(captchaToken);
+      if (address) setStep({ kind: "linkSent", email: address });
+    } catch (error) {
+      setStep({ kind: "failed", message: String(error) });
+    } finally {
+      if (captchaToken !== undefined) {
+        setCheckToken(null);
+        setCheckResets((n) => n + 1);
+      }
+    }
+  }
 
   async function remove() {
     setStep({ kind: "working" });
@@ -485,11 +533,15 @@ function DeleteAccountDialog({
         onDeleted();
         return;
       }
-      const address = await onFreshSignIn();
-      if (address) setStep({ kind: "linkSent", email: address });
     } catch (error) {
       setStep({ kind: "failed", message: String(error) });
+      return;
     }
+    if (botCheck) {
+      setStep({ kind: "check" });
+      return;
+    }
+    await sendFreshLink();
   }
 
   const ready = typed.trim().toLowerCase() === CONFIRM_WORD && step.kind !== "working";
@@ -504,7 +556,15 @@ function DeleteAccountDialog({
         <h2 id="delete-account-title" className="mb-3 text-base font-semibold">
           Delete your account
         </h2>
-        {step.kind === "linkSent" ? (
+        {step.kind === "check" && botCheck ? (
+          <div className="mb-3 flex flex-col gap-3">
+            <p>
+              For safety, deleting needs a sign-in from the last 10 minutes. Pass the bot check to
+              get a fresh sign-in link.
+            </p>
+            <BotCheck origin={botCheck} onToken={setCheckToken} resetCount={checkResets} />
+          </div>
+        ) : step.kind === "linkSent" ? (
           <p role="status">
             For safety, deleting needs a sign-in from the last 10 minutes. We sent a new sign-in link
             to {step.email}. Open it in this browser, and this box opens again so you can finish.
@@ -539,7 +599,17 @@ function DeleteAccountDialog({
           >
             {step.kind === "linkSent" ? "Close" : "Cancel"}
           </button>
-          {step.kind !== "linkSent" && (
+          {step.kind === "check" && (
+            <button
+              type="button"
+              disabled={checkToken === null}
+              onClick={() => void sendFreshLink(checkToken ?? undefined)}
+              className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium disabled:opacity-60"
+            >
+              Email me a fresh link
+            </button>
+          )}
+          {step.kind !== "linkSent" && step.kind !== "check" && (
             <button
               type="button"
               disabled={!ready}
@@ -558,7 +628,12 @@ function DeleteAccountDialog({
 /** The gate as the browser build mounts it: Supabase from the build's settings, the real server. */
 export function BrowserSignIn({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<SupabaseAuth | string | null>(null);
+  const [check] = useState<BotCheckSetting>(() => botCheckSetting(window.location.origin));
   useEffect(() => {
+    if (check.kind === "wrong") {
+      setAuth(check.reason);
+      return;
+    }
     const config = supabaseConfig();
     if ("missing" in config) {
       setAuth(`This build has no sign-in configured (${config.missing.join(", ")}).`);
@@ -567,9 +642,14 @@ export function BrowserSignIn({ children }: { children: ReactNode }) {
     loadSupabaseAuth(config).then(setAuth, (error: unknown) =>
       setAuth(`Sign-in could not load: ${String(error)}`),
     );
-  }, []);
+  }, [check]);
   return (
-    <SignInGate auth={auth} server={serverSession} notices={serverNotices}>
+    <SignInGate
+      auth={auth}
+      server={serverSession}
+      notices={serverNotices}
+      botCheck={check.kind === "on" ? check.origin : null}
+    >
       {children}
     </SignInGate>
   );

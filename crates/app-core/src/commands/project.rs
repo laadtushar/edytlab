@@ -3,22 +3,20 @@
 
 use std::path::PathBuf;
 
-use crate::error::{edytlab_home, CommandError};
+use crate::error::CommandError;
 use crate::host::{grant_project_read, Host};
 use crate::open_project;
 use crate::project::{CopyReport, ProjectMeta, RecentProject, ViewState};
 use crate::state::Workspace;
 use crate::support::{sweep_orphaned_audio_listed, ProjectInfo};
 
-/// The folder whose `recents.json` lists this workspace's projects.
-///
-/// Today that is the process's edytlab home, as `open_project_with` also
-/// writes it on every open. A workspace with a config folder of its own
-/// (the server's per-user one) points this, and that write, at it; until
-/// then every caller of the list reads it through here, so the change is
-/// in one place.
-fn recents_dir(_ws: &Workspace) -> PathBuf {
-    edytlab_home()
+/// The config folder whose `recents.json` lists this workspace's projects:
+/// `~/.edytlab` on the desktop, the user's own `cfg/` on the server
+/// ([`Workspace::config_dir`]). `open_project_with` writes the same file on
+/// every open, so a rename, the list and a forget all agree with it, and no
+/// web user's row lands in the server's own home (#1183).
+fn recents_dir(ws: &Workspace) -> PathBuf {
+    ws.config_dir()
 }
 
 /// Open the project at `path` (created if it has none), let the window read
@@ -46,9 +44,9 @@ pub fn get_project_meta(ws: &Workspace, _host: &dyn Host) -> Result<ProjectMeta,
     Ok(crate::project::read_meta(&dir))
 }
 
-/// The longest project name kept, in characters: the web's rule for a new
-/// project's name (`web_server::projects`), so a rename cannot exceed it.
-const MAX_NAME_CHARS: usize = 120;
+/// The longest project name kept, in characters: the same rule as a track's
+/// name and the web's for a new project's name (`web_server::projects`).
+const MAX_NAME_CHARS: usize = tools::names::MAX_NAME_CHARS;
 /// The longest artist or album kept, in characters.
 const MAX_DETAIL_CHARS: usize = 200;
 /// The longest year kept, in characters.
@@ -59,17 +57,8 @@ const MAX_NOTES_CHARS: usize = 10_000;
 /// `value` if it fits on one line of at most `max` characters with no control
 /// characters; otherwise the error the window shows, naming `field`.
 fn checked_line(field: &str, value: &str, max: usize) -> Result<String, CommandError> {
-    if value.chars().count() > max {
-        return Err(CommandError::InvalidProjectMeta(format!(
-            "the project {field} is longer than {max} characters"
-        )));
-    }
-    if value.chars().any(char::is_control) {
-        return Err(CommandError::InvalidProjectMeta(format!(
-            "the project {field} cannot hold control characters"
-        )));
-    }
-    Ok(value.to_string())
+    tools::names::checked_line(&format!("the project {field}"), value, max)
+        .map_err(CommandError::InvalidProjectMeta)
 }
 
 /// The notes, which may span lines and use tabs, if they are at most
@@ -148,7 +137,7 @@ pub fn set_project_meta(
     crate::project::write_meta(&dir, &meta)?;
     // Keep the recents row in step, or the list shows the old name
     // until the project is next opened.
-    let _ = crate::project::push_recent(
+    let _ = crate::project::push_recent_in(
         &recents_dir(ws),
         RecentProject {
             path: dir.to_string_lossy().to_string(),
@@ -266,9 +255,9 @@ pub fn list_recent_projects(
     ws: &Workspace,
     _host: &dyn Host,
 ) -> Result<Vec<RecentProject>, CommandError> {
-    Ok(crate::project::mark_missing(crate::project::read_recents(
-        &recents_dir(ws),
-    )))
+    Ok(crate::project::mark_missing(
+        crate::project::read_recents_in(&recents_dir(ws)),
+    ))
 }
 
 /// Remove a project from the list without touching the project itself.
@@ -277,7 +266,7 @@ pub fn forget_recent_project(
     _host: &dyn Host,
     path: String,
 ) -> Result<Vec<RecentProject>, CommandError> {
-    Ok(crate::project::forget_recent(&recents_dir(ws), &path)?)
+    Ok(crate::project::forget_recent_in(&recents_dir(ws), &path)?)
 }
 
 #[cfg(test)]
@@ -295,6 +284,23 @@ mod tests {
         )
         .unwrap();
         (tmp, ws)
+    }
+
+    /// The desktop's list stays where it always was: a workspace with no
+    /// config folder of its own reads and writes `~/.edytlab/recents.json`,
+    /// the file `push_recent(home)` used before (#1183).
+    #[test]
+    fn the_desktop_keeps_its_recents_in_the_home_folder() {
+        let ws = Workspace::new();
+        assert_eq!(
+            crate::project::recents_path_in(&recents_dir(&ws)),
+            crate::error::edytlab_home()
+                .join(".edytlab")
+                .join("recents.json")
+        );
+        let cfg = tempfile::tempdir().unwrap();
+        ws.install_config_dir(cfg.path().to_path_buf());
+        assert_eq!(recents_dir(&ws), cfg.path(), "a server user's own folder");
     }
 
     /// A name past 120 characters, or with a control character, is refused

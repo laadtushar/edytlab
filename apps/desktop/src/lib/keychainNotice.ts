@@ -54,6 +54,16 @@ export function keychainNotice(
         `(${readError})`,
     };
   }
+  if (persistence && !persistence.persistent && where === "web") {
+    // No Secret Service in a browser: a save the server could not keep
+    // is the server's to explain (#1283).
+    return {
+      kind: "session-only",
+      message:
+        "The server couldn't store your API key and provider for good, so they may be lost when it restarts. Enter your key again in Settings if it goes." +
+        (persistence.reason ? ` (${persistence.reason})` : ""),
+    };
+  }
   if (persistence && !persistence.persistent) {
     return {
       kind: "session-only",
@@ -81,9 +91,10 @@ export function keychainNotice(
  */
 export function savedNotice(
   landings: ReadonlyArray<KeychainPersistence | null | undefined>,
+  where: "desktop" | "web" = "desktop",
 ): KeychainNotice | null {
   const fellBack = landings.find((at) => at != null && !at.persistent);
-  return fellBack ? keychainNotice(null, fellBack) : null;
+  return fellBack ? keychainNotice(null, fellBack, where) : null;
 }
 
 /**

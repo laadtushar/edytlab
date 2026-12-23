@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::schema::anthropic_tool;
-use crate::tool::util::{check_track_index, lane_audio_path, load_head_state, parse_args};
+use crate::tool::util::{
+    check_track_index, flattened_track_wav, lane_audio_path, load_head_state, parse_args,
+};
 use crate::{Tool, ToolContext, ToolResult};
 
 /// A track in the session, or a file that is not in it (#410).
@@ -67,6 +69,11 @@ impl Tool for AnalyzeTrackTool {
         false
     }
 
+    // Writes a file all the same: a flattened track goes into the cache in the project folder.
+    fn writes_files(&self) -> bool {
+        true
+    }
+
     // Reads the head's audio and appends nothing (#421).
     fn runs_off_the_lock(&self) -> bool {
         true
@@ -89,9 +96,18 @@ impl Tool for AnalyzeTrackTool {
                 }
                 // The track as it sits on the timeline: its one source
                 // when that is the whole track, a flattened file otherwise.
-                match lane_audio_path(ctx.store.project_dir(), &state.tracks[track].clips) {
+                let clips = &state.tracks[track].clips;
+                match lane_audio_path(ctx.store.project_dir(), clips) {
                     Some(p) => p,
-                    None => return Ok(ToolResult::Error(format!("track {track} has no audio"))),
+                    None if clips.is_empty() => {
+                        return Ok(ToolResult::Error(format!("track {track} has no audio")))
+                    }
+                    // Say why (a render budget reached, #1284), rather than
+                    // that there is "no audio".
+                    None => match flattened_track_wav(ctx.store.project_dir(), clips) {
+                        Ok(p) => p,
+                        Err(e) => return Ok(ToolResult::Error(format!("track {track}: {e}"))),
+                    },
                 }
             }
             (None, Some(path)) => PathBuf::from(path),

@@ -80,6 +80,45 @@ mod tests {
         p.to_string_lossy().into_owned()
     }
 
+    /// #1264: every name is checked before the first file loads, so a bad
+    /// one refuses the whole batch and leaves the project as it was.
+    #[test]
+    fn a_bad_name_refuses_the_batch_before_anything_loads() {
+        let (tmp, ws) = project();
+        let a = tmp.path().join("a.wav");
+        let b = tmp.path().join("b.wav");
+        write_wav(&a, 480);
+        write_wav(&b, 480);
+        let before = node_count(&ws);
+        for bad in [
+            "x".repeat(tools::names::MAX_NAME_CHARS + 1),
+            "line\nbreak".into(),
+        ] {
+            let err = batch_load(
+                &ws,
+                &CollectingHost::default(),
+                vec![path(&a), path(&b)],
+                Some(vec!["Lead".into(), bad.clone()]),
+            )
+            .unwrap_err();
+            let text = err.to_string();
+            assert!(
+                text.contains("name 2 of 2: the track name"),
+                "{bad:?}: {text}"
+            );
+        }
+        assert_eq!(node_count(&ws), before, "nothing loaded");
+
+        let out = batch_load(
+            &ws,
+            &CollectingHost::default(),
+            vec![path(&a), path(&b)],
+            Some(vec![" Lead ".into(), String::new()]),
+        )
+        .unwrap();
+        assert_eq!(out.tracks_loaded, 2, "{out:?}");
+    }
+
     #[test]
     fn no_files_is_an_import_failure() {
         let (_tmp, ws) = project();

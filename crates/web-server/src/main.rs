@@ -53,9 +53,15 @@ struct Args {
     project: Option<PathBuf>,
     /// An origin the page may connect to besides this server, such as the
     /// Supabase project (`https://<ref>.supabase.co`); repeatable. It joins
-    /// the CSP's `connect-src`.
+    /// the CSP's `connect-src`. `--supabase-url`'s origin joins it without
+    /// being named here.
     #[arg(long = "connect-src")]
     connect_src: Vec<String>,
+    /// An origin the page may frame, the bot-check page
+    /// (`https://check.<domain>`); repeatable. It becomes the CSP's
+    /// `frame-src`, and may not be this server's own `--origin`.
+    #[arg(long = "frame-src")]
+    frame_src: Vec<String>,
     /// Where users' folders live (`<data-root>/u/<user>/`); the storage
     /// quota counts nothing without it.
     #[arg(long)]
@@ -449,16 +455,21 @@ async fn main() -> ExitCode {
     let mut state = AppState::new(registry);
     state.dev_user = dev_user;
     state.supabase = supabase;
-    state.origin = args.origin;
+    state.origin = args.origin.clone();
     state.proxy_hops = args.proxy_hops;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     state.usage = usage;
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }
-    state.security = match web_server::security::Headers::new(&args.connect_src) {
+    state.security = match web_server::security::Headers::for_server(
+        &args.connect_src,
+        args.supabase_url.as_deref(),
+        &args.frame_src,
+        args.origin.as_deref(),
+    ) {
         Ok(headers) => headers,
-        Err(e) => return refuse(&format!("--connect-src: {e}")),
+        Err(e) => return refuse(&e),
     };
     if let Some(root) = args.web_root {
         if !root.join("index.html").is_file() {

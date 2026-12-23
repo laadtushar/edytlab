@@ -42,6 +42,13 @@ describe("the desktop build", () => {
     expect(screen.getByLabelText(/ChatGPT/)).toBeInTheDocument();
   });
 
+  it("keeps the keychain wording and the Base URL field", async () => {
+    render(<Settings mode="blocking" onSaved={vi.fn()} />);
+    await screen.findByTestId("settings-provider-picker");
+    expect(screen.getByText(/stored in your OS\s+keychain/)).toBeInTheDocument();
+    expect(screen.getByTestId("settings-base-url-input")).toBeInTheDocument();
+  });
+
   it("has the Audio and Plugins tabs", async () => {
     render(<Settings mode="panel" onSaved={vi.fn()} onClose={vi.fn()} />);
     expect(await screen.findByTestId("settings-tab-audio")).toBeInTheDocument();

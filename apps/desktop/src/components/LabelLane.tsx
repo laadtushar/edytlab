@@ -73,6 +73,13 @@ export interface LabelLaneProps {
 /** How far the pointer must travel, in pixels, before a press is a drag. */
 const DRAG_PX = 3;
 
+/**
+ * The longest name the backend keeps for a label (`session::MAX_NAME_CHARS`,
+ * #1280). `maxLength` counts UTF-16 units, so a box at this length never
+ * holds more characters than the backend allows.
+ */
+const MAX_LABEL_NAME_CHARS = 200;
+
 /** Room the box for a new label's name needs to the right of its flag. */
 const ADD_BOX_PX = 130;
 
@@ -327,6 +334,7 @@ export function LabelLane({
               data-testid="label-draft-input"
               aria-label="New label name"
               placeholder="Label name"
+              maxLength={MAX_LABEL_NAME_CHARS}
               value={adding.name}
               onChange={(e) => setAdding({ ...adding, name: e.target.value })}
               onBlur={() => finishAdding(true)}
@@ -385,6 +393,7 @@ export function LabelLane({
                   <input
                     ref={inputRef}
                     data-testid="label-chip-input"
+                    maxLength={MAX_LABEL_NAME_CHARS}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onBlur={() => commitRename(m.id)}

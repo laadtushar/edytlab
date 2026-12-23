@@ -24,6 +24,49 @@ pub struct LanePeaks {
     pub peaks: Vec<Vec<f32>>,
 }
 
+/// A stretch of a [`LanePeaks`]: what `get_lane_peaks` answers (#1245).
+///
+/// A lane asks for the seconds it shows rather than the whole file, so a
+/// reply stays a few MB however long the track is: an hour of stereo at
+/// 1,000 buckets a second is about 70 MB of JSON whole.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LaneWindow {
+    /// Length of the whole audio in seconds.
+    pub duration_sec: f64,
+    /// Buckets the whole audio has at this rate, per channel.
+    pub total_buckets: usize,
+    /// Index of the first bucket in `peaks`.
+    pub start_bucket: usize,
+    /// One array per channel drawn, buckets `start_bucket..` of each.
+    pub peaks: Vec<Vec<f32>>,
+}
+
+impl LanePeaks {
+    /// Buckets `per_sec` a second covering `start_sec..end_sec`, at most
+    /// `max_buckets` a channel from the first one. Seconds past the end
+    /// of the audio are dropped, so a window past it is empty.
+    pub fn window(
+        &self,
+        per_sec: u32,
+        start_sec: f64,
+        end_sec: f64,
+        max_buckets: usize,
+    ) -> LaneWindow {
+        let total = self.peaks.first().map_or(0, Vec::len);
+        let rate = per_sec.max(1) as f64;
+        let start = ((start_sec.max(0.0) * rate).floor() as usize).min(total);
+        let end = ((end_sec.max(0.0) * rate).ceil() as usize)
+            .clamp(start, total)
+            .min(start.saturating_add(max_buckets));
+        LaneWindow {
+            duration_sec: self.duration_sec,
+            total_buckets: total,
+            start_bucket: start,
+            peaks: self.peaks.iter().map(|c| c[start..end].to_vec()).collect(),
+        }
+    }
+}
+
 /// Frames read per batch from a WAV.
 const BATCH_FRAMES: usize = 16_384;
 
@@ -81,35 +124,56 @@ fn buckets_for(frames: u64, rate: u32, per_sec: u32) -> usize {
 }
 
 /// The outline of the audio file at `path`, `per_sec` buckets a second.
+///
+/// An error names no path: the hosted server passes it on to the browser,
+/// which must not see where a user's files live (#1245). The caller says
+/// which track it was.
 pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
-    let per_sec = per_sec.max(1);
-    if let Ok(mut reader) = audio_decoder::WavStreamReader::open(path) {
-        let channels = reader.channels().max(1);
-        let mut folder = Folder::new(
-            reader.sample_rate(),
-            channels,
-            per_sec,
-            reader.total_frames(),
-        );
-        let mut buf = vec![0.0f32; BATCH_FRAMES * channels as usize];
-        loop {
-            let n = reader
-                .read_frames(&mut buf)
-                .map_err(|e| format!("could not read {}: {e}", path.display()))?;
-            if n == 0 {
-                break;
-            }
-            folder.fold(&buf[..n * channels as usize]);
-        }
-        return Ok(folder.finish());
+    if let Some(peaks) = wav_peaks(path, per_sec) {
+        return peaks;
     }
-    let decoded = audio_decoder::decode_file(path)
-        .map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    let per_sec = per_sec.max(1);
+    let decoded =
+        audio_decoder::decode_file(path).map_err(|e| format!("could not read the audio: {e}"))?;
     let channels = decoded.channels.max(1);
     let frames = (decoded.samples.len() / channels as usize) as u64;
     let mut folder = Folder::new(decoded.sample_rate, channels, per_sec, frames);
     folder.fold(&decoded.samples);
     Ok(folder.finish())
+}
+
+/// [`lane_peaks`] for a WAV the streaming reader opens, and a refusal for
+/// anything else rather than the whole-file decode, which holds every
+/// sample of the file at once (#1245, the hosted server: its clips are WAVs
+/// it imported, and a decode there is unbounded until #1217).
+pub fn lane_peaks_wav_only(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
+    wav_peaks(path, per_sec).unwrap_or_else(|| Err("only WAV audio can be drawn here".to_string()))
+}
+
+/// The outline of a WAV read a batch at a time, or `None` when the
+/// streaming reader cannot open `path`.
+fn wav_peaks(path: &Path, per_sec: u32) -> Option<Result<LanePeaks, String>> {
+    let per_sec = per_sec.max(1);
+    let mut reader = audio_decoder::WavStreamReader::open(path).ok()?;
+    let channels = reader.channels().max(1);
+    let mut folder = Folder::new(
+        reader.sample_rate(),
+        channels,
+        per_sec,
+        reader.total_frames(),
+    );
+    let mut buf = vec![0.0f32; BATCH_FRAMES * channels as usize];
+    loop {
+        let n = match reader.read_frames(&mut buf) {
+            Ok(n) => n,
+            Err(e) => return Some(Err(format!("could not read the audio: {e}"))),
+        };
+        if n == 0 {
+            break;
+        }
+        folder.fold(&buf[..n * channels as usize]);
+    }
+    Some(Ok(folder.finish()))
 }
 
 #[cfg(test)]
@@ -180,6 +244,35 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x.wav");
         std::fs::write(&p, b"not audio").unwrap();
-        assert!(lane_peaks(&p, 10).is_err());
+        let err = lane_peaks(&p, 10).unwrap_err();
+        assert!(!err.contains(&*dir.path().to_string_lossy()), "{err}");
+    }
+
+    fn ramp(buckets: usize) -> LanePeaks {
+        let c: Vec<f32> = (0..buckets).map(|i| i as f32).collect();
+        LanePeaks {
+            duration_sec: buckets as f64 / 10.0,
+            peaks: vec![c.clone(), c],
+        }
+    }
+
+    #[test]
+    fn a_window_is_the_buckets_of_its_seconds() {
+        let w = ramp(100).window(10, 2.0, 3.05, 1_000);
+        assert_eq!((w.total_buckets, w.start_bucket), (100, 20));
+        assert_eq!(w.peaks.len(), 2);
+        assert_eq!(w.peaks[1], (20..31).map(|i| i as f32).collect::<Vec<_>>());
+        assert!((w.duration_sec - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_window_is_capped_and_stops_at_the_end_of_the_audio() {
+        let p = ramp(100);
+        let capped = p.window(10, 0.0, 1e9, 30);
+        assert_eq!((capped.start_bucket, capped.peaks[0].len()), (0, 30));
+        let tail = p.window(10, 9.5, 1e9, 1_000);
+        assert_eq!((tail.start_bucket, tail.peaks[0].len()), (95, 5));
+        let past = p.window(10, 50.0, 60.0, 1_000);
+        assert_eq!((past.start_bucket, past.peaks[0].len()), (100, 0));
     }
 }

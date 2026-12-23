@@ -132,3 +132,51 @@ fn a_users_folder_outlives_their_workspace() {
     assert_eq!(global_memory(&dana), "kept");
     assert!(dana.workspace().plan_first.load(Ordering::SeqCst));
 }
+
+/// Renaming a project keeps the renaming user's own recents row in step, in
+/// that user's config folder; the other user's list and the server's own
+/// `~/.edytlab` are not written (#1183). `set_project_meta` is served on the
+/// web, so before this it wrote every user's project name and server path
+/// into the one recents file in the server's home.
+#[test]
+fn a_rename_updates_only_the_renaming_users_recents() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let bundled = tempfile::tempdir().expect("tempdir");
+    let (dana_project, eve_project) = (support::project(), support::project());
+    let reg = registry(root.path(), bundled.path());
+    let dana = open(&reg, "dana", dana_project.path());
+    let eve = open(&reg, "eve", eve_project.path());
+
+    let host = app_core::host::test_support::CollectingHost::default();
+    app_core::commands::project::set_project_meta(
+        dana.workspace(),
+        &host,
+        "Dana's mix".into(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("rename");
+
+    let rows = |lease: &Lease| {
+        app_core::project::read_recents_in(&lease.workspace().config_dir())
+            .into_iter()
+            .map(|r| (r.path, r.name))
+            .collect::<Vec<_>>()
+    };
+    let path = |dir: &tempfile::TempDir| dir.path().to_string_lossy().to_string();
+    assert_eq!(
+        rows(&dana),
+        [(path(&dana_project), "Dana's mix".to_owned())],
+        "dana's own list shows the new name"
+    );
+    let eve_rows = rows(&eve);
+    assert_eq!(eve_rows.len(), 1, "{eve_rows:?}");
+    assert_eq!(
+        eve_rows[0].0,
+        path(&eve_project),
+        "eve's list holds only eve's project"
+    );
+    assert_ne!(eve_rows[0].1, "Dana's mix");
+}

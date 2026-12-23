@@ -32,7 +32,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 // Lanes ask the backend for their outline before they load (#1207).
 vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 3, peaks: [[0, 1]] })),
+  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 3, total_buckets: 2, start_bucket: 0, peaks: [[0, 1]] })),
 }));
 
 vi.mock("wavesurfer.js", async () => {

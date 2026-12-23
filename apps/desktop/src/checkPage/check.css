@@ -1,0 +1,13 @@
+/*
+ * The check page fills its frame on the sign-in page exactly (300 x 65, the
+ * size of Turnstile's normal widget) and lets the sign-in page show through.
+ * A file, not inline style: the check origin's CSP allows styles from itself
+ * only.
+ */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}

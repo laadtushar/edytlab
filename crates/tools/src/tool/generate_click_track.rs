@@ -5,7 +5,9 @@ use serde_json::{json, Value};
 
 use crate::schema::anthropic_tool;
 use crate::tool::generated_audio::{append_generated, frame_count, MAX_DURATION_SEC};
-use crate::tool::util::{check_track_index, lane_audio_path, load_head_state_or_empty, parse_args};
+use crate::tool::util::{
+    check_track_index, flattened_track_wav, lane_audio_path, load_head_state_or_empty, parse_args,
+};
 use crate::{Tool, ToolContext, ToolResult};
 
 /// Above this rate a click is no longer musically useful, and a 600-second
@@ -104,10 +106,18 @@ impl Tool for GenerateClickTrackTool {
                 if let Err(error) = check_track_index(&state.tracks, track) {
                     return Ok(ToolResult::Error(error));
                 }
-                let Some(path) =
-                    lane_audio_path(ctx.store.project_dir(), &state.tracks[track].clips)
-                else {
-                    return Ok(ToolResult::Error(format!("track {track} has no audio")));
+                let clips = &state.tracks[track].clips;
+                let path = match lane_audio_path(ctx.store.project_dir(), clips) {
+                    Some(p) => p,
+                    None if clips.is_empty() => {
+                        return Ok(ToolResult::Error(format!("track {track} has no audio")));
+                    }
+                    // Say why (a render budget reached, #1284), rather than
+                    // that there is "no audio".
+                    None => match flattened_track_wav(ctx.store.project_dir(), clips) {
+                        Ok(p) => p,
+                        Err(e) => return Ok(ToolResult::Error(format!("track {track}: {e}"))),
+                    },
                 };
                 let decoded = match audio_decoder::decode_file(&path) {
                     Ok(decoded) => decoded,
