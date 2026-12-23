@@ -27,12 +27,8 @@ test("a project made in the picker opens, and is listed by its name after a relo
   await page.reload();
   await page.getByRole("button", { name: "Open project…" }).first().click();
   await expect(page.getByRole("list", { name: "Your projects" })).toContainText("First song");
+  // Cancel and reopen at once, mid-exit: the picker comes back (#1306).
   await page.getByRole("button", { name: "Cancel" }).click();
-  // Let the picker finish leaving before opening it again: reopening it
-  // mid-exit can lose the dialog (#1306, seen on CI).
-  // A CSS locator, because the leaving dialog is aria-hidden and so already
-  // gone from getByRole while it is still mounted.
-  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
   await openProject(page, "First song");
 });
 

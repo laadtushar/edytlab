@@ -16,13 +16,14 @@ the one build that proxies to it.
 |---|---|---|
 | `conformance.spec.ts` | dev mode | `backend.ts`'s answers are the server's; 401, 404, and the web policy's 501s with their reasons |
 | `signin.spec.ts` | main, waitlist | The emailed link signs a new person in and survives a reload; sign-out ends the server's session; a link opened again signs no one in; past the account cap a person waits and every command is closed to them; deleting the account removes its folder and the Supabase user |
-| `projects.spec.ts` | projects | A project made in the picker opens by its id and is listed after a reload; another person's id opens nothing |
+| `projects.spec.ts` | projects | A project made in the picker opens by its id and is listed after a reload, and the picker reopens straight after a cancel (#1306); another person's id opens nothing |
 | `history.spec.ts` | editor | The opened project's head on the status bar; the graph; a rename the server keeps across a reload |
 | `labels.spec.ts` | editor | Label edits made elsewhere reach the open page over `/api/events` |
 | `limits.spec.ts` | quota, full disk, rate | The storage notice on a 507; a full disk puts a new person on the waitlist; the rate notice and `Retry-After` on a 429 |
 | `upload.spec.ts` | projects | Open Audio uploads into the store and loads it as a track |
 | `tracks.spec.ts` | projects | Mute kept across a reload, rename from the track menu, duplicate and remove a track, nudge and remove a clip; the track named after the chosen file (expected to fail: Open Audio passes no names to `batch_load` on the web) |
 | `render.spec.ts` | projects, render limit | The preview renders on the server and plays from `/api/file`; an exported selection downloads as a WAV; a render past the day's minutes (charged up front) answers 429 with the notice |
+| `compare.spec.ts` | projects | From the graph, the head is compared with the load: both sides render on the server and stream from `/api/file`, and Accept B moves the head |
 | `playback.spec.ts` | self-served (page sent by edytlab-server with `--web-root`) | Under the server's own CSP the preview streams from `/api/file` and plays, with no directive broken |
 | `two-people.spec.ts` | shared (`--max-workspaces 4`) | Two people at once: neither lists or opens the other's project, reads the other's stored audio, gets the other's live updates or usage, or is slowed by the other's rate limit |
 
@@ -34,7 +35,6 @@ that never reach the editor skip it.
 
 | Flow | Waits for |
 |---|---|
-| A/B compare | the compare bar's flow (not written yet) |
 | A turn on a scripted model, plan first, `job://done` for a long turn | the agent family in `policy::SERVED` (after #1191, #1185) and a `test-support` scripted model |
 | Transcript view and word cuts | the transcript family in `policy::SERVED` |
 | Undo path across reloads, window state | `get_head_trail`, `save_head_trail`, `get_view_state`, `save_view_state` |
