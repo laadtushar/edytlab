@@ -77,7 +77,13 @@ pub fn status_of(err: &CallError) -> StatusCode {
         }
         // Past the whole budget (#1309): no wait makes room, so it is a
         // refusal of this request, not busy, and carries no Retry-After.
-        if text.contains(tools::audio_budget::TOO_LARGE) {
+        // A render that would hold more files it can only read from their
+        // start than the server allows (`audio_engine::open_sources`): the
+        // project's to fix, by importing those files again, whichever
+        // command's error carries it (an export's is text).
+        if text.contains(tools::audio_budget::TOO_LARGE)
+            || text.contains(audio_engine::open_sources::IMPORT_AGAIN)
+        {
             return StatusCode::UNPROCESSABLE_ENTITY;
         }
     }
@@ -512,6 +518,15 @@ mod tests {
         assert_eq!(status_of(&control), StatusCode::BAD_REQUEST);
         let refused = CallError::Failed(CommandError::EditFailed("too long".into()));
         assert_eq!(status_of(&refused), StatusCode::UNPROCESSABLE_ENTITY);
+        let too_many =
+            CallError::Failed(CommandError::Engine(audio_engine::Error::TooManySources {
+                max: 64,
+            }));
+        assert_eq!(status_of(&too_many), StatusCode::UNPROCESSABLE_ENTITY);
+        let export = CallError::Failed(CommandError::RenderFailed(
+            audio_engine::Error::TooManySources { max: 64 }.to_string(),
+        ));
+        assert_eq!(status_of(&export), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[test]

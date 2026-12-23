@@ -253,6 +253,16 @@ pub fn legacy_stem(hash: &[u8; 32]) -> String {
     blake3::Hash::from_bytes(*hash).to_hex().to_string()
 }
 
+/// Which reading of source files a render uses. Bump it when what a render
+/// reads from an unchanged source changes, so the caches of rendered audio
+/// stop answering with the old reading: lane copies ([`AudioName::of_lane`]),
+/// and previews and auditions (`tools::PreviewCache`), whose names carry it.
+///
+/// 2: valid bits narrower than their container are read from its top, as
+/// the WAV format places them; 24 valid bits in 4-byte samples used to
+/// render as noise (#1379).
+pub const RENDER_GENERATION: u32 = 2;
+
 /// A name in the project's audio store, made only here, from what it names
 /// (#719 stage 2). [`AudioStore::put_with`] and [`AudioStore::put_verified`]
 /// take one, so no writer can put a file under a name it made up: the rate
@@ -289,8 +299,12 @@ impl AudioName {
     /// timeline, keyed by the clips (`track-<hash>`), not their samples, so a
     /// listing finds it without decoding anything. No node names these
     /// files; they are a cache the timeline draws.
+    ///
+    /// The key also names [`RENDER_GENERATION`], so a copy laid out with an
+    /// older reading of its sources is not found again.
     pub fn of_lane(clips: &[Clip]) -> Self {
         let mut hasher = blake3::Hasher::new();
+        hasher.update(&RENDER_GENERATION.to_le_bytes());
         for c in clips {
             hasher.update(c.source_path.to_string_lossy().as_bytes());
             hasher.update(&c.start_in_track.to_le_bytes());
@@ -427,7 +441,11 @@ impl AudioStore {
     /// holds what `name` names, and is otherwise replaced, whole, by what
     /// `fill` writes (a temporary file renamed over it).
     ///
-    /// Only the clipboard can be checked this way: a blob is float and reads
+    /// An import of an upload into `derived/` checks only that a render can
+    /// seek in the file under the name (`tools::tool::load`), so a copy an
+    /// earlier version made of a file it cannot seek in is replaced.
+    ///
+    /// Only the clipboard can be checked against its name: a blob is float and reads
     /// back to exactly the samples its name hashes, while a `derived/` file
     /// is 16-bit PCM and its name is never recomputed from it (#620). Blobs
     /// written as 16-bit before #377 are still on disk; a replay pastes what
@@ -1064,6 +1082,8 @@ impl TakeShape {
                     let channels = u16::from_le_bytes([b[2], b[3]]);
                     let sample_rate = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
                     let block_align = u16::from_le_bytes([b[12], b[13]]);
+                    // The last before the samples, as hound and the
+                    // buffered decoder take it.
                     fmt = Some((channels, sample_rate, block_align));
                 }
                 b"data" => {
@@ -1134,6 +1154,50 @@ impl TakeShape {
         f.write_all(&data.to_le_bytes())?;
         f.sync_all()
     }
+}
+
+/// Copy the WAV at `from`, whose `data` chunk says it holds more than the
+/// file does (a copy cut short, a recording a crash stopped), to `to` with a
+/// header that counts what it holds: its chunks up to the samples as they
+/// are, then the whole frames the file holds, a frame cut short at the end
+/// dropped, and the RIFF and `data` sizes written to match (with the pad
+/// byte an odd-sized chunk takes). The samples keep their format and depth,
+/// and the copy is never bigger than `from` plus that pad byte.
+///
+/// The same repair a recovered take gets ([`AudioStore::recover_take`]),
+/// made on a copy. A file whose `data` chunk fits in it is refused: what
+/// follows its samples is other chunks, not audio.
+pub fn copy_cut_short_wav(from: &Path, to: &Path) -> io::Result<u64> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_string());
+    let shape = TakeShape::read(from)?;
+    let mut src = std::fs::File::open(from)?;
+    let mut said = [0u8; 4];
+    src.seek(SeekFrom::Start(shape.data_start - 4))?;
+    src.read_exact(&mut said)?;
+    if shape.data_start + u64::from(u32::from_le_bytes(said)) <= shape.len {
+        return Err(bad("its samples are all there"));
+    }
+    let data = shape.data_bytes();
+    if data == 0 {
+        return Err(bad("no audio in it"));
+    }
+    let pad = data & 1;
+    let riff = u32::try_from(shape.data_start + data + pad - 8).map_err(io::Error::other)?;
+    let size = u32::try_from(data).map_err(io::Error::other)?;
+    src.seek(SeekFrom::Start(0))?;
+    let mut out = io::BufWriter::new(std::fs::File::create(to)?);
+    io::copy(&mut (&mut src).take(shape.data_start + data), &mut out)?;
+    if pad == 1 {
+        out.write_all(&[0])?;
+    }
+    let mut out = out.into_inner().map_err(|e| e.into_error())?;
+    out.seek(SeekFrom::Start(4))?;
+    out.write_all(&riff.to_le_bytes())?;
+    out.seek(SeekFrom::Start(shape.data_start - 4))?;
+    out.write_all(&size.to_le_bytes())?;
+    out.sync_all()?;
+    Ok(shape.data_start + data + pad)
 }
 
 /// Put what `fill` writes at `to`, by way of a staging file beside it
@@ -1615,8 +1679,9 @@ mod tests {
             AudioName::of_file_bytes(bytes).as_str(),
             blake3::hash(bytes).to_hex().as_str()
         );
-        // A lane copy: `track-` and the blake3 of the clip descriptors, as
-        // `tools::util::flattened_track_path` named it before stage 2.
+        // A lane copy: `track-` and the blake3 of the render generation and
+        // the clip descriptors. No node names a lane copy, so a new
+        // generation only makes the lanes draw again (#1379).
         let clip = Clip {
             source_path: PathBuf::from("take.wav"),
             start_in_track: 10,
@@ -1630,6 +1695,7 @@ mod tests {
             volume_envelope_frames: EnvelopeFrames::default(),
         };
         let mut hasher = blake3::Hasher::new();
+        hasher.update(&RENDER_GENERATION.to_le_bytes());
         hasher.update(b"take.wav");
         hasher.update(&10u64.to_le_bytes());
         hasher.update(&20u64.to_le_bytes());
@@ -1979,6 +2045,41 @@ mod tests {
             .map(|t| t.file)
             .collect();
         assert_eq!(offered, [".take-good.wav.part"]);
+    }
+
+    /// A counted copy is made only of a WAV cut short of what its header
+    /// says: one whose samples are all there is refused, since what follows
+    /// them is other chunks, not audio.
+    #[test]
+    fn a_counted_copy_refuses_a_whole_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&whole, spec).unwrap();
+        for n in 0..100 {
+            w.write_sample(n as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let to = dir.path().join("copy.wav");
+        let refused = copy_cut_short_wav(&whole, &to).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
+
+        let bytes = std::fs::read(&whole).unwrap();
+        let short = dir.path().join("short.wav");
+        std::fs::write(&short, &bytes[..bytes.len() - 3]).unwrap();
+        let written = copy_cut_short_wav(&short, &to).unwrap();
+        let copy = std::fs::read(&to).unwrap();
+        assert_eq!(copy.len() as u64, written);
+        // 98 whole samples, then the header's sizes say so.
+        assert_eq!(copy.len(), bytes.len() - 4);
+        assert_eq!(&copy[44..], &bytes[44..bytes.len() - 4]);
+        let read = hound::WavReader::open(&to).unwrap();
+        assert_eq!(read.len(), 98);
     }
 
     /// Recovering or discarding takes only the name of a take's staging file

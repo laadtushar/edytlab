@@ -11,6 +11,7 @@ pub mod metadata;
 pub mod meter;
 pub mod mixer;
 pub mod ogg_opus;
+pub mod open_sources;
 pub mod render;
 
 pub use aiff::write_aiff;
@@ -66,6 +67,16 @@ pub enum Error {
          here; try a shorter track or a lower sample rate"
     )]
     TooLarge,
+    /// More clips play at once from audio files that can only be read from
+    /// their start than one render may hold open
+    /// ([`open_sources::refuse_unseekable_past_budget`]); never on the
+    /// desktop.
+    #[error(
+        "more than {max} clips play at once from audio files that can only be read from \
+         their start; {}",
+        open_sources::IMPORT_AGAIN
+    )]
+    TooManySources { max: usize },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

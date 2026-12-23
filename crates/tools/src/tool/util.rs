@@ -347,7 +347,10 @@ const TIMELINE_CHUNK_FRAMES: usize = 1 << 16;
 /// clip claims runs out into silence. Only the memory differs — two
 /// chunk buffers, and a reader open only for the clips under the chunk
 /// being written, so a track cut into a thousand clips does not hold a
-/// thousand files open.
+/// thousand files open. Clips stacked over one another are bounded too:
+/// past `audio_engine::open_sources::MAX_OPEN_SOURCES` open at once, a
+/// clip's file is closed after each read and opened again at the same
+/// frame for the next.
 ///
 /// Clip sources are WAVs the streaming reader can open, which `load`
 /// guarantees and the render engine already requires.
@@ -357,6 +360,7 @@ pub(crate) fn write_track_timeline(
     chunk_frames: usize,
 ) -> Result<(), String> {
     use audio_decoder::WavStreamReader;
+    use audio_engine::open_sources::{OpenSources, Source, MAX_OPEN_SOURCES};
 
     let open = |clip: &Clip| {
         WavStreamReader::open(&clip.source_path)
@@ -404,8 +408,9 @@ pub(crate) fn write_track_timeline(
     let mut mix = vec![0.0f32; chunk_frames * stride];
     let mut scratch = vec![0.0f32; chunk_frames * stride];
     // One slot per clip: opened at the first chunk it reaches, dropped
-    // after the last.
-    let mut readers: Vec<Option<WavStreamReader>> = clips.iter().map(|_| None).collect();
+    // after the last, and closed between reads while too many are open.
+    let budget = OpenSources::new(MAX_OPEN_SOURCES);
+    let mut readers: Vec<Option<Source>> = clips.iter().map(|_| None).collect();
 
     let mut t = 0u64;
     while t < total {
@@ -426,16 +431,20 @@ pub(crate) fn write_track_timeline(
                 reader
                     .skip_frames(clip.source_offset)
                     .map_err(|e| format!("failed to read {}: {e}", clip.source_path.display()))?;
-                *slot = Some(reader);
+                *slot = Some(
+                    Source::new(reader, &clip.source_path, Some(&budget))
+                        .map_err(|e| e.to_string())?,
+                );
             }
-            let Some(reader) = slot.as_mut() else {
+            let Some(source) = slot.as_mut() else {
                 continue;
             };
             // Chunks advance in order and a clip's frames are contiguous,
             // so the reader is always at `from`: nothing to seek.
             let want = (to - from) as usize * stride;
-            let got = reader
-                .read_frames(&mut scratch[..want])
+            let got = source
+                .reader()
+                .and_then(|reader| reader.read_frames(&mut scratch[..want]))
                 .map_err(|e| format!("failed to read {}: {e}", clip.source_path.display()))?
                 * stride;
             let at = (from - t) as usize * stride;
@@ -444,6 +453,8 @@ pub(crate) fn write_track_timeline(
             }
             if to == clip_end {
                 *slot = None;
+            } else {
+                source.park_if_over();
             }
         }
 
@@ -1204,32 +1215,40 @@ pub(crate) fn write_cas_wav(
     })
 }
 
-/// Copy the WAV at `src` to the content-addressed file `stem` in `folder`,
-/// unless it is already there, with the guarantees of [`write_cas_wav`].
-///
-/// For a WAV the renderer can open as it is but that cannot stay where it
-/// is (#580). The bytes are kept rather than decoded and written again:
-/// [`write_cas_wav`] quantises to 16 bits, and a copy that sounded
-/// different, or stopped being the file a render of an untouched track
-/// reproduces byte for byte, would be a worse stand-in than the file.
-pub(crate) fn copy_cas_wav(
-    store: &AudioStore,
-    folder: AudioFolder,
-    name: &AudioName,
-    src: &Path,
-) -> Result<PathBuf, String> {
-    store.put_with(folder, name, |tmp| {
-        let mut from = std::fs::File::open(src)
-            .map_err(|e| format!("failed to read {}: {e}", src.display()))?;
-        let mut to = std::fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(tmp)
-            .map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
-        std::io::copy(&mut from, &mut to)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    })
+/// Copy the WAV at `src` to `tmp` byte for byte: a fill for
+/// [`AudioStore::put_with`], for a WAV the renderer can open as it is but
+/// that cannot stay where it is (#580), or an upload. The bytes are kept
+/// rather than decoded and written again: [`write_cas_wav`] quantises to
+/// 16 bits, and a copy that sounded different, or stopped being the file a
+/// render of an untouched track reproduces byte for byte, would be a worse
+/// stand-in than the file.
+pub(crate) fn copy_wav_into(src: &Path, tmp: &Path) -> Result<(), String> {
+    let mut from =
+        std::fs::File::open(src).map_err(|e| format!("failed to read {}: {e}", src.display()))?;
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(tmp)
+        .map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
+    std::io::copy(&mut from, &mut to)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Copy the WAV at `src`, cut short of what its header says it holds, to
+/// `tmp` with a header that counts the whole frames it holds
+/// ([`session::audio_store::copy_cut_short_wav`]): its samples keep their
+/// depth, which a transcode ([`write_cas_wav`], 16 bits) would not. The
+/// copy is kept only if a render can seek in it and it holds `frames`
+/// frames, the count the decoder read from `src`; otherwise this fails and
+/// the caller transcodes.
+pub(crate) fn copy_cut_short_into(src: &Path, tmp: &Path, frames: u64) -> Result<(), String> {
+    session::audio_store::copy_cut_short_wav(src, tmp).map_err(|e| e.to_string())?;
+    match audio_decoder::WavStreamReader::open_seekable(tmp) {
+        Some(copy) if copy.total_frames() == frames => Ok(()),
+        Some(_) => Err("the repaired copy does not hold what the decoder read".into()),
+        None => Err("the repaired copy cannot be read in parts".into()),
+    }
 }
 
 /// Run a destructive sample-buffer edit against the first clip of
@@ -2763,6 +2782,40 @@ mod timeline_stream_tests {
             "the timeline runs to the last clip's end"
         );
         for chunk in [1, 3, 7, 64, 1 << 16] {
+            assert_eq!(
+                streamed(tmp.path(), &clips, chunk),
+                want,
+                "chunk of {chunk} frames"
+            );
+        }
+    }
+
+    /// More clips stacked over one another than the open-file budget, and
+    /// more than the process's open-file limit, which the child run lowers
+    /// to 128: the timeline still comes out the same.
+    #[cfg(unix)]
+    #[test]
+    fn stacked_clips_past_the_open_file_limit_match_the_buffered_timeline() {
+        const CHILD: &str = "EDYTLAB_TIMELINE_OPEN_FILE_LIMIT_CHILD";
+        const NAME: &str =
+            "tool::util::timeline_stream_tests::stacked_clips_past_the_open_file_limit_match_the_buffered_timeline";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg("ulimit -Sn 128 && exec \"$0\" --exact \"$1\"")
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success(), "failed under an open-file limit of 128");
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let a = source(tmp.path(), "a.wav", 400, 3);
+        let clips: Vec<Clip> = (0..300u64).map(|i| clip(&a, i % 50, i % 7, 300)).collect();
+        let want = buffered(tmp.path(), &clips);
+        for chunk in [1, 64, 1 << 16] {
             assert_eq!(
                 streamed(tmp.path(), &clips, chunk),
                 want,

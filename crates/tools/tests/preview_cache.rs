@@ -131,7 +131,7 @@ fn a_ranged_render_is_not_cached_as_the_whole_mix() {
     );
     assert_ne!(
         excerpt_path,
-        cache_dir.join(format!("{node}.wav")),
+        cache_dir.join(format!("{node}.r{}.wav", session::RENDER_GENERATION)),
         "an excerpt was stored under the node's name, where the mix belongs",
     );
 

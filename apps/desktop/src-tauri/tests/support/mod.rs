@@ -225,7 +225,11 @@ impl MixBed {
 
     /// Where the cache keeps the whole mix of `node`.
     pub fn entry(&self, node: NodeId) -> PathBuf {
-        self.previews().join(format!("{}.wav", node.to_hex()))
+        self.previews().join(format!(
+            "{}.r{}.wav",
+            node.to_hex(),
+            session::RENDER_GENERATION
+        ))
     }
 
     /// Bytes on disk for the whole-mix entries of `nodes` that are there.

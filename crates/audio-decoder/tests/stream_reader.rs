@@ -1,19 +1,24 @@
 //! `WavStreamReader` reads samples in blocks (#1237). These pin its output
 //! to what hound's per-sample iterator, which it replaced, gave for the same
 //! file: every PCM layout the reader takes, any batch size, skips, seeks, a
-//! file cut short and a layout hound refuses.
+//! file cut short and a layout hound refuses. Valid bits narrower than
+//! their container are pinned to the WAV format's rule instead, and to files
+//! other programs wrote.
 
 use std::path::{Path, PathBuf};
 
 use audio_decoder::{DecodeError, WavStreamReader};
 use hound::{SampleFormat, WavSpec, WavSpecEx, WavWriter};
 
-/// Every layout, as (format, bits, bytes per sample).
+/// Every layout whose valid bits fill their container, as (format, bits,
+/// bytes per sample). Narrower valid bits are below
+/// ([`valid_bits_narrower_than_the_container_are_read_from_its_top`]):
+/// hound writes those at the bottom of the container and reads them from
+/// there, which is not where the WAV format puts them.
 const LAYOUTS: &[(SampleFormat, u16, u16)] = &[
     (SampleFormat::Int, 8, 1),
     (SampleFormat::Int, 16, 2),
     (SampleFormat::Int, 24, 3),
-    (SampleFormat::Int, 24, 4),
     (SampleFormat::Int, 32, 4),
     (SampleFormat::Float, 32, 4),
 ];
@@ -227,6 +232,144 @@ fn a_float_file_hound_cannot_read_is_refused_on_the_first_read() {
     ));
 }
 
+/// A `WAVE_FORMAT_EXTENSIBLE` PCM file of `valid` bits in `bytes`-byte
+/// containers, written as the format says: "If wValidBitsPerSample is less
+/// than wBitsPerSample, then the actual PCM data is \"left-aligned\" within
+/// the container ... All non-valid data bits must be set to 0."
+/// (Microsoft, "Multiple channel audio data and WAVE files"). Returns the
+/// path and the samples as `valid`-bit integers.
+fn write_left_aligned(
+    dir: &Path,
+    valid: u16,
+    bytes: u16,
+    channels: u16,
+    frames: usize,
+) -> (PathBuf, Vec<i32>) {
+    let path = dir.join(format!("valid-{valid}-in-{bytes}-x{channels}.wav"));
+    let max = (1i64 << (valid - 1)) - 1;
+    let mut x: u32 = 0x8765_4321;
+    let values: Vec<i32> = (0..frames * usize::from(channels))
+        .map(|i| match i % 7 {
+            0 => max as i32,
+            1 => -(max as i32) - 1,
+            _ => {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((i64::from(x) % (2 * max + 1)) - max) as i32
+            }
+        })
+        .collect();
+    let shift = u32::from(bytes) * 8 - u32::from(valid);
+    let mut data = Vec::with_capacity(values.len() * usize::from(bytes));
+    for v in &values {
+        let container = (i64::from(*v) << shift) as u32;
+        data.extend_from_slice(&container.to_le_bytes()[..usize::from(bytes)]);
+    }
+    let block_align = channels * bytes;
+    let rate = 48_000u32;
+    let mut wav = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(4 + 8 + 40 + 8 + data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&40u32.to_le_bytes());
+    wav.extend_from_slice(&0xFFFEu16.to_le_bytes());
+    wav.extend_from_slice(&channels.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * u32::from(block_align)).to_le_bytes());
+    wav.extend_from_slice(&block_align.to_le_bytes());
+    wav.extend_from_slice(&(bytes * 8).to_le_bytes());
+    wav.extend_from_slice(&22u16.to_le_bytes());
+    wav.extend_from_slice(&valid.to_le_bytes());
+    wav.extend_from_slice(&0u32.to_le_bytes());
+    // KSDATAFORMAT_SUBTYPE_PCM
+    wav.extend_from_slice(&[
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b,
+        0x71,
+    ]);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&data);
+    std::fs::write(&path, wav).unwrap();
+    (path, values)
+}
+
+/// Valid bits narrower than their container are read from its top, as the
+/// whole container: the values the file holds, exactly, the buffered
+/// decoder's reading bit for bit, through `open`, `open_seekable`, a skip and
+/// a seek. Hound reads 24 in 4 bytes from the bottom three, and refuses the
+/// rest outright; neither is the file's audio.
+#[test]
+fn valid_bits_narrower_than_the_container_are_read_from_its_top() {
+    let dir = tempfile::tempdir().unwrap();
+    for (valid, bytes) in [(24, 4), (20, 3), (16, 3), (16, 4), (12, 2), (8, 2)] {
+        for channels in [1u16, 2] {
+            let (path, values) = write_left_aligned(dir.path(), valid, bytes, channels, 70_001);
+            let label = format!("{valid} in {bytes} bytes x{channels}");
+            let scale = (1i64 << (valid - 1)) as f32;
+            let exact: Vec<f32> = values.iter().map(|v| *v as f32 / scale).collect();
+            let mut r = WavStreamReader::open(&path).unwrap();
+            assert_eq!(bits_of(&read_all(&mut r, 4096)), bits_of(&exact), "{label}");
+            let decoded = audio_decoder::decode_file(&path).unwrap();
+            assert_eq!(
+                bits_of(&decoded.samples),
+                bits_of(&exact),
+                "{label}: decode"
+            );
+
+            let mut r = WavStreamReader::open_seekable(&path)
+                .unwrap_or_else(|| panic!("{label}: not seekable"));
+            let c = usize::from(channels);
+            r.seek_frame(12_345).unwrap();
+            assert_eq!(
+                bits_of(&read_all(&mut r, 999)),
+                bits_of(&exact[12_345 * c..]),
+                "{label}: seek"
+            );
+            let mut r = WavStreamReader::open(&path).unwrap();
+            r.skip_frames(66_667).unwrap();
+            assert_eq!(
+                bits_of(&read_all(&mut r, 333)),
+                bits_of(&exact[66_667 * c..]),
+                "{label}: skip"
+            );
+
+            let mut h = hound::WavReader::open(&path).unwrap();
+            let first = h.samples::<i32>().next().unwrap();
+            if (valid, bytes) == (24, 4) {
+                assert_ne!(first.unwrap(), values[0], "{label}: hound");
+            } else {
+                assert!(first.is_err(), "{label}: hound read it");
+            }
+        }
+    }
+}
+
+/// Files other programs wrote with valid bits narrower than the container
+/// read as the same audio in a full-width container: ffmpeg's 24-bit audio in
+/// 32-bit containers, and SoX's 16-bit audio in 24-bit ones. How each was
+/// made: `tests/fixtures/README.md`.
+#[test]
+fn other_programs_narrow_files_read_as_their_full_width_copies() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (narrow, full) in [
+        ("wav_24_in_32_ffmpeg.wav", "wav_24_in_32_ffmpeg_ref.wav"),
+        ("wav_16_in_24_sox.wav", "wav_16_in_24_sox_ref.wav"),
+    ] {
+        let want = read_all(
+            &mut WavStreamReader::open(&fixtures.join(full)).unwrap(),
+            4096,
+        );
+        assert!(want.iter().any(|s| s.abs() > 0.4), "{full} is silent");
+        let mut r = WavStreamReader::open_seekable(&fixtures.join(narrow)).unwrap();
+        assert_eq!(bits_of(&read_all(&mut r, 4096)), bits_of(&want), "{narrow}");
+        let decoded = audio_decoder::decode_file(&fixtures.join(narrow)).unwrap();
+        assert_eq!(
+            bits_of(&decoded.samples),
+            bits_of(&want),
+            "{narrow}: decode"
+        );
+    }
+}
+
 /// `F=/path/to.wav cargo test --release -p audio-decoder --test stream_reader
 /// -- --ignored --nocapture`: times a whole read. Without `F`, a 10-minute
 /// stereo 16-bit file is written first.
@@ -254,4 +397,112 @@ fn time_a_whole_read() {
         t.elapsed().as_secs_f64(),
         r.total_frames()
     );
+}
+
+/// A PCM WAV with these `fmt ` fields and `data`, nothing checked.
+fn write_plain_fmt(path: &Path, channels: u16, block_align: u16, bits: u16, data: &[u8]) {
+    let rate = 8_000u32;
+    let mut wav = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(4 + 8 + 16 + 8 + data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&channels.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * u32::from(block_align)).to_le_bytes());
+    wav.extend_from_slice(&block_align.to_le_bytes());
+    wav.extend_from_slice(&bits.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(data);
+    std::fs::write(path, wav).unwrap();
+}
+
+/// A `fmt ` chunk whose block alignment is not one container
+/// (`wBitsPerSample`) per channel is read one way by the buffered decoder,
+/// which sizes a sample by its bits, and another by a reader stepping by the
+/// alignment. The stream reader reads neither, so what plays is always what
+/// the decoder analysed (a caller transcodes such a file from the decoder).
+/// The consistent header beside each is read, and the same way by both.
+#[test]
+fn a_block_alignment_that_is_not_one_container_per_channel_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let data: Vec<u8> = (0..4_800u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    for (channels, align, bits, consistent) in [
+        (1, 3, 16, false),
+        (1, 4, 16, false),
+        (2, 6, 16, false),
+        (2, 8, 24, false),
+        (1, 4, 24, false),
+        (1, 2, 16, true),
+        (2, 6, 24, true),
+        (2, 8, 32, true),
+    ] {
+        let path = dir.path().join(format!("c{channels}-a{align}-b{bits}.wav"));
+        write_plain_fmt(&path, channels, align, bits, &data);
+        let opened = WavStreamReader::open(&path);
+        let what = format!("{channels} ch, align {align}, {bits} bits");
+        if consistent {
+            let mut reader = opened.unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(WavStreamReader::open_seekable(&path).is_some(), "{what}");
+            let mut streamed = vec![0.0; data.len()];
+            let got = reader.read_frames(&mut streamed).unwrap();
+            streamed.truncate(got * usize::from(channels));
+            let decoded = audio_decoder::decode_file(&path).unwrap();
+            assert_eq!(streamed, decoded.samples, "{what}");
+        } else {
+            assert!(matches!(opened, Err(DecodeError::Corrupt)), "{what}");
+            assert!(WavStreamReader::open_seekable(&path).is_none(), "{what}");
+        }
+    }
+}
+
+/// A file with two `fmt ` chunks is read by the last one before its samples,
+/// as hound and the buffered decoder both read it, so the stream reader and
+/// the decoder read the same samples whichever chunk says what.
+#[test]
+fn of_two_format_chunks_the_last_is_read_as_the_decoder_reads_it() {
+    let fmt = |channels: u16, bits: u16, align: u16| {
+        let mut f = b"fmt ".to_vec();
+        f.extend_from_slice(&16u32.to_le_bytes());
+        f.extend_from_slice(&1u16.to_le_bytes());
+        f.extend_from_slice(&channels.to_le_bytes());
+        f.extend_from_slice(&8_000u32.to_le_bytes());
+        f.extend_from_slice(&(8_000 * u32::from(align)).to_le_bytes());
+        f.extend_from_slice(&align.to_le_bytes());
+        f.extend_from_slice(&bits.to_le_bytes());
+        f
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let data: Vec<u8> = (0..4_800u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    for (first, last) in [
+        (fmt(1, 16, 2), fmt(1, 8, 1)),
+        (fmt(1, 8, 1), fmt(2, 16, 4)),
+        (fmt(2, 16, 4), fmt(1, 16, 2)),
+    ] {
+        let mut body = b"WAVE".to_vec();
+        body.extend_from_slice(&first);
+        body.extend_from_slice(&last);
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(&data);
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&body);
+        let path = dir.path().join("two-formats.wav");
+        std::fs::write(&path, wav).unwrap();
+
+        let decoded = audio_decoder::decode_file(&path).unwrap();
+        let mut reader = WavStreamReader::open_seekable(&path).expect("seekable");
+        assert_eq!(reader.channels(), decoded.channels);
+        let mut streamed = vec![0.0; data.len()];
+        let got = reader.read_frames(&mut streamed).unwrap();
+        streamed.truncate(got * usize::from(reader.channels()));
+        assert_eq!(streamed, decoded.samples);
+    }
 }

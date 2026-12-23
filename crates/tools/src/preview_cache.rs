@@ -254,9 +254,17 @@ impl PreviewCache {
         &self.dir
     }
 
-    /// Where the preview for `node` lives, hit or miss.
+    /// Where the preview for `node` lives, hit or miss:
+    /// `<node>.r<generation>.wav`. The name carries
+    /// [`session::RENDER_GENERATION`], so an entry rendered with an older
+    /// reading of its sources is never a hit; it stays an entry, counted
+    /// against the cap, until eviction takes it.
     pub fn path_for(&self, node: session::NodeId) -> PathBuf {
-        self.dir.join(format!("{}.wav", node.to_hex()))
+        self.dir.join(format!(
+            "{}.r{}.wav",
+            node.to_hex(),
+            session::RENDER_GENERATION
+        ))
     }
 
     /// Keep the entry for `key` out of eviction for as long as the returned
