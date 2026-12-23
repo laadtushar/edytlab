@@ -62,10 +62,10 @@ async fn an_upload_the_budget_has_no_room_for_is_refused_and_gives_everything_ba
         "the import slot is back"
     );
     let staged = state.uploads_dir.join(support::OWNER);
-    assert!(
-        std::fs::read_dir(&staged).map_or(true, |mut d| d.next().is_none()),
-        "staging is cleared"
-    );
+    // The upload was staged (the refusal came from its import), in a folder
+    // of its own under the user's, which went with the refusal.
+    let mut left = std::fs::read_dir(&staged).expect("the upload was staged in the user's folder");
+    assert!(left.next().is_none(), "staging is cleared");
     assert!(
         !dir.path().join(".audiograph").join("derived").exists()
             || std::fs::read_dir(dir.path().join(".audiograph").join("derived"))

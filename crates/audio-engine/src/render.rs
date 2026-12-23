@@ -66,7 +66,7 @@
 
 use std::path::Path;
 
-use audio_decoder::{decode_file, DecodedAudio, WavStreamReader};
+use audio_decoder::{DecodedAudio, WavStreamReader};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Resampler};
@@ -272,9 +272,43 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
     // the decoder does; a WAV it does not open is decoded as before.
     match report_from_stream(&unity.source_path) {
         Some(report) => Ok(report),
-        None => Ok(report_from_decoded(&decode_file(&unity.source_path)?)),
+        None => report_admitted(&unity.source_path),
     }
 }
+
+/// [`report_from_decoded`] of a whole decode of `path` that asks the
+/// admission hook ([`crate::admission`]) for its memory as the decode grows
+/// and keeps it until the report is made, so on a server it takes its share
+/// of the shared audio budget and is refused as [`Error::NoRoom`] when the
+/// budget is full. Asked in steps of [`ADMIT_STEP`], not per packet.
+fn report_admitted(path: &Path) -> Result<RenderReport, Error> {
+    let mut tokens = Vec::new();
+    let mut granted = 0u64;
+    let decoded = audio_decoder::decode_file_with_room(path, usize::MAX, None, &mut |bytes| {
+        if bytes <= granted {
+            return true;
+        }
+        let ask = (bytes - granted).max(ADMIT_STEP);
+        match crate::admission::admit(ask) {
+            Some(token) => {
+                tokens.push(token);
+                granted += ask;
+                true
+            }
+            None => false,
+        }
+    });
+    let decoded = match decoded {
+        Err(audio_decoder::DecodeError::NoRoom) => return Err(Error::NoRoom),
+        other => other?,
+    };
+    let report = report_from_decoded(&decoded);
+    drop(tokens);
+    Ok(report)
+}
+
+/// How much more [`report_admitted`] asks for at a time.
+const ADMIT_STEP: u64 = 16 * 1024 * 1024;
 
 /// [`report_from_decoded`] for the WAV at `path`, read a chunk at a time;
 /// `None` when the streaming reader does not open it.
@@ -1873,7 +1907,7 @@ mod unity_report_tests {
             let path = dir.path().join(format!("{format:?}.wav"));
             write(&path, spec, &samples);
             let streamed = report_from_stream(&path).unwrap();
-            let decoded = report_from_decoded(&decode_file(&path).unwrap());
+            let decoded = report_from_decoded(&audio_decoder::decode_file(&path).unwrap());
             assert_eq!(streamed.frames_written, decoded.frames_written);
             assert_eq!(streamed.sample_rate, decoded.sample_rate);
             assert_eq!(streamed.channels, decoded.channels);

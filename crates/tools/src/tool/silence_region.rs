@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::schema::anthropic_tool;
-use crate::tool::util::{check_track_index, destructive_edit, load_head_state, parse_args};
+use crate::tool::util::{destructive_edit, parse_args};
 use crate::{Tool, ToolContext, ToolResult};
 
 /// Zero every sample in `[start_sec, end_sec)` of `samples`.
@@ -114,22 +114,9 @@ pub(crate) fn silence_spans(
 ) -> ToolResult {
     // Pre-read channel count so the closure (which only receives sr)
     // can compute the correct interleaved byte range.
-    let channels = {
-        let state = match load_head_state(ctx) {
-            Ok(s) => s,
-            Err(e) => return ToolResult::Error(e),
-        };
-        if let Err(e) = check_track_index(&state.tracks, track) {
-            return ToolResult::Error(e);
-        }
-        let clip = match state.tracks[track].clips.first().cloned() {
-            Some(c) => c,
-            None => return ToolResult::Error(format!("track {track} has no clips")),
-        };
-        match crate::audio_budget::decode_file(&clip.source_path) {
-            Ok((d, _)) => d.channels as usize,
-            Err(_) => 1,
-        }
+    let channels = match super::util::source_channels(ctx, track) {
+        Ok(c) => c,
+        Err(e) => return ToolResult::Error(e),
     };
 
     destructive_edit(

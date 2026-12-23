@@ -220,8 +220,8 @@ pub fn decode_file_until(
 /// the decoded samples so far, as `f32`) before the decoded audio grows. An
 /// answer of `false` stops the decode with [`DecodeError::NoRoom`]. For a
 /// server whose decodes share one memory budget (`tools::audio_budget`).
-/// The operating system's M4A decoder is asked once, for the file, and not
-/// as it decodes.
+/// The operating system's M4A decoder is not asked as it decodes: `room` is
+/// asked for the file before it, and for the file and all its samples after.
 pub fn decode_file_with_room(
     path: &Path,
     max_samples: usize,
@@ -283,9 +283,17 @@ fn decode_file_limited(path: &Path, bounds: &mut Bounds<'_>) -> Result<DecodedAu
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut bytes)?;
     // The whole file is read into memory before it decodes.
-    bounds.take(file.metadata().map_or(0, |m| m.len()))?;
+    let file_bytes = file.metadata().map_or(0, |m| m.len());
+    bounds.take(file_bytes)?;
     if let Some(decoded) = os_aac::decode_file_if_m4a(path, &bytes) {
-        return decoded.and_then(|d| within(d, bounds.max_samples));
+        // The system decoder decodes whole and cannot be asked as it goes,
+        // so its samples are asked for once it is done: a caller that holds
+        // what it was granted then counts them, not only the file.
+        return decoded.and_then(|d| {
+            let d = within(d, bounds.max_samples)?;
+            bounds.take(file_bytes + 4 * d.samples.len() as u64)?;
+            Ok(d)
+        });
     }
     file.read_to_end(&mut bytes)?;
     let mut hint = Hint::new();

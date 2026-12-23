@@ -1497,9 +1497,27 @@ where
 /// reading and answers a decode error with an error of its own.
 pub(crate) fn source_channels(ctx: &ToolContext, track: usize) -> Result<usize, String> {
     let clip = first_clip(ctx, track)?;
-    Ok(crate::audio_budget::decode_file(&clip.source_path)
-        .map(|(d, _)| d.channels as usize)
-        .unwrap_or(1))
+    channels_of(&clip.source_path)
+}
+
+/// The channel count of the file at `path`: from its header where that
+/// says, else from a decode. A decode the memory budget refused is
+/// [`crate::audio_budget::BUSY`], never a guess: an edit that strides a
+/// stereo file as mono changes the wrong samples. A file that does not
+/// decode at all reads as mono, as before; the edit's own decode then
+/// reports it.
+pub(crate) fn channels_of(path: &Path) -> Result<usize, String> {
+    if let Ok(audio_decoder::Layout {
+        channels: Some(c), ..
+    }) = audio_decoder::probe_layout(path)
+    {
+        return Ok(usize::from(c));
+    }
+    match crate::audio_budget::decode_file(path) {
+        Ok((d, _)) => Ok(d.channels as usize),
+        Err(audio_decoder::DecodeError::NoRoom) => Err(crate::audio_budget::BUSY.to_string()),
+        Err(_) => Ok(1),
+    }
 }
 
 /// The sample range `[start_sec, end_sec)` names in a buffer of `len`
@@ -2004,6 +2022,9 @@ pub(crate) const SNAP_SKIPPED_STRETCH: &str = "not snapped: a clip there is time
 /// See [`SNAP_SKIPPED_STRETCH`].
 pub(crate) const SNAP_SKIPPED_UNREADABLE: &str =
     "not snapped: the audio there could not be read as one format";
+/// See [`SNAP_SKIPPED_STRETCH`]: the memory budget refused the decode.
+pub(crate) const SNAP_SKIPPED_BUSY: &str =
+    "not snapped: the server was short of memory for audio to read the cut point";
 
 /// Frames either side of a cut point within which a clip may matter: 5 ms at
 /// 384 kHz, the highest rate a clip's file is expected to have. Only the
@@ -2031,14 +2052,14 @@ type DecodeCache = Vec<(
 fn decoded(
     cache: &mut DecodeCache,
     path: &Path,
-) -> Option<std::rc::Rc<audio_decoder::DecodedAudio>> {
+) -> Result<std::rc::Rc<audio_decoder::DecodedAudio>, audio_decoder::DecodeError> {
     if let Some((_, d, _)) = cache.iter().find(|(p, _, _)| p == path) {
-        return Some(d.clone());
+        return Ok(d.clone());
     }
-    let (d, held) = crate::audio_budget::decode_file(path).ok()?;
+    let (d, held) = crate::audio_budget::decode_file(path)?;
     let d = std::rc::Rc::new(d);
     cache.push((path.to_path_buf(), d.clone(), held));
-    Some(d)
+    Ok(d)
 }
 
 /// [`nearest_zero_crossing`] for a cut point `frame` on the timeline of
@@ -2083,7 +2104,8 @@ fn snap_frame(
     let mut sources = Vec::with_capacity(near.len());
     for c in &near {
         match decoded(cache, &c.source_path) {
-            Some(d) if d.channels > 0 => sources.push((*c, d)),
+            Ok(d) if d.channels > 0 => sources.push((*c, d)),
+            Err(audio_decoder::DecodeError::NoRoom) => return unchanged(Some(SNAP_SKIPPED_BUSY)),
             _ => return unchanged(Some(SNAP_SKIPPED_UNREADABLE)),
         }
     }

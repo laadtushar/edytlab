@@ -298,17 +298,26 @@ fn align_end_to_end() {
 fn a_chain_of_bounded_edits_stops_at_the_ceiling() {
     let mut s = one_second();
     with_ceiling(1.5, || {
-        let r = s.call("echo", json!({"track":0,"delay_ms":1000.0,"decay":0.5}));
-        let head = s.head();
-        match r {
-            ToolResult::Error(msg) => names_the_ceiling(&msg, "1.5 s"),
-            ToolResult::Ok(_) => {
-                // An echo that keeps the length is fine too; then the track
-                // is still within the ceiling.
-                assert!(track_frames(&s, 0) as f64 <= 1.5 * f64::from(RATE));
+        let mut refused = false;
+        for _ in 0..4 {
+            let head = s.head();
+            match s.call("echo", json!({"track":0,"delay_ms":250.0,"decay":0.5})) {
+                ToolResult::Error(msg) => {
+                    names_the_ceiling(&msg, "1.5 s");
+                    assert_eq!(s.head(), head, "a refused echo writes nothing");
+                    refused = true;
+                    break;
+                }
+                ToolResult::Ok(_) => {
+                    assert!(track_frames(&s, 0) as f64 <= 1.5 * f64::from(RATE));
+                }
             }
         }
-        assert_eq!(s.head(), head);
+        assert!(
+            refused,
+            "the chain reached the ceiling and was refused there"
+        );
+        assert!(track_frames(&s, 0) as f64 <= 1.5 * f64::from(RATE));
     });
 }
 
