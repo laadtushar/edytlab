@@ -19,7 +19,7 @@ does not match is downloaded again, so a damaged cache costs a download, not a
 wrong tool. macOS needs nothing: its app and dmg bundlers download nothing.
 
 Where the bundler checks a file's hash, the same hash is written here
-(WiX: SHA-256, NSIS and its plugin: SHA-1). The bundler checks neither AppRun
+(WiX: SHA-256, NSIS: SHA-1, its Tauri plugin's zip: SHA-256). The bundler checks neither AppRun
 nor linuxdeploy; those two are pinned here to the SHA-256 of the release assets
 as downloaded on 2026-11-09, which is stricter than the bundler. The AppImage
 plugin is fetched from a moving `continuous` release the bundler does not check
@@ -50,9 +50,9 @@ import urllib.request
 import zipfile
 
 # `@tauri-apps/cli` in apps/desktop/package.json and pnpm-lock.yaml. tauri-cli
-# 2.12.6 depends on `tauri-bundler = "=2.10.6"`.
-TAURI_CLI_VERSION = "2.12.6"
-TAURI_BUNDLER_VERSION = "2.10.6"
+# 2.13.1 depends on `tauri-bundler = "=2.11.1"`.
+TAURI_CLI_VERSION = "2.13.1"
+TAURI_BUNDLER_VERSION = "2.11.1"
 
 # name, url, (algorithm, hex digest)
 LINUX_APPRUN = (
@@ -96,13 +96,22 @@ NSIS = (
     ("sha1", "db14f8af2ea346b786c6ae19343f61aaf5e09b8e"),
 )
 NSIS_TAURI_UTILS = (
-    "nsis_tauri_utils.dll",
+    "nsis_tauri_utils-0.6.1.zip",
     (
         "https://github.com/tauri-apps/nsis-tauri-utils/releases/download/"
-        "nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll"
+        "nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip"
     ),
-    ("sha1", "75197fee3c6a814fe035788d1c34ead39349b860"),
+    ("sha256", "83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96"),
 )
+
+# Where tauri-bundler 2.11.1 looks, relative to its tool folder. Each tool has
+# a folder of its own named for its version (linux/appimage/linuxdeploy.rs,
+# windows/msi/mod.rs, windows/nsis/mod.rs).
+LINUXDEPLOY_DIR = "linuxdeploy-07333c6-x86_64"
+APPIMAGE_PLUGIN_DIR = "linuxdeploy-plugin-appimage-x86_64"
+WIX_DIR = "WixTools-3.14.1"
+NSIS_DIR = "NSIS-3.13"
+NSIS_PLUGIN_DIR = os.path.join("NSIS-plugins", "nsis_tauri_utils-0.6.1")
 
 ATTEMPTS = 6
 # Seconds to wait before attempt 2, 3, ...: a GitHub 504 usually clears within
@@ -264,7 +273,7 @@ def unpack_zip(archive, dest, root=None):
     """Unpack `archive` to a new folder `dest`, built aside and renamed into place.
 
     With `root`, the archive's single top folder of that name becomes `dest`
-    (nsis-3.13/ becomes NSIS/), the way the bundler does it.
+    (nsis-3.13/ becomes NSIS-3.13/), the way the bundler does it.
     """
     parent = os.path.dirname(dest)
     os.makedirs(parent, exist_ok=True)
@@ -283,14 +292,14 @@ def unpack_zip(archive, dest, root=None):
 
 def linux(cache, tools):
     """Install AppRun, linuxdeploy and the AppImage plugin."""
-    for entry in (LINUX_APPRUN, LINUX_LINUXDEPLOY):
+    for entry, folder in ((LINUX_APPRUN, ""), (LINUX_LINUXDEPLOY, LINUXDEPLOY_DIR)):
         path = verified(cache, entry)
         if path:
-            install_file(path, os.path.join(tools, entry[0]), executable=True)
+            install_file(path, os.path.join(tools, folder, entry[0]), executable=True)
 
-    plugin = os.path.join(tools, LINUX_APPIMAGE_PLUGIN[0])
+    plugin = os.path.join(tools, APPIMAGE_PLUGIN_DIR, LINUX_APPIMAGE_PLUGIN[0])
     if not os.path.exists(plugin):
-        os.makedirs(tools, exist_ok=True)
+        os.makedirs(os.path.dirname(plugin), exist_ok=True)
         log(f"downloading {LINUX_APPIMAGE_PLUGIN[1]}")
         error = download(LINUX_APPIMAGE_PLUGIN[1], plugin)
         if error is None:
@@ -298,29 +307,29 @@ def linux(cache, tools):
         else:
             warn(
                 f"the AppImage plugin could not be downloaded ({error}); "
-                "linuxdeploy uses its built-in one"
+                "the bundler downloads it itself"
             )
 
 
 def windows(cache, tools):
-    """Install WiX and NSIS (with its Tauri plugin)."""
+    """Install WiX, NSIS and NSIS's Tauri plugin, each in its own folder."""
     wix = verified(cache, WIX)
-    wix_dir = os.path.join(tools, "WixTools314")
+    wix_dir = os.path.join(tools, WIX_DIR)
     if wix and not os.path.exists(wix_dir):
         unpack_zip(wix, wix_dir)
 
     nsis = verified(cache, NSIS)
-    utils = verified(cache, NSIS_TAURI_UTILS)
-    nsis_dir = os.path.join(tools, "NSIS")
+    nsis_dir = os.path.join(tools, NSIS_DIR)
     if nsis and not os.path.exists(nsis_dir):
         unpack_zip(nsis, nsis_dir, root="nsis-3.13")
-    # Separate from the unpack: an NSIS folder the bundler or an earlier run
-    # left without the plugin still gets it (install_file skips an existing one).
-    if utils and os.path.isdir(nsis_dir):
-        plugin_dir = os.path.join(nsis_dir, "Plugins", "x86-unicode", "additional")
-        install_file(
-            utils, os.path.join(plugin_dir, "nsis_tauri_utils.dll"), executable=False
-        )
+
+    # The bundler unpacks the plugin's zip into a folder of its own and checks
+    # each DLL in Plugins/<target>/ against its own SHA-256s; the zip's digest
+    # above is the one the bundler checks before unpacking.
+    utils = verified(cache, NSIS_TAURI_UTILS)
+    plugin_dir = os.path.join(tools, NSIS_PLUGIN_DIR)
+    if utils and not os.path.exists(plugin_dir):
+        unpack_zip(utils, plugin_dir)
 
 
 def main(argv):
