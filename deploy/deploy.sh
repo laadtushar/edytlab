@@ -104,12 +104,19 @@ case "$mem_limit" in
   *) refuse "set MEM_LIMIT in $host:/srv/edytlab/app/.env as <n>g or <n>m (README, Per host)." ;;
 esac
 
-# A daily limit of 0 turns that limit off; refuse it for import time (#1286,
-# --import-minutes-per-day).
-import_min=$(ssh "$host" "grep -s ^IMPORT_MINUTES_PER_DAY= /srv/edytlab/app/.env | cut -d= -f2")
-[ "$import_min" != "0" ] || refuse "IMPORT_MINUTES_PER_DAY=0 on $host turns the import limit off; set a number (default 30)."
-edit_min=$(env_val EDIT_MINUTES_PER_DAY)
-[ "$edit_min" != "0" ] || refuse "EDIT_MINUTES_PER_DAY=0 on $host turns the editing limit off; set a number (default 30)."
+# A daily limit of 0 turns that limit off: refuse it for import time (#1286,
+# --import-minutes-per-day), editing time (--edit-minutes-per-day) and
+# downloads (#1389: every byte of a project download or an export leaves the
+# server, and the host's free egress pays for it). Any spelling of 0 ("00" parses as 0 too), so a value is a whole number
+# from 1; unset is fine, compose's default applies.
+for var in IMPORT_MINUTES_PER_DAY EDIT_MINUTES_PER_DAY DOWNLOAD_GIB_PER_DAY SERVER_DOWNLOAD_GB_PER_DAY; do
+  val=$(ssh "$host" "grep -s ^$var= /srv/edytlab/app/.env | cut -d= -f2")
+  case "$val" in
+    "" | [1-9] | [1-9]*[0-9]) case "$val" in *[!0-9]*) ok=no ;; *) ok=yes ;; esac ;;
+    *) ok=no ;;
+  esac
+  [ "$ok" = yes ] || refuse "$var=$val on $host: set a whole number from 1 (0 turns the limit off; README, Flags)."
+done
 
 # The web app: built for the HTTP transport, with no source maps, against
 # the host's Supabase project (both values are public: the project URL and
