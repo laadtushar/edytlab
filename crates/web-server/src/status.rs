@@ -18,12 +18,14 @@
 //!             "queue": {"kind": "render", "position": 1}}],
 //!   "renderLine": {"waiting": 2},
 //!   "aiAudioLine": {"running": 1, "waiting": 0},
-//!   "usage": {"render": {"used": 300.0, "left": 6900.0, "budget": 7200.0}, …}
+//!   "usage": {"render": {"used": 30.0, "left": 1170.0, "budget": 1200.0}, …}
 //! }
 //! ```
 //!
-//! `queue.position` is 0 once the job runs; `usage` is in seconds of audio
-//! (`import` in seconds the user's uploads spent importing, #1286), `left`
+//! `queue.position` is 0 once the job runs; `usage` is in seconds: of
+//! audio for the AI audio meters, of work for `render` (render time,
+//! #1376), `import` (time uploads spent importing, #1286) and `editing`
+//! (#1340); `left`
 //! and `budget` null for a meter with no limit. `aiAudioLine` is the
 //! process's one line for stems, transcription and diarization
 //! (`tools::ml_permit`, #1188), shared by every user; null before the

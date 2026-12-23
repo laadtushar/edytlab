@@ -27,7 +27,7 @@
 //! read samples, the model tools, which wait in their own line
 //! ([`crate::ml_permit`]) and must not hold an edit slot for minutes while
 //! they do, and the [`RENDERS`], which wait for the render permit and are
-//! charged render minutes. A new tool takes a slot until someone lists it as light, so a
+//! charged render time. A new tool takes a slot until someone lists it as light, so a
 //! slow tool cannot slip past by being forgotten. A tool that runs others
 //! (`batch_apply`) holds one slot for the lot: a call on a thread that
 //! already holds one takes no second.
@@ -92,7 +92,7 @@ pub const LIGHT: [&str; 31] = [
 
 /// The tools that are a render and nothing much else: they wait for the one
 /// render permit (`render::MAX_CONCURRENT_RENDERS`) and are charged the
-/// user's render minutes, so an edit slot would only charge them twice and
+/// user's render time, so an edit slot would only charge them twice and
 /// hold a core's place while they wait their render turn.
 pub const RENDERS: [&str; 3] = ["export_multiple", "render_final", "render_preview"];
 
@@ -302,7 +302,7 @@ thread_local! {
 
 /// Whether this thread holds an edit slot whose seconds are charged to an
 /// edit meter. Work done under it is paid by that time, so a lane drawing
-/// writes its copy charging no render minutes as well (#1369): one piece of
+/// writes its copy charging no render time as well (#1369): one piece of
 /// work, one charge. Off a server, and under an uncharged slot, `false`.
 pub fn paid_by_editing_time() -> bool {
     HELD.with(Cell::get) && PAID.with(Cell::get)

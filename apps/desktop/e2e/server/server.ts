@@ -58,7 +58,7 @@ export const QUOTA = site("quota", 5294, 5295, "--quota-bytes 1");
 /** A small burst and a slow refill, so a page soon meets the rate limit (429). */
 export const RATE = site("rate", 5293, 5296, "--rate-burst 4 --rate-per-minute 1");
 
-/** One rendered minute a day, so a second 40 s render meets the daily limit. */
+/** One minute of render time a day (#1376); its specs use the day up beforehand. */
 export const RENDER_LIMIT = site("render-limit", 5284, 5285, "--render-minutes-per-day 1");
 
 /** Several live workspaces in one process (#1186), so two people are in at once. */

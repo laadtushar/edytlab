@@ -5,7 +5,8 @@
 //! On the hosted server a user's renders count against a daily budget. A
 //! track that is not one whole clip at zero is flattened into a copy before
 //! a tool can read it, which costs the server the same CPU and disk a render
-//! does. `tools::flatten_track_file` charges the copy, once, when it writes it;
+//! does. `tools::flatten_track_file` charges the copy the time it takes, once,
+//! when it writes it;
 //! these tests hold it and the agent tools that make copies to that.
 
 use std::sync::{Arc, Mutex};
@@ -22,7 +23,6 @@ use harness::Session;
 struct Meter {
     left: Mutex<f64>,
     charged: Mutex<Vec<f64>>,
-    refunded: Mutex<Vec<f64>>,
 }
 
 impl Meter {
@@ -34,21 +34,31 @@ impl Meter {
     fn charged(&self) -> Vec<f64> {
         self.charged.lock().unwrap().clone()
     }
+    /// One charge, of the time the copy took: under the three seconds of
+    /// audio a length charge would have taken.
+    fn charged_once(&self) {
+        let charged = self.charged();
+        assert_eq!(charged.len(), 1, "{charged:?}");
+        assert!(charged[0] > 0.0 && charged[0] < 3.0, "{charged:?}");
+    }
 }
 
 impl audio_engine::meter::RenderMeter for Meter {
-    fn charge(&self, secs: f64) -> Result<(), String> {
-        let mut left = self.left.lock().unwrap();
-        if secs > *left {
-            return Err("render minutes limit reached for today".into());
+    fn check(&self) -> Result<(), String> {
+        if *self.left.lock().unwrap() <= 0.0 {
+            return Err("render limit reached for today".into());
         }
-        *left -= secs;
-        self.charged.lock().unwrap().push(secs);
         Ok(())
     }
-    fn refund(&self, secs: f64, _at: std::time::SystemTime) {
-        *self.left.lock().unwrap() += secs;
-        self.refunded.lock().unwrap().push(secs);
+    fn left(&self) -> Option<f64> {
+        Some(self.left.lock().unwrap().max(0.0))
+    }
+    fn record(&self, secs: f64) {
+        *self.left.lock().unwrap() -= secs;
+        self.charged.lock().unwrap().push(secs);
+    }
+    fn stopped(&self, _left: f64) -> String {
+        "render limit reached for today: stopped partway".into()
     }
 }
 
@@ -74,21 +84,21 @@ fn copy_path(s: &Session) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_new_copy_is_charged_the_tracks_length_once() {
+fn a_new_copy_is_charged_the_time_it_took_once() {
     let s = moved_clip_session();
     let clips = s.state().tracks[0].clips.clone();
     let meter = Meter::with(60.0);
     metered(&meter, || flatten_track_file(s.dir.path(), &clips)).expect("written");
-    assert_eq!(meter.charged(), vec![3.0]);
+    meter.charged_once();
     metered(&meter, || flatten_track_file(s.dir.path(), &clips)).expect("found");
-    assert_eq!(meter.charged(), vec![3.0], "a written copy costs nothing");
+    meter.charged_once();
 }
 
 #[test]
 fn a_refused_copy_is_not_written() {
     let s = moved_clip_session();
     let clips = s.state().tracks[0].clips.clone();
-    let meter = Meter::with(1.0);
+    let meter = Meter::with(0.0);
     let err = metered(&meter, || flatten_track_file(s.dir.path(), &clips)).unwrap_err();
     assert!(
         matches!(&err, FlattenError::OverBudget(t) if t.contains("limit reached")),
@@ -99,7 +109,7 @@ fn a_refused_copy_is_not_written() {
 }
 
 #[test]
-fn a_copy_that_fails_to_write_is_refunded() {
+fn a_copy_that_fails_to_write_is_charged_the_time_it_spent() {
     let s = moved_clip_session();
     let mut clips = s.state().tracks[0].clips.clone();
     // A second clip of a source with another rate: the write refuses mixed
@@ -124,8 +134,7 @@ fn a_copy_that_fails_to_write_is_refunded() {
     let meter = Meter::with(60.0);
     let err = metered(&meter, || flatten_track_file(s.dir.path(), &clips)).unwrap_err();
     assert!(matches!(err, FlattenError::Failed(_)), "{err:?}");
-    assert_eq!(meter.charged().len(), 1);
-    assert_eq!(*meter.refunded.lock().unwrap(), meter.charged());
+    meter.charged_once();
 }
 
 #[test]
@@ -144,10 +153,10 @@ fn analyze_track_charges_its_copy_and_says_when_refused() {
     let meter = Meter::with(60.0);
     let r = metered(&meter, || s.call("analyze_track", json!({ "track": 0 })));
     assert!(!matches!(r, ToolResult::Error(_)), "{r:?}");
-    assert_eq!(meter.charged(), vec![3.0]);
+    meter.charged_once();
 
     let mut s = moved_clip_session();
-    let meter = Meter::with(1.0);
+    let meter = Meter::with(0.0);
     let r = metered(&meter, || s.call("analyze_track", json!({ "track": 0 })));
     match r {
         ToolResult::Error(e) => assert!(e.contains("limit reached"), "{e}"),
@@ -164,7 +173,7 @@ fn generate_click_track_charges_the_copy_it_measures() {
     let _ = metered(&meter, || {
         s.call("generate_click_track", json!({ "track": 0, "bars": 1 }))
     });
-    assert_eq!(meter.charged(), vec![3.0]);
+    meter.charged_once();
 }
 
 /// `transcribe` flattens the track before it looks for a model, so its copy
@@ -174,7 +183,7 @@ fn transcribe_charges_the_copy_of_a_track() {
     let mut s = moved_clip_session();
     let meter = Meter::with(60.0);
     let _ = metered(&meter, || s.call("transcribe", json!({ "track": 0 })));
-    assert_eq!(meter.charged(), vec![3.0]);
+    meter.charged_once();
 }
 
 /// The local-model tools (diarize, separate stems, …) take their audio from
@@ -184,5 +193,5 @@ fn the_local_model_tools_charge_the_copy_of_a_track() {
     let mut s = moved_clip_session();
     let meter = Meter::with(60.0);
     let _ = metered(&meter, || s.call("diarize", json!({ "track": 0 })));
-    assert_eq!(meter.charged(), vec![3.0]);
+    meter.charged_once();
 }

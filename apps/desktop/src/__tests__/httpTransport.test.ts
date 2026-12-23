@@ -158,6 +158,25 @@ describe("invoke", () => {
     await expect(result).rejects.toBe("render busy");
   });
 
+  it("gives the daily-limit notice for a job the day's render time stopped partway", async () => {
+    const { transport, stream, notices } = setup(() => json(202, { job: "j3" }));
+    const result = transport.invoke("render_range", {});
+    await new Promise((r) => setTimeout(r, 0));
+    const error = "render limit reached for today: this render was stopped partway";
+    stream().emit("job://done", { job: "j3", error, status: 429, limit: "render", resetsAt: "2026-12-24T00:00:00Z" });
+    await expect(result).rejects.toBe(error);
+    expect(notices).toEqual([{ kind: "dailyLimit", message: error, limit: "render", resetsAt: "2026-12-24T00:00:00Z" }]);
+  });
+
+  it("gives no notice for a job that failed on its own", async () => {
+    const { transport, stream, notices } = setup(() => json(202, { job: "j4" }));
+    const result = transport.invoke("render_range", {});
+    await new Promise((r) => setTimeout(r, 0));
+    stream().emit("job://done", { job: "j4", error: "could not render", status: 500 });
+    await expect(result).rejects.toBe("could not render");
+    expect(notices).toEqual([]);
+  });
+
   it("resolves a 202 whose job://done arrived before the 202 did", async () => {
     let answer!: (r: Response) => void;
     const { transport, stream } = setup(() => new Promise<Response>((r) => (answer = r)));

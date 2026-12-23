@@ -2190,25 +2190,46 @@ mod tests {
         assert_eq!(std::fs::read(&original).unwrap(), before);
     }
 
-    /// A meter with `left` seconds of rendering (#1215).
-    struct Budget(std::sync::Mutex<f64>);
+    /// A meter with `left` seconds of render time, counting the renders it
+    /// let start (#1215, #1376).
+    struct Budget {
+        left: std::sync::Mutex<f64>,
+        renders: std::sync::Mutex<usize>,
+    }
+
+    impl Budget {
+        fn left(&self) -> f64 {
+            *self.left.lock().unwrap()
+        }
+        fn renders(&self) -> usize {
+            *self.renders.lock().unwrap()
+        }
+    }
 
     impl audio_engine::meter::RenderMeter for Budget {
-        fn charge(&self, secs: f64) -> Result<(), String> {
-            let mut left = self.0.lock().unwrap();
-            if secs > *left + 1e-9 {
+        fn check(&self) -> Result<(), String> {
+            if self.left() <= 0.0 {
                 return Err("render limit reached for today".into());
             }
-            *left -= secs;
+            *self.renders.lock().unwrap() += 1;
             Ok(())
         }
-        fn refund(&self, secs: f64, _charged_at: std::time::SystemTime) {
-            *self.0.lock().unwrap() += secs;
+        fn left(&self) -> Option<f64> {
+            Some(Budget::left(self).max(0.0))
+        }
+        fn record(&self, secs: f64) {
+            *self.left.lock().unwrap() -= secs;
+        }
+        fn stopped(&self, _left: f64) -> String {
+            "render limit reached for today: stopped partway".into()
         }
     }
 
     fn metered(state: &Workspace, secs: f64) -> Arc<Budget> {
-        let budget = Arc::new(Budget(std::sync::Mutex::new(secs)));
+        let budget = Arc::new(Budget {
+            left: std::sync::Mutex::new(secs),
+            renders: std::sync::Mutex::new(0),
+        });
         state.set_render_meter(budget.clone());
         budget
     }
@@ -2218,38 +2239,37 @@ mod tests {
         audio_engine::meter::scoped(meter.as_ref(), f)
     }
 
-    /// Compare renders a whole side each, and each is counted: with room
-    /// for one side the second is refused with the meter's sentence and its
-    /// charge given back; with room for both, both are charged (#1215).
+    /// Compare renders a whole side each, and each is charged the time it
+    /// took; with no render time left, it is refused with the meter's
+    /// sentence and charged nothing (#1215, #1376).
     #[test]
-    fn compare_renders_are_counted_and_refused_past_the_budget() {
+    fn compare_renders_are_counted_and_refused_with_no_time_left() {
         let music = tempdir().unwrap();
         let (_dir, state, before, head) = project_playing(&a_wav(music.path()));
-        let budget = metered(&state, 1.5);
-        let err = in_scope(&state, || prepare_compare(&state, &before, &head))
-            .expect_err("the second side is past the budget");
+        let budget = metered(&state, 0.0);
+        let err =
+            in_scope(&state, || prepare_compare(&state, &before, &head)).expect_err("no time left");
         assert!(err.contains("render limit reached"), "{err}");
-        assert!(
-            (*budget.0.lock().unwrap() - 0.5).abs() < 1e-6,
-            "one side charged"
-        );
+        assert_eq!(budget.renders(), 0, "nothing charged");
 
         let (_dir2, state2, before2, head2) = project_playing(&a_wav(music.path()));
         let budget2 = metered(&state2, 10.0);
         in_scope(&state2, || prepare_compare(&state2, &before2, &head2)).expect("in budget");
+        assert_eq!(budget2.renders(), 2, "both sides charged");
         assert!(
-            (*budget2.0.lock().unwrap() - 8.0).abs() < 1e-6,
-            "both sides charged"
+            budget2.left() < 10.0 && budget2.left() > 9.0,
+            "{}",
+            budget2.left()
         );
     }
 
     /// A render the agent's tool makes is counted through the workspace's
     /// dispatcher, with no scope of the caller's (#1215).
     #[test]
-    fn an_agent_render_is_counted_and_refused_past_the_budget() {
+    fn an_agent_render_is_counted_and_refused_with_no_time_left() {
         let music = tempdir().unwrap();
         let (_dir, state, _, head) = project_playing(&a_wav(music.path()));
-        let budget = metered(&state, 0.5);
+        let budget = metered(&state, 0.0);
         let store = state.store_handle().unwrap();
         let run = |node: &str| {
             let mut store = store.lock().unwrap();
@@ -2268,26 +2288,20 @@ mod tests {
         };
         let refused = format!("{:?}", run(&head));
         assert!(refused.contains("render limit reached"), "{refused}");
-        assert!(
-            (*budget.0.lock().unwrap() - 0.5).abs() < 1e-6,
-            "nothing charged"
-        );
+        assert_eq!(budget.renders(), 0, "nothing charged");
 
-        *budget.0.lock().unwrap() = 5.0;
+        *budget.left.lock().unwrap() = 5.0;
         match run(&head).expect("in budget") {
             tools::ToolResult::Ok(_) => {}
             tools::ToolResult::Error(m) => panic!("{m}"),
         }
-        assert!(
-            (*budget.0.lock().unwrap() - 4.0).abs() < 1e-6,
-            "one second charged"
-        );
+        assert_eq!(budget.renders(), 1, "one render charged");
+        assert!(budget.left() < 5.0, "{}", budget.left());
     }
 
-    /// The window's selection export is counted the same way, clamped to
-    /// the session's length.
+    /// The window's selection export is counted the same way.
     #[test]
-    fn a_selection_export_is_counted_clamped_to_the_session() {
+    fn a_selection_export_is_counted() {
         let music = tempdir().unwrap();
         let (_dir, state, _, head) = project_playing(&a_wav(music.path()));
         let budget = metered(&state, 5.0);
@@ -2302,7 +2316,12 @@ mod tests {
             )
         })
         .expect("in budget");
-        assert!((*budget.0.lock().unwrap() - 4.0).abs() < 1e-6);
+        assert_eq!(budget.renders(), 1);
+        assert!(
+            budget.left() < 5.0 && budget.left() > 4.0,
+            "{}",
+            budget.left()
+        );
     }
 
     #[test]

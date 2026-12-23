@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 import { PROJECTS, RENDER_LIMIT, pageUrl } from "./server";
-import { projectWithTrack, toneWav } from "./signIn";
+import { command, newEmail, projectWithTrack, toneWav, useUpRenderTime } from "./signIn";
 
 test.use({ baseURL: pageUrl(PROJECTS) });
 
@@ -46,23 +46,26 @@ test("an exported selection downloads as a WAV", async ({ page }, testInfo) => {
   expect(readFileSync(file).subarray(0, 4).toString()).toBe("RIFF");
 });
 
-test.describe("on a server with one rendered minute a day", () => {
+test.describe("on a server with one minute of render time a day", () => {
   test.use({ baseURL: pageUrl(RENDER_LIMIT) });
 
-  test("the render past the day's minutes is refused with the daily-limit notice", async ({ page }, testInfo) => {
-    await projectWithTrack(page, RENDER_LIMIT, toneWav(testInfo.outputDir, 40), "daily");
-    expect([200, 202]).toContain(await renderPreview(page));
-    // 40 s of the 60 s budget spent. A render is charged its length before
-    // it starts (#1215), so a second 40 s render is refused up front. An
-    // audible edit (a gain change; a muted render is silent and costs
-    // nothing) makes a new head whose preview needs a new render.
-    const gained = page.waitForResponse((r) => r.url().endsWith("/api/cmd/set_track_gain"));
-    await page.getByTestId("timeline-lane-gain").focus();
-    await page.keyboard.press("ArrowLeft");
-    expect((await gained).status()).toBe(200);
-    expect(await renderPreview(page)).toBe(429);
+  test("with the day's render time used, a render is refused with the daily-limit notice", async ({ page }, testInfo) => {
+    // Render time, not audio length, is charged (#1376), and a 2 s tone
+    // renders in milliseconds, so the day is used up beforehand, as the
+    // server would have kept it.
+    const email = newEmail("daily");
+    await useUpRenderTime(page.request, email, RENDER_LIMIT, 60);
+    await projectWithTrack(page, RENDER_LIMIT, toneWav(testInfo.outputDir, 2), "daily", email);
+    const refused = page.waitForResponse((r) => r.url().endsWith("/api/cmd/render_preview"));
+    await page.getByTestId("render-preview-button").click();
+    const answer = await refused;
+    expect(answer.status()).toBe(429);
+    const body = (await answer.json()) as { error: string; limit: string; resetsAt: string };
+    expect(body.limit).toBe("render");
+    expect(body.error).toBe("render limit reached for today: the 1 minute is used; it resets at midnight UTC");
     await expect(page.getByTestId("server-notice")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("server-notice")).toContainText(/minute|limit|today/i);
+    await expect(page.getByTestId("server-notice")).toContainText("the 1 minute is used");
+    await testInfo.attach("render-time-used", { body: await page.screenshot(), contentType: "image/png" });
     // Said once: the notice above the app, not again in a red banner below
     // it, from the preview or from Play.
     const said = page.getByText(/render limit reached for today/i);
@@ -78,5 +81,18 @@ test.describe("on a server with one rendered minute a day", () => {
     await expect(page.getByTestId("server-notice")).toBeVisible();
     await page.waitForTimeout(1_000);
     await expect(said).toHaveCount(1);
+  });
+
+  test("with render time left, a render runs and is charged its time, not its length", async ({ page }, testInfo) => {
+    const email = newEmail("charged");
+    await useUpRenderTime(page.request, email, RENDER_LIMIT, 30);
+    await projectWithTrack(page, RENDER_LIMIT, toneWav(testInfo.outputDir, 40), "charged", email);
+    expect([200, 202]).toContain(await renderPreview(page));
+    const status = await command(page, "workspace_status");
+    expect(status.status).toBe(200);
+    const render = (status.body as { usage: { render: { used: number } } }).usage.render;
+    // 30 s used before; a 40 s render charged by length would be 70.
+    expect(render.used).toBeGreaterThan(30);
+    expect(render.used).toBeLessThan(40);
   });
 });

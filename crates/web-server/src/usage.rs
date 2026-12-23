@@ -1,10 +1,12 @@
 //! Each user's daily audio budget (ADR 0013 §7, #1189).
 //!
 //! One ledger per process, outside the workspaces, so evicting a workspace
-//! or switching project does not reset it. It counts seconds of audio by
-//! user, [`Meter`] and UTC day: renders here, and the AI audio tools (stems,
-//! transcription, diarization) through the same [`UsageLedger::charge`].
-//! A new UTC day starts every meter from zero.
+//! or switching project does not reset it. It counts seconds by user,
+//! [`Meter`] and UTC day: seconds of audio for the AI audio tools (stems,
+//! transcription, diarization), through [`UsageLedger::charge`], and
+//! seconds of work for renders, imports and edits, through
+//! [`UsageLedger::record`] after a [`UsageLedger::check`]. A new UTC day
+//! starts every meter from zero.
 //!
 //! With a data root, each user's day is kept in `<root>/usage/<id>.json`,
 //! outside the user's own folders so no command can touch it,
@@ -23,7 +25,9 @@ use crate::registry::DataRoot;
 /// What a budget counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Meter {
-    /// Audio rendered: the window's renders and exports.
+    /// Time spent rendering (#1376): the window's renders and exports,
+    /// compare and the agent's renders, and the track copies they make.
+    /// Real seconds of work, not seconds of audio.
     Render,
     /// Audio split into stems.
     Stems,
@@ -62,15 +66,29 @@ impl Meter {
         }
     }
 
-    fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.name() == name)
+    /// The key in the usage file. Render time has its own key, not
+    /// `render`: a file written before #1376 counted rendered *audio*
+    /// under `render`, and those seconds read as seconds of work would
+    /// lock out anyone who exported an hour that day. An old count is left
+    /// unread instead, and the day's render time starts from what is
+    /// recorded from then on.
+    fn file_key(self) -> &'static str {
+        match self {
+            Self::Render => "render_time",
+            other => other.name(),
+        }
+    }
+
+    fn from_file_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.file_key() == key)
     }
 }
 
-/// Seconds of audio a user may use a day, per meter. `None` is no limit.
+/// Seconds a user may use a day, per meter: of audio or of work, as
+/// [`Meter`] says. `None` is no limit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Budgets {
-    /// Rendered audio.
+    /// Time spent rendering.
     pub render: Option<f64>,
     /// Audio split into stems.
     pub stems: Option<f64>,
@@ -84,9 +102,13 @@ pub struct Budgets {
     pub edit: Option<f64>,
 }
 
-/// The render budget a day unless the operator sets one: two hours of
-/// rendered audio. A setting.
-pub const DEFAULT_RENDER_MINUTES: u32 = 120;
+/// Minutes a user's renders may work a day unless the operator sets
+/// another (#1376; Tushar's card, 23 Dec 2026). Render time, not rendered
+/// audio: an hour-long podcast of 8 tracks with 5 effects each renders in
+/// about 43 s on the x86 test machine (measured), so this is some 28 full
+/// renders of it, while the costliest project the caps allow stops partway
+/// instead of holding the server's one render line for hours.
+pub const DEFAULT_RENDER_MINUTES: u32 = 20;
 
 /// Minutes of audio a user may split into stems a day unless the operator
 /// sets another (Tushar's card, 2026-12-21). Stems are the costliest job:
@@ -425,7 +447,7 @@ impl UsageLedger {
             .get("used")?
             .as_object()?
             .iter()
-            .filter_map(|(k, v)| Some((Meter::from_name(k)?, v.as_f64()?)))
+            .filter_map(|(k, v)| Some((Meter::from_file_key(k)?, v.as_f64()?)))
             .collect();
         Some(Day {
             date: Some(date),
@@ -450,7 +472,7 @@ impl UsageLedger {
         let used: Map<String, Value> = day
             .used
             .iter()
-            .map(|(m, s)| (m.name().to_owned(), json!(s)))
+            .map(|(m, s)| (m.file_key().to_owned(), json!(s)))
             .collect();
         let body = json!({
             "day": day.date.map(|d| d.to_string()),
@@ -470,10 +492,11 @@ impl UsageLedger {
     }
 }
 
-/// What counts a user's renders where they happen: in the audio engine,
-/// for every render the user's workspace makes (the window's commands,
-/// compare, the agent's tools), installed on each user's workspace when the
-/// registry makes it (#1215).
+/// What counts a user's render time where it is spent: in the audio
+/// engine, for every render the user's workspace makes (the window's
+/// commands, compare, the agent's tools) and the track copies its tools
+/// write, installed on each user's workspace when the registry makes it
+/// (#1215, #1376).
 pub struct UserRenderMeter {
     usage: Arc<UsageLedger>,
     user: String,
@@ -490,16 +513,46 @@ impl UserRenderMeter {
 }
 
 impl audio_engine::meter::RenderMeter for UserRenderMeter {
-    fn charge(&self, secs: f64) -> Result<(), String> {
+    fn check(&self) -> Result<(), String> {
         self.usage
-            .charge(&self.user, Meter::Render, secs)
-            .map(drop)
+            .check(&self.user, Meter::Render)
             .map_err(|over| over.to_string())
     }
 
-    fn refund(&self, secs: f64, charged_at: std::time::SystemTime) {
-        self.usage
-            .refund_charged_at(&self.user, Meter::Render, secs, charged_at.into());
+    fn left(&self) -> Option<f64> {
+        self.usage.left(&self.user, Meter::Render)
+    }
+
+    fn record(&self, secs: f64) {
+        self.usage.record(&self.user, Meter::Render, secs);
+    }
+
+    fn stopped(&self, left: f64) -> String {
+        stopped_partway(left, self.usage.budgets().render.unwrap_or(0.0))
+    }
+}
+
+/// The sentence for a render stopped partway because it used the `left`
+/// seconds of a day's `budget` there were when it started. It carries
+/// [`LIMIT_REACHED`], so the server answers it 429 with when the day
+/// resets, as it does a render refused at the start.
+pub fn stopped_partway(left: f64, budget: f64) -> String {
+    format!(
+        "render limit reached for today: this render was stopped partway, when it had used \
+         the last {} of your {} of render time; it resets at midnight UTC",
+        span(left),
+        minutes(budget / 60.0)
+    )
+}
+
+/// `secs` in words: whole minutes from a minute up, seconds below.
+fn span(secs: f64) -> String {
+    if secs >= 59.5 {
+        return minutes(secs / 60.0);
+    }
+    match secs.round().max(1.0) {
+        1.0 => "1 second".to_string(),
+        n => format!("{n:.0} seconds"),
     }
 }
 
@@ -729,25 +782,69 @@ mod tests {
     }
 
     #[test]
-    fn the_user_meter_charges_and_refunds_the_render_meter() {
+    fn the_user_meter_records_render_time_and_refuses_at_zero() {
         use audio_engine::meter::RenderMeter;
         let clock = Fake::at(2026, 12, 21, 10);
         let ledger = Arc::new(UsageLedger::with_clock(render(1.0), None, clock.now()));
         let meter = UserRenderMeter::new(Arc::clone(&ledger), "dana");
-        let at = std::time::SystemTime::from(clock.now()());
-        meter.charge(45.0).unwrap();
-        let refused = meter.charge(30.0).unwrap_err();
-        assert!(refused.contains(LIMIT_REACHED), "{refused}");
-        meter.refund(45.0, at);
-        assert_eq!(ledger.used("dana", Meter::Render), 0.0);
-        meter.charge(60.0).unwrap();
-        clock.advance(Duration::days(1));
-        meter.refund(60.0, at);
+        assert_eq!(meter.check(), Ok(()));
+        assert_eq!(meter.left(), Some(60.0));
+        meter.record(45.0);
+        assert_eq!(meter.left(), Some(15.0), "what is left");
+        meter.record(20.0);
         assert_eq!(
             ledger.used("dana", Meter::Render),
-            0.0,
-            "yesterday's refund leaves today alone"
+            65.0,
+            "work already done is recorded past the allowance"
         );
+        assert_eq!(meter.left(), Some(0.0));
+        let refused = meter.check().unwrap_err();
+        assert_eq!(
+            refused,
+            "render limit reached for today: the 1 minute is used; it resets at midnight UTC"
+        );
+        assert_eq!(
+            meter.stopped(15.0),
+            "render limit reached for today: this render was stopped partway, when it had \
+             used the last 15 seconds of your 1 minute of render time; it resets at midnight UTC"
+        );
+        assert!(meter
+            .stopped(300.0)
+            .contains("the last 5 minutes of your 1 minute"));
+        assert!(meter.stopped(0.4).contains("the last 1 second of"));
+        clock.advance(Duration::days(1));
+        assert_eq!(meter.left(), Some(60.0), "a new day starts afresh");
+    }
+
+    /// A usage file written before render time was counted (#1376) holds
+    /// seconds of rendered *audio* under `render`. They are not read as
+    /// seconds of work, which would lock out whoever exported an hour that
+    /// day; the other meters are read back as before.
+    #[test]
+    fn a_usage_file_counting_rendered_audio_locks_no_one_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = DataRoot::new(dir.path());
+        let clock = Fake::at(2026, 12, 21, 10);
+        std::fs::create_dir_all(data.usage_file("dana").parent().unwrap()).unwrap();
+        std::fs::write(
+            data.usage_file("dana"),
+            r#"{"day":"2026-12-21","used":{"render":7200.0,"stems":120.0}}"#,
+        )
+        .unwrap();
+        let ledger = UsageLedger::with_clock(render(20.0), Some(data.clone()), clock.now());
+        assert_eq!(ledger.used("dana", Meter::Render), 0.0);
+        assert!(
+            ledger.check("dana", Meter::Render).is_ok(),
+            "not locked out"
+        );
+        assert_eq!(ledger.used("dana", Meter::Stems), 120.0, "the rest is read");
+        ledger.record("dana", Meter::Render, 30.0);
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(data.usage_file("dana")).unwrap())
+                .unwrap();
+        assert_eq!(saved["used"]["render_time"], 30.0, "{saved}");
+        assert!(saved["used"].get("render").is_none(), "{saved}");
+        assert_eq!(ledger.status("dana")["render"]["used"], 30.0);
     }
 
     #[test]

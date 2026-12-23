@@ -12,7 +12,7 @@
  *   deleted; the gate asks `GET /api/account` which.
  * - 429 with `Retry-After`: too many requests in a short time.
  * - 429 with a `limit` field and no `Retry-After`: a daily allowance, such as
- *   render minutes, is used up until `resetsAt`.
+ *   render time, is used up until `resetsAt`.
  * - 507: the server's disk is nearly full, so new work is paused.
  * - 409 with `reload: true`: this tab's project is no longer the open one.
  *

@@ -337,7 +337,7 @@ pub fn get_lane_peaks(
     // (#1340), so moving clips cannot set off decodes that skip the line,
     // and its seconds are charged to the user's editing minutes, refused
     // only well past them (#1356). `tools::flatten_track_file` charges a
-    // copy written under that slot no render minutes as well (#1369); with
+    // copy written under that slot no render time as well (#1369); with
     // no charged slot (the desktop) it charges the render meter in scope, if
     // any (#1284), and a refusal answers as a render over the budget does.
     // Its failure names no path.
@@ -1303,17 +1303,31 @@ mod tests {
     }
 
     impl audio_engine::meter::RenderMeter for TestMeter {
-        fn charge(&self, secs: f64) -> Result<(), String> {
-            let mut left = self.left.lock().unwrap();
-            if secs > *left {
-                return Err("render minutes limit reached for today".into());
+        fn check(&self) -> Result<(), String> {
+            if *self.left.lock().unwrap() <= 0.0 {
+                return Err("render limit reached for today".into());
             }
-            *left -= secs;
-            self.charged.lock().unwrap().push(secs);
             Ok(())
         }
-        fn refund(&self, secs: f64, _at: std::time::SystemTime) {
-            *self.left.lock().unwrap() += secs;
+        fn left(&self) -> Option<f64> {
+            Some(self.left.lock().unwrap().max(0.0))
+        }
+        fn record(&self, secs: f64) {
+            *self.left.lock().unwrap() -= secs;
+            self.charged.lock().unwrap().push(secs);
+        }
+        fn stopped(&self, _left: f64) -> String {
+            "render limit reached for today: stopped partway".into()
+        }
+    }
+
+    impl TestMeter {
+        /// One charge, of the time the copy took: under the two seconds of
+        /// audio a length charge would have been.
+        fn charged_once(&self) {
+            let charged = self.charged.lock().unwrap().clone();
+            assert_eq!(charged.len(), 1, "{charged:?}");
+            assert!(charged[0] > 0.0 && charged[0] < 2.0, "{charged:?}");
         }
     }
 
@@ -1420,8 +1434,8 @@ mod tests {
     }
 
     /// A clip moved to 1 s is flattened into a copy; on the web the copy is
-    /// charged the track's length (2 s) before it is written, once: the
-    /// next call finds it written (#1245, condition 2).
+    /// charged the time it took to write, once: the next call finds it
+    /// written (#1245, condition 2).
     #[test]
     fn on_the_web_a_new_flattened_copy_is_charged_once() {
         let tmp = tempdir().unwrap();
@@ -1433,13 +1447,13 @@ mod tests {
         on_the_web(&state, tmp.path(), &meter);
         let w = web_peaks(&state).expect("drawn");
         assert_eq!(w.total_buckets, 50, "two seconds on the session's axis");
-        assert_eq!(*meter.charged.lock().unwrap(), vec![2.0]);
+        meter.charged_once();
         web_peaks(&state).expect("drawn again");
         assert_eq!(meter.charged.lock().unwrap().len(), 1, "charged once");
     }
 
-    /// A meter that refuses the copy fails the call with its sentence (the
-    /// server answers it 429) and nothing is written.
+    /// With no render time left the copy is refused with the meter's
+    /// sentence (the server answers it 429) and nothing is written.
     #[test]
     fn on_the_web_a_flatten_over_the_budget_is_refused_and_not_written() {
         let tmp = tempdir().unwrap();
@@ -1447,9 +1461,8 @@ mod tests {
         write_wav(&src, 8_000, 1, 8_000);
         let state = state_with_clip_at(tmp.path(), src.clone(), 8_000, 8_000);
         let meter = std::sync::Arc::new(TestMeter::default());
-        *meter.left.lock().unwrap() = 1.0;
         on_the_web(&state, tmp.path(), &meter);
-        let err = web_peaks(&state).expect_err("over the budget");
+        let err = web_peaks(&state).expect_err("no render time left");
         assert!(err.to_string().contains("limit reached for today"), "{err}");
         let clips = head_tracks(&state)[0].clips.clone();
         assert!(!tools::flattened_track_path(tmp.path(), &clips).exists());
@@ -1499,11 +1512,7 @@ mod tests {
 
         web_peaks(&state).expect("drawn");
         assert!(copy.exists());
-        assert_eq!(
-            *meter.charged.lock().unwrap(),
-            vec![2.0],
-            "the lane paid for it"
-        );
+        meter.charged_once();
     }
 
     #[test]

@@ -193,60 +193,53 @@ fn uncancelled_errors_keep_their_existing_variants() {
     ));
 }
 
-/// A render metered for one user (#1215), as the hosted server does.
-struct Budget(std::sync::Mutex<f64>);
-
-impl audio_engine::meter::RenderMeter for Budget {
-    fn charge(&self, secs: f64) -> Result<(), String> {
-        let mut left = self.0.lock().unwrap();
-        if secs > *left {
-            return Err(format!("{left} s left"));
-        }
-        *left -= secs;
-        Ok(())
-    }
-
-    fn refund(&self, secs: f64, _charged_at: std::time::SystemTime) {
-        *self.0.lock().unwrap() += secs;
-    }
-}
-
-/// The security review's probe (#1215): a render cancelled at its final
-/// stop check used to be refunded in full, so render-then-cancel was free.
+/// A block of a project with many tracks is checked within, every 16
+/// tracks (#1376): the costliest project the server allows spends seconds
+/// on one block, and a render the meter stops must end near the moment
+/// its time runs out. A block stopped partway writes no frames.
 #[test]
-fn render_then_cancel_is_refused_once_the_budget_is_used() {
-    use std::sync::Arc;
+fn a_block_of_many_tracks_is_checked_within_and_writes_nothing_when_stopped() {
     let dir = TempDir::new().unwrap();
-    let state = fixture(dir.path());
+    let frames = PROJECT_RATE as usize;
+    let source = write_wav_i16(dir.path(), "many.wav", PROJECT_RATE, 1, frames, |n| {
+        pcm_trunc(sine_at(n, 330.0, 0.1, PROJECT_RATE))
+    });
+    let tracks = (0..40)
+        .map(|n| {
+            let mut t = plain_track(
+                &format!("t{n}"),
+                vec![unity_clip(&source, 0, 0, frames as u64)],
+            );
+            t.effects = vec![effect("gain", serde_json::json!({"gain_db": -30.0}))];
+            t
+        })
+        .collect();
+    let state = session_of(tracks, PROJECT_RATE, frames as u64);
     let out = dir.path().join("out.wav");
-    let span = range(0, (PROJECT_RATE * 6) as u64);
-    // Count the stop checks of an unmetered run, then stop at the last one.
-    let checks = Cell::new(0usize);
+    let span = range(0, frames as u64);
+
+    let checks = Cell::new(0);
     let done = render_state_range_to_wav_cancellable(&state, &out, span, &|| {
         checks.set(checks.get() + 1);
         false
     })
     .unwrap();
     assert!(matches!(done, RenderOutcome::Complete(_)));
-    let last = checks.get();
-    let seen = Cell::new(0usize);
-    let at_the_last = || {
-        seen.set(seen.get() + 1);
-        seen.get() >= last
-    };
+    // Before setup, before the file is made, before the one block, within
+    // it before tracks 16 and 32, and after it.
+    assert_eq!(checks.get(), 6);
 
-    let concrete = Arc::new(Budget(std::sync::Mutex::new(7.0)));
-    let meter: Arc<dyn audio_engine::meter::RenderMeter> = concrete.clone();
-    audio_engine::meter::scoped(Some(&meter), || {
-        let first = render_state_range_to_wav_cancellable(&state, &out, span, &at_the_last);
-        assert!(matches!(first, Ok(RenderOutcome::Cancelled)), "{first:?}");
-        seen.set(0);
-        let second = render_state_range_to_wav_cancellable(&state, &out, span, &at_the_last);
-        assert!(matches!(second, Err(Error::OverBudget(_))), "{second:?}");
-    });
-    let left = *concrete.0.lock().unwrap();
-    assert!(
-        (left - 1.0).abs() < 1e-9,
-        "the cancelled render cost its full 6 s, {left} left"
+    let seen = Cell::new(0);
+    let stopped = render_state_range_to_wav_cancellable(&state, &out, span, &|| {
+        seen.set(seen.get() + 1);
+        // The first check within the block.
+        seen.get() >= 4
+    })
+    .unwrap();
+    assert!(matches!(stopped, RenderOutcome::Cancelled));
+    assert_eq!(
+        WavReader::open(&out).map(|r| r.len()).unwrap_or(0),
+        0,
+        "no frames of the half-mixed block"
     );
 }

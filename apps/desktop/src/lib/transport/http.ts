@@ -79,6 +79,9 @@ interface JobDone {
   job: string;
   result?: unknown;
   error?: string;
+  /** The status the work would have answered with, sent with `error`. */
+  status?: number;
+  [field: string]: unknown;
 }
 
 interface Outcome {
@@ -501,6 +504,13 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       typeof done.error === "string"
         ? { ok: false, value: done.error }
         : { ok: true, value: done.result ?? null };
+    // A job that ended on a page-wide refusal (a render stopped partway when
+    // the day's render time ran out: 429 with `limit`) gives the same notice
+    // the direct answer gives, so its caller shows it once, not in red.
+    if (typeof done.error === "string" && done.status === 429 && typeof done.limit === "string") {
+      const notice = noticeFor(done.status, done, done.error, null);
+      if (notice) env.onNotice?.(notice);
+    }
     const waiter = pendingJobs.get(done.job);
     if (waiter) {
       pendingJobs.delete(done.job);

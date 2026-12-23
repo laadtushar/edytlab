@@ -201,11 +201,13 @@ pub enum FlattenError {
 /// charged to the user's editing minutes (`edit_slot::paid_by_editing_time`:
 /// a lane drawing, #1369, or an editing tool such as `analyze_track`,
 /// #1372) already pays for the copy by that time, so it charges no render
-/// minutes as well: before, one drawing or analysis of a cut hour cost half
-/// a day's render minutes on top. Any other copy not yet written is charged
+/// time as well: before, one drawing or analysis of a cut hour cost half a
+/// day's render allowance on top. Any other copy not yet written is charged
 /// to the render meter in scope ([`audio_engine::meter::current`]; the
-/// hosted server's, #1284) for the track's length before it is written, as
-/// a render of the track would be, and refunded if the write fails. That
+/// hosted server's, #1284) the time it takes to write, as a render is, and
+/// refused before it starts when no render time is left. A copy has no stop
+/// checks, so it is not stopped partway; laying out even thousands of clips
+/// takes a fraction of a second (#1376). That
 /// includes a model tool's: its heavy-job meter is in scope around every
 /// tool call and charges nothing until the tool's permit is granted, after
 /// the copy is laid out, so it cannot vouch for the copy (#1372). A copy
@@ -227,14 +229,14 @@ pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf,
     let name = AudioName::of_lane(clips);
     let store = AudioStore::new(project_dir);
     let cas_path = store.path_of(AudioFolder::Derived, &name);
-    let mut charge: Option<FlattenCharge> = None;
+    let mut timed: Option<audio_engine::meter::Timed> = None;
     let mut refused: Option<String> = None;
     let put = store.put_with(AudioFolder::Derived, &name, |tmp| {
         // Only a miss reaches here: the store answers a written copy
         // without calling this.
         if charge_render {
-            match FlattenCharge::take(clips) {
-                Ok(c) => charge = c,
+            match audio_engine::meter::Timed::start() {
+                Ok(t) => timed = Some(t),
                 Err(sentence) => {
                     refused = Some(sentence.clone());
                     return Err(sentence);
@@ -252,43 +254,11 @@ pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf,
         Ok(path) => Ok(path),
         Err(_) if refused.is_some() => Err(FlattenError::OverBudget(refused.unwrap_or_default())),
         Err(e) => {
-            if let Some(c) = charge {
-                c.refund();
-            }
+            drop(timed);
             Err(FlattenError::Failed(format!(
                 "failed to write {cas_path}: {e}"
             )))
         }
-    }
-}
-
-/// A track copy charged to the render meter, given back if it is not
-/// written.
-struct FlattenCharge {
-    meter: std::sync::Arc<dyn audio_engine::meter::RenderMeter>,
-    secs: f64,
-    at: std::time::SystemTime,
-}
-
-impl FlattenCharge {
-    /// Charges the meter in scope, if any, the length of the track `clips`
-    /// lay out, or refuses with its sentence. A clip whose header cannot be
-    /// read adds nothing: the write fails on it anyway.
-    fn take(clips: &[Clip]) -> Result<Option<Self>, String> {
-        let Some(meter) = audio_engine::meter::current() else {
-            return Ok(None);
-        };
-        let secs = clips
-            .iter()
-            .filter_map(|c| clip_frames_to_seconds(c, c.start_in_track + c.length).ok())
-            .fold(0.0_f64, f64::max);
-        let at = std::time::SystemTime::now();
-        meter.charge(secs)?;
-        Ok(Some(Self { meter, secs, at }))
-    }
-
-    fn refund(self) {
-        self.meter.refund(self.secs, self.at);
     }
 }
 

@@ -45,7 +45,7 @@ pub struct Workspace {
     /// `tool-progress` event, in `lib.rs` setup). Cancel is
     /// `progress.request_cancel()`.
     pub progress: Arc<tools::progress::Progress>,
-    /// What counts this workspace's rendered audio, on the hosted server
+    /// What counts this workspace's render time, on the hosted server
     /// (#1215): set with [`Workspace::set_render_meter`]; `None` on the
     /// desktop, where nothing is counted.
     pub render_meter: Arc<Mutex<Option<Arc<dyn audio_engine::meter::RenderMeter>>>>,

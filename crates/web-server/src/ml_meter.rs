@@ -1,6 +1,6 @@
 //! Each user's daily allowance for the AI audio tools (#1189): the
 //! [`tools::ml_permit::MlMeter`] a user's workspace charges, kept in the
-//! process's [`UsageLedger`] beside the render minutes.
+//! process's [`UsageLedger`] beside the render time.
 //!
 //! The permit charges the job's input audio once it is admitted (before it
 //! waits for its turn). A job that never started is refunded in full; one

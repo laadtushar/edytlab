@@ -149,20 +149,25 @@ pub async fn answer_or_job<F>(work: F, after: Duration, host: Arc<dyn Host>) -> 
 where
     F: Future<Output = Result<Value, CallError>> + Send + 'static,
 {
-    answer_or_job_with(work, after, host, |_| {}).await
+    answer_or_job_with(work, after, host, |_| {}, |_| None).await
 }
 
 /// [`answer_or_job`], calling `on_job` with the job's id when the work
-/// becomes a job, before its `job://done` can go out.
-pub async fn answer_or_job_with<F, J>(
+/// becomes a job, before its `job://done` can go out. A job that fails with
+/// an error `refused` makes a body for (a daily budget's refusal, which the
+/// direct answer gives as 429) sends that body as its `job://done`, with its
+/// status, so the page shows it as it shows the direct answer.
+pub async fn answer_or_job_with<F, J, R>(
     work: F,
     after: Duration,
     host: Arc<dyn Host>,
     on_job: J,
+    refused: R,
 ) -> Answer
 where
     F: Future<Output = Result<Value, CallError>> + Send + 'static,
     J: FnOnce(&str) + Send,
+    R: FnOnce(&CallError) -> Option<(StatusCode, Value)> + Send + 'static,
 {
     let mut task = tokio::spawn(work);
     match tokio::time::timeout(after, &mut task).await {
@@ -174,14 +179,21 @@ where
             tokio::spawn(async move {
                 let payload = match flatten(task.await) {
                     Ok(result) => json!({ "job": job, "result": result }),
-                    Err(err) => {
-                        crate::counters::count_failed_request(&err);
-                        json!({
-                            "job": job,
-                            "error": err.to_string(),
-                            "status": status_of(&err).as_u16(),
-                        })
-                    }
+                    Err(err) => match refused(&err) {
+                        Some((status, mut body)) => {
+                            body["job"] = Value::String(job);
+                            body["status"] = json!(status.as_u16());
+                            body
+                        }
+                        None => {
+                            crate::counters::count_failed_request(&err);
+                            json!({
+                                "job": job,
+                                "error": err.to_string(),
+                                "status": status_of(&err).as_u16(),
+                            })
+                        }
+                    },
                 };
                 host.emit(JOB_DONE, payload);
             });
@@ -231,7 +243,7 @@ fn arguments(headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, Js
 /// render while one runs is 409. A command the web does not serve (§8)
 /// answers 501 before any of these, so it never costs the rate.
 ///
-/// A render also needs render minutes left today (429 otherwise): a
+/// A render also needs render time left today (429 otherwise): a
 /// selection's length is charged before it runs and given back if it
 /// fails; a preview is checked first and charged what it rendered after.
 /// It then waits its turn in the process's render line; once it is a job,
@@ -360,7 +372,13 @@ pub async fn invoke(
         tokio::task::spawn_blocking(move || entry.quota().recount());
         result
     };
-    match answer_or_job_with(work, state.job_after, host, on_job).await {
+    let refused = {
+        let (state, user) = (state.clone(), user_for_answer.clone());
+        move |err: &CallError| {
+            over_budget_body(&state, &user, err).map(|b| (StatusCode::TOO_MANY_REQUESTS, b))
+        }
+    };
+    match answer_or_job_with(work, state.job_after, host, on_job, refused).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => {
             over_budget(&state, &user_for_answer, &err).unwrap_or_else(|| {
@@ -408,7 +426,7 @@ struct RenderRun {
 }
 
 impl RenderRun {
-    /// Refuses a user with no render minutes left today, then joins the
+    /// Refuses a user with no render time left today, then joins the
     /// line; a refused render takes no place. The render itself is charged
     /// where it happens, by the workspace's meter, clamped to the session.
     fn begin(usage: &UsageLedger, renders: &JobQueue, user: &str) -> Result<Self, OverBudget> {
@@ -449,6 +467,14 @@ fn retry_after(err: &CallError) -> u64 {
 /// before it ran: 429 with that meter's budget body. The meter is the one
 /// the sentence names.
 fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response> {
+    let body = over_budget_body(state, user, err)?;
+    Some((StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response())
+}
+
+/// The 429 body of [`over_budget`]: the meter's budget body with the error's
+/// own sentence. Also the `job://done` of a render that became a job and was
+/// stopped partway when the day's time ran out.
+fn over_budget_body(state: &AppState, user: &str, err: &CallError) -> Option<Value> {
     let text = err.to_string();
     let meter = Meter::ALL
         .into_iter()
@@ -461,7 +487,7 @@ fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response
     };
     let mut body = state.usage.refusal_body(user, &over);
     body["error"] = Value::String(text);
-    Some((StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response())
+    Some(body)
 }
 
 /// The answer to a request the rate limits refused: 429 with `Retry-After`
@@ -705,7 +731,7 @@ mod tests {
         ))
     }
 
-    /// A user with no render minutes left is refused before the render
+    /// A user with no render time left is refused before the render
     /// joins the line; with any left, it joins (the render is charged by
     /// the workspace's meter where it happens).
     #[test]
@@ -734,14 +760,73 @@ mod tests {
         )));
         state.usage = ledger(1.0);
         let meter = crate::usage::UserRenderMeter::new(Arc::clone(&state.usage), "dana");
-        let sentence = audio_engine::meter::RenderMeter::charge(&meter, 90.0).unwrap_err();
-        let err = CallError::Failed(app_core::error::CommandError::Engine(
-            audio_engine::Error::OverBudget(sentence),
-        ));
-        let res = over_budget(&state, "dana", &err).expect("a budget refusal");
-        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        state.usage.record("dana", Meter::Render, 60.0);
+        let refused = audio_engine::meter::RenderMeter::check(&meter).unwrap_err();
+        // A render stopped partway says so, and answers the same way.
+        let stopped = audio_engine::meter::RenderMeter::stopped(&meter, 12.0);
+        for sentence in [refused, stopped] {
+            let err = CallError::Failed(app_core::error::CommandError::Engine(
+                audio_engine::Error::OverBudget(sentence),
+            ));
+            let res = over_budget(&state, "dana", &err).expect("a budget refusal");
+            assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        }
         let other = CallError::Failed(app_core::error::CommandError::NoSession);
         assert!(over_budget(&state, "dana", &other).is_none());
+    }
+
+    /// A render that outlived the answer window and was then stopped partway
+    /// sends a `job://done` that answers as the direct refusal does: status
+    /// 429 with the render budget's `limit` and `resetsAt`, not a 500.
+    #[tokio::test]
+    async fn a_job_stopped_partway_by_the_meter_is_done_with_429() {
+        let mut state = AppState::new(Arc::new(crate::WorkspaceRegistry::new(
+            crate::registry::Limits::default(),
+            None,
+        )));
+        state.usage = ledger(1.0);
+        let meter = crate::usage::UserRenderMeter::new(Arc::clone(&state.usage), "dana");
+        state.usage.record("dana", Meter::Render, 60.0);
+        let sentence = audio_engine::meter::RenderMeter::stopped(&meter, 12.0);
+        let work = async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            Err(CallError::Failed(app_core::error::CommandError::Engine(
+                audio_engine::Error::OverBudget(sentence),
+            )))
+        };
+        let host = Arc::new(ServerHost::default());
+        let start = host.events().latest_id();
+        let to: Arc<dyn Host> = host.clone();
+        let refused = {
+            let state = state.clone();
+            move |err: &CallError| {
+                over_budget_body(&state, "dana", err).map(|b| (StatusCode::TOO_MANY_REQUESTS, b))
+            }
+        };
+        let Answer::Job(id) =
+            answer_or_job_with(work, Duration::from_millis(5), to, |_| {}, refused).await
+        else {
+            panic!("expected a job");
+        };
+        let mut done = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let crate::events::Catchup::Replay(frames) = host.events().subscribe(Some(&start)).0
+            else {
+                panic!("the ring holds every event since the start");
+            };
+            if let Some(f) = frames.iter().find(|f| f.event == JOB_DONE) {
+                done = Some(serde_json::from_str::<Value>(&f.data).unwrap());
+                break;
+            }
+        }
+        let done = done.expect("job://done");
+        assert_eq!(done["job"], id.as_str());
+        assert_eq!(done["status"], 429, "{done}");
+        assert_eq!(done["limit"], "render", "{done}");
+        assert!(done["resetsAt"].is_string(), "{done}");
+        let error = done["error"].as_str().expect("the sentence");
+        assert!(error.contains(LIMIT_REACHED), "{error}");
     }
 
     /// A window edit whose tool the editing meter refused (#1340) answers
@@ -794,7 +879,8 @@ mod tests {
             Ok(json!({"warnings": []}))
         };
         let to: Arc<dyn Host> = host.clone();
-        let Answer::Job(id) = answer_or_job_with(work, Duration::from_millis(10), to, on_job).await
+        let Answer::Job(id) =
+            answer_or_job_with(work, Duration::from_millis(10), to, on_job, |_| None).await
         else {
             panic!("expected a job");
         };

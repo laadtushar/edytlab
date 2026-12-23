@@ -82,6 +82,22 @@ export async function seedFixtureProject(
   return { id, head };
 }
 
+/**
+ * Gives `email` a day on `site` whose render time is all used, as the
+ * server keeps it (`<root>/usage/<id>.json`, render time under
+ * `render_time`), before they first sign in: the server reads a person's
+ * day the first time it sees them. Rendering an hour takes the server
+ * seconds, so a spec cannot use up a minute by rendering.
+ */
+export async function useUpRenderTime(request: APIRequestContext, email: string, site: Site, secs: number): Promise<void> {
+  const res = await request.post(`${STANDIN.url}/__test/user`, { data: { email } });
+  const { id: user } = (await res.json()) as { id: string };
+  const dir = join(process.env[ROOT_ENV] ?? "", site.name, "usage");
+  mkdirSync(dir, { recursive: true });
+  const day = new Date().toISOString().slice(0, 10);
+  writeFileSync(join(dir, `${user}.json`), JSON.stringify({ day, used: { render_time: secs } }));
+}
+
 /** Opens the person's project `name` from the in-page picker, as they would. */
 export async function openProject(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: "Open project…" }).first().click();
@@ -131,10 +147,17 @@ export function toneWav(dir: string, seconds: number, name = "tone.wav"): string
 /**
  * A new person on `site` with a new project holding one track: `wav`,
  * opened through Open Audio (uploaded, then loaded). Ends once the lane is
- * drawn.
+ * drawn. `email` names a person prepared beforehand (`seedFixtureProject`,
+ * `useUpRenderTime`); a new one by default.
  */
-export async function projectWithTrack(page: Page, site: Site, wav: string, tag: string): Promise<void> {
-  await signInByEmail(page, newEmail(tag), site);
+export async function projectWithTrack(
+  page: Page,
+  site: Site,
+  wav: string,
+  tag: string,
+  email = newEmail(tag),
+): Promise<void> {
+  await signInByEmail(page, email, site);
   await page.getByRole("button", { name: "New project…" }).first().click();
   await page.getByPlaceholder("Untitled project").fill("Tone");
   // The picker closes before the new project's open answers; an upload

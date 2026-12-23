@@ -90,12 +90,17 @@ impl EditMeter for Minutes {
 struct Renders(Mutex<f64>);
 
 impl audio_engine::meter::RenderMeter for Renders {
-    fn charge(&self, secs: f64) -> Result<(), String> {
-        *self.0.lock().unwrap() += secs;
+    fn check(&self) -> Result<(), String> {
         Ok(())
     }
-    fn refund(&self, secs: f64, _at: std::time::SystemTime) {
-        *self.0.lock().unwrap() -= secs;
+    fn left(&self) -> Option<f64> {
+        None
+    }
+    fn record(&self, secs: f64) {
+        *self.0.lock().unwrap() += secs;
+    }
+    fn stopped(&self, _left: f64) -> String {
+        String::new()
     }
 }
 
@@ -171,7 +176,7 @@ fn a_drawing_still_starts_at_zero_and_is_refused_only_past_the_grace() {
 }
 
 #[test]
-fn a_copy_nothing_else_pays_for_is_charged_render_minutes_as_before() {
+fn a_copy_nothing_else_pays_for_is_charged_render_time_as_before() {
     let _turn = server();
     let s = moved_clip_session();
     let clips = s.state().tracks[0].clips.clone();
@@ -184,7 +189,7 @@ fn a_copy_nothing_else_pays_for_is_charged_render_minutes_as_before() {
         assert!(!edit_slot::paid_by_editing_time());
         flatten_track_file(s.dir.path(), &clips).unwrap();
     });
-    assert_eq!(*charged.0.lock().unwrap(), 3.0);
+    assert!(*charged.0.lock().unwrap() > 0.0, "charged the copy's time");
 }
 
 /// A heavy-job meter that refuses every job: a user with no model minutes.

@@ -993,7 +993,7 @@ impl WorkspaceRegistry {
                 let meter: Arc<dyn MlMeter> = Arc::new(UserMeter::new(Arc::clone(ledger), user));
                 lock(&ws.dispatcher).set_ml_meter(meter);
                 // Every render the workspace makes counts against the user's
-                // render minutes, whichever command or tool makes it (#1215).
+                // render time, whichever command or tool makes it (#1215).
                 ws.set_render_meter(Arc::new(UserRenderMeter::new(Arc::clone(ledger), user)));
                 // The seconds its tools hold an edit slot count against the
                 // user's editing minutes (#1340).
@@ -1207,7 +1207,7 @@ mod tests {
         let reg = reg.with_usage(Arc::clone(&ledger));
         let dana = reg.lease("dana").expect("lease");
         let meter = dana.workspace().render_meter().expect("metered at birth");
-        meter.charge(30.0).expect("within the budget");
+        meter.record(30.0);
         assert_eq!(ledger.used("dana", crate::usage::Meter::Render), 30.0);
         assert_eq!(ledger.used("eve", crate::usage::Meter::Render), 0.0);
     }

@@ -98,7 +98,9 @@ struct Args {
     /// synced into each user's folder when their workspace is made.
     #[arg(long)]
     bundled_skills: Option<PathBuf>,
-    /// Minutes of audio one user may render a day (UTC); 0 for no limit.
+    /// Minutes one user's renders may work a day (UTC): render time, not
+    /// minutes of audio rendered (#1376); 0 for no limit. A render that
+    /// runs out partway is stopped.
     #[arg(long, default_value_t = DEFAULT_RENDER_MINUTES)]
     render_minutes_per_day: u32,
     /// Minutes of audio one user may split into stems a day (UTC); 0 for no
@@ -596,6 +598,15 @@ async fn main() -> ExitCode {
         import: per_day(args.import_minutes_per_day),
         edit: per_day(args.edit_minutes_per_day),
     };
+    // The flag kept its name when it changed meaning (#1376), so the log
+    // says which one this server counts.
+    match budgets.render {
+        Some(secs) => eprintln!(
+            "edytlab-server: each user may render for {} a day (render time, not audio length)",
+            web_server::usage::minutes(secs / 60.0)
+        ),
+        None => eprintln!("edytlab-server: render time is not limited"),
+    }
     let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
     let mut registry = WorkspaceRegistry::new(limits, data)
         .with_usage(Arc::clone(&usage))
