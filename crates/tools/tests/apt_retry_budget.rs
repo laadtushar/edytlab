@@ -5,8 +5,8 @@
 //! attempt: `timeout 150` on `apt-get update` and `timeout 300` on
 //! `apt-get install --download-only`. A failed attempt is retried once after
 //! a 10 s pause, and the packages are then installed from the downloaded
-//! archives with `--no-download` under `timeout 120`. So the step's worst
-//! case is `2 * (150 + 300) + 10 + 120`, and its `timeout-minutes` must hold
+//! archives with `--no-download` under `timeout 160`. So the step's worst
+//! case is `2 * (150 + 300) + 10 + 160`, and its `timeout-minutes` must hold
 //! all of it, or the second attempt or the install is killed part-way.
 //!
 //! The cap has been wrong twice. The first version bounded the step with
@@ -45,11 +45,12 @@ const RELEASE_WORKFLOWS: [&str; 2] = ["release-dev.yml", "release-signed.yml"];
 /// The shared script every one of them runs.
 const SCRIPT: &str = "scripts/ci/install-linux-build-deps.sh";
 
-/// The longest local install measured on GitHub's ubuntu-22.04 runners:
-/// unpack and configure took 8-21 s across 12 successful ci.yml and
-/// release-dev.yml runs on 2026-11-09. The install's timeout must stay well
-/// clear of it (at least four times), so it only ever stops a hang.
-const MEASURED_LOCAL_INSTALL_MAX_SECS: u64 = 21;
+/// The longest local install measured on GitHub's ubuntu-24.04 runners:
+/// unpack and configure took 16-31 s (30.4 s at most, rounded up) across 21
+/// successful ci.yml and release-dev.yml runs on 2026-12-22 and 23 (#1390;
+/// 22.04 took 8-21 s). The install's timeout must stay well clear of it (at
+/// least four times), so it only ever stops a hang.
+const MEASURED_LOCAL_INSTALL_MAX_SECS: u64 = 31;
 
 fn repo_file(path: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
