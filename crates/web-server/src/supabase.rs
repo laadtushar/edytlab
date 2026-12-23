@@ -222,6 +222,23 @@ pub enum AdminError {
     Failed(String),
 }
 
+/// Whether a 404 from the Admin API is Supabase Auth's own "no such user":
+/// error code `user_not_found`, sent in the `x-sb-error-code` header and in
+/// the body, as `error_code` by default or as `code` under API version
+/// 2024-01-01 (supabase/auth `internal/api/errors.go`, `loadUser` in
+/// `internal/api/admin.go`).
+fn is_user_not_found(header: Option<&str>, body: &[u8]) -> bool {
+    const CODE: &str = "user_not_found";
+    if header == Some(CODE) {
+        return true;
+    }
+    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|v| {
+        ["error_code", "code"]
+            .iter()
+            .any(|k| v.get(k).and_then(serde_json::Value::as_str) == Some(CODE))
+    })
+}
+
 impl fmt::Debug for Supabase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Supabase")
@@ -289,9 +306,10 @@ impl Supabase {
 
     /// Deletes `user` (a verified user id) from the project's Auth users,
     /// so they cannot sign in again and their email is forgotten there. A
-    /// user Supabase does not know counts as deleted. Tried twice: Supabase
-    /// has answered the Admin API's secret-key calls intermittently
-    /// (supabase/supabase#48272).
+    /// user Supabase itself says it does not know ([`is_user_not_found`])
+    /// counts as deleted; any other 404, such as a proxy's or a wrong
+    /// project URL's, is a failure. Tried twice: Supabase has answered the
+    /// Admin API's secret-key calls intermittently (supabase/supabase#48272).
     pub async fn delete_user(&self, user: &str) -> Result<(), AdminError> {
         let key = self.secret_key.as_deref().ok_or(AdminError::NoSecretKey)?;
         let id = uuid::Uuid::parse_str(user)
@@ -316,7 +334,18 @@ impl Supabase {
                 .await;
             match sent {
                 Ok(res) if res.status().is_success() => return Ok(()),
-                Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => return Ok(()),
+                Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => {
+                    let header = res
+                        .headers()
+                        .get("x-sb-error-code")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    let body = res.bytes().await.unwrap_or_default();
+                    if is_user_not_found(header.as_deref(), &body) {
+                        return Ok(());
+                    }
+                    last = "HTTP 404".into();
+                }
                 Ok(res) => last = format!("HTTP {}", res.status().as_u16()),
                 Err(e) => last = e.without_url().to_string(),
             }
@@ -664,6 +693,25 @@ pub fn read_secret_key_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_supabases_own_no_such_user_counts_as_deleted() {
+        assert!(is_user_not_found(
+            None,
+            br#"{"code":404,"error_code":"user_not_found","msg":"User not found"}"#
+        ));
+        assert!(is_user_not_found(
+            None,
+            br#"{"code":"user_not_found","message":"User not found"}"#
+        ));
+        assert!(is_user_not_found(Some("user_not_found"), b""));
+        assert!(!is_user_not_found(None, b""), "a bare 404");
+        assert!(!is_user_not_found(None, b"<html>Not Found</html>"));
+        assert!(!is_user_not_found(
+            Some("validation_failed"),
+            br#"{"code":404,"error_code":"validation_failed","msg":"user_id must be an UUID"}"#
+        ));
+    }
 
     #[test]
     fn the_sign_in_time_is_the_newest_amr_entry_that_is_not_a_refresh() {

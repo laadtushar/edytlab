@@ -27,6 +27,7 @@ fn registry(root: &Path, fill: u8) -> WorkspaceRegistry {
         idle_ttl: Duration::ZERO,
         max_workspaces_per_process: 4,
         quota_bytes: None,
+        ..Limits::default()
     };
     WorkspaceRegistry::new(limits, Some(DataRoot::new(root)))
         .with_secrets(Arc::new(Secrets::new(SecretsBackend::Sealed(master(fill)))))
