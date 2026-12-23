@@ -274,7 +274,11 @@ where
 
     let (hold, verify) = match target {
         Target::File { path, .. } => {
-            let report = render_to_wav(&state, path, range).map_err(Error::Render)?;
+            // Whole or not at all: a render that fails partway leaves no
+            // file at `path`, and an earlier file there untouched.
+            let report =
+                crate::whole_file::write_whole(path, |staged| render_to_wav(&state, staged, range))
+                    .map_err(Error::Render)?;
             return Ok(Rendered {
                 path: path.to_path_buf(),
                 hold: None,

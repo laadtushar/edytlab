@@ -33,6 +33,46 @@ use crate::registry::{Entry, Lease};
 use crate::usage::{Meter, OverBudget, UsageLedger};
 use crate::AppState;
 
+/// Remove the staging files exports left in every project's `exports/`
+/// folder when a server stopped mid-export (`tools::whole_file`), and
+/// answer how many. Run at start, before any workspace exists, so no export
+/// is writing one. Only a regular file named as a staging file goes; a link
+/// is never followed, whether it is the file, the `exports/` folder or a
+/// project folder.
+pub fn clear_export_staging(root: &crate::registry::DataRoot) -> usize {
+    let real_dir = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_dir());
+    let entries = |p: &Path| {
+        std::fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+    };
+    let mut cleared = 0;
+    for user in entries(&root.users_dir()).filter(|p| real_dir(p)) {
+        let projects = user.join(crate::projects::PROJECTS_DIR);
+        if !real_dir(&projects) {
+            continue;
+        }
+        for project in entries(&projects).filter(|p| real_dir(p)) {
+            let exports = project.join(crate::policy::EXPORTS);
+            if !real_dir(&exports) {
+                continue;
+            }
+            for file in entries(&exports) {
+                let staged = file
+                    .file_name()
+                    .is_some_and(tools::whole_file::is_staging_name)
+                    && file.symlink_metadata().is_ok_and(|m| m.is_file());
+                if staged && std::fs::remove_file(&file).is_ok() {
+                    cleared += 1;
+                }
+            }
+        }
+    }
+    cleared
+}
+
 /// The largest upload, in bytes (§7: about 47 minutes of 48 kHz stereo
 /// 16-bit WAV). A starting value to tune.
 pub const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
@@ -867,6 +907,46 @@ mod tests {
         assert_eq!(staged_name("no extension"), "upload");
         assert_eq!(staged_name("odd.ex t"), "upload");
         assert_eq!(staged_name("long.abcdefghij"), "upload");
+    }
+
+    /// What a stopped export left in a project's `exports/` goes at start:
+    /// only regular files named as staging files, and never through a link.
+    #[cfg(unix)]
+    #[test]
+    fn start_clears_what_stopped_exports_left_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::registry::DataRoot::new(tmp.path().join("root"));
+        let exports = root.projects_dir("user-a").join("p1").join("exports");
+        std::fs::create_dir_all(&exports).unwrap();
+        let left = exports.join(".edytlab-export-AbC123.partial");
+        std::fs::write(&left, b"half").unwrap();
+        let export = exports.join("mix.wav");
+        std::fs::write(&export, b"whole").unwrap();
+        // A folder and a link named as staging files stay, and so does the
+        // file the link names.
+        std::fs::create_dir(exports.join(".edytlab-export-dir.partial")).unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let theirs = outside.join(".edytlab-export-x.partial");
+        std::fs::write(&theirs, b"not ours").unwrap();
+        std::os::unix::fs::symlink(&theirs, exports.join(".edytlab-export-ln.partial")).unwrap();
+        // An exports folder that is a link is not read.
+        let linked = root.projects_dir("user-a").join("p2");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(&outside, linked.join("exports")).unwrap();
+
+        assert_eq!(clear_export_staging(&root), 1);
+        assert!(!left.exists());
+        assert_eq!(std::fs::read(&export).unwrap(), b"whole");
+        assert!(exports.join(".edytlab-export-dir.partial").is_dir());
+        assert!(exports
+            .join(".edytlab-export-ln.partial")
+            .symlink_metadata()
+            .is_ok());
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"not ours");
+        // A root with no users yet clears nothing.
+        let empty = crate::registry::DataRoot::new(tmp.path().join("empty"));
+        assert_eq!(clear_export_staging(&empty), 0);
     }
 
     #[test]
