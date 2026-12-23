@@ -14,9 +14,11 @@ block, keeping only what drawing it needs.
 - PNG: IHDR, PLTE, tRNS, IDAT, IEND, and APNG's acTL, fcTL, fdAT. Text
   chunks (tEXt, zTXt, iTXt, which carry XMP), eXIf, tIME, iCCP and every
   other ancillary chunk are dropped.
-- JPEG: every APPn segment except a plain JFIF APP0 with no thumbnail (APP1
-  is EXIF and XMP, APP2 ICC, APP13 IPTC) and every COM segment are dropped,
-  and so is anything after the end-of-image marker.
+- JPEG: every APPn segment except a plain JFIF APP0 with no thumbnail and
+  Adobe's APP14 colour-transform block (APP1 is EXIF and XMP, APP2 ICC,
+  APP13 IPTC) and every COM segment are dropped, and so is anything after
+  the end-of-image marker. A JPEG whose EXIF orientation turns it is
+  refused, since without that tag it would show turned.
 - GIF: comment and plain-text extensions and every application extension
   except the animation loop (NETSCAPE2.0, ANIMEXTS1.0) are dropped, and so
   is anything after the trailer.
@@ -90,7 +92,13 @@ def strip_jpeg(data: bytes) -> bytes:
         segment = data[pos:end]
         is_app = 0xE0 <= marker <= 0xEF
         plain_jfif = marker == 0xE0 and length == 16 and segment[4:9] == b"JFIF\x00" and segment[16:18] == b"\x00\x00"
-        if (is_app and not plain_jfif) or marker == 0xFE:
+        # Adobe's APP14 says how to read RGB and CMYK pictures' colours; its
+        # 12 bytes hold nothing else, so it stays.
+        adobe = marker == 0xEE and length == 14 and segment[4:9] == b"Adobe"
+        if marker == 0xE1 and segment[4:10] == b"Exif\x00\x00":
+            need(exif_orientation(segment[10:]) in (None, 1),
+                 "JPEG turned by its EXIF orientation; save it upright first")
+        if (is_app and not (plain_jfif or adobe)) or marker == 0xFE:
             pos = end
             continue
         out.append(segment)
@@ -103,6 +111,23 @@ def strip_jpeg(data: bytes) -> bytes:
                     break
                 pos += 1
             out.append(data[scan:pos])
+
+
+def exif_orientation(tiff: bytes):
+    """The Orientation tag (0x0112) of an EXIF block's first IFD, or None."""
+    order = {b"II": "<", b"MM": ">"}.get(tiff[:2])
+    need(order is not None and len(tiff) >= 8, "JPEG with a damaged EXIF block")
+    (ifd,) = struct.unpack(order + "I", tiff[4:8])
+    need(ifd + 2 <= len(tiff), "JPEG with a damaged EXIF block")
+    (count,) = struct.unpack(order + "H", tiff[ifd : ifd + 2])
+    for i in range(count):
+        entry = ifd + 2 + 12 * i
+        need(entry + 12 <= len(tiff), "JPEG with a damaged EXIF block")
+        tag, kind = struct.unpack(order + "HH", tiff[entry : entry + 4])
+        if tag == 0x0112:
+            need(kind == 3, "JPEG with a damaged EXIF orientation")
+            return struct.unpack(order + "H", tiff[entry + 8 : entry + 10])[0]
+    return None
 
 
 def gif_sub_blocks(data: bytes, pos: int) -> int:

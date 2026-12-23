@@ -99,7 +99,7 @@ class Jpeg(unittest.TestCase):
 
     def test_exif_xmp_icc_iptc_comments_and_trailing_data_are_dropped(self):
         dirty = self.build(
-            jpeg_segment(0xE1, b"Exif\x00\x00" + SECRET)
+            jpeg_segment(0xE1, b"Exif\x00\x00II*\x00" + struct.pack("<IH", 8, 0) + SECRET)
             + jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00" + SECRET)
             + jpeg_segment(0xE2, b"ICC_PROFILE\x00" + SECRET)
             + jpeg_segment(0xED, b"Photoshop 3.0\x00" + SECRET)
@@ -114,6 +114,25 @@ class Jpeg(unittest.TestCase):
         thumb = jpeg_segment(0xE0, JFIF[:12] + b"\x01\x01" + b"\x00\x00\x00")
         start = b"\xff\xd8" + thumb + jpeg_segment(0xDA, b"\x01") + b"\x00\xff\xd9"
         self.assertEqual(sim.strip(start), b"\xff\xd8" + jpeg_segment(0xDA, b"\x01") + b"\x00\xff\xd9")
+
+    def test_the_adobe_colour_block_is_kept(self):
+        adobe = jpeg_segment(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x01")
+        self.assertEqual(sim.strip(self.build(adobe)), self.build(adobe))
+
+    def test_a_photo_turned_by_its_exif_orientation_is_refused(self):
+        for order, six in ((b"II*\x00", b"\x06\x00"), (b"MM\x00*", b"\x00\x06")):
+            le = order[:2] == b"II"
+            pack = (lambda f, *v: struct.pack("<" + f, *v)) if le else (lambda f, *v: struct.pack(">" + f, *v))
+            ifd = pack("H", 1) + pack("HHI", 0x0112, 3, 1) + six + b"\x00\x00" + pack("I", 0)
+            tiff = order + pack("I", 8) + ifd
+            with self.assertRaises(sim.Refused):
+                sim.strip(self.build(jpeg_segment(0xE1, b"Exif\x00\x00" + tiff)))
+        upright = b"II*\x00" + struct.pack("<I", 8) + struct.pack("<HHHI", 1, 0x0112, 3, 1) + b"\x01\x00\x00\x00" + struct.pack("<I", 0)
+        self.assertEqual(sim.strip(self.build(jpeg_segment(0xE1, b"Exif\x00\x00" + upright))), self.build(b""))
+
+    def test_a_damaged_exif_block_is_refused(self):
+        with self.assertRaises(sim.Refused):
+            sim.strip(self.build(jpeg_segment(0xE1, b"Exif\x00\x00" + SECRET)))
 
     def test_a_cut_off_file_is_refused(self):
         with self.assertRaises(sim.Refused):
