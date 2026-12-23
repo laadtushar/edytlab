@@ -609,14 +609,271 @@ pub(crate) fn load_head_state_or_empty(ctx: &ToolContext) -> Result<SessionState
     })
 }
 
+/// The most tracks a project on a shared server may hold (#1351).
+pub const SERVER_MAX_TRACKS: usize = 256;
+/// The most clips, across all its tracks, a project on a shared server may
+/// hold (#1351).
+pub const SERVER_MAX_CLIPS: usize = 20_000;
+/// The most labels (markers and regions) a project on a shared server may
+/// hold (#1351). `add_markers` caps one call at 500; this caps the total.
+pub const SERVER_MAX_LABELS: usize = 5_000;
+/// The most effects one chain (a track's, a bus's or the master's) may hold
+/// in a project on a shared server (#1376). Each one costs every render a
+/// pass over that chain's whole length, and renders run one at a time for
+/// everyone. The renderer runs five kinds, and the bundled skills build
+/// chains of at most four, so 16 leaves room for every kind more than
+/// three times over.
+pub const SERVER_MAX_EFFECTS_PER_CHAIN: usize = 16;
+/// The most buses a project on a shared server may hold (#1376). Every bus
+/// runs its chain over the render's whole length, reached by a send or not.
+pub const SERVER_MAX_BUSES: usize = 32;
+/// The most sends one track may hold on a shared server (#1376): one per
+/// bus, as `set_send` keeps them.
+pub const SERVER_MAX_SENDS_PER_TRACK: usize = SERVER_MAX_BUSES;
+
+thread_local! {
+    static TEST_PROJECT_LIMITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with the server's project caps on for this thread only, so a test
+/// can reach them without configuring a server for the whole process. Reads
+/// are confined as on a server too (`session::relocate::with_confined_reads`).
+#[doc(hidden)]
+pub fn with_project_limits<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_PROJECT_LIMITS.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(TEST_PROJECT_LIMITS.with(|c| c.replace(true)));
+    session::relocate::with_confined_reads(f)
+}
+
+/// What the server's caps count in a state, in the order of `CAPS` in
+/// [`admit`]: tracks, clips, labels, buses, and for chains and sends the
+/// entries past their cap, summed over every chain or track. A count past
+/// its cap is refused only when it grows, so a per-chain cap is counted by
+/// its excess: a project with one chain over the cap still edits, but no
+/// chain may go further past it.
+type Counts = [usize; 6];
+
+fn project_counts(state: &SessionState) -> Counts {
+    let excess = |n: usize, cap: usize| n.saturating_sub(cap);
+    let chains = std::iter::once(&state.master_chain)
+        .chain(state.tracks.iter().map(|t| &t.effects))
+        .chain(state.bus_routing.buses.iter().map(|b| &b.effects));
+    [
+        state.tracks.len(),
+        state.tracks.iter().map(|t| t.clips.len()).sum(),
+        state.annotations.len(),
+        state.bus_routing.buses.len(),
+        chains
+            .map(|c| excess(c.len(), SERVER_MAX_EFFECTS_PER_CHAIN))
+            .sum(),
+        state
+            .tracks
+            .iter()
+            .map(|t| excess(t.sends.len(), SERVER_MAX_SENDS_PER_TRACK))
+            .sum(),
+    ]
+}
+
+/// Whether `next` may be saved in `store`, by the rules a shared server holds
+/// every project state to (#1351, #1367):
+///
+/// * **Its audio is the project's own.** Every clip names a file in the
+///   project's audio store (`session::audio_store::in_store`: `derived/`,
+///   `clipboard/` or `generated/`), the same rule opening a project holds
+///   it to, so whatever is saved opens again ([`own_sources`]). A clip that
+///   read another user's file would let a render or a measurement read it
+///   back. A clip naming a content-named file of another project (a Save As
+///   copy's history) is pointed at this project's file of that name first.
+/// * **It stays within the caps.** No save makes a project hold more
+///   tracks, clips, labels or buses than its cap, or puts more effects in a
+///   chain or sends on a track than theirs (#1376), unless that count was already
+///   over it and does not grow. So a project that is over a cap (made
+///   before the cap, or by an operator's template) still opens and edits,
+///   and a save that removes things always goes through.
+///
+/// The desktop has neither rule: a clip there may point anywhere the user
+/// chose, and the light edits that grow a project cost nothing there that
+/// the user does not pay themselves.
+///
+/// "Grows" is measured against the head, which is read only when `next` is
+/// over a cap. A save that is not a child of the head (`apply_diff`'s
+/// branches) uses [`admit_project_branch`] instead. Called before the node
+/// is written, wherever one is written for an edit ([`append_state`],
+/// `load`, `apply_diff`, a template, the window's labels), so a refused
+/// save leaves nothing behind.
+pub fn admit_project_state(store: &session::Store, next: &mut SessionState) -> Result<(), String> {
+    admit(store, next, || match store.head() {
+        Some(_) => head_state(store).map_or([0; 6], |s| project_counts(&s)),
+        None => [0; 6],
+    })
+}
+
+/// [`admit_project_state`] for a state saved as a child of `parent`, not of
+/// the head: "grows" is measured against `parent`.
+pub fn admit_project_branch(
+    store: &session::Store,
+    parent: &SessionState,
+    next: &mut SessionState,
+) -> Result<(), String> {
+    admit(store, next, || project_counts(parent))
+}
+
+fn admit(
+    store: &session::Store,
+    next: &mut SessionState,
+    before: impl FnOnce() -> Counts,
+) -> Result<(), String> {
+    if !server_project_rules() {
+        return Ok(());
+    }
+    own_sources(store.project_dir(), next)?;
+    // Each cap, the count it is held to (0 for an excess), and the refusal.
+    let refusal = |what: &str, cap: usize, n: usize, remedy: &str| {
+        format!(
+            "a project on this server can hold at most {cap} {what}; this edit would \
+             make {n}. To go on, {remedy} first."
+        )
+    };
+    type Refuse = Box<dyn Fn(usize) -> String>;
+    let caps: [(usize, Refuse); 6] = [
+        (
+            SERVER_MAX_TRACKS,
+            Box::new(move |n| refusal("tracks", SERVER_MAX_TRACKS, n, "delete a track")),
+        ),
+        (
+            SERVER_MAX_CLIPS,
+            Box::new(move |n| refusal("clips", SERVER_MAX_CLIPS, n, "delete or join some clips")),
+        ),
+        (
+            SERVER_MAX_LABELS,
+            Box::new(move |n| {
+                refusal(
+                    "labels",
+                    SERVER_MAX_LABELS,
+                    n,
+                    "remove some markers or regions",
+                )
+            }),
+        ),
+        (
+            SERVER_MAX_BUSES,
+            Box::new(move |n| {
+                refusal(
+                    "buses",
+                    SERVER_MAX_BUSES,
+                    n,
+                    "send to one of the existing buses",
+                )
+            }),
+        ),
+        (
+            0,
+            Box::new(move |_| {
+                format!(
+                    "a chain on this server can hold at most {SERVER_MAX_EFFECTS_PER_CHAIN} \
+                     effects (a track's, a bus's or the master's); this edit would put more in \
+                     one. To go on, remove an effect from that chain first."
+                )
+            }),
+        ),
+        (
+            0,
+            Box::new(move |_| {
+                format!(
+                    "a track on this server can hold at most {SERVER_MAX_SENDS_PER_TRACK} \
+                     sends; this edit would give one more. To go on, remove a send from that \
+                     track first."
+                )
+            }),
+        ),
+    ];
+    let after = project_counts(next);
+    if after.iter().zip(&caps).all(|(n, (cap, _))| n <= cap) {
+        return Ok(());
+    }
+    // A state that cannot be read counts as empty, so a save past a cap is
+    // refused rather than let through.
+    let before = before();
+    for ((n, was), (cap, refuse)) in after.into_iter().zip(before).zip(&caps) {
+        if n > *cap && n > was {
+            return Err(refuse(n));
+        }
+    }
+    Ok(())
+}
+
+/// Run `f`, a replay of `project`'s history in a scratch project
+/// (`rederive::replay`), with `project`'s audio counted as the scratch
+/// project's own: by [`admit_project_state`], and by the reads of a server
+/// (`session::relocate::replaying_from`).
+pub(crate) fn replaying_into<R>(project: &Path, f: impl FnOnce() -> R) -> R {
+    session::relocate::replaying_from(project, f)
+}
+
+/// Whether the server's rules for a project's state hold here: on a server,
+/// or in a test inside [`with_project_limits`].
+pub(crate) fn server_project_rules() -> bool {
+    crate::output_size::on_server() || TEST_PROJECT_LIMITS.with(std::cell::Cell::get)
+}
+
+/// Every clip in `state` names a file in `project_dir`'s audio store
+/// (#1367), the rule the project's open holds it to.
+///
+/// A clip that names a file in a content-named folder of another project
+/// (`.audiograph/derived/`, `.audiograph/clipboard/` or `generated/`) is
+/// pointed at this project's file of that name: the name is the audio's
+/// hash, so it is the same audio. That is how a Save As copy's history
+/// names its audio, and a copy whose own file a sweep removed still names
+/// the original's. The swap is made from how the path is spelt alone: the
+/// other path is never opened, looked at or copied, so naming another
+/// user's file gains nothing but this project's own file of that name, and
+/// the answer is the same whether that file exists or not. A file the swap
+/// points at that is not there is rebuilt by name before anything renders
+/// the node (`rederive::materialize`), which refuses in words when it
+/// cannot; the open allows it, as it allows any missing store file.
+pub(crate) fn own_sources(project_dir: &Path, state: &mut SessionState) -> Result<(), String> {
+    use session::audio_store::in_store;
+    // A replay of a project's history runs in a scratch project
+    // (`rederive::replay`): its states read the real project's audio beside
+    // what the replay writes, and both are that project's own.
+    let replayed = session::relocate::replayed_project();
+    let own = |p: &Path| {
+        in_store(project_dir, p) || replayed.as_deref().is_some_and(|dir| in_store(dir, p))
+    };
+    for clip in state.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()) {
+        if own(&clip.source_path) {
+            continue;
+        }
+        match session::audio_store::counterpart_in(project_dir, &clip.source_path) {
+            Some(local) if in_store(project_dir, &local) => clip.source_path = local,
+            _ => {
+                return Err(
+                    "a clip can only use audio stored in this project; this edit names a file \
+                     outside it"
+                        .into(),
+                )
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Wrap `state` in a [`SessionNode`] and append it to the store. The
 /// store overwrites `parent` and `id`, so we leave them at sentinel
-/// values.
+/// values. On a server, an edit that would take the project past a cap is
+/// refused here, before anything is appended ([`admit_project_state`]).
 pub(crate) fn append_state(
     ctx: &mut ToolContext,
     state: SessionState,
     label: impl Into<String>,
 ) -> Result<NodeId, String> {
+    let mut state = state;
+    admit_project_state(ctx.store, &mut state)?;
     let node = SessionNode {
         id: NodeId([0u8; 32]),
         parent: None,

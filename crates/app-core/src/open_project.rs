@@ -602,9 +602,13 @@ pub fn add_marker(state: &Workspace, time: f64, name: String) -> Result<String, 
         name: name.clone(),
         kind: session::AnnotationKind::Marker { time_sec: time },
     };
-    let new_head = store
-        .add_annotation(head, annotation)
-        .map_err(CommandError::from)?;
+    // `Store::add_annotation`, with the server's label cap checked before
+    // the append (#1351): the ruler's add-label path appends no node through
+    // a tool, so it would otherwise skip the cap the agent's tools obey.
+    let mut node = store.get(head).map_err(CommandError::from)?;
+    node.state.annotations.push(annotation);
+    tools::admit_project_state(&store, &mut node.state).map_err(CommandError::EditFailed)?;
+    let new_head = store.append(node).map_err(CommandError::from)?;
     Ok(new_head.to_hex())
 }
 
@@ -729,10 +733,13 @@ fn move_head(store: &mut Store, id: session::NodeId) -> Result<(), CommandError>
 pub fn append_template(
     state: &Workspace,
     name: &str,
-    session_state: session::SessionState,
+    mut session_state: session::SessionState,
 ) -> Result<String, CommandError> {
     let handle = open_store(state)?;
     let mut store = lock_std(&handle, "store")?;
+    // On a server, a template past a project cap is refused like any edit
+    // (#1351); the desktop has no caps.
+    tools::admit_project_state(&store, &mut session_state).map_err(CommandError::EditFailed)?;
     let node = SessionNode {
         id: session::NodeId([0u8; 32]),
         parent: store.head(),
@@ -1428,6 +1435,39 @@ mod tests {
         add_marker(&state, 2.0, "é".repeat(session::MAX_NAME_CHARS)).unwrap();
     }
 
+    /// #1351: on a server the ruler's add-label command obeys the project's
+    /// label cap, as the agent's marker tools do; the desktop has none.
+    #[test]
+    fn the_window_adds_no_label_past_the_server_cap() {
+        let (_tmp, _dir, state) = opened("p");
+        append_node(&state);
+        {
+            let handle = state.store_handle().unwrap();
+            let mut store = handle.lock().unwrap();
+            let mut node = store.get(store.head().unwrap()).unwrap();
+            node.state.annotations = (0..tools::SERVER_MAX_LABELS)
+                .map(|i| session::Annotation {
+                    id: session::AnnotationId::new(),
+                    name: format!("m{i}"),
+                    kind: session::AnnotationKind::Marker { time_sec: 0.0 },
+                })
+                .collect();
+            store.append(node).unwrap();
+        }
+        let nodes = node_count(&state);
+        let refused = tools::with_project_limits(|| add_marker(&state, 1.0, "over".into()));
+        match refused {
+            // EditFailed, the refusal every capped edit gives: the server
+            // answers it 422 (InvalidMarker would be a 500).
+            Err(CommandError::EditFailed(reason)) => {
+                assert!(reason.contains("at most 5000 labels"), "{reason}")
+            }
+            other => panic!("expected the label cap, got {other:?}"),
+        }
+        assert_eq!(node_count(&state), nodes, "a refusal writes no node");
+        add_marker(&state, 1.0, "desktop".into()).expect("the desktop has no cap");
+    }
+
     /// An edit tool appends one node and moves the head to it; a refused
     /// call changes nothing; a caller that names a stale head is told so.
     #[test]
@@ -1773,6 +1813,242 @@ mod tests {
             render_error(Error::Poisoned("store")),
             CommandError::Poisoned("store").to_string()
         );
+    }
+
+    /// The clip sources of the head, and that each is in `dir`'s store.
+    fn head_sources_in_store(state: &Workspace, dir: &Path) -> Vec<PathBuf> {
+        let handle = state.store_handle().unwrap();
+        let store = handle.lock().unwrap();
+        let head = store.head().unwrap();
+        let paths: Vec<PathBuf> = store
+            .get(head)
+            .unwrap()
+            .state
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(|c| c.source_path.clone()))
+            .collect();
+        for p in &paths {
+            assert!(
+                session::audio_store::in_store(dir, p),
+                "{p:?} is not in {dir:?}'s store"
+            );
+        }
+        tools::rederive::materialize(&store, head).expect("the copy's audio is rebuilt by name");
+        assert!(paths.iter().all(|p| p.is_file()), "{paths:?}");
+        paths
+    }
+
+    /// Clips of every node in `dir`'s store that name a file outside its
+    /// store, as the web open counts them before it refuses a project.
+    fn outside_clips(dir: &Path, nodes: &[SessionNode]) -> usize {
+        nodes
+            .iter()
+            .flat_map(|n| &n.state.tracks)
+            .flat_map(|t| &t.clips)
+            .filter(|c| !session::audio_store::in_store(dir, &c.source_path))
+            .count()
+    }
+
+    /// Writes a node naming `outside` as track 0's clip and makes it the
+    /// head: a node saved before #1367, or a restored store.
+    fn name_in_head(state: &Workspace, outside: &Path) {
+        let handle = state.store_handle().unwrap();
+        let mut store = handle.lock().unwrap();
+        let head = store.head().unwrap();
+        let mut node = store.get(head).unwrap();
+        node.state.tracks[0].clips[0].source_path = outside.to_path_buf();
+        let id = store.append(node).unwrap();
+        store.set_head(id).unwrap();
+    }
+
+    /// On a server, opening a project whose node names another project's
+    /// file copies nothing in and reads nothing there: the clip is this
+    /// project's file of that name, which it does not have, so playing it is
+    /// refused rather than reading the other file.
+    #[test]
+    fn a_server_open_copies_in_no_file_of_another_project() {
+        tools::with_project_limits(|| {
+            let (tmp, dir, state) = opened("p");
+            let src = tmp.path().join("upload.wav");
+            write_wav(&src);
+            load_files_named(&state, &[src.to_string_lossy().into_owned()], None).unwrap();
+            let theirs = tmp.path().join("bob/p/b/.audiograph/derived");
+            std::fs::create_dir_all(&theirs).unwrap();
+            let secret = theirs.join("bobsecret.wav");
+            write_wav(&secret);
+            name_in_head(&state, &secret);
+            drop(state);
+
+            let state = Arc::new(Workspace::new());
+            let mut outside = usize::MAX;
+            open_project_with(&state, dir.clone(), |_, nodes| {
+                outside = outside_clips(&dir, nodes);
+            })
+            .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let here = session::audio_store::derived_dir(&dir).join("bobsecret.wav");
+            assert!(!here.exists(), "the other project's file was copied in");
+            assert_eq!(outside, 0, "the clip reads this project's file of the name");
+            let played = run_track_tool(&state, "measure", serde_json::json!({"track": 0}));
+            assert!(
+                played.is_err(),
+                "played the other project's audio: {played:?}"
+            );
+            assert!(!here.exists());
+        });
+    }
+
+    /// A node naming a file elsewhere (not a project's store) is left as
+    /// written for the web open to refuse, and nothing is copied.
+    #[test]
+    fn a_server_open_leaves_a_file_elsewhere_for_the_open_to_refuse() {
+        tools::with_project_limits(|| {
+            let (tmp, dir, state) = opened("p");
+            let src = tmp.path().join("upload.wav");
+            write_wav(&src);
+            load_files_named(&state, &[src.to_string_lossy().into_owned()], None).unwrap();
+            let elsewhere = tmp.path().join("bob/take.wav");
+            std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+            write_wav(&elsewhere);
+            name_in_head(&state, &elsewhere);
+            drop(state);
+            let before = wavs_under(&dir).len();
+
+            let state = Arc::new(Workspace::new());
+            let mut outside = 0;
+            open_project_with(&state, dir.clone(), |_, nodes| {
+                outside = outside_clips(&dir, nodes);
+            })
+            .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            assert_eq!(outside, 1, "the web open refuses this project");
+            assert_eq!(wavs_under(&dir).len(), before, "nothing was copied in");
+        });
+    }
+
+    /// A server Save As copy whose own audio was all swept opens with no
+    /// clip outside its store (so the web open lets it through) and plays.
+    #[test]
+    fn a_swept_server_copy_opens_and_plays() {
+        tools::with_project_limits(|| {
+            let (tmp, _dir, state) = opened("p");
+            let src = tmp.path().join("upload.wav");
+            write_wav(&src);
+            load_files_named(&state, &[src.to_string_lossy().into_owned()], None).unwrap();
+            run_track_tool(
+                &state,
+                "silence_region",
+                serde_json::json!({"track": 0, "start_sec": 0.1, "end_sec": 0.2}),
+            )
+            .expect("an edit");
+            let dest = tmp.path().join("copy");
+            save_as(&state, dest.clone()).unwrap();
+            drop(state);
+            for f in wavs_under(&dest.join(".audiograph")) {
+                std::fs::remove_file(f).unwrap();
+            }
+
+            let state = Arc::new(Workspace::new());
+            let mut outside = usize::MAX;
+            open_project_with(&state, dest.clone(), |_, nodes| {
+                outside = outside_clips(&dest, nodes);
+            })
+            .unwrap();
+            assert_eq!(outside, 0, "the web open would refuse the copy");
+            head_sources_in_store(&state, &dest);
+            run_track_tool(&state, "measure", serde_json::json!({"track": 0}))
+                .expect("the copy plays");
+        });
+    }
+
+    fn wavs_under(dir: &Path) -> Vec<PathBuf> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(wavs_under(&p));
+            } else if p.extension().is_some_and(|x| x == "wav") {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    /// On a server, a Save As copy whose own audio a sweep removed before its
+    /// first edit reads the original's files after a restart; its next edit
+    /// is saved naming the copy's own files of those names (#1367), which a
+    /// rebuild then puts back, and the original's are left alone.
+    #[test]
+    fn a_server_copy_whose_audio_was_swept_still_edits() {
+        tools::with_project_limits(|| {
+            let (tmp, _dir, state) = opened("p");
+            let src = tmp.path().join("upload.wav");
+            write_wav(&src);
+            let out =
+                load_files_named(&state, &[src.to_string_lossy().into_owned()], None).unwrap();
+            assert_eq!(out.tracks_loaded, 1, "{out:?}");
+            let dest = tmp.path().join("copy");
+            save_as(&state, dest.clone()).unwrap();
+            let swept = wavs_under(&dest.join(".audiograph"));
+            assert!(!swept.is_empty());
+            for f in &swept {
+                std::fs::remove_file(f).unwrap();
+            }
+            // A fresh workspace on the copy, as after a server restart.
+            let state = Arc::new(Workspace::new());
+            open(&state, &dest).unwrap();
+            run_track_tool(
+                &state,
+                "set_track_gain",
+                serde_json::json!({"track": 0, "db": -3.0}),
+            )
+            .expect("the edit is saved");
+            head_sources_in_store(&state, &dest);
+        });
+    }
+
+    /// The same for an undo in a copy to a node whose file was swept there.
+    #[test]
+    fn a_server_copy_undone_to_a_swept_node_still_edits() {
+        tools::with_project_limits(|| {
+            let (tmp, _dir, state) = opened("p");
+            let src = tmp.path().join("upload.wav");
+            write_wav(&src);
+            load_files_named(&state, &[src.to_string_lossy().into_owned()], None).unwrap();
+            let loaded = head_of(&state).unwrap();
+            run_track_tool(
+                &state,
+                "silence_region",
+                serde_json::json!({"track": 0, "start_sec": 0.1, "end_sec": 0.2}),
+            )
+            .expect("an edit");
+            let load_file = {
+                let handle = state.store_handle().unwrap();
+                let store = handle.lock().unwrap();
+                store.get(loaded).unwrap().state.tracks[0].clips[0]
+                    .source_path
+                    .file_name()
+                    .unwrap()
+                    .to_owned()
+            };
+            let dest = tmp.path().join("copy");
+            save_as(&state, dest.clone()).unwrap();
+            // The sweep takes the copy's file only the older node names.
+            let swept = session::audio_store::derived_dir(&dest).join(&load_file);
+            std::fs::remove_file(&swept).unwrap();
+            let state = Arc::new(Workspace::new());
+            open(&state, &dest).unwrap();
+            set_head_to(&state, &loaded.to_hex()).expect("undo");
+            run_track_tool(
+                &state,
+                "set_track_gain",
+                serde_json::json!({"track": 0, "db": -3.0}),
+            )
+            .expect("the edit is saved");
+            let paths = head_sources_in_store(&state, &dest);
+            assert!(paths.contains(&swept), "{paths:?}");
+        });
     }
 
     /// A one-second mono WAV that is not silence (a sawtooth), written by hand

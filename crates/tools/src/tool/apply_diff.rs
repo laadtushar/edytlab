@@ -93,6 +93,25 @@ impl Tool for ApplyDiffTool {
             if let Err(e) = spec.ops.apply(&mut s) {
                 return Ok(ToolResult::Error(format!("branch {i} apply failed: {e}")));
             }
+            // On a server, each branch is held to the rules every saved
+            // state is (#1367): its audio is the project's own and it stays
+            // within the caps, judged against the parent it grows from.
+            if let Err(refusal) =
+                crate::tool::util::admit_project_branch(ctx.store, &parent_state, &mut s)
+            {
+                return Ok(ToolResult::Error(format!("branch {i}: {refusal}")));
+            }
+            // A clip the diff brings in must name audio this project has: a
+            // name with no file behind it is a gap no replay can fill. Only
+            // this project's own paths are looked at, after the check above.
+            if crate::tool::util::server_project_rules() {
+                if let Some(gap) = new_gap(ctx.store.project_dir(), &parent_state, &s) {
+                    return Ok(ToolResult::Error(format!(
+                        "branch {i}: a clip names audio this project does not have ({})",
+                        gap.file_name().unwrap_or_default().to_string_lossy()
+                    )));
+                }
+            }
             staged.push((s, spec.label.clone()));
         }
 
@@ -115,4 +134,33 @@ impl Tool for ApplyDiffTool {
             ),
         })))
     }
+}
+
+/// The first clip path in `next` that is not on disk and that `parent` (its
+/// paths pointed at this project's store as the server check points them)
+/// does not name: audio a diff named that the project does not have.
+fn new_gap(
+    project_dir: &std::path::Path,
+    parent: &session::SessionState,
+    next: &session::SessionState,
+) -> Option<std::path::PathBuf> {
+    let mut known = parent.clone();
+    // A parent that does not pass is judged by its paths as they are.
+    let _ = crate::tool::util::own_sources(project_dir, &mut known);
+    let known: std::collections::HashSet<&std::path::Path> = known
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.source_path.as_path()))
+        .chain(
+            parent
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter().map(|c| c.source_path.as_path())),
+        )
+        .collect();
+    next.tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.source_path.as_path()))
+        .find(|p| !known.contains(p) && !p.is_file())
+        .map(std::path::Path::to_path_buf)
 }

@@ -17,8 +17,25 @@ use web_server::{AppState, WorkspaceRegistry};
 
 pub const OWNER: &str = "dana";
 
+/// In the `confined_reads` test binary, confine reads as the real server
+/// does (`session::relocate::confine_reads`, which the server's start-up
+/// turns on with its limits), before the first project is made or opened.
+/// That binary runs the handler tests again through this module; a test
+/// binary has no other hook that runs before its tests, so the binary is
+/// told apart by its name. Elsewhere this does nothing.
+pub fn confine_reads_if_asked() {
+    let asked = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .is_some_and(|name| name.starts_with("confined_reads"));
+    if asked {
+        session::relocate::confine_reads();
+    }
+}
+
 /// A project whose head is one empty ten-second node.
 pub fn project() -> tempfile::TempDir {
+    confine_reads_if_asked();
     let dir = tempfile::tempdir().expect("tempdir");
     let mut store = session::Store::open(dir.path()).expect("store");
     store
@@ -49,6 +66,7 @@ pub fn project() -> tempfile::TempDir {
 /// A dev-mode state signing in as [`OWNER`] over a registry with `limits`
 /// and no data root.
 pub fn state(limits: Limits) -> AppState {
+    confine_reads_if_asked();
     let mut state = AppState::new(Arc::new(WorkspaceRegistry::new(limits, None)));
     state.dev_user = Some(OWNER.into());
     state
@@ -191,6 +209,7 @@ pub async fn upload_app() -> (tempfile::TempDir, axum::Router, String) {
 
 /// A one-second silent mono 8 kHz WAV.
 pub fn write_wav(path: &std::path::Path) {
+    confine_reads_if_asked();
     let data: u32 = 16_000;
     let mut b = Vec::new();
     b.extend_from_slice(b"RIFF");

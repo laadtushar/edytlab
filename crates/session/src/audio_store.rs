@@ -124,6 +124,31 @@ pub fn in_store(project_dir: &Path, path: &Path) -> bool {
             .is_some_and(|parent| allowed.iter().any(|a| a == parent))
 }
 
+/// The file `path` would be in this project's store: the same name in the
+/// folder of the same kind (`generated/`, or `derived/` or `clipboard/` under
+/// a store folder), worked out from the spelling alone. The other folder is
+/// never read, so the answer says nothing about what is there. `None` when
+/// `path` is not in such a folder.
+pub fn counterpart_in(project_dir: &Path, path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    let folder = path.parent()?;
+    let kind = folder.file_name()?;
+    let under_store = folder
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|d| d == crate::STORE_DIR);
+    let dir = if kind == GENERATED_DIR {
+        generated_dir(project_dir)
+    } else if kind == DERIVED_DIR && under_store {
+        derived_dir(project_dir)
+    } else if kind == CLIPBOARD_DIR && under_store {
+        clipboard_dir(project_dir)
+    } else {
+        return None;
+    };
+    Some(dir.join(name))
+}
+
 /// One of the folders whose files are named by their content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioFolder {

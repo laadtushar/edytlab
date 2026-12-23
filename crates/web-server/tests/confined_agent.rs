@@ -12,6 +12,7 @@ use web_server::registry::{DataRoot, Limits};
 use web_server::WorkspaceRegistry;
 
 fn registry(root: &Path) -> WorkspaceRegistry {
+    support::confine_reads_if_asked();
     let limits = Limits {
         max_workspaces_per_process: 4,
         ..Limits::default()
@@ -134,4 +135,30 @@ fn the_projects_folder_is_private_to_the_server() {
             .mode();
         assert_eq!(mode & 0o777, 0o700, "{dir}");
     }
+}
+
+/// Whatever a server saves, it can open again (#1367): a file the agent loads
+/// from the project's own `exports/` is imported into the store, so the open's
+/// check (`projects::foreign_clips`) finds nothing to refuse.
+#[test]
+fn a_load_from_the_projects_exports_still_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let reg = registry(root.path());
+    let dana = root.path().join("u/dana/p/podcast");
+    std::fs::create_dir_all(dana.join("exports")).unwrap();
+    support::write_wav(&dana.join("exports/mix.wav"));
+
+    tools::with_project_limits(|| allowed(load_as(&reg, "dana", &dana, "exports/mix.wav")));
+
+    let lease = reg
+        .open("dana", &dana, |ws| {
+            app_core::open_project::open_project_with(ws, dana.clone(), |_, _| {}).map(drop)
+        })
+        .expect("room")
+        .expect("opened");
+    let store = lease.workspace().store_handle().expect("a project is open");
+    let nodes = store.lock().unwrap().list_nodes().unwrap();
+    assert!(!nodes.is_empty());
+    let foreign = web_server::projects::foreign_clips(&dana, &nodes);
+    assert!(foreign.is_empty(), "the open would refuse: {foreign:?}");
 }
