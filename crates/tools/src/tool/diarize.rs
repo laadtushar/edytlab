@@ -456,7 +456,8 @@ impl DiarizeTool {
         let model = self.model.locate().map_err(|e| answer(&e))?;
 
         // 3. The audio, at the 16 kHz mono the networks are defined for.
-        let (decoded, duration_sec) = decode_for(MlJob::Diarize, &source.path)?;
+        // `_held` keeps the audio's memory on the server's budget until the end.
+        let (decoded, duration_sec, _held) = decode_for(MlJob::Diarize, &source.path)?;
         let mono = ml_whisper::resample_to_16khz_mono(
             &decoded.samples,
             decoded.sample_rate,

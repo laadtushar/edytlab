@@ -1007,6 +1007,10 @@ pub(crate) struct TrackAudio {
     pub(crate) window: Vec<f32>,
     pub(crate) sample_rate: u32,
     pub(crate) channels: u16,
+    /// The window's bytes on the server's audio budget (nothing on the
+    /// desktop). Keep it as long as the window, or its replacement, lives:
+    /// through the edit and the write that follows.
+    pub(crate) held: crate::audio_budget::Held,
 }
 
 /// Decode every clip on a track and lay them out on a single buffer,
@@ -1074,14 +1078,28 @@ pub(crate) fn flatten_clips(
     bake_envelopes: bool,
     on_mismatch: &dyn Fn(&FormatMismatch) -> String,
 ) -> Result<TrackAudio, String> {
-    let mut decoded_clips: Vec<(&session::Clip, audio_decoder::DecodedAudio)> =
-        Vec::with_capacity(clips.len());
+    // Each source is decoded once, however many clips read it: a track split
+    // a hundred times is a hundred clips of one file, and decoding the file
+    // for each clip held a hundred copies at once. Each decode takes its
+    // memory from the server's audio budget (nothing on the desktop), and
+    // the window does too before it is allocated, so a timeline that does
+    // not fit is refused rather than taking the process down.
+    let mut sources: Vec<(&Path, audio_decoder::DecodedAudio)> = Vec::new();
+    let mut source_holds: Vec<crate::audio_budget::Held> = Vec::new();
+    let mut source_of: Vec<usize> = Vec::with_capacity(clips.len());
     let mut sample_rate = 0u32;
     let mut channels = 0u16;
 
     for clip in clips {
-        let decoded = audio_decoder::decode_file(&clip.source_path)
-            .map_err(|e| format!("failed to decode {}: {e}", clip.source_path.display()))?;
+        if let Some(i) = sources
+            .iter()
+            .position(|(p, _)| *p == clip.source_path.as_path())
+        {
+            source_of.push(i);
+            continue;
+        }
+        let (decoded, held) = crate::audio_budget::decode_file(&clip.source_path)
+            .map_err(|e| crate::audio_budget::decode_failed(&clip.source_path, e))?;
         if decoded.channels == 0 {
             return Err(format!(
                 "source {} has zero channels",
@@ -1098,7 +1116,9 @@ pub(crate) fn flatten_clips(
                 path: &clip.source_path,
             }));
         }
-        decoded_clips.push((clip, decoded));
+        source_of.push(sources.len());
+        sources.push((clip.source_path.as_path(), decoded));
+        source_holds.push(held);
     }
 
     let stride = channels as usize;
@@ -1106,10 +1126,20 @@ pub(crate) fn flatten_clips(
         .iter()
         .map(|c| c.start_in_track.saturating_add(c.length))
         .max()
-        .unwrap_or(0) as usize;
+        .unwrap_or(0);
+    // The window is as long as the furthest clip end, which a chain of
+    // allowed edits (paste after paste, a clip moved far out) can push past
+    // anything memory holds: checked before it is allocated.
+    let total_frames = if sources.is_empty() {
+        0
+    } else {
+        crate::output_size::check_frames(total_frames, stride, sample_rate)?.frames as usize
+    };
+    let held = crate::audio_budget::hold_bytes(4 * (total_frames * stride) as u64)?;
     let mut window = vec![0.0f32; total_frames * stride];
 
-    for (clip, decoded) in &decoded_clips {
+    for (clip, &source) in clips.iter().zip(&source_of) {
+        let decoded = &sources[source].1;
         let src_total = (decoded.samples.len() / stride) as u64;
         let src_start = clip.source_offset.min(src_total);
         let src_end = clip
@@ -1149,8 +1179,12 @@ pub(crate) fn flatten_clips(
         }
     }
 
+    // The sources go now; the window's hold stays with it.
+    drop(sources);
+    drop(source_holds);
     Ok(TrackAudio {
         window,
+        held,
         sample_rate,
         channels,
     })
@@ -1178,41 +1212,14 @@ where
 {
     // Almost every edit keeps the sample rate it was handed, so the
     // three-argument closure stays the common case and the rate is
-    // simply passed back through.
-    destructive_edit_resample(
+    // simply passed back through. These edits cannot fail.
+    destructive_edit_then(
         ctx,
         track_idx,
         |samples, sample_rate, channels| {
             let channels_out = edit_fn(samples, sample_rate, channels);
-            (sample_rate, channels_out)
+            Ok((sample_rate, channels_out))
         },
-        label,
-    )
-}
-
-/// [`destructive_edit_rechannel`] for edits that change the sample rate.
-///
-/// The closure returns the rate *and* the channel count its buffer now
-/// has, and both go into the WAV header. `resample_track` is the one
-/// tool that needs this: it writes a file at a rate the source never
-/// had, which is why it carried its own copy of this function — and why
-/// that copy went on editing `clips[0]` alone after the shared path
-/// learned to flatten a split track.
-pub(crate) fn destructive_edit_resample<F>(
-    ctx: &mut ToolContext,
-    track_idx: usize,
-    edit_fn: F,
-    label: impl Into<String>,
-) -> ToolResult
-where
-    F: FnOnce(&mut Vec<f32>, u32, u16) -> (u32, u16),
-{
-    // These edits cannot fail, so they opt out of the abort path by
-    // always succeeding.
-    destructive_edit_then(
-        ctx,
-        track_idx,
-        |samples, rate, channels| Ok(edit_fn(samples, rate, channels)),
         |_, _| serde_json::Map::default(),
         label,
     )
@@ -1272,7 +1279,7 @@ pub(crate) fn merge_clip_envelopes(
     points
 }
 
-/// [`destructive_edit_resample`] with a hook that sees the whole state
+/// [`destructive_edit_rechannel`] with a hook that sees the whole state
 /// after the edited track has been rewritten and before the node is
 /// appended.
 ///
@@ -1328,6 +1335,7 @@ where
         mut window,
         sample_rate,
         channels,
+        mut held,
     } = match flatten_track(&clips) {
         Ok(a) => a,
         Err(msg) => return ToolResult::Error(msg),
@@ -1346,6 +1354,20 @@ where
     let rate_out = rate_out.max(1);
     let channels_out = channels_out.max(1);
     let stride_out = channels_out as usize;
+    // The backstop for edits whose growth is bounded per call but not per
+    // chain (an echo's tail, again and again): nothing past the ceiling is
+    // written, so the next edit never decodes it.
+    if let Err(msg) =
+        crate::output_size::check_frames((window.len() / stride_out) as u64, stride_out, rate_out)
+    {
+        return ToolResult::Error(msg);
+    }
+    // The result now stands where the input was: hold its size until it is
+    // written below (the edit's own hold on it ended with the edit).
+    if !held.grow_to(4 * window.len() as u64) {
+        return ToolResult::Error(crate::audio_budget::BUSY.to_string());
+    }
+    held.shrink_to(4 * window.len() as u64);
 
     // An edit that changed the sample rate has invalidated the session's.
     //
@@ -1475,8 +1497,8 @@ where
 /// reading and answers a decode error with an error of its own.
 pub(crate) fn source_channels(ctx: &ToolContext, track: usize) -> Result<usize, String> {
     let clip = first_clip(ctx, track)?;
-    Ok(audio_decoder::decode_file(&clip.source_path)
-        .map(|d| d.channels as usize)
+    Ok(crate::audio_budget::decode_file(&clip.source_path)
+        .map(|(d, _)| d.channels as usize)
         .unwrap_or(1))
 }
 
@@ -1541,6 +1563,33 @@ impl EffectEdit {
         )
     }
 
+    /// [`EffectEdit::run`] for an effect that can refuse (one that checks its
+    /// result's size first): an `Err` ends the edit with the session untouched.
+    pub(crate) fn try_run<F>(
+        self,
+        ctx: &mut ToolContext,
+        label: impl Into<String>,
+        effect: F,
+    ) -> ToolResult
+    where
+        F: FnOnce(&mut Vec<f32>, u32, usize) -> Result<(), String>,
+    {
+        let channels = match self.channels(ctx) {
+            Ok(c) => c,
+            Err(e) => return ToolResult::Error(e),
+        };
+        destructive_edit_then(
+            ctx,
+            self.track,
+            move |samples, sample_rate, chans| {
+                effect(samples, sample_rate, channels)?;
+                Ok((sample_rate, chans))
+            },
+            |_, _| serde_json::Map::default(),
+            label,
+        )
+    }
+
     /// Run `effect(window, sample_rate, channels)` on the part of the buffer
     /// `[start_sec, end_sec)` names (either end may be left out).
     ///
@@ -1586,8 +1635,8 @@ impl EffectEdit {
 /// swaps left and right for everything after it.
 pub(crate) fn track_channels(ctx: &mut ToolContext, track_idx: usize) -> Result<usize, String> {
     let clip = first_clip(ctx, track_idx)?;
-    let decoded = audio_decoder::decode_file(&clip.source_path)
-        .map_err(|e| format!("failed to decode {}: {e}", clip.source_path.display()))?;
+    let (decoded, _held) = crate::audio_budget::decode_file(&clip.source_path)
+        .map_err(|e| crate::audio_budget::decode_failed(&clip.source_path, e))?;
     Ok((decoded.channels as usize).max(1))
 }
 
@@ -1884,8 +1933,8 @@ fn clip_channels(path: &Path) -> Result<u16, String> {
             return Ok(r.spec().channels.max(1));
         }
     }
-    let decoded = audio_decoder::decode_file(path)
-        .map_err(|e| format!("failed to decode {}: {e}", path.display()))?;
+    let (decoded, _held) = crate::audio_budget::decode_file(path)
+        .map_err(|e| crate::audio_budget::decode_failed(path, e))?;
     Ok(decoded.channels.max(1))
 }
 
@@ -1971,17 +2020,24 @@ pub(crate) struct Snapped {
 
 /// Source files decoded for one snap, shared by both ends of a range so a
 /// file is decoded once.
-type DecodeCache = Vec<(PathBuf, std::rc::Rc<audio_decoder::DecodedAudio>)>;
+/// Each with its hold on the server's audio budget, kept as long as the file
+/// is.
+type DecodeCache = Vec<(
+    PathBuf,
+    std::rc::Rc<audio_decoder::DecodedAudio>,
+    crate::audio_budget::Held,
+)>;
 
 fn decoded(
     cache: &mut DecodeCache,
     path: &Path,
 ) -> Option<std::rc::Rc<audio_decoder::DecodedAudio>> {
-    if let Some((_, d)) = cache.iter().find(|(p, _)| p == path) {
+    if let Some((_, d, _)) = cache.iter().find(|(p, _, _)| p == path) {
         return Some(d.clone());
     }
-    let d = std::rc::Rc::new(audio_decoder::decode_file(path).ok()?);
-    cache.push((path.to_path_buf(), d.clone()));
+    let (d, held) = crate::audio_budget::decode_file(path).ok()?;
+    let d = std::rc::Rc::new(d);
+    cache.push((path.to_path_buf(), d.clone(), held));
     Some(d)
 }
 

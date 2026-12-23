@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::schema::anthropic_tool;
-use crate::tool::util::{destructive_edit_rechannel, parse_args};
+use crate::tool::util::{destructive_edit_then, parse_args};
 use crate::{Tool, ToolContext, ToolResult};
 
 #[derive(Debug, Deserialize)]
@@ -122,11 +122,12 @@ impl Tool for AlignToBeatTool {
         let (track, beats) = (args.track, args.beat_grid.len());
         let (source_secs, target_secs) = (args.source_beats.clone(), args.beat_grid.clone());
 
-        let mut failure: Option<String> = None;
-        let result = destructive_edit_rechannel(
+        // A refusal ends the edit before any node is appended: the warp's
+        // own errors and a result past the track ceiling alike.
+        Ok(destructive_edit_then(
             ctx,
             track,
-            |samples, sample_rate, channels| {
+            move |samples, sample_rate, channels| {
                 // Seconds to samples happens here rather than in the
                 // argument parsing, because the sample rate is not known
                 // until the clip is decoded.
@@ -135,28 +136,26 @@ impl Tool for AlignToBeatTool {
                         .map(|t| (t * sample_rate as f32).round().max(0.0) as u64)
                         .collect()
                 };
-                match audio_time::warp_to_grid(
-                    samples,
-                    sample_rate,
-                    channels,
-                    &to_samples(&source_secs),
-                    &to_samples(&target_secs),
+                let (source, target) = (to_samples(&source_secs), to_samples(&target_secs));
+                // The grid sets the result's length, and a grid can name
+                // any second: checked before the warp allocates it.
+                let stride = usize::from(channels.max(1));
+                let _held = match audio_time::warp_output_frames(
+                    samples.len() / stride,
+                    &source,
+                    &target,
                 ) {
-                    Ok(out) => *samples = out,
-                    // The buffer is left untouched, so the edit writes
-                    // the audio back unchanged and the caller gets the
-                    // reason.
-                    Err(e) => failure = Some(e.to_string()),
-                }
-                channels
+                    Some(frames) => Some(crate::output_size::admit(frames, stride, sample_rate)?),
+                    None => None,
+                };
+                *samples =
+                    audio_time::warp_to_grid(samples, sample_rate, channels, &source, &target)
+                        .map_err(|e| e.to_string())?;
+                Ok((sample_rate, channels))
             },
+            |_, _| serde_json::Map::default(),
             format!("align_to_beat track {track} ({beats} beats)"),
-        );
-
-        if let Some(msg) = failure {
-            return Ok(ToolResult::Error(msg));
-        }
-        Ok(result)
+        ))
     }
 }
 

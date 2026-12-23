@@ -303,6 +303,19 @@ const REACHABLE: &[&str] = &[
     // `/sys/fs/cgroup` for free memory, and on the desktop it does nothing.
     // Owner-approved on a card, 2026-12-21.
     "ml_permit",
+    // #1188: the memory budget decoded audio and edit results draw on, and
+    // the result-size check every tool that grows audio calls before it
+    // allocates. Read for these entries: they import only `std`,
+    // `audio_decoder` and each other, open no store, build no dispatcher,
+    // spawn nothing and report no progress; they count bytes under a mutex
+    // and, with no server configured, do nothing but check the 24 h ceiling.
+    // `output_size` also asks the write gate in scope (`write_gate::admit`)
+    // for the result's size on disk, as the dispatcher does before every
+    // tool that writes: on the server a leaf mutex and at most one statvfs
+    // every 10 s, with no side effects.
+    // Owner-approved on a card, 2026-12-22.
+    "audio_budget",
+    "output_size",
     // #1264: the name rule `load` and `mix_to_new_track` check a track name
     // with. Read for this entry: it imports nothing (only `std` items in
     // scope), opens no store, reads no file, builds no dispatcher and spawns

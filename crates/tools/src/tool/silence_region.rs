@@ -126,8 +126,8 @@ pub(crate) fn silence_spans(
             Some(c) => c,
             None => return ToolResult::Error(format!("track {track} has no clips")),
         };
-        match audio_decoder::decode_file(&clip.source_path) {
-            Ok(d) => d.channels as usize,
+        match crate::audio_budget::decode_file(&clip.source_path) {
+            Ok((d, _)) => d.channels as usize,
             Err(_) => 1,
         }
     };

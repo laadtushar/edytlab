@@ -263,11 +263,53 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
     let bytes = std::fs::read(&unity.source_path)?;
     std::fs::write(out, &bytes)?;
 
-    // Decode just to compute the report (peak, frames, duration). We pay this
-    // cost once per render, never per-sample, so it doesn't affect the
-    // 20× real-time budget.
-    let decoded = decode_file(&unity.source_path)?;
-    Ok(report_from_decoded(&decoded))
+    // Read the source once more to compute the report (peak, frames,
+    // duration). We pay this cost once per render, never per-sample, so it
+    // doesn't affect the 20× real-time budget. Streamed, a chunk at a time,
+    // so the report costs no more memory than one chunk however long the
+    // source is (it used to decode the whole file: over a gigabyte of
+    // samples for an hour of stereo). The stream converts samples exactly as
+    // the decoder does; a WAV it does not open is decoded as before.
+    match report_from_stream(&unity.source_path) {
+        Some(report) => Ok(report),
+        None => Ok(report_from_decoded(&decode_file(&unity.source_path)?)),
+    }
+}
+
+/// [`report_from_decoded`] for the WAV at `path`, read a chunk at a time;
+/// `None` when the streaming reader does not open it.
+fn report_from_stream(path: &Path) -> Option<RenderReport> {
+    let mut reader = WavStreamReader::open(path).ok()?;
+    let channels = reader.channels();
+    if channels == 0 {
+        return None;
+    }
+    let sample_rate = reader.sample_rate();
+    let mut chunk = vec![0.0f32; 65_536 * usize::from(channels)];
+    let mut frames: u64 = 0;
+    let mut peak: f32 = 0.0;
+    loop {
+        // A file the stream gives up on part way (cut short, say) is left
+        // to the decoder, which says what it says about it.
+        let got = reader.read_frames(&mut chunk).ok()?;
+        if got == 0 {
+            break;
+        }
+        frames += got as u64;
+        for s in &chunk[..got * usize::from(channels)] {
+            let a = s.abs();
+            if a > peak {
+                peak = a;
+            }
+        }
+    }
+    Some(RenderReport {
+        frames_written: frames,
+        sample_rate,
+        channels,
+        peak_dbfs: peak_to_dbfs(peak),
+        warnings: Vec::new(),
+    })
 }
 
 /// One contributing track, set up for streaming.
@@ -1419,10 +1461,27 @@ fn render_streaming(
     // gate inside the mix loop (the primary gate is plan.contributes, which
     // graph::build already resolves). Both gates must agree by construction.
     let any_solo = state.tracks.iter().any(|t| t.soloed);
+    // The render's memory, asked before any source is opened and held to its
+    // end: its readers first, then (once their headers name the channels)
+    // its buffers.
+    let contributing = graph
+        .tracks
+        .iter()
+        .filter(|p| p.contributes && p.length > 0)
+        .count();
+    let _readers = crate::admission::admit(crate::admission::reader_bytes(contributing))
+        .ok_or(Error::NoRoom)?;
     let (max_channels, total_project_frames) = streaming_dimensions(graph)?;
 
     let project_rate = graph.project_sample_rate;
     let chans = max_channels as usize;
+
+    let _buffers = crate::admission::admit(crate::admission::buffer_bytes(
+        contributing,
+        project_rate,
+        chans,
+    ))
+    .ok_or(Error::NoRoom)?;
 
     let total_frames = total_project_frames as usize;
     let (streamers, sought) = range_streamers(state, graph, chans, total_frames, out, range)?;
@@ -1774,5 +1833,51 @@ mod envelope_tests {
     #[test]
     fn empty_envelope_returns_zero_db() {
         assert!((interp_envelope_gain_db(&[], 1000) - 0.0).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod unity_report_tests {
+    use super::*;
+
+    fn write(path: &Path, spec: hound::WavSpec, samples: &[f32]) {
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for &s in samples {
+            match spec.sample_format {
+                hound::SampleFormat::Float => w.write_sample(s).unwrap(),
+                hound::SampleFormat::Int => w.write_sample((s * 32_767.0) as i16).unwrap(),
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    /// The streamed report is the decoded one, field for field, for 16-bit
+    /// and float WAVs longer than one chunk.
+    #[test]
+    fn the_streamed_report_matches_the_decoded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples: Vec<f32> = (0..200_001 * 2)
+            .map(|i| (i as f32 * 0.003).sin() * 0.7)
+            .collect();
+        for format in [hound::SampleFormat::Int, hound::SampleFormat::Float] {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: 48_000,
+                bits_per_sample: if format == hound::SampleFormat::Int {
+                    16
+                } else {
+                    32
+                },
+                sample_format: format,
+            };
+            let path = dir.path().join(format!("{format:?}.wav"));
+            write(&path, spec, &samples);
+            let streamed = report_from_stream(&path).unwrap();
+            let decoded = report_from_decoded(&decode_file(&path).unwrap());
+            assert_eq!(streamed.frames_written, decoded.frames_written);
+            assert_eq!(streamed.sample_rate, decoded.sample_rate);
+            assert_eq!(streamed.channels, decoded.channels);
+            assert_eq!(streamed.peak_dbfs.to_bits(), decoded.peak_dbfs.to_bits());
+        }
     }
 }

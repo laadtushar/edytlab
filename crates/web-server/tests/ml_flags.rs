@@ -32,3 +32,15 @@ fn an_onnxruntime_that_does_not_load_stops_the_launch() {
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.contains("--onnxruntime"), "{stderr}");
 }
+
+#[test]
+fn a_track_ceiling_out_of_range_stops_the_launch() {
+    for minutes in ["0", "1441"] {
+        let (code, stderr) = launch(&["--max-track-minutes", minutes]);
+        assert_eq!(code, Some(2), "{minutes}: {stderr}");
+        assert!(
+            stderr.contains("--max-track-minutes"),
+            "{minutes}: {stderr}"
+        );
+    }
+}

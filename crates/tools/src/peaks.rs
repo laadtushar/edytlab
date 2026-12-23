@@ -133,8 +133,9 @@ pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
         return peaks;
     }
     let per_sec = per_sec.max(1);
-    let decoded =
-        audio_decoder::decode_file(path).map_err(|e| format!("could not read the audio: {e}"))?;
+    // Budgeted like every whole decode on a server (#1188).
+    let (decoded, _held) = crate::audio_budget::decode_file(path)
+        .map_err(|e| format!("could not read the audio: {e}"))?;
     let channels = decoded.channels.max(1);
     let frames = (decoded.samples.len() / channels as usize) as u64;
     let mut folder = Folder::new(decoded.sample_rate, channels, per_sec, frames);
