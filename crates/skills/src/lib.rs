@@ -42,6 +42,30 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    /// What went wrong, without the file's path: the text a person is shown
+    /// beside the skill's name, which must not reveal where the skills
+    /// folder is (#266, #1368).
+    pub fn reason(&self) -> String {
+        match self {
+            Error::Io { source, .. } => source.to_string(),
+            Error::Frontmatter { message, .. } => message.clone(),
+            Error::Regex { source, .. } => source.to_string(),
+        }
+    }
+}
+
+/// A skill file the library could not read, kept so the editor can say
+/// which one and why (#1368). Never logged: the name is the user's own
+/// words (#1361).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    /// The file's name without `.md`.
+    pub name: String,
+    /// Why it was skipped, without the file's path ([`Error::reason`]).
+    pub reason: String,
+}
+
 /// What goes between a skill's name and `.md` in `<name>.bundled.md`, the
 /// copy of a bundled skill's newer text the app writes beside a skill the
 /// user has edited (#574). It is a file for the user to read, not a skill:
@@ -116,21 +140,25 @@ impl<'a> TriggerContext<'a> {
 #[derive(Debug)]
 pub struct SkillLibrary {
     skills: Vec<Skill>,
+    skipped: Vec<Skipped>,
 }
 
 impl SkillLibrary {
     /// Load every `.md` file in `dir`. Missing directory is treated
     /// as "no skills" rather than an error so a fresh install boots
-    /// cleanly. Per-file failures are logged via `tracing::warn!` and
-    /// the file is skipped — a single malformed skill doesn't bring
-    /// the whole library down (and so doesn't lock the user out of
-    /// the editor either).
+    /// cleanly. A file that fails is skipped — a single malformed skill
+    /// doesn't bring the whole library down (and so doesn't lock the user
+    /// out of the editor either) — and kept in [`Self::skipped`] with the
+    /// reason, for the editor to show; the log gets only a count.
     pub fn load_from(dir: &Path) -> Result<Self> {
         if !dir.exists() {
-            return Ok(Self { skills: vec![] });
+            return Ok(Self {
+                skills: vec![],
+                skipped: vec![],
+            });
         }
         let mut skills = Vec::new();
-        let mut malformed = 0usize;
+        let mut skipped = Vec::new();
         for path in md::md_files(dir).map_err(|source| Error::Io {
             path: dir.to_path_buf(),
             source,
@@ -140,20 +168,35 @@ impl SkillLibrary {
             }
             match load_skill(&path) {
                 Ok(s) => skills.push(s),
-                Err(_) => malformed += 1,
+                Err(e) => skipped.push(Skipped {
+                    name: path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    reason: e.reason(),
+                }),
             }
         }
         // A count only: a skill's file name, and the error that quotes it,
         // are the user's own words, which the hosted server's log holds none
         // of (#1361).
-        if malformed > 0 {
-            tracing::warn!(malformed, "skipped skills that could not be read");
+        if !skipped.is_empty() {
+            tracing::warn!(
+                malformed = skipped.len(),
+                "skipped skills that could not be read"
+            );
         }
+        skipped.sort_by(|a, b| a.name.cmp(&b.name));
         // Deterministic alphabetical order — the spec's prompt-assembly
         // step (skills, alphabetical) relies on this so identical
         // inputs produce identical prompts.
         skills.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Self { skills })
+        Ok(Self { skills, skipped })
+    }
+
+    /// The files [`Self::load_from`] could not read, by name, with why.
+    pub fn skipped(&self) -> &[Skipped] {
+        &self.skipped
     }
 
     pub fn skills(&self) -> &[Skill] {
@@ -579,6 +622,42 @@ mod tests {
             vec!["good"],
             "broken.md must be skipped, good.md kept"
         );
+    }
+
+    #[test]
+    fn a_skipped_file_is_kept_by_name_with_a_reason_and_no_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), "broken.md", "no frontmatter at all");
+        write(
+            tmp.path(),
+            "bad-regex.md",
+            "---\ndescription: x\ntrigger: regex\npattern: \"(\"\n---\nb\n",
+        );
+        write(
+            tmp.path(),
+            "good.md",
+            "---\ndescription: x\ntrigger: always\n---\nbody\n",
+        );
+        let lib = SkillLibrary::load_from(tmp.path()).unwrap();
+        let skipped = lib.skipped();
+        let names: Vec<&str> = skipped.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["bad-regex", "broken"]);
+        assert_eq!(skipped[1].reason, "missing `---` frontmatter delimiters");
+        assert!(
+            skipped[0].reason.contains("regex parse error"),
+            "{skipped:?}"
+        );
+        let dir = tmp.path().to_string_lossy();
+        for s in skipped {
+            assert!(!s.reason.contains(dir.as_ref()), "{s:?}");
+        }
+        // A library with nothing wrong skips nothing.
+        std::fs::remove_file(tmp.path().join("broken.md")).unwrap();
+        std::fs::remove_file(tmp.path().join("bad-regex.md")).unwrap();
+        assert!(SkillLibrary::load_from(tmp.path())
+            .unwrap()
+            .skipped()
+            .is_empty());
     }
 
     #[test]

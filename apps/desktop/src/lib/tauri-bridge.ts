@@ -619,6 +619,8 @@ export interface SkillSummary {
   description: string;
   trigger: string;
   enabled: boolean;
+  /** Set only on a skill file that could not be read: why (#1368). */
+  unreadable?: string;
 }
 
 export const listSkills = (): Promise<SkillSummary[]> =>

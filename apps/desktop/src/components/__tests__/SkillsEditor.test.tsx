@@ -54,6 +54,63 @@ describe("SkillsEditor", () => {
     expect(note.textContent).toMatch(/unless you have edited them/);
   });
 
+  it("names a skill file it could not read, with why, apart from the skills (#1368)", async () => {
+    listSkillsMock.mockResolvedValue([
+      { name: "mix", description: "mixing glossary", trigger: "keywords: mix", enabled: true },
+      {
+        name: "my-notes",
+        description: "",
+        trigger: "",
+        enabled: false,
+        unreadable: "missing `---` frontmatter delimiters",
+      },
+    ]);
+    render(<SkillsEditor />);
+
+    const row = await screen.findByTestId("skills-unreadable-my-notes");
+    expect(row.textContent).toContain("my-notes.md");
+    expect(row.textContent).toContain("missing `---` frontmatter delimiters");
+    // Not offered as a skill to open.
+    expect(screen.queryByTestId("skills-row-my-notes")).toBeNull();
+    expect(screen.getByTestId("skills-row-mix")).toBeTruthy();
+  });
+
+  it("deletes a skill file it could not read, after confirmation (#1368)", async () => {
+    const user = userEvent.setup();
+    listSkillsMock.mockResolvedValue([
+      { name: "my-notes", description: "", trigger: "", enabled: false, unreadable: "bad" },
+    ]);
+    render(<SkillsEditor />);
+    await user.click(await screen.findByTestId("skills-unreadable-delete-my-notes"));
+    await waitFor(() => {
+      expect(deleteSkillMock).toHaveBeenCalledWith("my-notes");
+    });
+    expect(window.confirm).toHaveBeenCalled();
+    // The list is read again, so the deleted file goes.
+    await waitFor(() => {
+      expect(listSkillsMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("offers no Delete for a file whose name delete_skill refuses (#1368)", async () => {
+    listSkillsMock.mockResolvedValue([
+      { name: "my notes", description: "", trigger: "", enabled: false, unreadable: "bad" },
+    ]);
+    render(<SkillsEditor />);
+    const row = await screen.findByTestId("skills-unreadable-my notes");
+    expect(row.textContent).toContain("my notes.md");
+    expect(screen.queryByTestId("skills-unreadable-delete-my notes")).toBeNull();
+    expect(screen.getByTestId("skills-unreadable-name-my notes").textContent).toContain(
+      "rename or remove it in the skills folder",
+    );
+  });
+
+  it("shows no unreadable section when every file reads", async () => {
+    render(<SkillsEditor />);
+    await screen.findByTestId("skills-row-mix");
+    expect(screen.queryByTestId("skills-unreadable")).toBeNull();
+  });
+
   it("lists skills on mount and opens one on click", async () => {
     const user = userEvent.setup();
     render(<SkillsEditor />);

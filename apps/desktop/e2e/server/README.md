@@ -24,6 +24,7 @@ the one build that proxies to it.
 | `tracks.spec.ts` | projects | Mute kept across a reload, rename from the track menu, duplicate and remove a track, nudge and remove a clip; the track named after the chosen file (expected to fail: Open Audio passes no names to `batch_load` on the web) |
 | `render.spec.ts` | projects, render limit | The preview renders on the server and plays from `/api/file`; an exported selection downloads as a WAV; a render past the day's minutes (charged up front) answers 429 with the notice |
 | `compare.spec.ts` | projects | From the graph, the head is compared with the load: both sides render on the server and stream from `/api/file`, and Accept B moves the head |
+| `skills.spec.ts` | projects | A skill file in the person's folder that does not read is listed in Settings → Skills with why, apart from the skills, and Delete removes it (#1368) |
 | `playback.spec.ts` | self-served (page sent by edytlab-server with `--web-root`) | Under the server's own CSP the preview streams from `/api/file` and plays, with no directive broken |
 | `restart.spec.ts` | its own self-served server, which it stops and starts | After a server restart (sessions are in memory) the page reloads, trades the Supabase session it holds again with no email, and reopens the project the person was in (#1352) |
 | `two-people.spec.ts` | shared (`--max-workspaces 4`) | Two people at once: neither lists or opens the other's project, reads the other's stored audio, gets the other's live updates or usage, or is slowed by the other's rate limit |

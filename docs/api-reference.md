@@ -1982,8 +1982,12 @@ interface SkillSummary {
   description: string;
   trigger: "always" | "keywords" | "regex";
   enabled: boolean;
+  /** Set on a file the library could not read: why, with no path (#1368). */
+  unreadable?: string;
 }
 ```
+
+A file in the skills folder that does not parse (hand-edited front matter, a bad regex) comes after the skills as a row with its file stem as `name`, empty `description` and `trigger`, `enabled: false` and the reason in `unreadable`. It cannot be read with `readSkill`; `deleteSkill(name)` removes it.
 
 ### `readSkill(name: string) → SkillContent`
 
@@ -2359,6 +2363,7 @@ interface SkillSummary {
   description: string;
   trigger: string;
   enabled: boolean;
+  unreadable?: string;
 }
 
 interface SkillContent {
