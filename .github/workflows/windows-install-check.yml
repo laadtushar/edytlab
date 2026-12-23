@@ -1,0 +1,50 @@
+# Throwaway: checks where the v0.10.1 Windows installers put edytlab-mcp.exe
+# and that it answers an MCP initialize. Runs only on this branch; never merged.
+name: Windows install check
+on:
+  push:
+    branches: [vulcan/project-thread-xu4cl7]
+permissions:
+  contents: read
+jobs:
+  nsis:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download and install the NSIS setup silently
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.1 -R ${{ github.repository }} -p 'edytlab_0.10.1_x64-setup.exe'
+          Start-Process .\edytlab_0.10.1_x64-setup.exe -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'edytlab'
+          Write-Host "== $dir"; Get-ChildItem $dir | Format-Table Name, Length
+          Get-ChildItem -Path $env:LOCALAPPDATA, $env:ProgramFiles -Recurse -Filter 'edytlab-mcp.exe' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "FOUND $($_.FullName)" }
+      - name: Run edytlab-mcp.exe with an MCP initialize
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'edytlab\edytlab-mcp.exe'
+          if (-not (Test-Path $exe)) { throw "not found: $exe" }
+          $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+          $p = [System.Diagnostics.Process]::Start($psi)
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-check","version":"1"}}}')
+          $p.StandardInput.Flush()
+          $t = $p.StandardOutput.ReadLineAsync()
+          if (-not $t.Wait(20000)) { $p.Kill(); throw "no answer in 20 s; stderr: $($p.StandardError.ReadToEnd())" }
+          Write-Host "ANSWER $($t.Result)"
+          $p.StandardInput.Close(); if (-not $p.WaitForExit(10000)) { $p.Kill() }
+          if ($t.Result -notmatch '"serverInfo"') { throw "unexpected answer" }
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install the MSI silently and look for edytlab-mcp.exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.1 -R ${{ github.repository }} -p 'edytlab_0.10.1_x64_en-US.msi'
+          Start-Process msiexec.exe -ArgumentList '/i', (Resolve-Path .\edytlab_0.10.1_x64_en-US.msi), '/qn', '/l*v', 'msi.log' -Wait
+          Get-ChildItem -Path $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA -Recurse -Filter 'edytlab*.exe' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "FOUND $($_.FullName)" }
