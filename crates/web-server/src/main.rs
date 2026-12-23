@@ -525,6 +525,13 @@ async fn main() -> ExitCode {
     }
     let _sweeper = registry.spawn_sweeper(Duration::from_secs(60));
     let _deletions = admission.spawn_sweeper(Duration::from_secs(60 * 60));
+    // A deletion a stopped process left owing its Supabase user finishes
+    // now and is retried each hour while Supabase cannot be reached.
+    let _sign_ins = web_server::account::spawn_sign_in_sweeper(
+        Arc::clone(&admission),
+        supabase.clone(),
+        Duration::from_secs(60 * 60),
+    );
     let mut state = AppState::new(registry);
     state.dev_user = dev_user;
     state.supabase = supabase;

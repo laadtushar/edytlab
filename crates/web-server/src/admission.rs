@@ -23,8 +23,14 @@
 //! the deletion time: while it stands that id is refused everywhere, so a
 //! sign-in token issued before the deletion cannot make the account again.
 //! It is removed after [`TOMBSTONE_KEEP`], longer than any Supabase access
-//! token lives. A deletion that stopped half way (a crash) is finished at
-//! the next start or sweep.
+//! token lives. A deletion that has started always finishes everywhere: one
+//! that stopped half way (a crash) is finished at the next start or sweep.
+//! Until the user's sign-in record is deleted at Supabase the tombstone says
+//! so (`<unix-seconds> sign-in`, [`OWES_SIGN_IN`]); such a tombstone never
+//! expires, and the sweep deletes the record ([`Admission::owed_sign_ins`],
+//! `account::finish_sign_in_deletions`). The waitlist file is rewritten
+//! without a deleted id, so no line of a deleted person comes back when
+//! their tombstone expires.
 //!
 //! Without a data root (local dev) everyone is admitted and nothing is
 //! counted.
@@ -52,6 +58,10 @@ pub const DISK_CHECK_EVERY: Duration = Duration::from_secs(10);
 /// How long a deleted account's id stays refused: a week (the longest
 /// access-token lifetime Supabase allows) and a day.
 pub const TOMBSTONE_KEEP: Duration = Duration::from_secs(8 * 24 * 60 * 60);
+
+/// The word a tombstone carries after its time while the user's sign-in
+/// record at Supabase is still to be deleted.
+pub const OWES_SIGN_IN: &str = "sign-in";
 
 /// Sign-in attempts one client address may make at once.
 pub const SIGN_IN_BURST: u32 = 20;
@@ -146,6 +156,11 @@ struct Book {
     waitlist: Vec<(String, u64)>,
     /// Deleted ids and the Unix second they were deleted.
     deleted: HashMap<String, u64>,
+    /// Deleted ids whose sign-in record is still to be deleted at Supabase.
+    owes_sign_in: HashSet<String>,
+    /// Deletions a request of this process is carrying out now, which the
+    /// sweep leaves to it: the request may still take the deletion back.
+    in_progress: HashSet<String>,
 }
 
 /// Account admission and the server-wide disk mark.
@@ -191,8 +206,10 @@ impl Admission {
     ) -> io::Result<Self> {
         std::fs::create_dir_all(data.users_dir())?;
         std::fs::create_dir_all(data.deleted_dir())?;
+        let (deleted, owes_sign_in) = read_tombstones(&data.deleted_dir())?;
         let mut book = Book {
-            deleted: read_tombstones(&data.deleted_dir())?,
+            deleted,
+            owes_sign_in,
             ..Book::default()
         };
         for entry in std::fs::read_dir(data.users_dir())? {
@@ -341,15 +358,54 @@ impl Admission {
 
     /// Starts deleting `user`: writes their tombstone, so from now on every
     /// request of theirs is refused, and takes them off the account list
-    /// and the waitlist. Their folder stays until [`Self::finish_delete`].
+    /// and the waitlist. The tombstone owes the sign-in record's deletion
+    /// until [`Self::sign_in_deleted`]. Their folder stays until
+    /// [`Self::finish_delete`].
     pub fn begin_delete(&self, user: &str) -> io::Result<()> {
         let mut book = lock(&self.book);
         let now = unix_now();
         if let Some(data) = &self.data {
-            write_atomic(&data.tombstone(user), now.to_string().as_bytes())?;
+            write_atomic(
+                &data.tombstone(user),
+                format!("{now} {OWES_SIGN_IN}").as_bytes(),
+            )?;
         }
         book.deleted.insert(user.to_owned(), now);
+        book.owes_sign_in.insert(user.to_owned());
+        book.in_progress.insert(user.to_owned());
         Ok(())
+    }
+
+    /// Records that `user`'s sign-in record is deleted (or never existed):
+    /// the tombstone keeps only its time, and expires as usual. If it cannot
+    /// be rewritten the sweep deletes the record again, which Supabase
+    /// answers as already gone.
+    pub fn sign_in_deleted(&self, user: &str) {
+        let mut book = lock(&self.book);
+        book.in_progress.remove(user);
+        let Some(&at) = book.deleted.get(user) else {
+            return;
+        };
+        if let Some(data) = &self.data {
+            if let Err(e) = write_atomic(&data.tombstone(user), at.to_string().as_bytes()) {
+                tracing::error!(error = %e, "could not record a deleted sign-in; the sweep retries");
+                return;
+            }
+        }
+        book.owes_sign_in.remove(user);
+    }
+
+    /// Deleted users whose sign-in record is still to be deleted, leaving
+    /// out a deletion a request is carrying out now.
+    pub fn owed_sign_ins(&self) -> Vec<String> {
+        let book = lock(&self.book);
+        let mut owed: Vec<String> = book
+            .owes_sign_in
+            .difference(&book.in_progress)
+            .cloned()
+            .collect();
+        owed.sort();
+        owed
     }
 
     /// Undoes [`Self::begin_delete`] when the deletion could not go ahead
@@ -358,6 +414,8 @@ impl Admission {
     pub fn cancel_delete(&self, user: &str) {
         let mut book = lock(&self.book);
         book.deleted.remove(user);
+        book.owes_sign_in.remove(user);
+        book.in_progress.remove(user);
         if let Some(data) = &self.data {
             if let Err(e) = std::fs::remove_file(data.tombstone(user)) {
                 tracing::error!(error = %e, "could not remove a cancelled deletion's tombstone");
@@ -381,8 +439,9 @@ impl Admission {
         remove_leftovers(data, user)
     }
 
-    /// Removes the folders of deleted accounts that are still on disk, and
-    /// tombstones older than [`TOMBSTONE_KEEP`]. Run at start and by the
+    /// Removes the files of deleted accounts that are still on disk, their
+    /// lines in the waitlist file, and tombstones older than
+    /// [`TOMBSTONE_KEEP`] that owe nothing more. Run at start and by the
     /// sweeper.
     pub fn finish_deletions(&self) {
         let Some(data) = &self.data else {
@@ -390,10 +449,26 @@ impl Admission {
         };
         let now = unix_now();
         let mut book = lock(&self.book);
+        // The book left deleted ids out of the waitlist when it was read; the
+        // file must drop them too, or a line returns once the tombstone goes.
+        match read_waitlist(&data.waitlist_file()) {
+            Ok(saved) if saved.iter().any(|(u, _)| book.deleted.contains_key(u)) => {
+                let book = &mut *book;
+                book.waitlist.retain(|(u, _)| !book.deleted.contains_key(u));
+                write_waitlist(&data.waitlist_file(), &book.waitlist);
+            }
+            Ok(_) => {}
+            Err(e) => tracing::error!(error = %e, "could not read the waitlist"),
+        }
         let mut expired = Vec::new();
         for (user, at) in &book.deleted {
             if let Err(e) = remove_leftovers(data, user) {
                 tracing::error!(error = %e, "could not remove a deleted account's files");
+                continue;
+            }
+            if book.owes_sign_in.contains(user) {
+                // Kept until the sign-in record is gone, so the id stays
+                // refused while it can still sign in.
                 continue;
             }
             if now.saturating_sub(*at) >= TOMBSTONE_KEEP.as_secs() {
@@ -554,8 +629,11 @@ fn read_waitlist(path: &Path) -> io::Result<Vec<(String, u64)>> {
         .collect())
 }
 
-fn read_tombstones(dir: &Path) -> io::Result<HashMap<String, u64>> {
+/// The tombstones in `dir`: each deleted id with its time, and the ids whose
+/// tombstone still owes the sign-in record's deletion.
+fn read_tombstones(dir: &Path) -> io::Result<(HashMap<String, u64>, HashSet<String>)> {
     let mut deleted = HashMap::new();
+    let mut owes_sign_in = HashSet::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let Some(user) = entry.file_name().to_str().map(str::to_owned) else {
@@ -564,14 +642,19 @@ fn read_tombstones(dir: &Path) -> io::Result<HashMap<String, u64>> {
         if user.ends_with(".tmp") {
             continue;
         }
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        let mut words = text.split_whitespace();
         // An unreadable time counts as now: kept the full time.
-        let at = std::fs::read_to_string(entry.path())
-            .ok()
-            .and_then(|t| t.trim().parse().ok())
+        let at = words
+            .next()
+            .and_then(|t| t.parse().ok())
             .unwrap_or_else(unix_now);
+        if words.any(|w| w == OWES_SIGN_IN) {
+            owes_sign_in.insert(user.clone());
+        }
         deleted.insert(user, at);
     }
-    Ok(deleted)
+    Ok((deleted, owes_sign_in))
 }
 
 #[cfg(test)]
@@ -866,6 +949,78 @@ mod tests {
         );
         let saved = std::fs::read_to_string(rig.data().waitlist_file()).expect("read");
         assert!(!saved.contains("ann"), "{saved}");
+    }
+
+    #[test]
+    fn a_waiter_whose_deletion_was_cut_short_never_returns_to_the_queue() {
+        let rig = Rig::new();
+        {
+            let adm = rig.admission(0);
+            assert_eq!(adm.admit("ann"), Err(Refusal::Waitlisted));
+            assert_eq!(adm.admit("bob"), Err(Refusal::Waitlisted));
+            adm.begin_delete("ann").expect("tombstone");
+            // The process stops here, before finish_delete.
+        }
+        let adm = rig.admission(0);
+        let saved = std::fs::read_to_string(rig.data().waitlist_file()).expect("read");
+        assert!(!saved.contains("ann"), "the start drops the line: {saved}");
+        drop(adm);
+        // Long after: the tombstone expires once nothing more is owed.
+        let old = unix_now() - TOMBSTONE_KEEP.as_secs();
+        std::fs::write(rig.data().tombstone("ann"), old.to_string()).expect("age");
+        let adm = rig.admission(0);
+        assert!(!adm.is_deleted("ann"), "the tombstone went");
+        assert_eq!(
+            adm.standing("bob"),
+            Ok(Standing::Waitlisted { position: 1 }),
+            "ann did not come back ahead of bob"
+        );
+    }
+
+    #[test]
+    fn a_tombstone_owes_the_sign_in_until_it_is_deleted_and_never_expires_before() {
+        let rig = Rig::new();
+        {
+            let adm = rig.admission(5);
+            adm.admit("ann").expect("room");
+            adm.begin_delete("ann").expect("tombstone");
+            assert!(
+                adm.owed_sign_ins().is_empty(),
+                "the request carrying the deletion out owns it"
+            );
+            // The process stops before the Supabase call.
+        }
+        let saved = std::fs::read_to_string(rig.data().tombstone("ann")).expect("read");
+        assert!(saved.ends_with(&format!(" {OWES_SIGN_IN}")), "{saved}");
+        // Aged past the keep time while still owed: it stays.
+        let old = unix_now() - TOMBSTONE_KEEP.as_secs();
+        std::fs::write(rig.data().tombstone("ann"), format!("{old} {OWES_SIGN_IN}")).expect("age");
+        let adm = rig.admission(5);
+        assert!(
+            !rig.data().user_dir("ann").exists(),
+            "the files went at start"
+        );
+        assert!(adm.is_deleted("ann"), "an owed tombstone does not expire");
+        assert_eq!(adm.owed_sign_ins(), vec!["ann".to_owned()]);
+        adm.sign_in_deleted("ann");
+        assert!(adm.owed_sign_ins().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(rig.data().tombstone("ann")).expect("read"),
+            old.to_string()
+        );
+        adm.finish_deletions();
+        assert!(!adm.is_deleted("ann"), "now it expires");
+    }
+
+    #[test]
+    fn a_cancelled_deletion_owes_nothing() {
+        let rig = Rig::new();
+        let adm = rig.admission(5);
+        adm.admit("ann").expect("room");
+        adm.begin_delete("ann").expect("tombstone");
+        adm.cancel_delete("ann");
+        assert!(adm.owed_sign_ins().is_empty());
+        assert!(rig.admission(5).owed_sign_ins().is_empty());
     }
 
     #[test]

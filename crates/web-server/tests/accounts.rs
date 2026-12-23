@@ -349,6 +349,11 @@ async fn deleting_an_account_removes_everything_and_the_old_token_cannot_return(
         .collect();
     assert_eq!(deletes.len(), 1);
     assert_eq!(deletes[0].url.path(), format!("/auth/v1/admin/users/{ANN}"));
+    let tombstone = std::fs::read_to_string(data.tombstone(ANN)).expect("tombstone");
+    assert!(
+        tombstone.trim().parse::<u64>().is_ok(),
+        "the sign-in is deleted, so the tombstone owes nothing: {tombstone}"
+    );
     assert!(
         !registry.users().contains(&ANN.to_owned()),
         "workspace closed"
@@ -413,6 +418,80 @@ async fn deletion_needs_an_email_link_sign_in_from_the_last_ten_minutes() {
         DataRoot::new(root.path()).user_dir(ANN).is_dir(),
         "nothing deleted"
     );
+}
+
+/// The Supabase client for `server`, with the secret key.
+fn admin(server: &MockServer) -> Supabase {
+    Supabase::new(&server.uri())
+        .expect("loopback project")
+        .with_secret_key(SECRET.into())
+}
+
+/// The DELETEs `server` received, by path.
+async fn deletes(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .expect("recorded")
+        .into_iter()
+        .filter(|r| r.method.as_str() == "DELETE")
+        .map(|r| r.url.path().to_owned())
+        .collect()
+}
+
+/// A process that stops after the tombstone and before the Supabase call
+/// still deletes the user at Supabase: the next start removes the files and
+/// the sweep deletes the sign-in, retrying while Supabase cannot be reached
+/// and taking "no such user" as done (#1195's rule: a deletion that has
+/// started always finishes everywhere).
+#[tokio::test]
+async fn a_deletion_cut_short_before_supabase_finishes_there_after_a_restart() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let data = DataRoot::new(root.path());
+    {
+        let state = state(root.path(), 10, Arc::default());
+        let admission = state.registry.admission().clone();
+        admission.admit(ANN).expect("room");
+        admission.admit(BOB).expect("room");
+        admission.begin_delete(ANN).expect("tombstone");
+        // The process stops here.
+    }
+    let state = state(root.path(), 10, Arc::default());
+    let admission = state.registry.admission().clone();
+    assert!(!data.user_dir(ANN).exists(), "the start removed the files");
+    assert!(admission.is_deleted(ANN));
+    assert_eq!(admission.owed_sign_ins(), vec![ANN.to_owned()]);
+
+    // Supabase cannot be reached: still owed, tried again next sweep.
+    let down = project(503).await;
+    web_server::account::finish_sign_in_deletions(&admission, Some(&admin(&down))).await;
+    assert_eq!(deletes(&down).await.len(), 2, "tried twice");
+    assert_eq!(admission.owed_sign_ins(), vec![ANN.to_owned()]);
+    admission.finish_deletions();
+    assert!(admission.is_deleted(ANN), "an owed tombstone stays");
+
+    // Back up and deleting: one call, and nothing is owed any more.
+    let up = project(200).await;
+    web_server::account::finish_sign_in_deletions(&admission, Some(&admin(&up))).await;
+    assert_eq!(
+        deletes(&up).await,
+        vec![format!("/auth/v1/admin/users/{ANN}")]
+    );
+    assert!(admission.owed_sign_ins().is_empty());
+    let saved = std::fs::read_to_string(data.tombstone(ANN)).expect("tombstone");
+    assert!(saved.trim().parse::<u64>().is_ok(), "{saved}");
+    assert!(data.user_dir(BOB).is_dir(), "bob is untouched");
+
+    // A user Supabase no longer has (the process stopped after the call)
+    // counts as deleted.
+    admission.begin_delete(BOB).expect("tombstone");
+    drop(state);
+    let state = self::state(root.path(), 10, Arc::default());
+    let admission = state.registry.admission().clone();
+    let gone = project(404).await;
+    web_server::account::finish_sign_in_deletions(&admission, Some(&admin(&gone))).await;
+    assert!(admission.owed_sign_ins().is_empty());
+    assert!(!data.user_dir(BOB).exists());
 }
 
 #[tokio::test]

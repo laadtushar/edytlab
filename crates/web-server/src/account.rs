@@ -14,7 +14,12 @@
 //!   3. closes the live workspace: open tabs hear `workspace://evicted` and
 //!      the core's in-memory key cache goes with it;
 //!   4. deletes the user at Supabase (Admin API). If that fails nothing has
-//!      been deleted: the tombstone is taken back and the answer is 503;
+//!      been deleted: the tombstone is taken back and the answer is 503.
+//!      Until it succeeds the tombstone owes it, so if the process stops
+//!      between steps 2 and 4 the deletion still finishes: the next start
+//!      removes the files and [`finish_sign_in_deletions`] deletes the user
+//!      at Supabase, retrying each sweep while Supabase cannot be reached
+//!      (one it no longer knows counts as deleted);
 //!   5. ends every session of the user, in every browser;
 //!   6. deletes `<data-root>/u/<id>/`: projects, uploads, renders, caches,
 //!      settings, memory, skills, saved API keys (`cfg/secrets.json`), and
@@ -73,6 +78,48 @@ pub async fn status(
         )
         .into_response(),
     }
+}
+
+/// Deletes at Supabase the users whose deletion started but whose sign-in
+/// record a stopped process never deleted ([`Admission::owed_sign_ins`]).
+/// Without Supabase sign-in there is no record, so nothing is owed. A
+/// failure leaves the user owed for the next sweep. Run at start and every
+/// sweep.
+pub async fn finish_sign_in_deletions(
+    admission: &crate::admission::Admission,
+    supabase: Option<&crate::supabase::Supabase>,
+) {
+    for user in admission.owed_sign_ins() {
+        match supabase {
+            None => admission.sign_in_deleted(&user),
+            Some(supabase) => match supabase.delete_user(&user).await {
+                Ok(()) => {
+                    admission.sign_in_deleted(&user);
+                    tracing::info!("finished deleting an account at Supabase");
+                }
+                Err(e) => tracing::warn!(
+                    error = %e,
+                    "could not delete a deleted account's sign-in at Supabase; the next sweep retries"
+                ),
+            },
+        }
+    }
+}
+
+/// Calls [`finish_sign_in_deletions`] now and every `period`.
+pub fn spawn_sign_in_sweeper(
+    admission: std::sync::Arc<crate::admission::Admission>,
+    supabase: Option<std::sync::Arc<crate::supabase::Supabase>>,
+    period: Duration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(period);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            finish_sign_in_deletions(&admission, supabase.as_deref()).await;
+        }
+    })
 }
 
 fn unix_now() -> u64 {
@@ -138,6 +185,7 @@ pub async fn delete(
             .into_response();
         }
     }
+    admission.sign_in_deleted(&user);
     state.sessions.end_user(&user);
     // A half-sent upload's staging folder lives beside the users' folders
     // (`<data-root>/staging/<id>/`); it goes too.
