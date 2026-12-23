@@ -136,9 +136,16 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
     }
   };
 
-  const remove = async () => {
-    if (editor.kind !== "draft" || editor.isNew) return;
-    const name = c.current.nameOf(editor.content);
+  /**
+   * Delete the open record, or the record `named` (a listed one that
+   * cannot be opened, such as a skill file that does not read, #1368).
+   */
+  const remove = async (named?: string) => {
+    let name: string;
+    if (named !== undefined) name = named;
+    else if (editor.kind === "draft" && !editor.isNew) name = c.current.nameOf(editor.content);
+    else return;
+    const wasOpen = named === undefined;
     try {
       if (
         !(await confirmAction(
@@ -147,7 +154,7 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
       )
         return;
       await c.current.remove(name);
-      setEditor({ kind: "empty" });
+      if (wasOpen) setEditor({ kind: "empty" });
       await refresh();
       setStatus({ kind: "ok", message: "Deleted." });
     } catch (err) {

@@ -716,7 +716,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listSkills()",
             returns: "SkillSummary[]",
-            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up.",
+            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up. A file that does not parse follows as a row with the reason in `unreadable`.",
           },
           {
             name: "readSkill(name)",

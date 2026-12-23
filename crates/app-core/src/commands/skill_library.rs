@@ -31,6 +31,11 @@ pub struct SkillSummary {
     pub trigger: String,
     /// `false` when the frontmatter says `enabled: false`.
     pub enabled: bool,
+    /// Set only on a file the library could not read: why, without the
+    /// file's path. Such a row has no description or trigger and is not a
+    /// skill the agent sees (#1368).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
 }
 
 /// The skills in the library, refreshed from disk first so new and removed
@@ -40,7 +45,26 @@ pub fn list_skills(ws: &Workspace, _host: &dyn Host) -> Result<Vec<SkillSummary>
     if let Err(e) = ws.reload_skills_from_disk() {
         tracing::warn!(error = ?e, "skill reload from disk failed; returning cached library");
     }
-    Ok(read_skill_summaries(ws))
+    let mut rows = read_skill_summaries(ws);
+    rows.extend(read_unreadable_skills(ws));
+    Ok(rows)
+}
+
+/// The files the loaded library skipped, as [`SkillSummary`] rows with
+/// `unreadable` set, so the editor can name each one and say why (#1368).
+fn read_unreadable_skills(state: &Workspace) -> Vec<SkillSummary> {
+    let handle = state.skills_handle();
+    let lib = handle.lock().expect("skill library mutex poisoned");
+    lib.skipped()
+        .iter()
+        .map(|s| SkillSummary {
+            name: s.name.clone(),
+            description: String::new(),
+            trigger: String::new(),
+            enabled: false,
+            unreadable: Some(s.reason.clone()),
+        })
+        .collect()
 }
 
 /// The loaded library as [`SkillSummary`] rows, without reloading it.
@@ -54,6 +78,7 @@ pub fn read_skill_summaries(state: &Workspace) -> Vec<SkillSummary> {
             description: s.description.clone(),
             trigger: trigger_summary(&s.trigger),
             enabled: s.enabled,
+            unreadable: None,
         })
         .collect()
 }
@@ -640,6 +665,46 @@ mod tests {
 
         delete_skill(&ws, &host, "mixer".into()).expect("delete");
         assert!(list_skills(&ws, &host).expect("list").is_empty());
+    }
+
+    #[test]
+    fn a_file_broken_by_hand_is_listed_as_unreadable_with_why() {
+        let (dir, ws) = with_skills_dir();
+        let host = CollectingHost::default();
+        upsert_skill(&ws, &host, "mixer".into(), content("mixer")).expect("upsert");
+        std::fs::write(dir.path().join("my notes.md"), "no frontmatter").unwrap();
+
+        let listed = list_skills(&ws, &host).expect("list");
+        let names: Vec<_> = listed
+            .iter()
+            .map(|s| (s.name.as_str(), s.unreadable.as_deref()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("mixer", None),
+                ("my notes", Some("missing `---` frontmatter delimiters"))
+            ]
+        );
+        // The agent's capability list does not offer it.
+        assert!(read_skill_summaries(&ws)
+            .iter()
+            .all(|s| s.name != "my notes"));
+        // Only the broken row says `unreadable` on the wire.
+        let wire = serde_json::to_value(&listed).unwrap();
+        assert!(wire[0].get("unreadable").is_none(), "{wire}");
+        assert!(!wire[1]["unreadable"]
+            .as_str()
+            .unwrap()
+            .contains(&*dir.path().to_string_lossy()));
+        // A stem outside the skill-name rule is listed but cannot be
+        // deleted here; the editor offers no Delete for it (`DELETABLE_NAME`
+        // in SkillsEditor.tsx mirrors this rule).
+        assert!(delete_skill(&ws, &host, "my notes".into()).is_err());
+        assert!(dir.path().join("my notes.md").exists());
+        std::fs::write(dir.path().join("my-notes.md"), "no frontmatter").unwrap();
+        delete_skill(&ws, &host, "my-notes".into()).expect("a valid stem deletes");
+        assert!(!dir.path().join("my-notes.md").exists());
     }
 
     #[test]
