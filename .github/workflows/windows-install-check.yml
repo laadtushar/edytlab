@@ -26,11 +26,15 @@ jobs:
         run: |
           $exe = Join-Path $env:LOCALAPPDATA 'edytlab\edytlab-mcp.exe'
           if (-not (Test-Path $exe)) { throw "not found: $exe" }
+          New-Item -ItemType Directory -Force C:\tmp\proj | Out-Null
           $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+          $psi.Arguments = '--project C:\tmp\proj --mode read'
           $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
           $p = [System.Diagnostics.Process]::Start($psi)
           $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-check","version":"1"}}}')
           $p.StandardInput.Flush()
+          $t = $p.StandardOutput.ReadLineAsync()
+          if ($t.Wait(30000)) { Write-Host "ANSWER $($t.Result)" } else { Write-Host "ANSWER none in 30 s" }
           $p.StandardInput.Close()
           if (-not $p.WaitForExit(20000)) { $p.Kill() }
           Write-Host "EXIT $($p.ExitCode)"
