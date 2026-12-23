@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use web_server::account::STILL_RUNNING;
 use web_server::admission::{Admission, AdmissionSettings, Disk, DiskUsage};
-use web_server::registry::{DataRoot, Limits, SystemClock};
+use web_server::registry::{DataRoot, Limits, Refusal, SystemClock};
 use web_server::supabase::Supabase;
 use web_server::usage::Meter;
 use web_server::{router, AppState, WorkspaceRegistry};
@@ -500,6 +500,11 @@ async fn deletion_waits_briefly_for_a_short_request_in_flight() {
         !deleting.is_finished(),
         "the deletion waits instead of refusing"
     );
+    // It waits behind the tombstone: no new request starts meanwhile, or
+    // a steady stream of them would keep the deletion from ever running.
+    let during = registry.lease(support::OWNER);
+    assert_eq!(during.as_ref().err(), Some(&Refusal::Deleted));
+    drop(during);
     drop(held);
     assert_eq!(deleting.await.expect("join").0, StatusCode::NO_CONTENT);
     assert!(!DataRoot::new(root.path()).user_dir(support::OWNER).exists());
