@@ -804,8 +804,8 @@ cannot run sounds the same with or without it, which is what a comparison
 cannot afford, so the window lists both sides' warnings under the compare bar.
 
 **Where the files are.** Each side is the preview cache's entry for its node,
-`<project>/.audiograph/previews/<node>.wav`: the file `renderPreview` returns
-for that node, rendered only if it is not there already (#575). A side the
+`<project>/.audiograph/previews/<node>.r<generation>.wav` (`<generation>` is
+`session::RENDER_GENERATION`): the file `renderPreview` returns for that node, rendered only if it is not there already (#575). A side the
 window has just played is not rendered again, and neither is a pair compared
 before. Nothing is written outside the project, and a cache folder that cannot
 be written is an error.

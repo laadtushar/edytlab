@@ -920,7 +920,7 @@ export function leftOut(
  * An A/B compare of two nodes, as the backend answers it.
  *
  * `prepare_compare` renders each side into the project's preview cache
- * (`<project>/.audiograph/previews/<node>.wav`) and returns those paths,
+ * (`<project>/.audiograph/previews/<node>.r<generation>.wav`) and returns those paths,
  * what each side's render leaves out (`render_warnings`), and
  * `compare_id`: `CompareHolds::begin`'s count, which starts at 1 with each
  * launch. The window's own paths here are fixtures, since this backend

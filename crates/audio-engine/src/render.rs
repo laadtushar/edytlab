@@ -65,6 +65,7 @@
 //!   identical between paths.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use audio_decoder::{DecodedAudio, WavStreamReader};
 use hound::{SampleFormat, WavSpec, WavWriter};
@@ -73,6 +74,7 @@ use rubato::{Fft, FixedSync, Resampler};
 use session::SessionState;
 
 use crate::graph::{self, RenderGraph, TrackPlan};
+use crate::open_sources::{OpenSources, Source, MAX_OPEN_SOURCES};
 use crate::{Error, RenderOutcome, RenderReport, TimeRange};
 
 /// Linear interpolation of gain_db at `frame` from a sorted (time_samples, gain_db) list.
@@ -389,7 +391,9 @@ fn report_from_stream(path: &Path) -> Option<RenderReport> {
 /// project-channel-count, gained, interleaved samples on demand. The caller
 /// (the master mix loop) sums those into a master chunk buffer.
 struct TrackStreamer {
-    reader: WavStreamReader,
+    /// The clip's file, which the render may close between reads
+    /// ([`crate::open_sources`]).
+    source: Source,
     /// Source channel count (read from the WAV header).
     in_channels: usize,
     /// Source frames remaining in the clip window. Decremented every read.
@@ -584,6 +588,17 @@ impl TrackMix {
     }
 }
 
+/// After a clip's read: close its file once it has nothing more to read,
+/// or while the render holds more files open than its budget. A free
+/// function because the read borrows other fields of the streamer.
+fn after_read(source: &mut Source, source_eof: bool) {
+    if source_eof {
+        source.park();
+    } else {
+        source.park_if_over();
+    }
+}
+
 /// Convert a frame count from a source's rate into the project's rate.
 ///
 /// `u128` intermediate so a long clip at a high rate can't overflow the
@@ -646,18 +661,26 @@ struct TrackResampler {
 }
 
 impl TrackStreamer {
-    fn open(plan: &TrackPlan, project_rate: u32, out_channels: usize) -> Result<Self, Error> {
+    fn open(
+        plan: &TrackPlan,
+        project_rate: u32,
+        out_channels: usize,
+        budget: Option<&Arc<OpenSources>>,
+    ) -> Result<Self, Error> {
         let reader = WavStreamReader::open(&plan.source_path)?;
-        Self::from_reader(plan, project_rate, out_channels, reader, None)
+        Self::from_reader(plan, project_rate, out_channels, reader, None, budget)
     }
 
     /// `start_frame` is only used for validated seekable, project-rate WAVs.
+    /// With a `budget` the clip's file is closed again unless the clip plays
+    /// from the render's first frame and the budget has room.
     fn from_reader(
         plan: &TrackPlan,
         project_rate: u32,
         out_channels: usize,
         mut reader: WavStreamReader,
         start_frame: Option<u64>,
+        budget: Option<&Arc<OpenSources>>,
     ) -> Result<Self, Error> {
         let in_rate = reader.sample_rate();
         let in_channels = reader.channels() as usize;
@@ -746,8 +769,15 @@ impl TrackStreamer {
             })
             .collect();
 
+        let mut source = Source::new(reader, &plan.source_path, budget)?;
+        if lead_frames_remaining > 0 || src_frames_remaining == 0 {
+            source.park();
+        } else {
+            source.park_if_over();
+        }
+
         Ok(Self {
-            reader,
+            source,
             in_channels,
             src_frames_remaining,
             eof: project_frames_emitted >= project_frames_total,
@@ -791,19 +821,21 @@ impl TrackStreamer {
                     return Ok(());
                 }
                 let dst = &mut self.source_chunk_interleaved[..want * self.in_channels];
-                let got = self.reader.read_frames(dst)?;
+                let got = self.source.reader()?.read_frames(dst)?;
                 if got == 0 {
                     // Underflow vs header — treat the remaining clip window
                     // as silence (matches M21, which trimmed against the
                     // actual decoded length).
                     self.src_frames_remaining = 0;
                     self.source_eof = true;
+                    self.source.park();
                     return Ok(());
                 }
                 self.src_frames_remaining -= got as u64;
                 if got < want || self.src_frames_remaining == 0 {
                     self.source_eof = true;
                 }
+                after_read(&mut self.source, self.source_eof);
                 // Append straight to pending_planar (deinterleave).
                 for ch in 0..self.in_channels {
                     self.pending_planar[ch].reserve(got);
@@ -835,7 +867,7 @@ impl TrackStreamer {
                 let mut got = 0usize;
                 if want > 0 {
                     let dst = &mut self.source_chunk_interleaved[..want * self.in_channels];
-                    got = self.reader.read_frames(dst)?;
+                    got = self.source.reader()?.read_frames(dst)?;
                     if got > 0 {
                         for ch in 0..self.in_channels {
                             for f in 0..got {
@@ -854,6 +886,7 @@ impl TrackStreamer {
                 if got < want || self.src_frames_remaining == 0 {
                     self.source_eof = true;
                 }
+                after_read(&mut self.source, self.source_eof);
 
                 let (_in_used, out_written) =
                     process_planar(&mut rs.inner, &rs.in_buf, &mut rs.out_buf)?;
@@ -1106,6 +1139,7 @@ fn seekable_streamers(
     channels: usize,
     start_frame: usize,
     out: &Path,
+    budget: Option<&Arc<OpenSources>>,
 ) -> Option<Vec<Option<TrackStreamer>>> {
     if state.master_chain.iter().any(|effect| !effect.bypassed)
         || state
@@ -1127,28 +1161,24 @@ fn seekable_streamers(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let mut readers = Vec::with_capacity(graph.tracks.len());
+    // Each clip is checked and positioned in one step, so its file can be
+    // closed before the next one opens ([`crate::open_sources`]). Any clip
+    // that does not qualify drops the ones made so far and keeps the old
+    // path for the whole render, as checking them all first did.
+    let mut streamers = Vec::with_capacity(graph.tracks.len());
     for plan in &graph.tracks {
         if !plan.contributes || plan.length == 0 {
-            readers.push(None);
+            streamers.push(None);
             continue;
         }
         let reader = seekable_reader(plan, output_identity.as_ref(), project_rate, channels)?;
-        readers.push(Some(reader));
-    }
-
-    let mut streamers = Vec::with_capacity(graph.tracks.len());
-    for (plan, reader) in graph.tracks.iter().zip(readers) {
-        let Some(reader) = reader else {
-            streamers.push(None);
-            continue;
-        };
         let streamer = TrackStreamer::from_reader(
             plan,
             project_rate,
             channels,
             reader,
             Some(start_frame as u64),
+            budget,
         )
         .ok()?;
         streamers.push(Some(streamer));
@@ -1156,20 +1186,21 @@ fn seekable_streamers(
     Some(streamers)
 }
 
-/// Inspect source headers in graph order, retaining the original error order
-/// and reader lifetimes, to size the render without decoding samples.
+/// Inspect source headers in graph order, retaining the original error order,
+/// to size the render without decoding samples. Each regular file is closed
+/// once its header is read, so sizing a render holds one file at a time
+/// ([`crate::open_sources`]); anything else stays open until sizing ends, as
+/// every reader once did, so a FIFO's writer still has a reader meanwhile.
 fn streaming_dimensions(graph: &RenderGraph) -> Result<(u16, u64), Error> {
     // Figure out the project-side channel count (max of contributing
     // sources) without decoding any audio. We peek WAV headers via the
     // streaming reader's metadata.
     let mut max_channels: u16 = 1;
     let mut total_project_frames: u64 = 0;
-    let mut openers: Vec<Option<(WavStreamReader, &TrackPlan)>> =
-        Vec::with_capacity(graph.tracks.len());
+    let mut held: Vec<WavStreamReader> = Vec::new();
 
     for plan in &graph.tracks {
         if !plan.contributes || plan.length == 0 {
-            openers.push(None);
             continue;
         }
         let reader = WavStreamReader::open(&plan.source_path)?;
@@ -1201,13 +1232,15 @@ fn streaming_dimensions(graph: &RenderGraph) -> Result<(u16, u64), Error> {
         if clip_end_in_project > total_project_frames {
             total_project_frames = clip_end_in_project;
         }
-        openers.push(Some((reader, plan)));
+        if !std::fs::metadata(&plan.source_path).is_ok_and(|m| m.is_file()) {
+            held.push(reader);
+        }
     }
 
     // Drop the peek readers; the streamers below open fresh ones because
     // `WavStreamReader::skip_frames` operates from "frames already
     // consumed" and we want consumption from zero.
-    drop(openers);
+    drop(held);
 
     Ok((max_channels, total_project_frames))
 }
@@ -1216,6 +1249,7 @@ fn open_streamers(
     graph: &RenderGraph,
     project_rate: u32,
     chans: usize,
+    budget: Option<&Arc<OpenSources>>,
 ) -> Result<Vec<Option<TrackStreamer>>, Error> {
     let mut streamers = Vec::with_capacity(graph.tracks.len());
     for plan in &graph.tracks {
@@ -1223,7 +1257,12 @@ fn open_streamers(
             streamers.push(None);
             continue;
         }
-        streamers.push(Some(TrackStreamer::open(plan, project_rate, chans)?));
+        streamers.push(Some(TrackStreamer::open(
+            plan,
+            project_rate,
+            chans,
+            budget,
+        )?));
     }
     Ok(streamers)
 }
@@ -1501,23 +1540,53 @@ fn range_streamers(
     range: Option<TimeRange>,
 ) -> Result<(Vec<Option<TrackStreamer>>, bool), Error> {
     let project_rate = graph.project_sample_rate;
+    let budget = (!writes_onto_a_source(graph, out)).then(|| OpenSources::new(MAX_OPEN_SOURCES));
+    let budget = budget.as_ref();
     // Keep the old setup and error ordering for invalid ranges: the legacy
     // path opens and skips each clip before it validates the range.
     let seek_start = range
         .and_then(|_| resolve_range(range, total_frames).ok())
         .map(|(start, _)| start)
         .filter(|&start| start > 0);
-    let fast_streamers = seek_start
-        .and_then(|start| seekable_streamers(state, graph, project_rate, chans, start, out));
+    let fast_streamers = seek_start.and_then(|start| {
+        seekable_streamers(state, graph, project_rate, chans, start, out, budget)
+    });
     let sought = fast_streamers.is_some();
     // Track index -> Option mirrors `graph.tracks`, preserving mix order.
     let streamers = if let Some(streamers) = fast_streamers {
         streamers
     } else {
-        open_streamers(graph, project_rate, chans)?
+        open_streamers(graph, project_rate, chans, budget)?
     };
 
     Ok((streamers, sought))
+}
+
+/// Whether `out` is, or may be, one of the render's own sources: the same
+/// file by any name, or one whose identity cannot be established. Such a
+/// render holds every reader open for its whole length, as all renders once
+/// did, because a reader opened again would read what the render is
+/// writing. A point-in-time check, like the seek path's.
+fn writes_onto_a_source(graph: &RenderGraph, out: &Path) -> bool {
+    let output = match std::fs::metadata(out) {
+        Ok(metadata) if metadata.is_file() => match session::live::identify(out) {
+            Ok(identity) => identity,
+            Err(_) => return true,
+        },
+        Ok(_) => return true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    let mut seen = std::collections::HashSet::new();
+    graph
+        .tracks
+        .iter()
+        .filter(|plan| plan.contributes && plan.length > 0)
+        .filter(|plan| seen.insert(plan.source_path.as_path()))
+        .any(|plan| match session::live::identify(&plan.source_path) {
+            Ok(source) => source.id() == output.id(),
+            Err(_) => true,
+        })
 }
 
 fn render_streaming(

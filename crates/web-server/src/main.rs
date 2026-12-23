@@ -424,6 +424,7 @@ async fn main() -> ExitCode {
         .with_max_level(tracing::Level::INFO)
         .init();
     let args = Args::parse();
+    open_file_limit();
     if args.rewrap_secrets {
         return rewrap(&args);
     }
@@ -672,6 +673,19 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Raise the process's soft open-file limit as far as the system allows,
+/// and say what it is (`web_server::open_files`). A render here refuses to
+/// hold more sources it cannot park than its budget: every upload is
+/// stored as a file a render can park (`audio_engine::open_sources`).
+fn open_file_limit() {
+    audio_engine::open_sources::refuse_unseekable_past_budget();
+    #[cfg(unix)]
+    let limits = web_server::open_files::raise().ok();
+    #[cfg(not(unix))]
+    let limits = None;
+    eprintln!("{}", web_server::open_files::startup_line(limits));
 }
 
 /// Everything the server creates is readable and writable by its own user

@@ -55,7 +55,7 @@ pub fn get_render_warnings(
 /// Pre-render both A and B nodes so the frontend A/B toggle is gapless.
 ///
 /// Each side is the project's preview cache entry for its node,
-/// `<project>/.audiograph/previews/<node>.wav`: the same file
+/// `<project>/.audiograph/previews/<node>.r<generation>.wav`: the same file
 /// `render_preview` makes for that node, rendered only if it is not there
 /// already (#575). Nothing is written anywhere else, and a cache that cannot
 /// be written is an error.

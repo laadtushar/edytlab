@@ -37,7 +37,7 @@ use audio_decoder::{DecodedAudio, WavStreamReader};
 use session::audio_store::{AudioFolder, AudioName, AudioStore};
 
 use crate::schema::{anthropic_tool, object_schema};
-use crate::tool::util::{copy_cas_wav, parse_args, set_session_length, write_cas_wav};
+use crate::tool::util::{copy_cut_short_into, copy_wav_into, parse_args, set_session_length};
 use crate::{Tool, ToolContext, ToolResult};
 
 #[derive(Debug, Deserialize)]
@@ -296,7 +296,12 @@ fn ensure_streamable_wav(
     if streamable && !is_unowned_store_file(project_dir, src) {
         return Ok(src.to_path_buf());
     }
-    copy_into_derived(project_dir, src, decoded, streamable)
+    let how = if streamable {
+        Into::Copy
+    } else {
+        Into::Transcode
+    };
+    copy_into_derived(project_dir, src, decoded, how, Existing::Keep)
 }
 
 /// Put the audio of `src` into the project's `derived/` folder and return
@@ -310,20 +315,62 @@ fn ensure_streamable_wav(
 /// The same file as `load` makes of a non-WAV source, or of a WAV in one of
 /// the project's caches, under the same name, so an upload of audio the
 /// project already has lands on the file it already has.
+///
+/// Copied byte for byte when a render can seek in it
+/// ([`WavStreamReader::open_seekable`]), so a render can close it between
+/// reads and open it again where it stopped (`audio_engine::open_sources`).
+/// A WAV whose data chunk runs past the end of the file (a copy cut short,
+/// a recording a crash stopped) is copied with a header that counts the
+/// whole frames it holds, at its own depth, which makes it one a render can
+/// seek in. Any other WAV the renderer can read only from its start is
+/// transcoded like any other format. Either way the hosted version never
+/// holds a file it must keep open for a whole render, and never writes a
+/// copy bigger than a 16-bit transcode or the upload itself.
 pub fn import_into_project(
     project_dir: &Path,
     src: &Path,
     decoded: &DecodedAudio,
 ) -> Result<PathBuf, String> {
-    let streamable = WavStreamReader::open(src).is_ok();
-    copy_into_derived(project_dir, src, decoded, streamable)
+    let how = if WavStreamReader::open_seekable(src).is_some() {
+        Into::Copy
+    } else if WavStreamReader::open(src).is_ok() {
+        Into::CopyCountingFrames
+    } else {
+        Into::Transcode
+    };
+    copy_into_derived(project_dir, src, decoded, how, Existing::KeepIfSeekable)
+}
+
+/// What becomes of a file already under the name an import takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Existing {
+    /// Kept: the name is the audio's.
+    Keep,
+    /// Kept only if a render can seek in it; replaced otherwise. An upload
+    /// an earlier version stored byte for byte that a render can read only
+    /// from its start is replaced by this import, so "import those files
+    /// again" (`audio_engine::Error::TooManySources`) clears the refusal.
+    KeepIfSeekable,
+}
+
+/// How a source becomes the project's file.
+#[derive(Clone, Copy)]
+enum Into {
+    /// Byte for byte: the renderer reads it as it is.
+    Copy,
+    /// Its bytes, with a header that counts the frames the file holds, if
+    /// its data chunk runs past its end; transcoded if not.
+    CopyCountingFrames,
+    /// Decoded and written again as a 16-bit WAV.
+    Transcode,
 }
 
 fn copy_into_derived(
     project_dir: &Path,
     src: &Path,
     decoded: &DecodedAudio,
-    streamable: bool,
+    how: Into,
+    existing: Existing,
 ) -> Result<PathBuf, String> {
     // Inside the project (#156). A transcode is derived audio, and
     // derived audio that lives beside the user's source file is audio
@@ -349,21 +396,32 @@ fn copy_into_derived(
     let audio_store = AudioStore::new(project_dir);
     let cas_path = audio_store.path_of(AudioFolder::Derived, &stem);
 
-    if streamable {
-        // The same name a transcode of it would take, so a cache entry
-        // and the file it was rendered from are one file here.
-        copy_cas_wav(&audio_store, AudioFolder::Derived, &stem, src)
-            .map_err(|e| format!("failed to copy {} -> {cas_path}: {e}", src.display()))
-    } else {
-        write_cas_wav(
-            &audio_store,
+    let put = |fill: &dyn Fn(&Path) -> Result<(), String>| match existing {
+        Existing::Keep => audio_store.put_with(AudioFolder::Derived, &stem, fill),
+        Existing::KeepIfSeekable => audio_store.put_verified(
             AudioFolder::Derived,
             &stem,
-            &decoded.samples,
-            decoded.sample_rate,
-            decoded.channels,
-        )
+            |there| WavStreamReader::open_seekable(there).is_some(),
+            fill,
+        ),
+    };
+    let transcode = || {
+        put(&|tmp: &Path| {
+            audio_engine::write_wav(&decoded.samples, decoded.sample_rate, decoded.channels, tmp)
+                .map_err(|e| e.to_string())
+        })
         .map_err(|e| format!("failed to transcode {} -> {cas_path}: {e}", src.display()))
+    };
+    // A copy takes the name a transcode of it would take, so a cache entry
+    // and the file it was rendered from are one file here.
+    match how {
+        Into::Copy => put(&|tmp: &Path| copy_wav_into(src, tmp))
+            .map_err(|e| format!("failed to copy {} -> {cas_path}: {e}", src.display())),
+        Into::CopyCountingFrames => {
+            let frames = (decoded.samples.len() / usize::from(decoded.channels.max(1))) as u64;
+            put(&|tmp: &Path| copy_cut_short_into(src, tmp, frames)).or_else(|_| transcode())
+        }
+        Into::Transcode => transcode(),
     }
 }
 
@@ -615,6 +673,149 @@ mod tests {
         );
         // What `load` would make of the same audio from a cache: one name.
         assert_eq!(out, source_for(dir.path(), &out));
+    }
+
+    /// A WAV in `spec` holding `frames` frames of a loud ramp (floats past
+    /// full scale), cut `cut` bytes short of what its header says.
+    fn write_cut_short_as(path: &Path, spec: hound::WavSpec, frames: u32, cut: usize) {
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for n in 0..frames * u32::from(spec.channels) {
+            let x = ((n % 200) as f32 / 100.0 - 1.0) * 1.5;
+            match spec.sample_format {
+                hound::SampleFormat::Float => w.write_sample(x).unwrap(),
+                hound::SampleFormat::Int => w
+                    .write_sample((x.clamp(-1.0, 1.0) * 8_388_607.0) as i32)
+                    .unwrap(),
+            }
+        }
+        w.finalize().unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        std::fs::write(path, &bytes[..bytes.len() - cut]).unwrap();
+        assert!(WavStreamReader::open(path).is_ok());
+        assert!(WavStreamReader::open_seekable(path).is_none());
+    }
+
+    fn stream_all(path: &Path) -> Vec<f32> {
+        let mut r = WavStreamReader::open(path).unwrap();
+        let channels = usize::from(r.channels());
+        let mut all = Vec::new();
+        let mut block = vec![0.0; 1024 * channels];
+        loop {
+            let got = r.read_frames(&mut block).unwrap();
+            if got == 0 {
+                return all;
+            }
+            all.extend_from_slice(&block[..got * channels]);
+        }
+    }
+
+    /// An upload cut short of what its header says (a copy cut short, a
+    /// recording a crash stopped) keeps its depth: it is stored with a
+    /// header that counts the whole frames it holds, a render can seek in
+    /// it, and it plays and decodes as the upload does, floats past full
+    /// scale included. Cut mid-frame, mid-sample, and with an odd number of
+    /// bytes left (the pad byte).
+    #[test]
+    fn an_import_of_a_cut_short_wav_keeps_its_depth() {
+        let spec = |channels, bits, sample_format| hound::WavSpec {
+            channels,
+            sample_rate: 48_000,
+            bits_per_sample: bits,
+            sample_format,
+        };
+        for (spec, frames, cut) in [
+            (spec(2, 24, hound::SampleFormat::Int), 3_001, 4),
+            (spec(1, 32, hound::SampleFormat::Float), 3_000, 1),
+            (spec(1, 24, hound::SampleFormat::Int), 3_002, 3),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let staged = dir.path().join("upload.wav");
+            write_cut_short_as(&staged, spec, frames, cut);
+            let decoded = audio_decoder::decode_file(&staged).unwrap();
+
+            let out = import_into_project(dir.path(), &staged, &decoded).unwrap();
+
+            assert_eq!(out.parent().unwrap(), derived_of(dir.path()));
+            assert!(WavStreamReader::open_seekable(&out).is_some(), "{spec:?}");
+            let stored = hound::WavReader::open(&out).unwrap().spec();
+            assert_eq!(
+                (stored.bits_per_sample, stored.sample_format),
+                (spec.bits_per_sample, spec.sample_format)
+            );
+            let (upload, copy) = (
+                std::fs::read(&staged).unwrap(),
+                std::fs::read(&out).unwrap(),
+            );
+            assert!(copy.len() <= upload.len() + 1, "{spec:?}");
+            // What a render reads of the copy, to its end, is what the
+            // upload decodes to. (Read past its last whole frame, the upload
+            // itself answers an error; a render never asks it to, since a
+            // clip is as long as the frames the file holds.)
+            assert_eq!(stream_all(&out), decoded.samples, "{spec:?}");
+            let again = audio_decoder::decode_file(&out).unwrap();
+            assert_eq!(again.samples, decoded.samples, "{spec:?}");
+            if spec.sample_format == hound::SampleFormat::Float {
+                assert!(again.samples.iter().any(|x| *x > 1.0));
+            }
+            let stem =
+                AudioName::of_samples(&decoded.samples, decoded.sample_rate, decoded.channels);
+            assert_eq!(out.file_stem().unwrap().to_string_lossy(), stem.as_str());
+        }
+    }
+
+    /// A copy an earlier version stored byte for byte from a cut-short
+    /// upload, which a render can read only from its start, is replaced when
+    /// the same file is imported again, so "import those files again"
+    /// clears the refusal. A seekable file under the name is kept.
+    #[test]
+    fn importing_again_replaces_a_stored_copy_a_render_cannot_seek_in() {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("upload.wav");
+        write_cut_short_as(&staged, spec, 3_001, 6);
+        let decoded = audio_decoder::decode_file(&staged).unwrap();
+        let stem = AudioName::of_samples(&decoded.samples, decoded.sample_rate, decoded.channels);
+        let stored = AudioStore::new(dir.path())
+            .path_of(AudioFolder::Derived, &stem)
+            .as_path()
+            .to_path_buf();
+        std::fs::create_dir_all(stored.parent().unwrap()).unwrap();
+        std::fs::copy(&staged, &stored).unwrap();
+        assert!(WavStreamReader::open_seekable(&stored).is_none());
+
+        let out = import_into_project(dir.path(), &staged, &decoded).unwrap();
+
+        assert_eq!(out, stored);
+        assert!(WavStreamReader::open_seekable(&out).is_some());
+        let kept = std::fs::read(&out).unwrap();
+        import_into_project(dir.path(), &staged, &decoded).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), kept);
+    }
+
+    /// 24 valid bits in 4-byte samples, written as the WAV format places
+    /// them, can be read in parts since #1379: an upload of one is kept byte
+    /// for byte.
+    #[test]
+    fn an_import_keeps_a_24_bit_file_in_4_byte_samples_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("upload.wav");
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../audio-decoder/tests/fixtures/wav_24_in_32_ffmpeg.wav"),
+            &staged,
+        )
+        .unwrap();
+        let decoded = audio_decoder::decode_file(&staged).unwrap();
+        let out = import_into_project(dir.path(), &staged, &decoded).unwrap();
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            std::fs::read(&staged).unwrap()
+        );
     }
 
     #[test]

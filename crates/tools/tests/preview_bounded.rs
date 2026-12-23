@@ -226,7 +226,8 @@ fn a_ranged_render_does_not_collide_with_the_full_one_or_with_another_range() {
     assert_eq!(full["cached"], json!(false), "the mix hit on an excerpt");
     assert_eq!(
         path_of(&full),
-        s.cache("previews").join(format!("{node}.wav"))
+        s.cache("previews")
+            .join(format!("{node}.r{}.wav", session::RENDER_GENERATION))
     );
     assert_eq!(full["frames_written"], json!(SAMPLE_RATE));
     assert!(!paths.contains(&path_of(&full)));

@@ -57,6 +57,8 @@ pub mod limits;
 pub mod log_scrub;
 /// Each user's allowance for the AI audio tools, over the usage ledger.
 pub mod ml_meter;
+/// The process's own open-file limit, raised at start.
+pub mod open_files;
 /// Which commands the web serves (§8); refuses by default.
 pub mod policy;
 /// Projects as ids under each user's folder (#1187).
