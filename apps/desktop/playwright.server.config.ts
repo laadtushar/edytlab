@@ -30,8 +30,9 @@ import {
  * the Rust command bodies. See `playwright.config.ts` for why there are no
  * retries and the servers are never reused.
  *
- * Built first: `cargo build -p web-server --bin edytlab-server --example
- * e2e_fixture` (or point `EDYTLAB_TARGET_DIR` at another target directory).
+ * Built first: `cargo build -p web-server --features stand-in-model --bin
+ * edytlab-server --example e2e_fixture` (or point `EDYTLAB_TARGET_DIR` at another
+ * target directory). The feature gives the chat sites their stand-in model.
  */
 const target = process.env.EDYTLAB_TARGET_DIR ?? fileURLToPath(new URL("../../target/debug", import.meta.url));
 const vite = fileURLToPath(new URL("./node_modules/.bin/vite", import.meta.url));

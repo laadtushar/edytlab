@@ -1476,6 +1476,11 @@ pub fn rebuild_agent_from(
                 Some(list) => agent.with_tool_whitelist(list),
                 None => agent,
             };
+            #[cfg(feature = "test-support")]
+            let agent = match state.model_exchange.lock().ok().and_then(|m| m.clone()) {
+                Some(exchange) => agent.with_exchange(exchange),
+                None => agent,
+            };
             Some(agent)
         }
         _ => None,

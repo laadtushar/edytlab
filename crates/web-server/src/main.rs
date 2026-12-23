@@ -203,6 +203,12 @@ struct Args {
     /// they are allocated. The desktop's ceiling is 24 hours.
     #[arg(long, default_value_t = DEFAULT_MAX_TRACK_MINUTES)]
     max_track_minutes: u32,
+    /// Every agent talks to a stand-in that does what the message says
+    /// (`/tool <name> <json>`, `/sleep <ms>`) instead of a provider: for the
+    /// browser suite. Only a build with the `stand-in-model` feature has it.
+    #[cfg(feature = "stand-in-model")]
+    #[arg(long)]
+    stand_in_model: bool,
 }
 
 /// `--max-track-minutes` unless set: an hour of 48 kHz stereo is 1.3 GiB as
@@ -435,6 +441,11 @@ async fn main() -> ExitCode {
     }
     if let Err(why) = configure_dirs(&args) {
         return refuse(&why);
+    }
+    #[cfg(feature = "stand-in-model")]
+    if args.stand_in_model {
+        eprintln!("edytlab-server: every agent talks to the stand-in model, not a provider");
+        web_server::stand_in_model::turn_on();
     }
     let supabase = match (supabase, &args.supabase_secret_key_file) {
         (Some(supabase), Some(file)) => {

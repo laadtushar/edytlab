@@ -18,6 +18,13 @@ workspace = true
 name = "web_server"
 path = "src/lib.rs"
 
+[features]
+# `--stand-in-model`: every agent talks to `stand_in_model::StandInModel`
+# instead of a provider, so the browser suite can drive a whole chat turn
+# (apps/desktop/e2e/server). For the suite's build only; a deploy build
+# (`cargo build -p web-server`) has neither the flag nor the model.
+stand-in-model = ["app-core/test-support"]
+
 [[bin]]
 name = "edytlab-server"
 path = "src/main.rs"

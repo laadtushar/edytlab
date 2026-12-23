@@ -168,6 +168,12 @@ pub struct Workspace {
     pub crash_reports: Arc<crate::crash_reports::CrashReporter>,
     /// The lanes' outlines already read (#1207), emptied as a project opens.
     pub lane_peaks: Arc<crate::lane_peaks::PeaksCache>,
+    /// The model every agent this workspace builds talks to instead of its
+    /// provider (`ai::Agent::with_exchange`): a stand-in for browser tests
+    /// of a whole turn. Only builds with `test-support` have it, so no
+    /// shipped program can be pointed at one.
+    #[cfg(feature = "test-support")]
+    pub model_exchange: Arc<Mutex<Option<Arc<dyn ai::exchange::ModelExchange>>>>,
 }
 
 impl Workspace {
@@ -239,6 +245,17 @@ impl Workspace {
             chatgpt: crate::chatgpt::ChatGptHandle::default(),
             crash_reports: Arc::new(crate::crash_reports::CrashReporter::default()),
             lane_peaks: Arc::new(crate::lane_peaks::PeaksCache::default()),
+            #[cfg(feature = "test-support")]
+            model_exchange: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Makes `exchange` the model of every agent built from now on, in place
+    /// of the provider over HTTP (see [`Self::model_exchange`]).
+    #[cfg(feature = "test-support")]
+    pub fn set_model_exchange(&self, exchange: Arc<dyn ai::exchange::ModelExchange>) {
+        if let Ok(mut slot) = self.model_exchange.lock() {
+            *slot = Some(exchange);
         }
     }
 

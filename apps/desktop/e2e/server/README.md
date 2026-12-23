@@ -1,7 +1,7 @@
 # The app against the real server (ADR 0013 §9 rows 7 and 10)
 
 `pnpm exec playwright test -c playwright.server.config.ts`, after
-`cargo build -p web-server --bin edytlab-server --example e2e_fixture`.
+`cargo build -p web-server --features stand-in-model --bin edytlab-server --example e2e_fixture`.
 No IPC is mocked: the app is built with `HttpTransport` and Supabase sign-in,
 and every answer comes from `edytlab-server`. Supabase Auth is a local
 stand-in (`supabase-standin.mjs`), so the suite needs no network and no
@@ -26,7 +26,15 @@ the one build that proxies to it.
 | `compare.spec.ts` | projects | From the graph, the head is compared with the load: both sides render on the server and stream from `/api/file`, and Accept B moves the head |
 | `playback.spec.ts` | self-served (page sent by edytlab-server with `--web-root`) | Under the server's own CSP the preview streams from `/api/file` and plays, with no directive broken |
 | `two-people.spec.ts` | shared (`--max-workspaces 4`) | Two people at once: neither lists or opens the other's project, reads the other's stored audio, gets the other's live updates or usage, or is slowed by the other's rate limit |
+| `chat.spec.ts` | chat, chat budget (8 MiB), chat quota (2 MB), all `--stand-in-model` | A whole chat turn: a key saved before the project opened gives it an agent; an edit the agent makes is in the history and on the timeline without a reload; a second message while a turn runs answers 409; a tool the audio budget can never hold is refused as too large and changes nothing; an edit past the storage limit inside a turn is refused and writes nothing; after Save As the agent edits the copy |
 | `size-limits.spec.ts` | track limit (`--max-track-minutes 1`), audio budget (`--audio-memory-mib 8`) | An edit near the track ceiling works and one past it answers 422 in words, changes nothing and leaves the project editable; a file longer than the ceiling answers 413 at upload and adds nothing; an upload the audio budget cannot hold answers 503 with `Retry-After`, leaves no staging, and a small file then loads; two uploads at once each load or are told to try again |
+
+The chat sites' server is built with the `stand-in-model` feature and started with
+`--stand-in-model`: every agent talks to `crates/web-server/src/stand_in_model.rs`,
+which calls the tool a message names (`/tool <name> <json>`) or waits
+(`/sleep <ms>`), so everything after the model's answer is the server's own.
+A deploy build (`cargo build -p web-server`) has neither, which
+`tests/dependency_tree.rs` checks.
 
 Every new account first meets the blocking first-run settings and saves a
 placeholder key (`enterKey` in `signIn.ts`); the waitlist and limit specs
@@ -36,7 +44,7 @@ that never reach the editor skip it.
 
 | Flow | Waits for |
 |---|---|
-| A turn on a scripted model, plan first, `job://done` for a long turn | the agent family in `policy::SERVED` (after #1191, #1185) and a `test-support` scripted model |
+| Plan first, `job://done` for a long turn | the stand-in model answering the plan's one-shot request (it answers none yet) |
 | Transcript view and word cuts | the transcript family in `policy::SERVED` |
 | Undo path across reloads, window state | `get_head_trail`, `save_head_trail`, `get_view_state`, `save_view_state` |
 | Settings, API keys on the web | the settings family, and the web wording for the keychain banner |
