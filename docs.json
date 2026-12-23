@@ -60,7 +60,11 @@
           "docs/adr/0007-a-turn",
           "docs/adr/0008-project-audio-files",
           "docs/adr/0009-settings-and-secrets-storage",
-          "docs/adr/0010-mcp-server-mode"
+          "docs/adr/0010-mcp-server-mode",
+          "docs/adr/0011-render-permit",
+          "docs/adr/0012-app-core-crate",
+          "docs/adr/0013-web-server",
+          "docs/adr/0014-shared-server-process-and-users-keys"
         ]
       }
     ]
