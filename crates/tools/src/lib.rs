@@ -76,9 +76,9 @@ pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
 /// outside this crate that need something to draw. Re-exported rather
 /// than made module-public so the rest of `tool::util` stays internal.
 pub use tool::util::{
-    clip_frames_to_seconds, clip_source_rate, flatten_lane_copy_paid, flatten_track_file,
-    flattened_track_path, flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten,
-    seconds_to_clip_frames, track_take_format, FlattenError,
+    clip_frames_to_seconds, clip_source_rate, flatten_track_file, flattened_track_path,
+    flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames,
+    track_take_format, FlattenError,
 };
 
 /// Result returned by an individual tool invocation.

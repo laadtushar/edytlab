@@ -336,12 +336,11 @@ pub fn get_lane_peaks(
     // server it waits its turn for an edit slot like the agent's tools do
     // (#1340), so moving clips cannot set off decodes that skip the line,
     // and its seconds are charged to the user's editing minutes, refused
-    // only well past them (#1356). A copy written under that slot is paid
-    // by it, not by render minutes too (#1369, `flatten_lane_copy_paid`);
-    // with no charged slot (the
-    // desktop) it is charged to the render meter in scope, if any
-    // (`tools::flatten_track_file`, #1284), and a refusal answers as a
-    // render over the budget does. Its failure names no path.
+    // only well past them (#1356). `tools::flatten_track_file` charges a
+    // copy written under that slot no render minutes as well (#1369); with
+    // no charged slot (the desktop) it charges the render meter in scope, if
+    // any (#1284), and a refusal answers as a render over the budget does.
+    // Its failure names no path.
     // A drawing already made takes none.
     let mut slot = None;
     let mut take_slot = || -> Result<(), CommandError> {
@@ -358,12 +357,7 @@ pub fn get_lane_peaks(
         if !tools::flattened_track_path(&project_dir, &t.clips).exists() {
             take_slot()?;
         }
-        let flatten = if tools::edit_slot::paid_by_editing_time() {
-            tools::flatten_lane_copy_paid
-        } else {
-            tools::flatten_track_file
-        };
-        flatten(&project_dir, &t.clips).map_err(|e| match e {
+        tools::flatten_track_file(&project_dir, &t.clips).map_err(|e| match e {
             tools::FlattenError::OverBudget(sentence) => {
                 CommandError::Engine(audio_engine::Error::OverBudget(sentence))
             }
