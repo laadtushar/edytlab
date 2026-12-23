@@ -746,6 +746,16 @@ impl ToolDispatcher {
     /// node it produced. This is the second half of [`Self::invoke`], with
     /// no registry needed.
     pub fn run(prepared: &Prepared, args: Value, ctx: &mut ToolContext) -> Result<ToolResult> {
+        let result = Self::run_uncounted(prepared, args, ctx);
+        count_call(&prepared.name, &result);
+        result
+    }
+
+    fn run_uncounted(
+        prepared: &Prepared,
+        args: Value,
+        ctx: &mut ToolContext,
+    ) -> Result<ToolResult> {
         let name = prepared.name.as_str();
         // Before the tool runs, so the op recorded below holds the flag the
         // cut used and a replay snaps the same way with no message (#1204).
@@ -767,6 +777,7 @@ impl ToolDispatcher {
         let guard = prepared.guard.clone().or_else(crate::confine::current);
         if let Some(guard) = &guard {
             if let Err(reason) = guard.resolve(name, &mut args, ctx.store.project_dir()) {
+                crate::counters::refused("path_guard");
                 return Ok(ToolResult::Error(reason));
             }
         }
@@ -784,6 +795,7 @@ impl ToolDispatcher {
         if writes {
             if let Some(gate) = &gate {
                 if let Err(reason) = gate.admit(0) {
+                    crate::counters::refused("write_gate");
                     return Ok(ToolResult::Error(reason));
                 }
             }
@@ -996,4 +1008,70 @@ fn compile_tool_schema(tool: &dyn Tool) -> std::result::Result<Validator, String
         .with_draft(jsonschema::Draft::Draft7)
         .build(input_schema)
         .map_err(|e| format!("invalid input_schema: {e}"))
+}
+
+/// Counts one call in the process's totals (#1358): `tool_ok.<tool>` when it
+/// answered, `tool_error.<tool>` when it answered with an error the model is
+/// told, `tool_failed.<tool>` when it failed outright. A tool is named only
+/// when it is one of the app's own ([`crate::tiers`]), so a remote MCP
+/// server's tool names, which its owner chose, are counted as `other`.
+fn count_call(name: &str, result: &Result<ToolResult>) {
+    let group = match result {
+        Ok(ToolResult::Ok(_)) => "tool_ok",
+        Ok(ToolResult::Error(_)) => "tool_error",
+        Err(_) => "tool_failed",
+    };
+    crate::counters::bump(group, known_tool(name));
+    // A tool call refused for memory or an edit slot counts once more, by
+    // why (#1358); a chat turn's refusals show only here.
+    if let Ok(ToolResult::Error(text)) = result {
+        if let Some(why) = crate::counters::budget_refusal(text) {
+            crate::counters::bump("tool_refused", why);
+        }
+    }
+}
+
+/// `name` as the app's own table spells it, or `other`.
+fn known_tool(name: &str) -> &'static str {
+    crate::tiers::READ
+        .iter()
+        .chain(crate::tiers::EDIT.iter())
+        .chain(crate::tiers::FULL.iter())
+        .chain(crate::tiers::WEB_EXTRA.iter())
+        .find(|known| **known == name)
+        .copied()
+        .unwrap_or("other")
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_apps_own_tools_are_named_in_the_counts() {
+        assert_eq!(known_tool("split_clip"), "split_clip");
+        assert_eq!(known_tool("transcribe"), "transcribe");
+        assert_eq!(known_tool("someones_mcp_tool"), "other");
+        assert_eq!(known_tool("../etc/passwd"), "other");
+    }
+
+    #[test]
+    fn a_refused_tool_call_counts_once_by_why_and_once_as_an_error() {
+        let counts = crate::counters::global();
+        let (busy, err) = (
+            counts.get("tool_refused", "edit_busy"),
+            counts.get("tool_error", "split_clip"),
+        );
+        let refused = Ok(ToolResult::Error(format!(
+            "{}; try again",
+            crate::edit_slot::BUSY
+        )));
+        count_call("split_clip", &refused);
+        assert_eq!(counts.get("tool_refused", "edit_busy"), busy + 1);
+        assert_eq!(counts.get("tool_error", "split_clip"), err + 1);
+        // An ordinary error is not a refusal.
+        let plain = counts.get("tool_refused", "too_large");
+        count_call("split_clip", &Ok(ToolResult::Error("no such track".into())));
+        assert_eq!(counts.get("tool_refused", "too_large"), plain);
+    }
 }

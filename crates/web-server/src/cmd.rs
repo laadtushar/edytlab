@@ -48,6 +48,7 @@ pub fn error_body(status: StatusCode, text: &str) -> (StatusCode, Json<Value>) {
 /// workspace to attach to, 403 for a user on the waitlist or a deleted
 /// account.
 pub fn refusal_status(refusal: &Refusal) -> StatusCode {
+    crate::counters::count_refusal(refusal);
     match refusal {
         Refusal::Busy => StatusCode::CONFLICT,
         Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
@@ -96,6 +97,31 @@ pub fn status_of(err: &CallError) -> StatusCode {
         // the track does not have): understood, and not made. Logging it as a
         // server fault hid real faults among ordinary refusals.
         CallError::Failed(CommandError::EditFailed(_)) => StatusCode::UNPROCESSABLE_ENTITY,
+        // No project open (which is also what a new project with nothing in
+        // it answers: the window reads it by its text as an empty list), or
+        // no assistant set up yet: the state the request found, not a fault
+        // (#1360). The page reads the text either way.
+        CallError::Failed(
+            CommandError::NoSession
+            | CommandError::NoAgent
+            | CommandError::NoAgentKeychainRefused(_)
+            | CommandError::NoAgentChatGpt,
+        ) => StatusCode::CONFLICT,
+        // An id, name, path or label in the arguments that is malformed:
+        // the caller's mistake (#1362, #1365).
+        CallError::Failed(
+            CommandError::InvalidNodeId(_)
+            | CommandError::InvalidPath(_)
+            | CommandError::InvalidMarker(_)
+            | CommandError::InvalidSkill(_)
+            | CommandError::InvalidAgentProfile(_)
+            | CommandError::InvalidMcpServer(_)
+            | CommandError::InvalidMemoryScope(_),
+        ) => StatusCode::BAD_REQUEST,
+        // A node id the caller passed that the project does not have
+        // (#1362). A node missing inside the store (a damaged project) is a
+        // session error and stays a fault.
+        CallError::Failed(CommandError::UnknownNode(_)) => StatusCode::NOT_FOUND,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -142,11 +168,14 @@ where
             tokio::spawn(async move {
                 let payload = match flatten(task.await) {
                     Ok(result) => json!({ "job": job, "result": result }),
-                    Err(err) => json!({
-                        "job": job,
-                        "error": err.to_string(),
-                        "status": status_of(&err).as_u16(),
-                    }),
+                    Err(err) => {
+                        crate::counters::count_failed_request(&err);
+                        json!({
+                            "job": job,
+                            "error": err.to_string(),
+                            "status": status_of(&err).as_u16(),
+                        })
+                    }
                 };
                 host.emit(JOB_DONE, payload);
             });
@@ -232,7 +261,7 @@ pub async fn invoke(
     // charged: the answer costs a table lookup, and the app's boot still asks
     // for commands this server does not serve, which must not eat a reload's
     // tokens.
-    match registry::find(&name) {
+    let command_name = match registry::find(&name) {
         None => {
             let err = CallError::Unknown(name);
             return error_body(status_of(&err), &err.to_string()).into_response();
@@ -246,8 +275,9 @@ pub async fn invoke(
                 let err = CallError::NotServed(registry::NOT_MOVED);
                 return error_body(status_of(&err), &err.to_string()).into_response();
             }
+            command.name
         }
-    }
+    };
     let slot = match state.limits.admit(&user, &name) {
         Ok(slot) => slot,
         Err(limited) => return limited_answer(&state, &user, limited),
@@ -284,9 +314,11 @@ pub async fn invoke(
         return error_body(StatusCode::BAD_REQUEST, &why).into_response();
     }
     if lease.quota().is_over() && !allowed_over_quota(&name) {
+        tools::counters::refused("quota_full");
         return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
     }
     if !allowed_over_quota(&name) && !state.registry.admission().disk_ok() {
+        tools::counters::refused("disk_mark");
         return error_body(StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
     }
     let user_for_answer = user.clone();
@@ -310,6 +342,7 @@ pub async fn invoke(
             run.turn().await;
         }
         let result = registry::call(&name, ws, call_host, args).await;
+        crate::counters::count_command(command_name, result.is_ok());
         drop(run);
         drop(slot);
         // Summed after the answer, not before it: about 60 ms for a
@@ -325,6 +358,7 @@ pub async fn invoke(
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
         Answer::Done(Err(err)) => {
             over_budget(&state, &user_for_answer, &err).unwrap_or_else(|| {
+                crate::counters::count_failed_request(&err);
                 let status = status_of(&err);
                 let mut res = error_body(status, &err.to_string()).into_response();
                 if status == StatusCode::SERVICE_UNAVAILABLE {
@@ -430,14 +464,19 @@ fn over_budget(state: &AppState, user: &str, err: &CallError) -> Option<Response
 pub(crate) fn limited_answer(state: &AppState, user: &str, limited: Limited) -> Response {
     match limited {
         Limited::Rate => {
+            tools::counters::refused("rate");
             let wait = state.limits.retry_after(user).as_secs().max(1);
             let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
             res.headers_mut()
                 .insert(header::RETRY_AFTER, header::HeaderValue::from(wait));
             res
         }
-        Limited::Busy(kind) => error_body(StatusCode::CONFLICT, kind.busy_text()).into_response(),
+        Limited::Busy(kind) => {
+            tools::counters::bump("refused_one_at_a_time", kind.name());
+            error_body(StatusCode::CONFLICT, kind.busy_text()).into_response()
+        }
         Limited::KeyTests => {
+            tools::counters::refused("key_tests");
             let wait = state.limits.key_tests_retry_after(user).as_secs().max(1);
             let mut res =
                 error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY_KEY_TESTS).into_response();
@@ -514,6 +553,62 @@ mod tests {
         assert_eq!(retry_after(&slot), EDIT_SLOT_RETRY_AFTER);
         let budget = CallError::Failed(CommandError::Engine(audio_engine::Error::NoRoom));
         assert_eq!(retry_after(&budget), crate::files::NO_ROOM_RETRY_AFTER);
+    }
+
+    #[test]
+    fn a_bad_id_name_or_path_is_the_callers_mistake_not_a_fault() {
+        for err in [
+            CommandError::InvalidNodeId("not-hex".into()),
+            CommandError::InvalidPath("skill `x` not found".into()),
+            CommandError::InvalidMarker("x".into()),
+            CommandError::InvalidSkill("../x".into()),
+            CommandError::InvalidAgentProfile("x".into()),
+            CommandError::InvalidMcpServer("x".into()),
+            CommandError::InvalidMemoryScope("x".into()),
+        ] {
+            let text = err.to_string();
+            assert_eq!(
+                status_of(&CallError::Failed(err)),
+                StatusCode::BAD_REQUEST,
+                "{text}"
+            );
+        }
+        let unknown = CommandError::UnknownNode("00".into());
+        assert_eq!(
+            status_of(&CallError::Failed(unknown)),
+            StatusCode::NOT_FOUND
+        );
+        // A node missing inside the store is damage: a fault, like every
+        // other session error.
+        let damaged = CommandError::Session(session::Error::NodeNotFound("00".into()));
+        assert_eq!(
+            status_of(&CallError::Failed(damaged)),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        let io = CommandError::Session(session::Error::Io(std::io::Error::other("disk")));
+        assert_eq!(
+            status_of(&CallError::Failed(io)),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    #[test]
+    fn no_project_open_or_no_assistant_is_a_conflict_not_a_fault() {
+        for err in [
+            CommandError::NoSession,
+            CommandError::NoAgent,
+            CommandError::NoAgentChatGpt,
+            CommandError::NoAgentKeychainRefused("locked".into()),
+        ] {
+            let text = err.to_string();
+            let status = status_of(&CallError::Failed(err));
+            assert_eq!(status, StatusCode::CONFLICT, "{text}");
+        }
+        // The text the window reads stays the error's own.
+        assert_eq!(
+            CallError::Failed(CommandError::NoSession).to_string(),
+            "no session loaded; call open_project first"
+        );
     }
 
     /// A command that is still running when the threshold passes is answered

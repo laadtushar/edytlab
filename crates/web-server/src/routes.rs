@@ -11,7 +11,7 @@ use axum::middleware;
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::Router;
 
-use crate::{account, auth, cmd, events, files, security, web, AppState};
+use crate::{account, auth, cmd, counters, events, files, security, web, AppState};
 
 /// One route: method, path (axum syntax) and whether it needs no session.
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +152,7 @@ pub fn router(state: AppState) -> Router {
             headers,
             security::add_headers,
         ))
+        .layer(middleware::from_fn(counters::count_status))
 }
 
 /// The method of a route as `http` names it.

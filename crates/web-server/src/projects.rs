@@ -551,10 +551,11 @@ async fn open_dir(
                 })
                 .map_err(OpenFailed::Command)?;
             if !foreign.is_empty() {
+                // The count only: a clip's path can hold a file name the
+                // user chose, which stays out of the log (#1361).
                 tracing::warn!(
                     project = %dir.display(),
                     clips = foreign.len(),
-                    first = %foreign[0].display(),
                     "refused a project whose clips name files outside its store"
                 );
                 return Err(OpenFailed::Foreign(foreign.len()));

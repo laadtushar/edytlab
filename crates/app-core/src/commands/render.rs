@@ -25,6 +25,9 @@ pub fn render_preview(
     _host: &dyn Host,
     node: String,
 ) -> Result<String, CommandError> {
+    // A malformed id or one the project does not have is told apart from a
+    // render that failed, as `get_render_warnings` does (#1362).
+    open_project::node(ws, &node)?;
     open_project::render_preview(ws, &node).map_err(CommandError::RenderFailed)
 }
 

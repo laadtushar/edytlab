@@ -319,6 +319,7 @@ pub async fn upload(
     // Past the server's disk high-water mark nothing new is written (#1194),
     // checked before a byte of the body is read.
     if !state.registry.admission().disk_ok() {
+        tools::counters::refused("disk_mark");
         return error_body(
             StatusCode::INSUFFICIENT_STORAGE,
             crate::admission::DISK_FULL,
@@ -346,6 +347,7 @@ pub async fn upload(
     };
     let limit = state.max_upload_bytes;
     let too_big = || {
+        tools::counters::refused("upload_too_big");
         error_body(
             StatusCode::PAYLOAD_TOO_LARGE,
             &format!("an upload is at most {} MiB", limit / (1024 * 1024)),
@@ -353,6 +355,7 @@ pub async fn upload(
         .into_response()
     };
     let too_slow = || {
+        tools::counters::refused("upload_stalled");
         error_body(
             StatusCode::REQUEST_TIMEOUT,
             "the upload stalled or arrived too slowly; send it again",
@@ -372,7 +375,10 @@ pub async fn upload(
     // no Content-Length, it holds the most an upload may be.
     let held = match entry.quota().reserve(declared.unwrap_or(limit)) {
         Ok(held) => held,
-        Err(_) => return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response(),
+        Err(_) => {
+            tools::counters::refused("quota_full");
+            return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response();
+        }
     };
 
     // One folder per upload, so two uploads of one name never meet, and the
@@ -384,7 +390,10 @@ pub async fn upload(
         .uploads_dir
         .join(user_dir)
         .join(uuid::Uuid::new_v4().simple().to_string());
-    let staged = staging.join(&name);
+    // Staged under a fixed name that keeps only the extension the decoder
+    // reads, so the name the user gave the file is in no path a log line or
+    // an error can show (#1361).
+    let staged = staging.join(staged_name(&name));
     // Removed however the upload ends, a dropped connection included.
     let staging = Staging(Some(staging));
     let arrived = async {
@@ -697,6 +706,11 @@ fn import(
     // The decode takes its memory from the process's audio budget, shared
     // with model jobs (#1188); `_held` keeps it until the import is written.
     let (decoded, _held) = tools::audio_budget::decode(staged, max_samples, Some(deadline))
+        .inspect_err(|e| {
+            if let Some(why) = decode_refusal(e, cut_short) {
+                crate::counters::count_request_refusal(why);
+            }
+        })
         .map_err(|e| match e {
             audio_decoder::DecodeError::TooLong { .. } => Refused::Answer(
                 error_body(
@@ -743,10 +757,39 @@ fn import(
     // (`tools::output_size`): refused here, before anything is stored.
     let frames = (decoded.samples.len() / usize::from(decoded.channels)) as u64;
     tools::output_size::check_loaded(frames, decoded.sample_rate).map_err(|text| {
+        crate::counters::count_request_refusal("track_too_long");
         Refused::Answer(error_body(StatusCode::PAYLOAD_TOO_LARGE, &text).into_response())
     })?;
     tools::tool::load::import_into_project(project, staged, &decoded)
         .map_err(|e| Refused::Answer(internal(&format!("could not import the upload: {e}"))))
+}
+
+/// The count word for an upload's decode refusal (#1358); `None` for a
+/// file that is simply not audio, and for running out of today's import
+/// time, which the daily limit counts when it answers.
+fn decode_refusal(e: &audio_decoder::DecodeError, cut_short: bool) -> Option<&'static str> {
+    match e {
+        audio_decoder::DecodeError::TooLong { .. } => Some("upload_too_long"),
+        audio_decoder::DecodeError::TooSlow if cut_short => None,
+        audio_decoder::DecodeError::TooSlow => Some("upload_too_slow"),
+        audio_decoder::DecodeError::NoRoom => Some("budget_busy"),
+        audio_decoder::DecodeError::TooLarge => Some("too_large"),
+        _ => None,
+    }
+}
+
+/// The file name an upload is staged under: `upload`, with the uploaded
+/// name's extension when it is a short plain one (the decoder reads it as a
+/// hint), lowercased. Nothing else of the user's name is kept (#1361).
+fn staged_name(name: &str) -> String {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| (1..=8).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()));
+    match ext {
+        Some(ext) => format!("upload.{}", ext.to_ascii_lowercase()),
+        None => "upload".to_owned(),
+    }
 }
 
 /// How long a refused upload is told to wait before it tries again when the
@@ -815,6 +858,15 @@ mod tests {
     fn clearing_a_staging_folder_that_is_not_there_is_nothing_to_do() {
         let tmp = tempfile::tempdir().expect("tempdir");
         assert_eq!(clear_staging(&tmp.path().join("none")).expect("clear"), 0);
+    }
+
+    #[test]
+    fn an_upload_is_staged_under_a_fixed_name_with_only_its_extension() {
+        assert_eq!(staged_name("Dana's voice memo 3.M4A"), "upload.m4a");
+        assert_eq!(staged_name("track.flac"), "upload.flac");
+        assert_eq!(staged_name("no extension"), "upload");
+        assert_eq!(staged_name("odd.ex t"), "upload");
+        assert_eq!(staged_name("long.abcdefghij"), "upload");
     }
 
     #[test]

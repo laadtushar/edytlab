@@ -11,9 +11,9 @@
 //! - `POST /auth/dev-login`: signs anyone in as the dev user, offered only
 //!   with `--dev-user` on a loopback address.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -120,6 +120,11 @@ impl Sessions {
         self.lock().retain(|_, s| s.user != user);
     }
 
+    /// How many sessions are live now, for the operator's counts (#1358).
+    pub fn count(&self) -> usize {
+        self.lock().len()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Session>> {
         self.0
             .lock()
@@ -188,6 +193,7 @@ pub async fn dev_login(State(state): State<AppState>) -> Response {
     let Some(user) = &state.dev_user else {
         return error_body(StatusCode::NOT_FOUND, "no such route").into_response();
     };
+    tools::counters::bump("sign_ins", "dev");
     session_cookie(&state.sessions.start(user), None)
 }
 
@@ -199,6 +205,121 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .eq_ignore_ascii_case("bearer")
         .then(|| token.trim())
         .filter(|t| !t.is_empty())
+}
+
+/// How often refused sign-ins are summarised in the log, at most.
+pub const REFUSED_SUMMARY_EVERY: Duration = Duration::from_secs(60);
+
+/// The most distinct addresses one summary counts; past it the line says
+/// "at least". Bounds the memory a flood from many addresses can take.
+pub const REFUSED_MAX_ADDRESSES: usize = 4096;
+
+/// Refused sign-ins, logged as one summary line per [`REFUSED_SUMMARY_EVERY`]
+/// at most, instead of a line each (#1366). The log is capped and shared
+/// with every other line, so one line per bad token would let a burst push
+/// the warnings that matter out of it. The line counts by reason and counts
+/// distinct addresses, but names none.
+pub struct RefusedSignIns {
+    every: Duration,
+    window: Mutex<RefusedWindow>,
+}
+
+#[derive(Default)]
+struct RefusedWindow {
+    /// When the first refusal of this window came; `None` while it is empty.
+    started: Option<Instant>,
+    count: u64,
+    by_reason: BTreeMap<&'static str, u64>,
+    /// Up to [`REFUSED_MAX_ADDRESSES`] distinct client keys.
+    addresses: HashSet<String>,
+    /// More distinct addresses came than the set holds.
+    addresses_overflowed: bool,
+}
+
+impl Default for RefusedSignIns {
+    fn default() -> Self {
+        Self::new(REFUSED_SUMMARY_EVERY)
+    }
+}
+
+impl RefusedSignIns {
+    /// Summaries at most once per `every` (shorter in tests).
+    pub fn new(every: Duration) -> Self {
+        Self {
+            every,
+            window: Mutex::new(RefusedWindow::default()),
+        }
+    }
+
+    /// Counts one refusal from `client`. Returns the summary of the window
+    /// before it when that window is `every` old, to log; this refusal then
+    /// starts the next window.
+    pub fn record(&self, client: &str, reason: &'static str, now: Instant) -> Option<String> {
+        let mut window = self.window.lock().unwrap_or_else(|e| e.into_inner());
+        let summary = Self::take_if_due(&mut window, self.every, now);
+        window.started.get_or_insert(now);
+        window.count += 1;
+        *window.by_reason.entry(reason).or_default() += 1;
+        if !window.addresses.contains(client) {
+            if window.addresses.len() < REFUSED_MAX_ADDRESSES {
+                window.addresses.insert(client.to_owned());
+            } else {
+                window.addresses_overflowed = true;
+            }
+        }
+        summary
+    }
+
+    /// The summary of the current window once it is `every` old, to log;
+    /// `None` while it is younger or empty. Called on a timer, so a burst
+    /// is reported even if no refusal follows it.
+    pub fn take_due(&self, now: Instant) -> Option<String> {
+        let mut window = self.window.lock().unwrap_or_else(|e| e.into_inner());
+        Self::take_if_due(&mut window, self.every, now)
+    }
+
+    fn take_if_due(window: &mut RefusedWindow, every: Duration, now: Instant) -> Option<String> {
+        let started = window.started?;
+        let age = now.saturating_duration_since(started);
+        if age < every {
+            return None;
+        }
+        let w = std::mem::take(window);
+        let reasons = w
+            .by_reason
+            .iter()
+            .map(|(reason, n)| format!("{reason} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let addresses = if w.addresses_overflowed {
+            format!("at least {}", w.addresses.len())
+        } else {
+            w.addresses.len().to_string()
+        };
+        Some(format!(
+            "{} refused sign-in(s) from {addresses} address(es) in the last {} s ({reasons})",
+            w.count,
+            age.as_secs()
+        ))
+    }
+
+    /// Logs [`Self::take_due`]'s summary every `period` until `this` is dropped.
+    pub fn spawn_logger(this: &Arc<Self>, period: Duration) -> tokio::task::JoinHandle<()> {
+        let weak: Weak<Self> = Arc::downgrade(this);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(period);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(refused) = weak.upgrade() else {
+                    return;
+                };
+                if let Some(line) = refused.take_due(Instant::now()) {
+                    tracing::info!("{line}");
+                }
+            }
+        })
+    }
 }
 
 /// `POST /auth/session`: trades a Supabase access token, sent as
@@ -218,6 +339,7 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
         .map(|info| info.0);
     let client = client_key(req.headers(), peer, state.proxy_hops);
     if state.sign_in_limits.admit(&client, "sign_in").is_err() {
+        tools::counters::refused("sign_in_rate");
         let wait = state.sign_in_limits.retry_after(&client).as_secs().max(1);
         let mut res = error_body(StatusCode::TOO_MANY_REQUESTS, TOO_MANY).into_response();
         res.headers_mut()
@@ -239,6 +361,7 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
         Ok(verified) => verified,
         Err(refused @ Refused::KeysUnavailable(_)) => {
             tracing::warn!("sign-in: {refused}");
+            tools::counters::refused("sign_in_keys_unavailable");
             return error_body(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "sign-in is unavailable; try again shortly",
@@ -246,7 +369,15 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
             .into_response();
         }
         Err(refused) => {
-            tracing::info!("sign-in refused: {refused}");
+            // Summarised, not a line each (#1366).
+            if let Some(line) =
+                state
+                    .refused_sign_ins
+                    .record(&client, refused.reason(), Instant::now())
+            {
+                tracing::info!("{line}");
+            }
+            tools::counters::refused("sign_in_token");
             return error_body(StatusCode::UNAUTHORIZED, "the sign-in was not accepted")
                 .into_response();
         }
@@ -259,6 +390,7 @@ pub async fn supabase_session(State(state): State<AppState>, req: Request) -> Re
     if let Some(old) = session_token(req.headers()) {
         state.sessions.end(old);
     }
+    tools::counters::bump("sign_ins", "supabase");
     let session =
         state
             .sessions
@@ -281,6 +413,80 @@ pub async fn sign_out(State(state): State<AppState>, req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refused_sign_ins_give_one_line_per_window_with_the_counts() {
+        let refused = RefusedSignIns::new(Duration::from_secs(60));
+        let t0 = Instant::now();
+        assert_eq!(
+            refused.take_due(t0),
+            None,
+            "nothing refused, nothing logged"
+        );
+        let mut lines = Vec::new();
+        // Ten minutes of refusals, ten a second from three addresses.
+        for i in 0..6000u64 {
+            let at = t0 + Duration::from_millis(i * 100);
+            let reason = if i % 2 == 0 { "malformed" } else { "expired" };
+            lines.extend(refused.record(&format!("a{}", i % 3), reason, at));
+        }
+        lines.extend(refused.take_due(t0 + Duration::from_secs(700)));
+        assert_eq!(lines.len(), 10, "one line a minute: {lines:?}");
+        assert!(
+            lines[0].starts_with("600 refused sign-in(s) from 3 address(es) in the last 60 s"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].ends_with("(expired 300, malformed 300)"),
+            "{}",
+            lines[0]
+        );
+        let total: u64 = lines
+            .iter()
+            .map(|l| l.split(' ').next().unwrap().parse::<u64>().unwrap())
+            .sum();
+        assert_eq!(total, 6000, "every refusal counted once");
+        assert_eq!(refused.take_due(t0 + Duration::from_secs(900)), None);
+    }
+
+    #[test]
+    fn a_refused_summary_waits_for_its_minute() {
+        let refused = RefusedSignIns::new(Duration::from_secs(60));
+        let t0 = Instant::now();
+        assert_eq!(refused.record("a", "malformed", t0), None);
+        assert_eq!(refused.take_due(t0 + Duration::from_secs(59)), None);
+        let line = refused.take_due(t0 + Duration::from_secs(60)).unwrap();
+        assert!(
+            line.starts_with("1 refused sign-in(s) from 1 address(es)"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn refused_sign_ins_hold_a_bounded_number_of_addresses() {
+        let refused = RefusedSignIns::new(Duration::from_secs(60));
+        let t0 = Instant::now();
+        for i in 0..(REFUSED_MAX_ADDRESSES + 500) {
+            refused.record(&format!("10.0.{}.{}", i / 256, i % 256), "malformed", t0);
+        }
+        assert_eq!(
+            refused.window.lock().unwrap().addresses.len(),
+            REFUSED_MAX_ADDRESSES
+        );
+        let line = refused.take_due(t0 + Duration::from_secs(60)).unwrap();
+        assert!(
+            line.starts_with(&format!(
+                "{} refused sign-in(s) from at least {REFUSED_MAX_ADDRESSES} address(es)",
+                REFUSED_MAX_ADDRESSES + 500
+            )),
+            "{line}"
+        );
+        assert!(
+            refused.window.lock().unwrap().addresses.is_empty(),
+            "freed after the line"
+        );
+    }
 
     #[test]
     fn a_session_ends_at_its_expiry_and_on_sign_out() {

@@ -221,6 +221,21 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Its name in the operator's counts (#1358).
+    pub fn count_name(&self) -> &'static str {
+        match self {
+            Self::TooLong { .. } => "too_long",
+            Self::LongerThan { .. } => "longer_than",
+            Self::Busy { .. } => "busy",
+            Self::LowMemory { .. } => "low_memory",
+            Self::TooSmall { .. } => "too_small",
+            Self::LineFull { .. } => "line_full",
+            Self::Cancelled => "cancelled",
+            Self::Overran { .. } => "overran",
+            Self::OverAllowance { .. } => "over_allowance",
+        }
+    }
+
     /// What the agent is told. It names no path and gives the user something
     /// to do; the agent is told not to retry on its own, because a retry loop
     /// is exactly what a busy server does not need.
@@ -659,14 +674,16 @@ impl MlPermit {
         waiting: &dyn Fn(usize),
     ) -> Result<Self, Refusal> {
         match SERVER.get() {
-            Some(gate) => gate.acquire_resident(
-                job,
-                audio_sec,
-                resident,
-                current_meter(),
-                cancelled,
-                waiting,
-            ),
+            Some(gate) => gate
+                .acquire_resident(
+                    job,
+                    audio_sec,
+                    resident,
+                    current_meter(),
+                    cancelled,
+                    waiting,
+                )
+                .inspect_err(|refusal| crate::counters::bump("ml_refused", refusal.count_name())),
             None => Ok(Self {
                 place: None,
                 charge: None,

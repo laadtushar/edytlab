@@ -106,7 +106,8 @@ async fn failures_answer_their_status_and_text() {
     );
 
     let (status, body) = support::invoke(&app, &cookie, "get_node", json!({"id": "not-hex"})).await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    // A malformed id is the caller's mistake (#1362).
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["error"].is_string(), "{body}");
 }
 
@@ -117,7 +118,8 @@ async fn a_command_with_no_project_answers_the_desktop_text() {
     let app = router(state);
     let cookie = support::sign_in(&app).await;
     let (status, body) = support::invoke(&app, &cookie, "get_session_head", Value::Null).await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    // 409, not a fault (#1360); the text is what the window reads.
+    assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         body,
         json!({"error": app_core::error::CommandError::NoSession.to_string()})
@@ -145,11 +147,7 @@ async fn two_users_get_separate_workspaces() {
     let (status, _) = support::invoke(&app, &dana, "get_session_head", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = support::invoke(&app, &eve, "get_session_head", json!({})).await;
-    assert_eq!(
-        status,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "eve has no project open"
-    );
+    assert_eq!(status, StatusCode::CONFLICT, "eve has no project open");
     assert_eq!(
         body,
         json!({"error": app_core::error::CommandError::NoSession.to_string()})
@@ -439,4 +437,41 @@ async fn a_second_turn_is_answered_409() {
         json!({"error": web_server::limits::Exclusive::Turn.busy_text()})
     );
     drop(running);
+}
+
+/// A damaged project is a fault, not the caller's mistake (#1362, from the
+/// security review's probe): with the head's node file gone, reads answer
+/// 500, while a node id the caller made up answers 404.
+#[tokio::test]
+async fn a_damaged_store_is_a_fault_and_an_unknown_id_is_not_found() {
+    let dir = support::project();
+    let app = router(support::state_with(dir.path()));
+    let cookie = support::sign_in(&app).await;
+    let (status, head) = support::invoke(&app, &cookie, "get_session_head", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{head}");
+
+    let unknown = "11".repeat(32);
+    for (cmd, args) in [
+        ("get_node", json!({"id": unknown})),
+        ("set_head_to", json!({"nodeId": unknown})),
+        ("rename_node", json!({"nodeId": unknown, "label": "x"})),
+        ("get_render_warnings", json!({"node": unknown})),
+    ] {
+        let (status, body) = support::invoke(&app, &cookie, cmd, args).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{cmd}: {body}");
+    }
+
+    let hex = head.as_str().expect("head id").to_owned();
+    let file = dir
+        .path()
+        .join(".audiograph")
+        .join("nodes")
+        .join(&hex[0..2])
+        .join(format!("{hex}.json"));
+    std::fs::remove_file(&file).expect("the head's node file");
+    // (`get_graph` and `get_project_meta` answer without the head's node.)
+    for cmd in ["list_tracks", "list_markers"] {
+        let (status, body) = support::invoke(&app, &cookie, cmd, json!({})).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{cmd}: {body}");
+    }
 }

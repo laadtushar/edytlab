@@ -749,7 +749,8 @@ async fn a_dropped_connection_holds_everything_until_its_import_ends() {
     let user_dir = state.uploads_dir.join(support::OWNER);
     let staged = || -> Option<PathBuf> {
         let folder = files_in(&user_dir).into_iter().next()?;
-        let file = folder.join("held.wav");
+        // Staged under a fixed name, never the one the user sent (#1361).
+        let file = folder.join("upload.wav");
         (std::fs::metadata(&file).ok()?.len() == wav.len() as u64).then_some(file)
     };
     eventually("the upload was never staged", || staged().is_some()).await;

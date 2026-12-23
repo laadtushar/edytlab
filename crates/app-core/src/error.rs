@@ -52,6 +52,13 @@ pub enum CommandError {
     #[error("no session loaded; call open_project first")]
     NoSession,
 
+    /// The node id a caller passed is not in the project (#1362). A node
+    /// missing from inside the store (the head's, a parent's) stays a
+    /// [`CommandError::Session`] error: that is damage, not a bad request.
+    /// The text is the session error's, which it replaces.
+    #[error("session error: node not found: {0}")]
+    UnknownNode(String),
+
     #[error("no agent configured; call set_api_key first")]
     NoAgent,
 

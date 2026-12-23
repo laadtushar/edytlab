@@ -30,6 +30,9 @@ pub mod audio_budget;
 /// project and import roots, writes to `exports/` and export roots (ADR 0010
 /// §3). `edytlab-mcp` uses it; the web server will (ADR 0013 §7).
 pub mod confine;
+/// Process-wide usage totals an operator reads in a server's log (#1358):
+/// constant names only, never user data.
+pub mod counters;
 pub mod destination;
 pub mod dispatcher;
 pub mod edit_slot;

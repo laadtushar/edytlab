@@ -200,9 +200,10 @@ impl Named {
             .enumerate()
             .map(|(i, t)| format!("{i} \"{}\"", t.name))
             .collect();
+        // Only the tool: `what` holds track names, which are the user's own
+        // words and stay out of the log (#1361).
         tracing::info!(
             tool,
-            %what,
             "the session changed what the call names; not running it again"
         );
         let moved = self.moved(&state);
