@@ -776,6 +776,8 @@ The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no de
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
+**`native (linux, trial)` job** (Ubuntu only, #1345): builds the debug desktop app with `pnpm tauri build --debug --no-bundle` and runs four native stories (`1-first-launch`, `3-new-project`, `4-playback-keys`, `4-clips-move-remove`) in the real WebKitGTK webview through tauri-driver, under Xvfb. It does not count toward green yet: a failure shows on its own check but does not fail the CI run.
+
 **`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (`eslint .`) and `pnpm build` (`next build`).
 
 **Important:** CI concurrency cancels in-flight PR runs but **never a main run that has started** — `auto-release.yml` waits on the `workflow_run` completion event. Main runs share one group with `cancel-in-progress: false`, so one runs and one waits, and GitHub cancels a *pending* run when a newer push queues: a burst of merges runs CI on the commit already running and the newest one, and the commits in between (each tested as a PR) get no main run. `coverage.yml` does the same.
