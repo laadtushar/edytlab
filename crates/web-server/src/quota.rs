@@ -23,7 +23,9 @@ pub struct Quota {
     dir: Option<PathBuf>,
     limit: Option<u64>,
     used: AtomicU64,
-    reserved: AtomicU64,
+    /// Shared with each [`Reservation`], so one can outlive a borrow of the
+    /// quota: an upload's import task owns its reservation (#1250).
+    reserved: Arc<AtomicU64>,
 }
 
 /// Why an upload or a command was refused.
@@ -39,7 +41,7 @@ impl Quota {
             dir,
             limit,
             used: AtomicU64::new(0),
-            reserved: AtomicU64::new(0),
+            reserved: Arc::new(AtomicU64::new(0)),
         };
         quota.recount();
         quota
@@ -95,7 +97,7 @@ impl Quota {
     /// declared length (else the largest upload allowed), and keep it until
     /// the file is imported and [`Quota::recount`] has run; dropping it gives
     /// the space back. Two uploads racing cannot both take the last space.
-    pub fn reserve(&self, bytes: u64) -> Result<Reservation<'_>, OverQuota> {
+    pub fn reserve(&self, bytes: u64) -> Result<Reservation, OverQuota> {
         let mut held = self.reserved.load(Ordering::SeqCst);
         loop {
             if let Some(limit) = self.limit {
@@ -109,7 +111,12 @@ impl Quota {
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             ) {
-                Ok(_) => return Ok(Reservation { quota: self, bytes }),
+                Ok(_) => {
+                    return Ok(Reservation {
+                        reserved: Arc::clone(&self.reserved),
+                        bytes,
+                    })
+                }
                 Err(now) => held = now,
             }
         }
@@ -119,14 +126,14 @@ impl Quota {
 /// Free space an upload holds until dropped ([`Quota::reserve`]).
 #[derive(Debug)]
 #[must_use = "dropping it gives the space back at once"]
-pub struct Reservation<'a> {
-    quota: &'a Quota,
+pub struct Reservation {
+    reserved: Arc<AtomicU64>,
     bytes: u64,
 }
 
-impl Drop for Reservation<'_> {
+impl Drop for Reservation {
     fn drop(&mut self) {
-        self.quota.reserved.fetch_sub(self.bytes, Ordering::SeqCst);
+        self.reserved.fetch_sub(self.bytes, Ordering::SeqCst);
     }
 }
 

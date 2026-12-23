@@ -311,7 +311,7 @@ pub async fn upload(
 ) -> Response {
     // Charged to the user's rate, and one of the few uploads a user may have
     // in flight at once; held until the import is in.
-    let _slot = match state.limits.admit(&user, "upload") {
+    let user_slot = match state.limits.admit(&user, "upload") {
         Ok(slot) => slot,
         Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
     };
@@ -365,7 +365,7 @@ pub async fn upload(
     // The upload holds the space it may take until the import is counted, so
     // two uploads at once cannot each pass a check the pair would fail. With
     // no Content-Length, it holds the most an upload may be.
-    let _held = match entry.quota().reserve(declared.unwrap_or(limit)) {
+    let held = match entry.quota().reserve(declared.unwrap_or(limit)) {
         Ok(held) => held,
         Err(_) => return error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response(),
     };
@@ -380,8 +380,10 @@ pub async fn upload(
         .join(user_dir)
         .join(uuid::Uuid::new_v4().simple().to_string());
     let staged = staging.join(&name);
-    let outcome = async {
-        tokio::fs::create_dir_all(&staging)
+    // Removed however the upload ends, a dropped connection included.
+    let staging = Staging(Some(staging));
+    let arrived = async {
+        tokio::fs::create_dir_all(staging.path())
             .await
             .map_err(|_| internal("could not stage the upload"))?;
         // The staged file is closed at the end of this block, before the
@@ -421,37 +423,96 @@ pub async fn upload(
                 .map_err(|_| internal("could not stage the upload"))?;
             count
         };
-        let staged = staged.clone();
-        let max_samples = decoded_limit(sent, limit);
-        // One import at a time in the process: a decode can hold up to
-        // `max_samples` in memory, so parallel uploads must not multiply it.
-        // The slot is taken only now, after the body is on disk, so a slow
-        // sender holds nobody else up; waiters are served in order, and a
-        // decode's own time is bounded by `max_samples`.
-        let _slot = state
-            .upload_slot
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| internal("the import stopped"))?;
-        tokio::task::spawn_blocking(move || import(&project, &staged, max_samples))
-            .await
-            .map_err(|_| internal("the import stopped"))?
+        Ok(sent)
     }
     .await;
-    // Best effort: a leftover staging folder holds nothing a clip names.
-    let _ = tokio::fs::remove_dir_all(&staging).await;
-    // The workspace may idle again: the import is in.
-    drop(lease);
-    if outcome.is_ok() {
-        // Counted before the reservation is given back, so the new file is
-        // never in neither figure.
-        let counted = std::sync::Arc::clone(&entry);
-        let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+    let sent = match arrived {
+        Ok(sent) => sent,
+        Err(refused) => {
+            staging.remove().await;
+            return refused;
+        }
+    };
+    let max_samples = decoded_limit(sent, limit);
+    // One import at a time in the process: a decode can hold up to
+    // `max_samples` in memory, so parallel uploads must not multiply it.
+    // The slot is taken only now, after the body is on disk, so a slow
+    // sender holds nobody else up; waiters are served in order, and a
+    // decode's own time is bounded by `max_samples`. A client that goes while
+    // it waits gives its place up, as nothing has started.
+    let Ok(import_slot) = state.upload_slot.clone().acquire_owned().await else {
+        staging.remove().await;
+        return internal("the import stopped");
+    };
+    // From here the import runs to its end in a task of its own, which owns
+    // everything the upload holds. A client that disconnects drops only this
+    // handler: the user's upload slot, the import slot, the workspace lease
+    // (so the sweeper cannot evict it, nor a project or account delete go
+    // ahead) and the space reserved are let go when the import really ends,
+    // not while it is still writing into the project (#1250).
+    let max_decode_time = state.max_decode_time;
+    let finished = tokio::spawn(async move {
+        let outcome = tokio::task::spawn_blocking(move || {
+            import(&project, &staged, max_samples, max_decode_time)
+        })
+        .await
+        .unwrap_or_else(|_| Err(internal("the import stopped")));
+        // Best effort: a leftover staging folder holds nothing a clip names.
+        staging.remove().await;
+        // The workspace may idle again: the import is in.
+        drop(lease);
+        if outcome.is_ok() {
+            // Counted before the reservation is given back, so the new file
+            // is never in neither figure.
+            let counted = std::sync::Arc::clone(&entry);
+            let _ = tokio::task::spawn_blocking(move || counted.quota().recount()).await;
+        }
+        drop(held);
+        drop(import_slot);
+        drop(user_slot);
+        outcome
+    });
+    match finished.await {
+        Ok(Ok(path)) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
+        Ok(Err(refused)) => refused,
+        Err(_) => internal("the import stopped"),
     }
-    match outcome {
-        Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path }))).into_response(),
-        Err(refused) => refused,
+}
+
+/// An upload's staging folder, removed when the upload ends: by
+/// [`Staging::remove`], awaited before the answer, or on drop if the
+/// connection goes first.
+struct Staging(Option<PathBuf>);
+
+impl Staging {
+    fn path(&self) -> &Path {
+        self.0
+            .as_deref()
+            .expect("a staging folder until it is removed")
+    }
+
+    async fn remove(mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = tokio::fs::remove_dir_all(dir).await;
+        }
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let Some(dir) = self.0.take() else { return };
+        // Off the async workers where there are any: a folder of one file,
+        // but still disk work.
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn_blocking(move || {
+                    let _ = std::fs::remove_dir_all(dir);
+                });
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
     }
 }
 
@@ -496,12 +557,56 @@ pub fn decoded_limit(bytes: u64, max_bytes: u64) -> usize {
     usize::try_from(samples).unwrap_or(usize::MAX)
 }
 
-/// The header first (rate, without decoding a packet), then the decode,
-/// stopped at `max_samples`, then the store's copy.
-fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, Response> {
+/// The longest any upload's decode may run. The import task holds the
+/// process's one import slot and the user's workspace until the decode ends
+/// (#1250), so a decode that never ends would hold both until a restart.
+/// Two hours covers the longest audio an upload may hold
+/// ([`decoded_limit`]: about 46 minutes of 48 kHz stereo) at
+/// [`DECODE_SECONDS_PER_AUDIO_SECOND`].
+pub const MAX_DECODE_TIME: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// What every decode gets before its length counts: opening the file and the
+/// first packets.
+pub const DECODE_BASE_TIME: Duration = Duration::from_secs(60);
+
+/// Decode time allowed per second of audio the upload may hold. Opus is the
+/// slowest format here by far: 0.54 s per audio second on one x86-64 core
+/// (5 minutes of 48 kHz stereo in 162 s; FLAC, MP3 and WAV take under 0.4 s
+/// for the same 5 minutes). Allowing twice that again over 1.08 s covers a
+/// slower Arm core and a heavy job beside it.
+pub const DECODE_SECONDS_PER_AUDIO_SECOND: u64 = 2;
+
+/// How long a decode of at most `max_samples` samples of `rate` Hz audio in
+/// `channels` channels may run: [`DECODE_BASE_TIME`] plus
+/// [`DECODE_SECONDS_PER_AUDIO_SECOND`] for each second it could hold, at
+/// most `ceiling`.
+pub fn decode_budget(max_samples: usize, rate: u32, channels: u16, ceiling: Duration) -> Duration {
+    // A header's own figures, clamped to what an upload may have: a file
+    // claiming 1 Hz is sized as 8 kHz, not given the ceiling. (`import`
+    // refuses rates and channels outside these before it gets here.)
+    let rate = rate.clamp(*UPLOAD_RATES.start(), *UPLOAD_RATES.end());
+    let channels = channels.clamp(*UPLOAD_CHANNELS.start(), *UPLOAD_CHANNELS.end());
+    let per_second = u64::from(rate) * u64::from(channels);
+    let audio_seconds = (max_samples as u64).div_ceil(per_second);
+    let budget = DECODE_BASE_TIME.saturating_add(Duration::from_secs(
+        audio_seconds.saturating_mul(DECODE_SECONDS_PER_AUDIO_SECOND),
+    ));
+    budget.min(ceiling)
+}
+
+/// The header first (rate and, where it says, channels, without decoding a
+/// packet), then the decode, stopped at `max_samples` or at its
+/// [`decode_budget`], then the store's copy.
+fn import(
+    project: &Path,
+    staged: &Path,
+    max_samples: usize,
+    max_decode_time: Duration,
+) -> Result<PathBuf, Response> {
     let refuse = |text: String| error_body(StatusCode::BAD_REQUEST, &text).into_response();
-    let rate = audio_decoder::probe_sample_rate(staged)
+    let layout = audio_decoder::probe_layout(staged)
         .map_err(|e| refuse(format!("not audio this app reads: {e}")))?;
+    let rate = layout.sample_rate;
     if !UPLOAD_RATES.contains(&rate) {
         return Err(refuse(format!(
             "a sample rate of {rate} Hz is outside {} to {} Hz",
@@ -509,14 +614,32 @@ fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, 
             UPLOAD_RATES.end()
         )));
     }
-    let decoded = audio_decoder::decode_file_within(staged, max_samples).map_err(|e| match e {
-        audio_decoder::DecodeError::TooLong { .. } => error_body(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "the audio decodes to more than an upload may hold",
-        )
-        .into_response(),
-        e => refuse(format!("not audio this app reads: {e}")),
-    })?;
+    // Unknown channels count as one, which allows the most time.
+    let budget = decode_budget(
+        max_samples,
+        rate,
+        layout.channels.unwrap_or(1),
+        max_decode_time,
+    );
+    let deadline = std::time::Instant::now() + budget;
+    let decoded =
+        audio_decoder::decode_file_until(staged, max_samples, deadline).map_err(|e| match e {
+            audio_decoder::DecodeError::TooLong { .. } => error_body(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "the audio decodes to more than an upload may hold",
+            )
+            .into_response(),
+            audio_decoder::DecodeError::TooSlow => error_body(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &format!(
+                    "this file took longer than {} minutes to read, so it was not added; \
+                 convert it to WAV or FLAC and upload that",
+                    budget.as_secs().div_ceil(60)
+                ),
+            )
+            .into_response(),
+            e => refuse(format!("not audio this app reads: {e}")),
+        })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {
         return Err(refuse(format!(
             "{} channels and {} samples: an upload has 1 to {} channels and some audio",
@@ -532,6 +655,39 @@ fn import(project: &Path, staged: &Path, max_samples: usize) -> Result<PathBuf, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decode_gets_time_for_the_audio_it_may_hold_up_to_the_ceiling() {
+        let hour = Duration::from_secs(3600);
+        // Ten seconds of 48 kHz stereo: the base and two seconds per second.
+        assert_eq!(
+            decode_budget(960_000, 48_000, 2, hour),
+            DECODE_BASE_TIME + Duration::from_secs(20)
+        );
+        // Unknown channels count as one: twice the time.
+        assert_eq!(
+            decode_budget(960_000, 48_000, 1, hour),
+            DECODE_BASE_TIME + Duration::from_secs(40)
+        );
+        // The largest upload, as mono, is capped.
+        let most = decoded_limit(MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES);
+        assert_eq!(
+            decode_budget(most, 8_000, 1, MAX_DECODE_TIME),
+            MAX_DECODE_TIME
+        );
+        // The longest 48 kHz stereo upload fits under the ceiling.
+        assert!(decode_budget(most, 48_000, 2, MAX_DECODE_TIME) < MAX_DECODE_TIME);
+        // A header claiming 1 Hz or no channels is sized as the smallest
+        // upload may be, not given the ceiling.
+        assert_eq!(
+            decode_budget(960_000, 1, 0, hour),
+            decode_budget(960_000, 8_000, 1, hour)
+        );
+        assert_eq!(
+            decode_budget(960_000, 8_000, 1, hour),
+            DECODE_BASE_TIME + Duration::from_secs(240)
+        );
+    }
 
     #[test]
     fn a_plain_name_is_one_file_name_and_nothing_else() {
