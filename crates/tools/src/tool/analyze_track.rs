@@ -131,7 +131,7 @@ impl Tool for AnalyzeTrackTool {
 
         let (decoded, _held) = match crate::audio_budget::decode_file(&audio_path) {
             Ok(d) => d,
-            Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
+            Err(e) => return Ok(ToolResult::Error(crate::audio_budget::decode_refused(e))),
         };
 
         let report = match audio_analysis::analyze(&decoded) {

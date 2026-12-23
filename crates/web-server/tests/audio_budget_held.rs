@@ -7,7 +7,7 @@ mod support;
 use axum::http::StatusCode;
 
 #[tokio::test]
-async fn an_upload_waits_out_a_job_that_holds_the_budget() {
+async fn an_upload_is_refused_while_a_job_holds_the_budget_and_goes_through_after() {
     assert!(tools::audio_budget::configure(4 * 1024 * 1024));
     let budget = tools::audio_budget::configured().unwrap();
     let (_dir, app, cookie) = support::upload_app().await;

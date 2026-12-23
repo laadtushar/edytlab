@@ -297,6 +297,17 @@ pub fn decode_failed(path: &Path, e: DecodeError) -> String {
     }
 }
 
+/// What a tool tells the agent when it could not decode a file: [`BUSY`]
+/// when the budget was full (a wait fixes it), otherwise why the file did
+/// not decode. For a tool that names the file elsewhere in its answer;
+/// [`decode_failed`] names it here.
+pub fn decode_refused(e: DecodeError) -> String {
+    match e {
+        DecodeError::NoRoom => BUSY.to_string(),
+        e => format!("decode failed: {e}"),
+    }
+}
+
 /// The refusal of an edit or a read that found the budget full.
 pub const BUSY: &str = "the server is short of memory for audio right now; try again in a minute";
 

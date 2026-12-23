@@ -121,7 +121,11 @@ impl Tool for GenerateClickTrackTool {
                 };
                 let (decoded, _held) = match crate::audio_budget::decode_file(&path) {
                     Ok(decoded) => decoded,
-                    Err(error) => return Ok(ToolResult::Error(format!("decode failed: {error}"))),
+                    Err(error) => {
+                        return Ok(ToolResult::Error(crate::audio_budget::decode_refused(
+                            error,
+                        )))
+                    }
                 };
                 let report = match audio_analysis::analyze(&decoded) {
                     Ok(report) => report,
