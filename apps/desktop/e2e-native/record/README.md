@@ -9,11 +9,11 @@ Two helpers for re-recording the site's demos and clips in a Linux cloud session
 DUMMY=1 ./run-take.sh 9-alac-drop alac-1
 # a story that calls Claude: the key from the session's secret store, capped at $4 by the proxy
 ANTHROPIC_KEY=... BUDGET=4 ./run-take.sh 8-demo-dj-beatmatched-transition dj-1
-python3 verify-take.py "$TMPDIR/edytlab-takes-$(id -u)/dj-1" 8-demo-dj-beatmatched-transition
+python3 verify-take.py "${TMPDIR:-/tmp}/edytlab-takes-$(id -u)/dj-1" 8-demo-dj-beatmatched-transition
 ```
 
 - `run-take.sh <story-id> <run-name>` refuses to start while another native run is up, wipes and refills
-  `$RUN_ROOT/<run-name>` (default `$TMPDIR/edytlab-takes-<uid>`, owner-only), and films at device scale 2
+  `$RUN_ROOT/<run-name>` (default `${TMPDIR:-/tmp}/edytlab-takes-<uid>`, owner-only), stops everything it started even when interrupted, and films at device scale 2
   (`SCREEN=3300x2200x24 GDK_SCALE=2`, what `make-demo-videos.mjs`'s `CROP` expects). `APP` overrides the
   binary (default `<repo>/target/debug/edytlab-desktop`); `EXTRA_ENV` passes story settings, such as
   `EXTRA_ENV="MCP_PROJECT=/home/dj/Music/vocal-demo"` for `10-mcp-open`. The spend lands in

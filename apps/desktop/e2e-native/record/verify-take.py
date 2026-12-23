@@ -16,9 +16,12 @@ import sys
 import numpy as np
 
 run, sid = sys.argv[1], sys.argv[2]
-r = [x for x in json.load(open(f"{run}/results.json")) if x["id"] == sid][0]
-mkv = f"{run}/{r['video']}"
+found = [x for x in json.load(open(f"{run}/results.json")) if x["id"] == sid]
+if not found: sys.exit(f"no result for {sid} in {run}/results.json")
+r = found[0]
 print("status", r["status"], r.get("error", "")[:200])
+if "video" not in r: sys.exit("no video: the story recorded nothing (see the status above and suite.log)")
+mkv = f"{run}/{r['video']}"
 for s in r["steps"]:
     if "mix player" in s["caption"] or "correction" in s["caption"]: print("  note:", s["caption"][:160])
 def probe(*a): return subprocess.run(["ffprobe", "-v", "error", *a, "-of", "json", mkv], capture_output=True, text=True).stdout
@@ -59,4 +62,7 @@ for c in r["captions"]:
     a = p1["at"] / 1000 - astart + 1.0; b = (p2["at"] / 1000 - astart if p2 else a + 9) - 1.0
     x = load(a, b); rms = 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)
     print(f"LISTEN '{c['text']}' audio {a:.1f}-{b:.1f}s rms {rms:.1f} dBFS ac {tempo(x)}")
-print("usage", open(f"{run}/usage-{sid}.json").read())
+try:
+    print("usage", open(f"{run}/usage-{sid}.json").read())
+except FileNotFoundError:
+    print("usage: no usage file (was the take filmed by run-take.sh?)")

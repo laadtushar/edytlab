@@ -22,6 +22,7 @@ if pgrep -x "Xvfb|tauri-driver|edytlab-desktop|WebKitWebDriver" >/dev/null; then
   echo "another native run is up: $(pgrep -a -x "Xvfb|tauri-driver|edytlab-desktop|WebKitWebDriver")"; exit 3
 fi
 [ -x "$APP" ] || { echo "no app binary at $APP (set APP)"; exit 2; }
+if curl -s -o /dev/null http://127.0.0.1:8788/; then echo "port 8788 is taken (another Claude proxy?)"; exit 3; fi
 mkdir -p -m 700 "$RUN_ROOT"; rm -rf "$RUN"; mkdir -p -m 700 "$RUN"
 SOCK=$RUN/pulse.sock
 export PULSE_SERVER=unix:$SOCK
@@ -29,7 +30,17 @@ pulseaudio -D --exit-idle-time=-1 --disallow-exit --use-pid-file=no -n \
   -L "module-native-protocol-unix socket=$SOCK auth-anonymous=1" -L "module-null-sink sink_name=demo" >"$RUN/pulse.log" 2>&1
 sleep 1
 PULSE_PID=$(pgrep -n -x pulseaudio)
-pactl set-default-sink demo
+pactl set-default-sink demo || { echo "PulseAudio did not start: $RUN/pulse.log"; exit 4; }
+PROXY=""; MON=""
+# Stop everything this run started, also when it is interrupted, so the next run does not refuse to start.
+cleanup() {
+  [ -n "$MON" ] && kill "$MON" 2>/dev/null
+  [ -n "$PROXY" ] && kill "$PROXY" 2>/dev/null
+  for f in edytlab-desktop WebKitWebDriver tauri-driver openbox Xvfb; do pkill -x "$f"; done
+  kill "$PULSE_PID" 2>/dev/null
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 cd "$E2E"
 OUT=$RUN BUDGET_USD=${BUDGET:-4} PORT=8788 node claude-proxy.mjs >"$RUN/proxy.log" 2>&1 &
 PROXY=$!
@@ -52,9 +63,7 @@ env NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-}" no_proxy="127.0.0.1,localhost,$
   ./run-suite.sh "$ID" >"$RUN/suite.log" 2>&1
 echo "suite exit=$?" >>"$RUN/suite.log"
 curl -s http://127.0.0.1:8788/__usage >"$RUN/usage-$ID.json"
-kill "$MON" "$PROXY"
-for f in edytlab-desktop WebKitWebDriver tauri-driver openbox Xvfb; do pkill -x "$f"; done
-kill "$PULSE_PID" 2>/dev/null
+cleanup; trap - EXIT
 sleep 2
 tail -4 "$RUN/suite.log"
 echo "run folder: $RUN"
