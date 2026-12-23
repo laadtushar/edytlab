@@ -648,6 +648,7 @@ impl WorkspaceRegistry {
                 None => {
                     let evicted = self.make_room(&mut live)?;
                     live.insert(user.to_owned(), Arc::clone(&made));
+                    tools::counters::bump("workspaces", "opened");
                     (self.hold(made), evicted)
                 }
             }
@@ -851,6 +852,7 @@ impl WorkspaceRegistry {
             evicted.extend(self.make_room(&mut live)?);
             app_core::host::grant_project_read(&*made.host, &dir);
             live.insert(made.user.clone(), Arc::clone(&made));
+            tools::counters::bump("workspaces", "opened");
             (self.hold(made), evicted)
         };
         close_all(evicted);
@@ -875,6 +877,11 @@ impl WorkspaceRegistry {
         };
         close_all(evicted);
         Ok(())
+    }
+
+    /// How many workspaces are live now, for the operator's counts (#1358).
+    pub fn live_count(&self) -> usize {
+        lock(&self.live).len()
     }
 
     /// Where users' folders live, if this server has a data root.
@@ -1123,6 +1130,7 @@ impl WorkspaceRegistry {
 /// Closes evicted workspaces, outside the registry's lock: closing lets go
 /// of a project's store.
 fn close_all(evicted: Vec<Arc<Entry>>) {
+    tools::counters::add("workspaces", "closed", evicted.len() as u64);
     for entry in evicted {
         entry.close();
     }

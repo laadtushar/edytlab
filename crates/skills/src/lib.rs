@@ -130,6 +130,7 @@ impl SkillLibrary {
             return Ok(Self { skills: vec![] });
         }
         let mut skills = Vec::new();
+        let mut malformed = 0usize;
         for path in md::md_files(dir).map_err(|source| Error::Io {
             path: dir.to_path_buf(),
             source,
@@ -139,10 +140,14 @@ impl SkillLibrary {
             }
             match load_skill(&path) {
                 Ok(s) => skills.push(s),
-                Err(e) => {
-                    tracing::warn!(error = %e, path = %path.display(), "skipping malformed skill");
-                }
+                Err(_) => malformed += 1,
             }
+        }
+        // A count only: a skill's file name, and the error that quotes it,
+        // are the user's own words, which the hosted server's log holds none
+        // of (#1361).
+        if malformed > 0 {
+            tracing::warn!(malformed, "skipped skills that could not be read");
         }
         // Deterministic alphabetical order — the spec's prompt-assembly
         // step (skills, alphabetical) relies on this so identical

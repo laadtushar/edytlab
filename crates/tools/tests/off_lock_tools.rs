@@ -331,6 +331,8 @@ const REACHABLE: &[&str] = &[
     // opens no store, builds no dispatcher, spawns nothing and reports no
     // progress. Owner-approved on a card, 2026-12-23.
     "render::render_to_wav",
+    "line",
+    "counters::bump",
     // #1372: whether this thread holds an edit slot charged to an edit
     // meter, which `flatten_track_file` asks so that a copy the call already
     // pays for is not charged render minutes as well. Read for this entry
@@ -505,6 +507,8 @@ const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
         "edit_slot.rs",
         Some("paid_by_editing_time"),
     ),
+    ("line", "line.rs", None),
+    ("counters::bump", "counters.rs", None),
     (
         "provenance::model_inputs",
         "provenance.rs",
@@ -516,14 +520,22 @@ const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
 /// [`REACHABLE`], as `(file, spelling, why it is safe there)`. The spelling
 /// is blanked from that file before the scan, as [`ALLOWED`] does for a
 /// tool's file, so any other path out of the module is still reported.
-const CALLS_OUT: &[(&str, &str, &str)] = &[(
-    "output_size.rs",
-    "crate::write_gate::admit(",
-    "asks the write gate in scope for the result's size on disk, as the dispatcher does \
+const CALLS_OUT: &[(&str, &str, &str)] = &[
+    (
+        "output_size.rs",
+        "crate::write_gate::admit(",
+        "asks the write gate in scope for the result's size on disk, as the dispatcher does \
          before every tool that writes. On the server that is a leaf mutex and at most one \
          statvfs every 10 s, with no side effects; on the desktop there is no gate. \
          Owner-approved on a card, 2026-12-22 (#1313).",
-)];
+    ),
+    (
+        "counters.rs",
+        "crate::edit_slot::BUSY",
+        "`budget_refusal` compares a refusal's text with this constant string to name its \
+         counter; it reads no state of `edit_slot`, takes no slot and calls nothing there.",
+    ),
+];
 
 /// [`REACHABLE`] entries that are re-exports of another crate's items, so
 /// this crate holds no source of theirs to scan, as `(entry, why)`.

@@ -222,6 +222,10 @@ struct Args {
     #[cfg(feature = "stand-in-model")]
     #[arg(long)]
     stand_in_model: bool,
+    /// Minutes between the usage-count lines in the log (#1358): totals
+    /// since start under fixed names, never user data; 0 logs none.
+    #[arg(long, default_value_t = web_server::counters::DEFAULT_MINUTES)]
+    counters_minutes: u64,
 }
 
 /// `--max-track-minutes` unless set: an hour of 48 kHz stereo is 1.3 GiB as
@@ -408,8 +412,15 @@ fn refuse(why: &str) -> ExitCode {
 #[tokio::main]
 async fn main() -> ExitCode {
     private_files();
+    // Every log line, and a panic's message, has its user ids replaced by
+    // per-process tags (#1361). The tags' key is made first, so a failing
+    // random source stops here rather than inside the log writer.
+    if web_server::log_scrub::init().is_err() {
+        return refuse("the system's random source failed, so the log's key could not be made");
+    }
+    web_server::log_scrub::scrub_panics();
     tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
+        .with_writer(web_server::log_scrub::ScrubbingWriter::stderr())
         .with_max_level(tracing::Level::INFO)
         .init();
     let args = Args::parse();
@@ -604,12 +615,18 @@ async fn main() -> ExitCode {
         supabase.clone(),
         Duration::from_secs(60 * 60),
     );
+    let counters_started = std::time::Instant::now();
+    let registry_for_counts = Arc::clone(&registry);
     let mut state = AppState::new(registry);
     state.dev_user = dev_user;
     state.supabase = supabase;
     state.origin = args.origin.clone();
     state.proxy_hops = args.proxy_hops;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
+    let _refused_logger = web_server::auth::RefusedSignIns::spawn_logger(
+        &state.refused_sign_ins,
+        Duration::from_secs(10),
+    );
     state.usage = usage;
     if let Some(dir) = staging {
         state.uploads_dir = dir;
@@ -632,6 +649,16 @@ async fn main() -> ExitCode {
         }
         state.web_root = Some(root);
     }
+    let _counters = (args.counters_minutes > 0).then(|| {
+        web_server::counters::spawn_logger(
+            web_server::counters::Gauges {
+                registry: registry_for_counts,
+                sessions: state.sessions.clone(),
+                started: counters_started,
+            },
+            Duration::from_secs(args.counters_minutes.saturating_mul(60)),
+        )
+    });
     let listener = match tokio::net::TcpListener::bind(args.bind).await {
         Ok(listener) => listener,
         Err(e) => return refuse(&format!("cannot listen on {}: {e}", args.bind)),

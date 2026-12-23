@@ -412,7 +412,17 @@ pub fn node(state: &Workspace, id: &str) -> Result<SessionNode, CommandError> {
     let node_id =
         session::NodeId::from_hex(id).map_err(|_| CommandError::InvalidNodeId(id.to_owned()))?;
     let store = lock_std(&handle, "store")?;
-    Ok(store.get(node_id)?)
+    asked_node(&store, node_id)
+}
+
+/// The node a caller named by `id`, read with the store's lock held: one the
+/// store does not have is [`CommandError::UnknownNode`], so the caller's
+/// mistake is told apart from a node missing inside the store (#1362).
+fn asked_node(store: &Store, id: session::NodeId) -> Result<SessionNode, CommandError> {
+    store.get(id).map_err(|e| match e {
+        session::Error::NodeNotFound(hex) if hex == id.to_hex() => CommandError::UnknownNode(hex),
+        e => e.into(),
+    })
 }
 
 /// The node at the head and the store's folder, read under one lock (a
@@ -685,7 +695,8 @@ pub fn update_marker(
 }
 
 pub fn rename_node(state: &Workspace, node_id: &str, label: String) -> Result<(), CommandError> {
-    let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
+    let id = session::NodeId::from_hex(node_id)
+        .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
     let label_opt = if label.trim().is_empty() {
         None
     } else {
@@ -693,6 +704,7 @@ pub fn rename_node(state: &Workspace, node_id: &str, label: String) -> Result<()
     };
     let store_arc = state.store_handle().ok_or(CommandError::NoSession)?;
     let mut store = lock_std(&*store_arc, "store")?;
+    asked_node(&store, id)?;
     store.set_label(id, label_opt).map_err(CommandError::from)?;
     Ok(())
 }
@@ -701,9 +713,11 @@ pub fn rename_node(state: &Workspace, node_id: &str, label: String) -> Result<()
 /// head". The node's audio is put back first if a sweep removed it (#98), and
 /// the move is refused if that cannot be done. Locks the store alone.
 pub fn set_head_to(state: &Workspace, node_id: &str) -> Result<String, CommandError> {
-    let id = session::NodeId::from_hex(node_id).map_err(CommandError::from)?;
+    let id = session::NodeId::from_hex(node_id)
+        .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
     let handle = open_store(state)?;
     let mut store = lock_std(&handle, "store")?;
+    asked_node(&store, id)?;
     move_head(&mut store, id)?;
     Ok(id.to_hex())
 }
@@ -716,6 +730,7 @@ pub fn accept_head(state: &Workspace, node_id: &str) -> Result<String, CommandEr
     let id = session::NodeId::from_hex(node_id)
         .map_err(|_| CommandError::InvalidNodeId(node_id.to_owned()))?;
     let mut store = lock_std(&handle, "store")?;
+    asked_node(&store, id)?;
     move_head(&mut store, id)?;
     Ok(id.to_hex())
 }
@@ -903,7 +918,8 @@ pub fn render_error(e: tools::render::Error) -> String {
 fn utf8_path(path: &Path, what: &str) -> Result<String, CommandError> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(|| CommandError::InvalidPath(format!("{what}'s path is not valid UTF-8")))
+        // The server's own render path, not the caller's: a fault (#1362).
+        .ok_or_else(|| CommandError::RenderFailed(format!("{what}'s path is not valid UTF-8")))
 }
 
 /// The window's render of `node`: its whole mix, in the project's preview
@@ -974,8 +990,8 @@ pub fn prepare_compare(state: &Workspace, a: &str, b: &str) -> CmdResult<serde_j
     // that is not there leaves the open compare as it was.
     let project_dir = {
         let store = lock_std(&store_handle, "store")?;
-        store.get(a_id).map_err(CommandError::from)?;
-        store.get(b_id).map_err(CommandError::from)?;
+        asked_node(&store, a_id)?;
+        asked_node(&store, b_id)?;
         store.project_dir().to_path_buf()
     };
 
@@ -1600,9 +1616,12 @@ mod tests {
 
         assert!(matches!(
             set_head_to(&state, "not hex"),
-            Err(CommandError::Session(_))
+            Err(CommandError::InvalidNodeId(_))
         ));
-        assert!(set_head_to(&state, &"0".repeat(64)).is_err());
+        assert!(matches!(
+            set_head_to(&state, &"0".repeat(64)),
+            Err(CommandError::UnknownNode(_))
+        ));
         assert_eq!(head_hex(&state).unwrap(), three);
         assert!(matches!(
             set_head_to(&Workspace::new(), &one),

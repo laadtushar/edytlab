@@ -217,11 +217,14 @@ impl UsageLedger {
     /// known only afterwards checks this first, then charges what it used).
     pub fn check(&self, user: &str, meter: Meter) -> Result<(), OverBudget> {
         match (self.budgets.of(meter), self.left(user, meter)) {
-            (Some(budget), Some(left)) if left <= 0.0 => Err(OverBudget {
-                meter,
-                left,
-                budget,
-            }),
+            (Some(budget), Some(left)) if left <= 0.0 => {
+                tools::counters::bump("refused_daily", meter.name());
+                Err(OverBudget {
+                    meter,
+                    left,
+                    budget,
+                })
+            }
             _ => Ok(()),
         }
     }
@@ -266,6 +269,7 @@ impl UsageLedger {
     /// cancelled; never below zero.
     pub fn refund(&self, user: &str, meter: Meter, secs: f64) {
         let secs = if secs.is_finite() { secs.max(0.0) } else { 0.0 };
+        tools::counters::add("refunded_secs", meter.name(), secs.round() as u64);
         let mut days = lock(&self.days);
         let day = self.today(&mut days, user);
         let used = day.used.get(&meter).copied().unwrap_or(0.0);
@@ -290,6 +294,7 @@ impl UsageLedger {
         let budget = self.budgets.of(meter);
         if let Some(budget) = budget {
             if !force && used + secs > budget {
+                tools::counters::bump("daily_overran", meter.name());
                 return Err(OverBudget {
                     meter,
                     left: (budget - used).max(0.0),
@@ -302,6 +307,9 @@ impl UsageLedger {
         // share the temporary file or leave the older count on disk.
         self.save(user, day);
         drop(days);
+        // Totals across every user, for the operator's log (#1358).
+        tools::counters::bump("charges", meter.name());
+        tools::counters::add("charged_secs", meter.name(), secs.round() as u64);
         Ok(budget.map(|b| (b - used - secs).max(0.0)))
     }
 

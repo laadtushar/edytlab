@@ -43,6 +43,8 @@ pub mod admission;
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
 pub mod cmd;
+/// Usage counts in the server's own log (#1358).
+pub mod counters;
 /// `GET /api/events`: the workspace's events as SSE, with a replay ring.
 pub mod events;
 /// The file route, uploads and export downloads (ADR 0013 §2, §7).
@@ -51,6 +53,8 @@ pub mod files;
 pub mod host;
 /// Per-user rate limits and work in flight.
 pub mod limits;
+/// The log never holds a user id: each is replaced by a per-process tag (#1361).
+pub mod log_scrub;
 /// Each user's allowance for the AI audio tools, over the usage ledger.
 pub mod ml_meter;
 /// Which commands the web serves (§8); refuses by default.
@@ -100,6 +104,8 @@ pub struct AppState {
     pub sessions: auth::Sessions,
     /// Sign-in attempts per client address (#1194).
     pub sign_in_limits: Arc<limits::RateLimits>,
+    /// Refused sign-ins, summarised in the log rather than a line each (#1366).
+    pub refused_sign_ins: Arc<auth::RefusedSignIns>,
     /// Reverse proxies in front that each append to `X-Forwarded-For`, so
     /// the per-address limit reads the client from there; 0 uses the
     /// connecting address ([`admission::client_key`]).
@@ -158,6 +164,7 @@ impl AppState {
                 admission::SIGN_IN_BURST,
                 admission::SIGN_IN_PER_MINUTE,
             )),
+            refused_sign_ins: Arc::new(auth::RefusedSignIns::default()),
             proxy_hops: 0,
             dev_user: None,
             supabase: None,

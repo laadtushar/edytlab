@@ -110,6 +110,23 @@ pub enum Refused {
     KeysUnavailable(String),
 }
 
+impl Refused {
+    /// The kind of refusal, without the detail: what the refused-sign-in
+    /// summary counts by ([`crate::auth::RefusedSignIns`]).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Malformed(_) => "malformed",
+            Self::UnsupportedAlgorithm => "unsupported algorithm",
+            Self::UnsupportedHeader => "unsupported header",
+            Self::UnknownKey => "unknown key",
+            Self::BadSignature => "bad signature",
+            Self::Claims(_) => "claims",
+            Self::Expired => "expired",
+            Self::KeysUnavailable(_) => "keys unavailable",
+        }
+    }
+}
+
 /// A verified user.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Verified {

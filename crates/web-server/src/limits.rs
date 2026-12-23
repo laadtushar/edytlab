@@ -85,6 +85,15 @@ impl Exclusive {
         }
     }
 
+    /// Its name in the operator's counts (#1358).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Turn => "turn",
+            Self::Render => "render",
+            Self::Upload => "upload",
+        }
+    }
+
     /// The text a second one answers with (409).
     pub fn busy_text(self) -> &'static str {
         match self {

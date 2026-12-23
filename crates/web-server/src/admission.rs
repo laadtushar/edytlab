@@ -250,6 +250,24 @@ impl Admission {
         lock(&self.book).accounts.len()
     }
 
+    /// How many wait on the waitlist now, for the operator's counts (#1358).
+    pub fn waiting(&self) -> usize {
+        lock(&self.book).waitlist.len()
+    }
+
+    /// The percent of the data volume in use, as the high-water mark counts
+    /// it (total less what an unprivileged process may still write), for the
+    /// operator's counts (#1358). `None` with no data root or when it cannot
+    /// be measured.
+    pub fn disk_used_percent(&self) -> Option<u64> {
+        let usage = self.disk.usage(self.data.as_ref()?.root()).ok()?;
+        if usage.total == 0 {
+            return None;
+        }
+        let used = u128::from(usage.total.saturating_sub(usage.available));
+        Some((used * 100 / u128::from(usage.total)) as u64)
+    }
+
     /// Admits `user` if they have an account or there is room for one (and
     /// the disk is under the mark), making their folder; otherwise puts them
     /// on the waitlist and answers [`Refusal::Waitlisted`]. A deleted id is
@@ -291,11 +309,13 @@ impl Admission {
                 write_waitlist(&data.waitlist_file(), &book.waitlist);
             }
             tracing::info!(accounts = book.accounts.len(), "admitted a new account");
+            tools::counters::bump("accounts", "created");
             return Ok(Standing::Active);
         }
         if queued.is_none() {
             if book.waitlist.len() >= MAX_WAITLIST {
                 tracing::warn!("the waitlist is full; a new user was turned away");
+                tools::counters::refused("waitlist_full");
                 return Ok(Standing::Waitlisted {
                     position: ahead + 1,
                 });
@@ -303,6 +323,7 @@ impl Admission {
             let entry = (user.to_owned(), unix_now());
             append_waitlist(&data.waitlist_file(), &entry);
             book.waitlist.push(entry);
+            tools::counters::bump("accounts", "waitlisted");
             tracing::info!(
                 waiting = book.waitlist.len(),
                 "a new user joined the waitlist"
@@ -448,7 +469,9 @@ impl Admission {
     /// the next sweep tries again.
     pub fn finish_delete(&self, user: &str) -> io::Result<()> {
         let mut book = lock(&self.book);
-        book.accounts.remove(user);
+        if book.accounts.remove(user) {
+            tools::counters::bump("accounts", "deleted");
+        }
         let Some(data) = &self.data else {
             return Ok(());
         };
