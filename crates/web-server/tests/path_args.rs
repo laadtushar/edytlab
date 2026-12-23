@@ -15,7 +15,7 @@
 //! the registry and must refuse every case, or its command must be off on the
 //! web (`policy::OFF`). The scan covers moved commands whether or not the web
 //! serves them yet, so a path argument is caught the moment its body moves,
-//! before anyone can add it to `SERVED`.
+//! before anyone can add it to `COMMANDS`.
 //!
 //! An argument named `name` that becomes a file name (a skill, an agent
 //! profile, a memory) cannot be told from a label by its name, so those are
