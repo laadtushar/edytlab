@@ -4,9 +4,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::schema::anthropic_tool;
-use crate::tool::util::{check_seconds_order, parse_args, EffectEdit};
-use crate::{Tool, ToolContext, ToolResult};
+use crate::tool::util::{check_seconds_order, EffectEdit, EffectTool};
+use crate::{ToolContext, ToolResult};
 
 /// Appends `times` copies of the region `[start_sec, end_sec)` to the
 /// end of `samples`. The original samples are left untouched.
@@ -41,7 +40,7 @@ fn region(len: usize, sr: u32, stride: usize, start_sec: f64, end_sec: f64) -> (
 }
 
 #[derive(Debug, Deserialize)]
-struct Args {
+pub(crate) struct Args {
     track: usize,
     start_sec: f64,
     end_sec: f64,
@@ -50,65 +49,51 @@ struct Args {
 
 pub struct RepeatSelectionTool;
 
-impl Tool for RepeatSelectionTool {
-    fn name(&self) -> &'static str {
-        "repeat_selection"
-    }
+impl EffectTool for RepeatSelectionTool {
+    type Args = Args;
+    const NAME: &'static str = "repeat_selection";
+    const DESCRIPTION: &'static str =
+        "Duplicate the audio region [start_sec, end_sec) on a track N additional times, \
+             appending copies after the original buffer. Appends a new session node.";
 
-    fn schema(&self) -> Value {
-        anthropic_tool(
-            "repeat_selection",
-            "Duplicate the audio region [start_sec, end_sec) on a track N additional times, \
-             appending copies after the original buffer. Appends a new session node.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": {
-                        "type": "integer",
-                        "description": "Zero-based track index"
-                    },
-                    "start_sec": {
-                        "type": "number",
-                        "description": "Start of region to repeat in seconds (inclusive)"
-                    },
-                    "end_sec": {
-                        "type": "number",
-                        "description": "End of region to repeat in seconds (exclusive)"
-                    },
-                    "times": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "Number of additional copies to append"
-                    }
+    fn input_schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "track": {
+                    "type": "integer",
+                    "description": "Zero-based track index"
                 },
-                "required": ["track", "start_sec", "end_sec", "times"],
-                "additionalProperties": false
-            }),
-        )
+                "start_sec": {
+                    "type": "number",
+                    "description": "Start of region to repeat in seconds (inclusive)"
+                },
+                "end_sec": {
+                    "type": "number",
+                    "description": "End of region to repeat in seconds (exclusive)"
+                },
+                "times": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Number of additional copies to append"
+                }
+            },
+            "required": ["track", "start_sec", "end_sec", "times"],
+            "additionalProperties": false
+        })
     }
 
-    // A pure edit of the head's audio and one node on top of it: safe on a
-    // staged store, and safe to run again on a newer head (#421).
-    fn runs_off_the_lock(&self) -> bool {
-        true
-    }
-
-    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
-        let args: Args = match parse_args(args) {
-            Ok(a) => a,
-            Err(r) => return Ok(r),
-        };
-
+    fn apply(&self, args: Args, ctx: &mut ToolContext) -> ToolResult {
         if args.start_sec >= args.end_sec {
-            return Ok(ToolResult::Error("start_sec must be < end_sec".into()));
+            return ToolResult::Error("start_sec must be < end_sec".into());
         }
 
         if let Err(e) = check_seconds_order(args.start_sec, args.end_sec) {
-            return Ok(ToolResult::Error(e));
+            return ToolResult::Error(e);
         }
 
         let (s, e, t) = (args.start_sec, args.end_sec, args.times);
-        Ok(EffectEdit::on(args.track).try_run(
+        EffectEdit::on(args.track).try_run(
             ctx,
             format!(
                 "repeat_selection track {} {:.3}s..{:.3}s x{}",
@@ -126,7 +111,7 @@ impl Tool for RepeatSelectionTool {
                 apply_repeat(samples, sr, channels, s, e, t);
                 Ok(())
             },
-        ))
+        )
     }
 }
 

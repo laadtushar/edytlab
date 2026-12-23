@@ -4,9 +4,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::schema::anthropic_tool;
-use crate::tool::util::{check_optional_seconds_order, parse_args, EffectEdit};
-use crate::{Tool, ToolContext, ToolResult};
+use crate::tool::util::{check_optional_seconds_order, EffectEdit, EffectTool};
+use crate::{ToolContext, ToolResult};
 
 /// Negate every sample in `[start_sec, end_sec)` of `samples` (or all samples
 /// when both bounds are `None`).
@@ -33,7 +32,7 @@ pub(crate) fn apply_invert(
 }
 
 #[derive(Debug, Deserialize)]
-struct Args {
+pub(crate) struct Args {
     track: usize,
     start_sec: Option<f64>,
     end_sec: Option<f64>,
@@ -41,62 +40,48 @@ struct Args {
 
 pub struct InvertTool;
 
-impl Tool for InvertTool {
-    fn name(&self) -> &'static str {
-        "invert"
-    }
+impl EffectTool for InvertTool {
+    type Args = Args;
+    const NAME: &'static str = "invert";
+    const DESCRIPTION: &'static str =
+        "Invert (negate) audio polarity on a track, optionally within a time range. \
+             Appends a new session node.";
 
-    fn schema(&self) -> Value {
-        anthropic_tool(
-            "invert",
-            "Invert (negate) audio polarity on a track, optionally within a time range. \
-             Appends a new session node.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": {
-                        "type": "integer",
-                        "description": "Zero-based track index"
-                    },
-                    "start_sec": {
-                        "type": "number",
-                        "description": "Start of invert region in seconds (inclusive). Omit to start at 0."
-                    },
-                    "end_sec": {
-                        "type": "number",
-                        "description": "End of invert region in seconds (exclusive). Omit to invert to end of track."
-                    }
+    fn input_schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "track": {
+                    "type": "integer",
+                    "description": "Zero-based track index"
                 },
-                "required": ["track"],
-                "additionalProperties": false
-            }),
-        )
+                "start_sec": {
+                    "type": "number",
+                    "description": "Start of invert region in seconds (inclusive). Omit to start at 0."
+                },
+                "end_sec": {
+                    "type": "number",
+                    "description": "End of invert region in seconds (exclusive). Omit to invert to end of track."
+                }
+            },
+            "required": ["track"],
+            "additionalProperties": false
+        })
     }
 
-    // A pure edit of the head's audio and one node on top of it: safe on a
-    // staged store, and safe to run again on a newer head (#421).
-    fn runs_off_the_lock(&self) -> bool {
-        true
-    }
-
-    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
-        let args: Args = match parse_args(args) {
-            Ok(a) => a,
-            Err(r) => return Ok(r),
-        };
-
+    fn apply(&self, args: Args, ctx: &mut ToolContext) -> ToolResult {
         // A reversed window would survive independent clamping and
         // panic on the slice below.
         if let Err(e) = check_optional_seconds_order(args.start_sec, args.end_sec) {
-            return Ok(ToolResult::Error(e));
+            return ToolResult::Error(e);
         }
 
         let (s, e) = (args.start_sec, args.end_sec);
-        Ok(EffectEdit::on(args.track).run(
+        EffectEdit::on(args.track).run(
             ctx,
             format!("invert track {}", args.track),
             move |samples, sr, channels| apply_invert(samples, sr, channels, s, e),
-        ))
+        )
     }
 }
 

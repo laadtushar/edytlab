@@ -1,13 +1,12 @@
-use crate::schema::anthropic_tool;
-use crate::tool::util::{parse_args, EffectEdit};
-use crate::{Tool, ToolContext, ToolResult};
+use crate::tool::util::{EffectEdit, EffectTool};
+use crate::{ToolContext, ToolResult};
 use serde::Deserialize;
 use serde_json::Value;
 
 pub(crate) use audio_dsp::effects::reverb::apply_reverb;
 
 #[derive(Debug, Deserialize)]
-struct Args {
+pub(crate) struct Args {
     track: usize,
     room_size: Option<f32>,
     damping: Option<f32>,
@@ -16,51 +15,37 @@ struct Args {
 
 pub struct ReverbTool;
 
-impl Tool for ReverbTool {
-    fn name(&self) -> &'static str {
-        "reverb"
+impl EffectTool for ReverbTool {
+    type Args = Args;
+    const NAME: &'static str = "reverb";
+    const DESCRIPTION: &'static str = "Apply Freeverb algorithmic reverb. room_size (0-1) controls reverb length, damping (0-1) controls high-freq decay, wet (0-1) is the wet/dry blend. Appends a new session node.";
+
+    fn input_schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "track": { "type": "integer" },
+                "room_size": { "type": "number", "default": 0.5, "description": "Room size 0..1" },
+                "damping": { "type": "number", "default": 0.5, "description": "High-freq damping 0..1" },
+                "wet": { "type": "number", "default": 0.3, "description": "Wet mix 0..1" },
+                "start_sec": { "type": "number" },
+                "end_sec": { "type": "number" }
+            },
+            "required": ["track"]
+        })
     }
 
-    fn schema(&self) -> Value {
-        anthropic_tool(
-            "reverb",
-            "Apply Freeverb algorithmic reverb. room_size (0-1) controls reverb length, damping (0-1) controls high-freq decay, wet (0-1) is the wet/dry blend. Appends a new session node.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": { "type": "integer" },
-                    "room_size": { "type": "number", "default": 0.5, "description": "Room size 0..1" },
-                    "damping": { "type": "number", "default": 0.5, "description": "High-freq damping 0..1" },
-                    "wet": { "type": "number", "default": 0.3, "description": "Wet mix 0..1" },
-                    "start_sec": { "type": "number" },
-                    "end_sec": { "type": "number" }
-                },
-                "required": ["track"]
-            }),
-        )
-    }
-
-    // A pure edit of the head's audio and one node on top of it: safe on a
-    // staged store, and safe to run again on a newer head (#421).
-    fn runs_off_the_lock(&self) -> bool {
-        true
-    }
-
-    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
-        let args: Args = match parse_args(args) {
-            Ok(a) => a,
-            Err(r) => return Ok(r),
-        };
+    fn apply(&self, args: Args, ctx: &mut ToolContext) -> ToolResult {
         let room = args.room_size.unwrap_or(0.5);
         let damp = args.damping.unwrap_or(0.5);
         let wet = args.wet.unwrap_or(0.3);
-        Ok(EffectEdit::on(args.track).run(
+        EffectEdit::on(args.track).run(
             ctx,
             format!(
                 "reverb track {} room={:.2} wet={:.2}",
                 args.track, room, wet
             ),
             move |samples, sr, channels| apply_reverb(samples, sr, channels, room, damp, wet),
-        ))
+        )
     }
 }

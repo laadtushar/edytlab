@@ -323,8 +323,16 @@ const REACHABLE: &[&str] = &[
     // 2026-12-22.
     "names",
     "schema",
-    "provenance",
-    "dispatcher",
+    // Only these three items of `provenance` (#1313): the module also stores
+    // and loads clipboard blobs for `copy_region` and `paste_region`, which an
+    // off-lock run must not reach. `audio_hash` and `legacy_sample_hash` are
+    // re-exports of `session::audio_store` (see [`FROM_OTHER_CRATES`]);
+    // `model_inputs` builds a JSON value and is scanned (see
+    // [`OUTSIDE_TOOL`]). `dispatcher` was on this list and no off-lock tool
+    // reaches it outside its tests, so it came off.
+    "provenance::audio_hash",
+    "provenance::legacy_sample_hash",
+    "provenance::model_inputs",
 ];
 
 /// Spellings of a [`FORBIDDEN`] token that one file may use, as
@@ -456,7 +464,107 @@ const SHARED_FILES: &[&str] = &[
     "generated_audio.rs",
     "local_model.rs",
     "time_edit.rs",
+    // `tool::ramp` is on [`REACHABLE`] (`pitch_shift`, `time_stretch`), so its
+    // file is scanned like the others (#1313).
+    "ramp.rs",
 ];
+
+/// Where each [`REACHABLE`] entry that is not under `src/tool/` lives, as
+/// `(entry, file under src/, item)` (#1313). The scan reads that file like
+/// a tool's: the whole file when `item` is `None`, or only the named
+/// function's body. Without this the scan trusted these modules from
+/// their comments, and on 2026-12-22 `output_size` started calling
+/// `write_gate::admit` with no test noticing.
+const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
+    ("util::range_resolver", "util/range_resolver.rs", None),
+    ("ml_permit", "ml_permit.rs", None),
+    ("audio_budget", "audio_budget.rs", None),
+    ("output_size", "output_size.rs", None),
+    ("names", "names.rs", None),
+    ("schema", "schema.rs", None),
+    (
+        "provenance::model_inputs",
+        "provenance.rs",
+        Some("model_inputs"),
+    ),
+];
+
+/// Paths an [`OUTSIDE_TOOL`] file may take to a module that is not on
+/// [`REACHABLE`], as `(file, spelling, why it is safe there)`. The spelling
+/// is blanked from that file before the scan, as [`ALLOWED`] does for a
+/// tool's file, so any other path out of the module is still reported.
+const CALLS_OUT: &[(&str, &str, &str)] = &[(
+    "output_size.rs",
+    "crate::write_gate::admit(",
+    "asks the write gate in scope for the result's size on disk, as the dispatcher does \
+         before every tool that writes. On the server that is a leaf mutex and at most one \
+         statvfs every 10 s, with no side effects; on the desktop there is no gate. \
+         Owner-approved on a card, 2026-12-22 (#1313).",
+)];
+
+/// [`REACHABLE`] entries that are re-exports of another crate's items, so
+/// this crate holds no source of theirs to scan, as `(entry, why)`.
+const FROM_OTHER_CRATES: &[(&str, &str)] = &[
+    (
+        "provenance::audio_hash",
+        "`session::audio_store::audio_hash`: hashes a buffer's rate, channels and samples",
+    ),
+    (
+        "provenance::legacy_sample_hash",
+        "`session::audio_store::legacy_sample_hash`: hashes a buffer's samples",
+    ),
+];
+
+/// `source` with every line outside the body of `fn item` emptied, lines
+/// kept, so the scan reports the file's own line numbers.
+fn only_item(source: &str, item: &str) -> String {
+    let blanked = blank_literals(source);
+    let decl = format!("fn {item}(");
+    let at = blanked
+        .match_indices(&decl)
+        .find(|(i, _)| !blanked[..*i].ends_with(|c: char| is_ident_char(c)))
+        .map(|(i, _)| i)
+        .unwrap_or_else(|| panic!("no `fn {item}` in the source: moved or renamed?"));
+    let open = at + blanked[at..].find('{').expect("a function body");
+    let close = closing_brace(&blanked, open).expect("the body closes");
+    let (first, last) = (
+        blanked[..at].matches('\n').count(),
+        blanked[..close].matches('\n').count(),
+    );
+    source
+        .lines()
+        .enumerate()
+        .map(|(i, line)| {
+            if (first..=last).contains(&i) {
+                line
+            } else {
+                ""
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The source the scan reads for an [`OUTSIDE_TOOL`] entry.
+fn outside_source(file: &str, item: Option<&str>) -> String {
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "src", file].iter().collect();
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("{file} is not under src/, so it cannot be scanned"));
+    let source = match item {
+        Some(item) => only_item(&source, item),
+        None => source,
+    };
+    CALLS_OUT
+        .iter()
+        .filter(|(f, _, _)| *f == file)
+        .fold(source, |text, (_, spelling, why)| {
+            assert!(
+                text.contains(spelling),
+                "{file} no longer says {spelling}, so the allowance is stale ({why})"
+            );
+            text.replace(spelling, &" ".repeat(spelling.len()))
+        })
+}
 
 fn source_of(file: &str) -> String {
     let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "src", "tool", file]
@@ -935,6 +1043,62 @@ fn every_off_lock_tool_avoids_what_a_staged_run_cannot_do() {
     );
 }
 
+/// The modules a tool reaches outside `src/tool/` are read like its own
+/// file (#1313): an edit to one reaches every tool on [`OFF_LOCK`] that
+/// calls it.
+#[test]
+fn every_reachable_module_outside_the_tools_avoids_the_same_things() {
+    let mut problems = Vec::new();
+    for (_, file, item) in OUTSIDE_TOOL {
+        problems.extend(offences_in(
+            file.rsplit('/').next().unwrap_or(file),
+            &outside_source(file, *item),
+        ));
+    }
+    assert!(
+        problems.is_empty(),
+        "a module that tools running off the store lock reach does something a staged run \
+         cannot:\n  {}\n\nEither narrow its REACHABLE entry to the items the tools use, or \
+         remove the call.",
+        problems.join("\n  ")
+    );
+}
+
+/// No [`REACHABLE`] entry goes unread: each is a `tool::` module (its file
+/// is scanned with the tools: [`SHARED_FILES`]), or is in [`OUTSIDE_TOOL`]
+/// or [`FROM_OTHER_CRATES`].
+#[test]
+fn every_reachable_entry_is_scanned() {
+    for entry in REACHABLE {
+        if let Some(module) = entry.strip_prefix("tool::") {
+            let file = format!("{module}.rs");
+            assert!(
+                SHARED_FILES.contains(&file.as_str()),
+                "REACHABLE has `{entry}` but SHARED_FILES has no {file}"
+            );
+            continue;
+        }
+        assert!(
+            OUTSIDE_TOOL.iter().any(|(e, _, _)| e == entry)
+                || FROM_OTHER_CRATES.iter().any(|(e, _)| e == entry),
+            "REACHABLE has `{entry}`, which nothing scans: add it to OUTSIDE_TOOL"
+        );
+    }
+}
+
+#[test]
+fn only_item_keeps_one_function_body_and_the_line_numbers() {
+    let source = "fn a() { ctx.clipboard; }\n/// fn b( in docs\nfn b() {\n    let x = 1;\n}\n\
+                  fn ab() { ctx.clipboard; }\n";
+    let kept = only_item(source, "b");
+    assert_eq!(
+        kept.lines().collect::<Vec<_>>(),
+        vec!["", "", "fn b() {", "    let x = 1;", "}"]
+    );
+    assert!(offences_in("x.rs", &kept).is_empty());
+    assert_eq!(offences_in("x.rs", &only_item(source, "ab")).len(), 1);
+}
+
 /// The line of each offence the scan finds in `source`, one entry per
 /// offence.
 fn found(source: &str) -> Vec<usize> {
@@ -1001,7 +1165,7 @@ fn the_scan_finds_what_it_looks_for() {
     assert!(found(
         "use crate::{Tool, ToolContext, ToolResult};\nuse crate::tool::util::edit;\n\
          use crate::schema::anthropic_tool;\nuse crate::util::range_resolver::resolve;\n\
-         use crate::provenance::derived_dir;\n"
+         use crate::provenance::model_inputs;\n"
     )
     .is_empty());
     assert_eq!(found("use crate::batch::run;\n"), vec![1]);

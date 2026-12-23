@@ -86,7 +86,10 @@ fn the_error_text_is_written_once_and_the_helpers_are_used() {
             name != HOME
                 && (text.contains("parse_args(")
                     || text.contains("args_and_head::<")
-                    || text.contains("parse_args_message("))
+                    || text.contains("parse_args_message(")
+                    // An effect tool parses through the one `Tool` body
+                    // every `EffectTool` shares (#1331).
+                    || text.contains("impl EffectTool for"))
         })
         .count();
     assert!(
