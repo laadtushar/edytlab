@@ -63,18 +63,6 @@ pub enum Exclusive {
 }
 
 impl Exclusive {
-    /// TEMPORARY (#1387 migration): the old name list, kept only for the
-    /// equivalence test in `policy.rs`.
-    #[cfg(test)]
-    pub fn of(command: &str) -> Option<Self> {
-        match command {
-            "send_message" => Some(Self::Turn),
-            "render_preview" | "render_range" | "prepare_compare" => Some(Self::Render),
-            "upload" => Some(Self::Upload),
-            _ => None,
-        }
-    }
-
     /// How many a user may have in flight at once.
     pub fn cap(self) -> usize {
         match self {

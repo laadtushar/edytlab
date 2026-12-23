@@ -489,6 +489,49 @@ mod tests {
         assert_eq!(policy("get_session_head"), Policy::Served);
     }
 
+    /// Reads and deletes run over quota; anything that may grow the user's
+    /// files does not, a read-named one that writes included (#1245).
+    #[test]
+    fn reads_and_deletes_run_over_quota_and_writes_do_not() {
+        for ok in ["get_graph", "list_tracks", "read_skill", "delete_skill"] {
+            assert!(served(ok).unwrap().runs_over_quota(), "{ok}");
+        }
+        for refused in [
+            "send_message",
+            "render_range",
+            "batch_load",
+            "upsert_skill",
+            "get_lane_peaks",
+        ] {
+            assert!(!served(refused).unwrap().runs_over_quota(), "{refused}");
+        }
+    }
+
+    /// Each line's load picks what the rate limits charge.
+    #[test]
+    fn a_commands_load_picks_its_ask() {
+        use crate::limits::{Ask, Exclusive};
+        let ask = |n| served(n).unwrap().ask();
+        assert_eq!(ask("send_message"), Ask::Exclusive(Exclusive::Turn));
+        for render in ["render_preview", "render_range", "prepare_compare"] {
+            assert_eq!(ask(render), Ask::Exclusive(Exclusive::Render), "{render}");
+            assert!(served(render).unwrap().renders(), "{render}");
+        }
+        assert_eq!(ask("test_api_key"), Ask::KeyTest);
+        assert_eq!(ask("test_api_key_for"), Ask::KeyTest);
+        assert_eq!(ask("get_graph"), Ask::Light);
+        assert!(!served("get_graph").unwrap().renders());
+    }
+
+    /// An off or unlisted command has no line to serve.
+    #[test]
+    fn only_a_served_command_has_a_line() {
+        assert!(served("install_plugin").is_none());
+        assert!(served("a_command_nobody_cleared").is_none());
+        assert_eq!(served("batch_load").unwrap().paths(), Paths::UploadedOnly);
+        assert_eq!(served("render_range").unwrap().paths(), Paths::ExportOnly);
+    }
+
     /// A/B compare is served now that its renders are metered (#1215).
     #[test]
     fn compare_is_served() {
@@ -510,49 +553,5 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o700);
-    }
-}
-
-#[cfg(test)]
-mod same_as_before {
-    use super::*;
-
-    /// TEMPORARY (#1387 migration): every registry command gets the same
-    /// answers from its line as from the old name lists.
-    #[test]
-    fn every_command_answers_as_before() {
-        let mut checked = 0;
-        for c in app_core::registry::commands() {
-            let n = c.name;
-            let Some(s) = served(n) else {
-                assert!(matches!(policy(n), Policy::Off(_)), "{n}");
-                continue;
-            };
-            assert_eq!(
-                s.runs_over_quota(),
-                crate::quota::allowed_over_quota(n),
-                "{n} quota"
-            );
-            let excl = match s.load() {
-                Load::Turn => Some(crate::limits::Exclusive::Turn),
-                Load::Render => Some(crate::limits::Exclusive::Render),
-                _ => None,
-            };
-            assert_eq!(excl, crate::limits::Exclusive::of(n), "{n} exclusive");
-            assert_eq!(
-                s.load() == Load::KeyTest,
-                ["test_api_key", "test_api_key_for"].contains(&n),
-                "{n} key test"
-            );
-            let old_paths = match n {
-                "batch_load" => Paths::UploadedOnly,
-                "render_range" => Paths::ExportOnly,
-                _ => Paths::NoPath,
-            };
-            assert_eq!(s.paths(), old_paths, "{n} paths");
-            checked += 1;
-        }
-        assert_eq!(checked, SERVED.len());
-        assert_eq!(checked, 77);
     }
 }
