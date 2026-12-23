@@ -29,7 +29,7 @@ import {
   redirectsFile,
   trailingSlashRedirects,
 } from "../scripts/write-host-files.mjs";
-import { parseRange, sliceStream } from "../worker/range.js";
+import { parseRange, partsFor, sliceStream } from "../worker/range.js";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const PUBLIC = join(SITE, "public");
@@ -170,6 +170,27 @@ describe("byte ranges (worker/range.js)", () => {
 
   it.each(["bytes=1000-", "bytes=5000-6000", "bytes=-0"])("refuses %s with 416", (header) => {
     expect(parseRange(header, size)).toBe("bad");
+  });
+
+  it.each([
+    // [start, end, partSize, size] -> parts
+    [0, 1, 10, 25, [{ index: 0, from: 0, to: 1, whole: false }]],
+    [0, 24, 10, 25, [{ index: 0, from: 0, to: 9, whole: true }, { index: 1, from: 0, to: 9, whole: true }, { index: 2, from: 0, to: 4, whole: true }]],
+    [13, 24, 10, 25, [{ index: 1, from: 3, to: 9, whole: false }, { index: 2, from: 0, to: 4, whole: true }]],
+    [5, 14, 10, 25, [{ index: 0, from: 5, to: 9, whole: false }, { index: 1, from: 0, to: 4, whole: false }]],
+    [20, 20, 10, 25, [{ index: 2, from: 0, to: 0, whole: false }]],
+  ])("parts for bytes %i-%i (part %i, file %i)", (start, end, partSize, size, want) => {
+    expect(partsFor(start, end, partSize, size)).toEqual(want);
+  });
+
+  it("parts cover the range exactly, byte for byte", () => {
+    const size = 1000, partSize = 64;
+    for (const [start, end] of [[0, 999], [63, 64], [500, 999], [999, 999], [1, 998]]) {
+      const got = partsFor(start, end, partSize, size).flatMap((p) =>
+        Array.from({ length: p.to - p.from + 1 }, (_, k) => p.index * partSize + p.from + k),
+      );
+      expect(got).toEqual(Array.from({ length: end - start + 1 }, (_, k) => start + k));
+    }
   });
 
   it("cuts exactly the asked-for bytes across chunk edges", async () => {

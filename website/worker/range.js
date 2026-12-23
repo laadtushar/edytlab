@@ -37,3 +37,20 @@ export function sliceStream(body, start, end) {
     }),
   );
 }
+
+/**
+ * The parts of a file split into `partSize`-byte pieces that hold bytes
+ * `start`..`end` (inclusive): each part's index and the first and last byte
+ * wanted from it, with `whole` set when every byte of the part is wanted.
+ */
+export function partsFor(start, end, partSize, size) {
+  const parts = [];
+  for (let i = Math.floor(start / partSize); i <= Math.floor(end / partSize); i++) {
+    const partStart = i * partSize;
+    const partEnd = Math.min(partStart + partSize, size) - 1;
+    const from = Math.max(start, partStart) - partStart;
+    const to = Math.min(end, partEnd) - partStart;
+    parts.push({ index: i, from, to, whole: from === 0 && to === partEnd - partStart });
+  }
+  return parts;
+}

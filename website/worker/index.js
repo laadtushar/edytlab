@@ -16,11 +16,12 @@
  * `416` with `Content-Range: bytes *\/<size>`.
  */
 
-import { parseRange, sliceStream } from "./range.js";
+import { parseRange, partsFor, sliceStream } from "./range.js";
 
-// Each video's size in bytes, by path, written by scripts/write-host-files.mjs
-// when the site is built. The asset response carries no Content-Length, and
-// reading the whole file to count it would spend the free plan's CPU time.
+// Each video's size in bytes, by path, and the size of the parts the build
+// split it into (out/_ranges/<path>/<n>.bin), written by
+// scripts/write-host-files.mjs. The asset response carries no Content-Length,
+// and reading the whole file to count it would spend the free plan's CPU time.
 import SIZES from "../.cloudflare/video-sizes.json";
 
 const worker = {
@@ -30,7 +31,9 @@ const worker = {
 
     const headers = new Headers(asset.headers);
     headers.set("Accept-Ranges", "bytes");
-    const size = SIZES[new URL(request.url).pathname] ?? Number(asset.headers.get("Content-Length"));
+    const path = new URL(request.url).pathname;
+    // Undefined for a path the build did not see, which is then served whole.
+    const size = SIZES.files[path];
     // `If-Range` names the version the client already holds part of; when it
     // is not this one, the client needs the whole new file (RFC 9110 §13.1.5).
     const ifRange = request.headers.get("If-Range");
@@ -57,14 +60,26 @@ const worker = {
     const { start, end } = range;
     headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
     headers.set("Content-Length", String(end - start + 1));
-    if (request.method === "HEAD" || !asset.body) {
-      asset.body?.cancel();
+    asset.body?.cancel();
+    if (request.method === "HEAD") {
       return new Response(null, { status: 206, headers });
     }
     // A FixedLengthStream makes the response carry Content-Length, as Vercel's
-    // does, instead of being sent chunked.
+    // does, instead of being sent chunked. The bytes come from the parts that
+    // hold the range: whole parts are piped by the runtime without running
+    // this code per chunk, and only the first and last part are cut here, so
+    // a seek near the end of a 10 MB file costs no more CPU than one near the
+    // start.
     const { readable, writable } = new FixedLengthStream(end - start + 1);
-    sliceStream(asset.body, start, end).pipeTo(writable);
+    (async () => {
+      for (const part of partsFor(start, end, SIZES.partSize, size)) {
+        const res = await env.ASSETS.fetch(new URL(`/_ranges${path}/${part.index}.bin`, request.url));
+        if (res.status !== 200 || !res.body) throw new Error(`missing part ${part.index} of ${path}`);
+        const body = part.whole ? res.body : sliceStream(res.body, part.from, part.to);
+        await body.pipeTo(writable, { preventClose: true });
+      }
+      await writable.close();
+    })().catch((e) => writable.abort(e));
     return new Response(readable, { status: 206, headers });
   },
 };
