@@ -217,6 +217,27 @@ describe("Save As waits for its own view write (#1336)", () => {
   });
 });
 
+describe("opening another project writes the view it leaves first (#1336)", () => {
+  it("sends open_project only once the view of the project being left is written", async () => {
+    backend.answers.set("plugin:dialog|open", () => "/tmp/other");
+    backend.answers.set("open_project", () => ({ path: "/tmp/other", head: A }));
+    await start();
+    const write = held<null>();
+    const before = backend.count("save_view_state");
+    backend.answers.set("save_view_state", () => write.promise);
+
+    fireEvent.click(screen.getByTestId("open-project-button"));
+
+    // Fired during the open, a debounced write would land in the project
+    // being opened; on the web, one still in flight made the open refuse.
+    await waitFor(() => expect(backend.count("save_view_state")).toBe(before + 1));
+    await settle();
+    expect(backend.count("open_project")).toBe(0);
+    await write.resolve(null);
+    await waitFor(() => expect(backend.count("open_project")).toBe(1));
+  });
+});
+
 describe("where a take is written (#1201)", () => {
   it("names no file for the take and loads the one the backend wrote", async () => {
     const take = "/projects/p/.audiograph/clipboard/abc.wav";

@@ -835,35 +835,6 @@ function AppSession() {
   );
 
   /**
-   * Reopening a project is opening it: same command, so the recents
-   * row moves to the top and `project.json` records the visit exactly
-   * as it would from the file dialog.
-   */
-  const handleOpenRecent = useCallback(
-    async (path: string) => {
-      try {
-        // In line: an edit made before this goes to the project being
-        // left, and one made after it to the project being opened (#498).
-        // The held controls of the project that was left are let go of, and
-        // every read is made again.
-        await move({
-          kind: "open",
-          path,
-          restore: async () => {
-            projectGenerationRef.current += 1;
-            return restoreView();
-          },
-        });
-        setProjectOpens((n) => n + 1);
-        setRecents(await listRecentProjects());
-      } catch (e) {
-        setRenderError(String(e));
-      }
-    },
-    [restoreView, move],
-  );
-
-  /**
    * Remember the view, 500 ms after it stops changing.
    *
    * Debounced because zoom and selection change continuously while a
@@ -888,6 +859,42 @@ function AppSession() {
       viewToSave({ head, zoomPxPerSec, selection, playheadSec }),
     ).catch(() => undefined);
   }, [head, zoomPxPerSec, selection]);
+
+  /**
+   * Reopening a project is opening it: same command, so the recents
+   * row moves to the top and `project.json` records the visit exactly
+   * as it would from the file dialog.
+   */
+  const handleOpenRecent = useCallback(
+    async (path: string) => {
+      try {
+        // The view of the project being left is written to it first, and
+        // the pending debounced write is cancelled: fired during the open,
+        // it would write this project's view into the one being opened. The
+        // web server also opens another project only with no other request
+        // in flight (#1336).
+        if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+        await persistView();
+        // In line: an edit made before this goes to the project being
+        // left, and one made after it to the project being opened (#498).
+        // The held controls of the project that was left are let go of, and
+        // every read is made again.
+        await move({
+          kind: "open",
+          path,
+          restore: async () => {
+            projectGenerationRef.current += 1;
+            return restoreView();
+          },
+        });
+        setProjectOpens((n) => n + 1);
+        setRecents(await listRecentProjects());
+      } catch (e) {
+        setRenderError(String(e));
+      }
+    },
+    [restoreView, move, persistView],
+  );
 
   useEffect(() => {
     if (!head) return;

@@ -478,6 +478,33 @@ async fn deletion_waits_while_the_users_work_is_running() {
     assert!(!DataRoot::new(root.path()).user_dir(support::OWNER).exists());
 }
 
+/// #1336: a request the page has in flight as the person deletes their
+/// account (a view save, a read) ends in a moment, so the deletion waits for
+/// it instead of refusing.
+#[tokio::test]
+async fn deletion_waits_briefly_for_a_short_request_in_flight() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path(), 10, Arc::default());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let registry = state.registry.clone();
+    let app = router(state);
+    assert_eq!(account(&app, &dana).await.0, StatusCode::OK);
+
+    let held = registry.lease(support::OWNER).expect("lease");
+    let deleting = {
+        let (app, dana) = (app.clone(), dana.clone());
+        tokio::spawn(async move { delete(&app, &dana).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(
+        !deleting.is_finished(),
+        "the deletion waits instead of refusing"
+    );
+    drop(held);
+    assert_eq!(deleting.await.expect("join").0, StatusCode::NO_CONTENT);
+    assert!(!DataRoot::new(root.path()).user_dir(support::OWNER).exists());
+}
+
 #[tokio::test]
 async fn sign_in_is_limited_per_client_address() {
     let root = tempfile::tempdir().expect("tempdir");

@@ -121,6 +121,10 @@ pub async fn delete(
         )
         .into_response();
     }
+    // The tombstone keeps any new request out; one the page already has in
+    // flight (a view save, a read) is waited for, briefly, rather than
+    // refused (#1336).
+    state.registry.settle(&user, |_| true).await;
     // An upload or turn admitted just before the tombstone holds a lease or
     // a slot; either way the account is left as it was.
     if state.registry.remove(&user).is_err() || state.limits.in_flight(&user) {
