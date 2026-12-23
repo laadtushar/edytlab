@@ -55,6 +55,12 @@ pub const EVICTED: &str = "workspace://evicted";
 /// is evicted (§1's starting value).
 pub const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
 
+/// How long Save As, opening another project or deleting the open one waits
+/// for the requests in flight to end (#1336). The page's own reads and view
+/// writes end in milliseconds; a render or an agent turn does not, and is
+/// still refused.
+pub const BUSY_WAIT: Duration = Duration::from_secs(2);
+
 /// A user's storage quota unless the server is told otherwise: 5 GiB, the
 /// owner's starting value (2026-12-21) until pricing sets one (§4, point 6).
 pub const DEFAULT_QUOTA_BYTES: u64 = 5 * 1024 * 1024 * 1024;
@@ -92,6 +98,10 @@ pub struct Limits {
     pub max_workspaces_per_process: usize,
     /// Bytes a user's folder may hold; `None` enforces none.
     pub quota_bytes: Option<u64>,
+    /// How long a body that needs the workspace idle (Save As, opening
+    /// another project, deleting the open one) waits for the requests in
+    /// flight to end before it refuses [`Refusal::Busy`] ([`BUSY_WAIT`]).
+    pub busy_wait: Duration,
 }
 
 impl Default for Limits {
@@ -100,6 +110,7 @@ impl Default for Limits {
             idle_ttl: IDLE_TTL,
             max_workspaces_per_process: 1,
             quota_bytes: Some(DEFAULT_QUOTA_BYTES),
+            busy_wait: BUSY_WAIT,
         }
     }
 }
@@ -215,8 +226,8 @@ pub fn make_private_dir(dir: &Path) -> std::io::Result<()> {
 /// Why a workspace could not be had.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// The user's workspace is working on another project (409).
-    #[error("your other project is still working; wait for it to finish")]
+    /// The user's workspace is working on another request (409).
+    #[error("your project is still working on another request; wait for it to finish")]
     Busy,
     /// Every workspace in the process is busy (503).
     #[error("the server is full; try again in a minute")]
@@ -249,6 +260,10 @@ pub struct Entry {
     /// Set while one request holds the workspace alone ([`WorkspaceRegistry::exclusive`]):
     /// every other lease is refused [`Refusal::Busy`].
     exclusive: AtomicBool,
+    /// Woken when the last lease is dropped, for a body waiting for the
+    /// workspace to go idle ([`WorkspaceRegistry::exclusive`],
+    /// [`WorkspaceRegistry::settle`]).
+    drained: tokio::sync::Notify,
     subscribers: AtomicUsize,
     last_active: Mutex<Instant>,
 }
@@ -279,8 +294,10 @@ impl Entry {
         lock(&self.workspace.project_dir).clone()
     }
 
+    /// No request holds it and none has claimed it alone: it may be closed,
+    /// evicted or moved to another project.
     fn is_idle(&self) -> bool {
-        self.leases.load(Ordering::SeqCst) == 0
+        self.leases.load(Ordering::SeqCst) == 0 && !self.is_exclusive()
     }
 
     fn is_exclusive(&self) -> bool {
@@ -339,7 +356,24 @@ impl Drop for Lease {
             self.entry.exclusive.store(false, Ordering::SeqCst);
         }
         self.entry.touch(self.clock.now());
-        self.entry.leases.fetch_sub(1, Ordering::SeqCst);
+        if self.entry.leases.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.entry.drained.notify_waiters();
+        }
+    }
+}
+
+/// A workspace claimed alone while the requests in flight end: until it
+/// becomes a [`Lease`] or is dropped (a timeout, or the request was cut
+/// off), every other lease is refused [`Refusal::Busy`].
+struct Claim {
+    entry: Option<Arc<Entry>>,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Some(entry) = self.entry.take() {
+            entry.exclusive.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -530,21 +564,73 @@ impl WorkspaceRegistry {
         lock(&self.live).get(user).cloned()
     }
 
-    /// `user`'s live workspace held alone: [`Refusal::Busy`] unless it is
-    /// idle, and until the lease is dropped every other lease is refused
-    /// [`Refusal::Busy`]. For a body that changes which project the
-    /// workspace has open in place (Save As), so no request checked against
-    /// the old project runs on the new one.
-    pub fn exclusive(&self, user: &str) -> Result<Lease, Refusal> {
-        let live = lock(&self.live);
-        let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
-        if !entry.is_idle() || entry.is_exclusive() {
-            return Err(Refusal::Busy);
+    /// `user`'s live workspace held alone, until the lease is dropped: for a
+    /// body that changes which project the workspace has open in place (Save
+    /// As), so no request checked against the old project runs on the new
+    /// one. Requests already in flight are waited for, up to
+    /// [`Limits::busy_wait`], and no new one starts meanwhile; past that, or
+    /// if another body holds it alone, [`Refusal::Busy`] (#1336).
+    pub async fn exclusive(&self, user: &str) -> Result<Lease, Refusal> {
+        let entry = {
+            let live = lock(&self.live);
+            let entry = Arc::clone(live.get(user).ok_or(Refusal::NotOpen)?);
+            if entry
+                .exclusive
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return Err(Refusal::Busy);
+            }
+            entry
+        };
+        let mut claim = Claim {
+            entry: Some(Arc::clone(&entry)),
+        };
+        let deadline = tokio::time::Instant::now() + self.limits.busy_wait;
+        loop {
+            let drained = entry.drained.notified();
+            tokio::pin!(drained);
+            drained.as_mut().enable();
+            {
+                let live = lock(&self.live);
+                // Nothing closes a claimed workspace, but a claim must never
+                // turn into a lease on one that is no longer the user's.
+                if !live.get(user).is_some_and(|e| Arc::ptr_eq(e, &entry)) {
+                    return Err(Refusal::NotOpen);
+                }
+                if entry.leases.load(Ordering::SeqCst) == 0 {
+                    claim.entry = None;
+                    let mut lease = self.hold(Arc::clone(&entry));
+                    lease.exclusive = true;
+                    return Ok(lease);
+                }
+            }
+            if tokio::time::timeout_at(deadline, drained).await.is_err() {
+                return Err(Refusal::Busy);
+            }
         }
-        entry.exclusive.store(true, Ordering::SeqCst);
-        let mut lease = self.hold(entry);
-        lease.exclusive = true;
-        Ok(lease)
+    }
+
+    /// Waits, up to [`Limits::busy_wait`], until `user`'s workspace has no
+    /// request in flight, when `needs_idle` says the body about to run needs
+    /// it idle (opening another project, deleting the open one). It claims
+    /// nothing: the body's own check, made after, still decides (#1336).
+    pub async fn settle(&self, user: &str, needs_idle: impl Fn(&Entry) -> bool) {
+        let deadline = tokio::time::Instant::now() + self.limits.busy_wait;
+        loop {
+            let Some(entry) = lock(&self.live).get(user).cloned() else {
+                return;
+            };
+            let drained = entry.drained.notified();
+            tokio::pin!(drained);
+            drained.as_mut().enable();
+            if entry.leases.load(Ordering::SeqCst) == 0 || !needs_idle(&entry) {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, drained).await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Opens `dir` as `user`'s workspace with `open` (which opens the project
@@ -883,6 +969,7 @@ impl WorkspaceRegistry {
             quota,
             leases: AtomicUsize::new(0),
             exclusive: AtomicBool::new(false),
+            drained: tokio::sync::Notify::new(),
             subscribers: AtomicUsize::new(0),
             last_active: Mutex::new(self.clock.now()),
         })
@@ -1247,25 +1334,30 @@ mod tests {
         assert_eq!(again.entry.project_dir().as_deref(), Some(a.path()));
     }
 
-    #[test]
-    fn an_exclusive_lease_waits_for_idle_and_keeps_every_other_lease_out() {
-        let (reg, _) = registry(4);
+    /// [`registry`] whose bodies wait `wait` for the requests in flight.
+    fn registry_waiting(wait: Duration) -> WorkspaceRegistry {
+        let limits = Limits {
+            max_workspaces_per_process: 4,
+            busy_wait: wait,
+            ..Limits::default()
+        };
+        WorkspaceRegistry::with_clock(limits, None, Arc::new(FakeClock::default()))
+    }
+
+    #[tokio::test]
+    async fn an_exclusive_lease_keeps_every_other_lease_out() {
+        let reg = registry_waiting(Duration::from_millis(20));
         let a = tempfile::tempdir().expect("tempdir");
-        assert_eq!(reg.exclusive("dana").err(), Some(Refusal::NotOpen));
-        let held = reg
-            .open("dana", a.path(), opener(a.path()))
-            .expect("room")
-            .expect("open");
-        assert_eq!(
-            reg.exclusive("dana").err(),
-            Some(Refusal::Busy),
-            "a lease is held"
+        assert_eq!(reg.exclusive("dana").await.err(), Some(Refusal::NotOpen));
+        drop(
+            reg.open("dana", a.path(), opener(a.path()))
+                .expect("room")
+                .expect("open"),
         );
-        drop(held);
-        let alone = reg.exclusive("dana").expect("idle");
+        let alone = reg.exclusive("dana").await.expect("idle");
         assert_eq!(reg.lease("dana").err(), Some(Refusal::Busy));
         assert_eq!(reg.existing("dana").err(), Some(Refusal::Busy));
-        assert_eq!(reg.exclusive("dana").err(), Some(Refusal::Busy));
+        assert_eq!(reg.exclusive("dana").await.err(), Some(Refusal::Busy));
         assert_eq!(
             reg.open("dana", a.path(), opener(a.path())).err(),
             Some(Refusal::Busy),
@@ -1274,6 +1366,92 @@ mod tests {
         assert!(reg.evict_idle().is_empty(), "it is busy");
         drop(alone);
         assert!(reg.lease("dana").is_ok(), "dropping it lets others in");
+    }
+
+    /// #1336: a request that ends in a moment (the page's view save) is
+    /// waited for, and while Save As waits nothing else starts, closes or
+    /// evicts the workspace.
+    #[tokio::test]
+    async fn an_exclusive_lease_waits_for_a_short_request_and_holds_the_door() {
+        let reg = registry_waiting(Duration::from_secs(5));
+        let a = tempfile::tempdir().expect("tempdir");
+        let held = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            assert_eq!(reg.lease("dana").err(), Some(Refusal::Busy), "claimed");
+            assert_eq!(reg.close_project("dana", a.path()), Err(Refusal::Busy));
+            assert_eq!(reg.remove("dana"), Err(Refusal::Busy));
+            assert!(reg.evict_idle().is_empty(), "a claimed workspace is busy");
+            drop(held);
+        };
+        let (alone, ()) = tokio::join!(reg.exclusive("dana"), meanwhile);
+        let alone = alone.expect("the short request ended");
+        assert!(alone.exclusive);
+        assert_eq!(reg.lease("dana").err(), Some(Refusal::Busy));
+    }
+
+    /// A request that outlasts the wait (a render, a turn) is still refused,
+    /// and the refusal lets go of the claim.
+    #[tokio::test]
+    async fn an_exclusive_lease_gives_up_on_a_long_request() {
+        let reg = registry_waiting(Duration::from_millis(40));
+        let a = tempfile::tempdir().expect("tempdir");
+        let held = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        assert_eq!(reg.exclusive("dana").await.err(), Some(Refusal::Busy));
+        let other = reg.lease("dana").expect("the claim is let go");
+        drop((held, other));
+        assert!(reg.exclusive("dana").await.is_ok());
+    }
+
+    /// A Save As whose request is cut off while it waits lets go of the claim.
+    #[tokio::test]
+    async fn a_cut_off_wait_lets_go_of_the_claim() {
+        let reg = registry_waiting(Duration::from_secs(5));
+        let a = tempfile::tempdir().expect("tempdir");
+        let held = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        let cut = tokio::time::timeout(Duration::from_millis(20), reg.exclusive("dana")).await;
+        assert!(cut.is_err(), "still waiting when cut off");
+        assert!(reg.lease("dana").is_ok(), "the claim is gone");
+        drop(held);
+        assert_eq!(
+            reg.close_project("dana", a.path()),
+            Ok(()),
+            "and the workspace idles"
+        );
+    }
+
+    /// Opening another project or deleting the open one waits for a short
+    /// request, and gives up after the wait without claiming anything.
+    #[tokio::test]
+    async fn settle_waits_for_a_short_request_and_only_when_asked() {
+        let reg = registry_waiting(Duration::from_secs(5));
+        let a = tempfile::tempdir().expect("tempdir");
+        let held = reg
+            .open("dana", a.path(), opener(a.path()))
+            .expect("room")
+            .expect("open");
+        // Not needed: back at once although a lease is held.
+        tokio::time::timeout(Duration::from_millis(500), reg.settle("dana", |_| false))
+            .await
+            .expect("does not wait");
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            assert!(reg.lease("dana").is_ok(), "settle claims nothing");
+            drop(held);
+        };
+        tokio::join!(reg.settle("dana", |_| true), release);
+        assert_eq!(reg.close_project("dana", a.path()), Ok(()));
+        // No workspace: nothing to wait for.
+        reg.settle("eve", |_| true).await;
     }
 
     #[test]

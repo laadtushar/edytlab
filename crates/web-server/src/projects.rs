@@ -448,6 +448,14 @@ async fn delete_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
         Ok(id) => id.to_owned(),
         Err(res) => return res,
     };
+    // Deleting the open project closes it, which needs it idle: a read the
+    // page has in flight is waited for, briefly (#1336).
+    if let Ok(dir) = existing(data, user, &id) {
+        state
+            .registry
+            .settle(user, |e| e.project_dir().as_deref() == Some(dir.as_path()))
+            .await;
+    }
     let registry = state.registry.clone();
     let (data, owner) = (data.clone(), user.to_owned());
     let deleted = blocking(move || delete(&registry, &data, &owner, &id)).await;
@@ -483,6 +491,12 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
         Ok(dir) => dir,
         Err(e) => return project_refused(&e),
     };
+    // Opening another project replaces the workspace, which needs it idle: a
+    // read or view save the page has in flight is waited for, briefly (#1336).
+    state
+        .registry
+        .settle(user, |e| e.project_dir().as_deref() != Some(dir.as_path()))
+        .await;
     let registry = state.registry.clone();
     let owner = user.to_owned();
     let opened = blocking(move || {
@@ -556,7 +570,7 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
     }
     // Save As moves this workspace to the copy in place, so it runs alone:
     // a request checked against the old project must not run on the new one.
-    let lease = match state.registry.exclusive(user) {
+    let lease = match state.registry.exclusive(user).await {
         Ok(lease) => lease,
         Err(r) => return refused(refusal_status(&r), &r.to_string()),
     };

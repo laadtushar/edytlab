@@ -871,8 +871,8 @@ function AppSession() {
    * the last half-second of a scroll position on a hard kill is not a
    * loss worth defending against.
    */
-  const persistView = useCallback(() => {
-    if (!head || !viewRestoredRef.current) return;
+  const persistView = useCallback((): Promise<void> => {
+    if (!head || !viewRestoredRef.current) return Promise.resolve();
     // The playhead is read at save time rather than mirrored into
     // state: it changes on every audioprocess tick, and a React state
     // update per tick to feed a debounced disk write would be a lot of
@@ -884,7 +884,7 @@ function AppSession() {
         ? timeline.getCurrentTime()
         : lastPlayheadRef.current;
     lastPlayheadRef.current = playheadSec;
-    void saveViewState(
+    return saveViewState(
       viewToSave({ head, zoomPxPerSec, selection, playheadSec }),
     ).catch(() => undefined);
   }, [head, zoomPxPerSec, selection]);
@@ -892,7 +892,7 @@ function AppSession() {
   useEffect(() => {
     if (!head) return;
     if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
-    viewSaveTimerRef.current = setTimeout(persistView, 500);
+    viewSaveTimerRef.current = setTimeout(() => void persistView(), 500);
     return () => {
       if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
     };
@@ -902,8 +902,9 @@ function AppSession() {
   // so without this the playhead would never be written for it. Closing
   // the window is the one moment that is guaranteed to matter.
   useEffect(() => {
-    window.addEventListener("beforeunload", persistView);
-    return () => window.removeEventListener("beforeunload", persistView);
+    const flush = () => void persistView();
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
   }, [persistView]);
 
   /**
@@ -947,15 +948,19 @@ function AppSession() {
   /**
    * Save As: copy the project somewhere new and carry on there.
    *
-   * The view is flushed first. It is normally written 500 ms after the
-   * last change, and a copy taken inside that window would land at a
-   * different scroll position than the one being left behind.
+   * The view is flushed first, and the copy waits for that write. It is
+   * normally written 500 ms after the last change, and a copy taken inside
+   * that window would land at a different scroll position than the one
+   * being left behind. The pending debounced write is cancelled, so it does
+   * not fire while the copy is made: the web server copies a project only
+   * with no other request in flight (#1336).
    */
   const handleSaveProjectAs = useCallback(async () => {
     try {
       const dir = await pickProjectDirectory("saveAs");
       if (!dir) return;
-      persistView();
+      if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+      await persistView();
       // In line: it moves the session to the copy, as opening does (#498).
       const report = await move({
         kind: "saveAs",

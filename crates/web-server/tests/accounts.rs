@@ -456,7 +456,7 @@ async fn deletion_waits_while_the_users_work_is_running() {
     assert_eq!(account(&app, &dana).await.0, StatusCode::OK);
 
     let lease = registry.lease(support::OWNER).expect("lease");
-    // Said for a deletion, not as the "other project" a lease refusal names.
+    // Said for a deletion, not as the busy project a lease refusal names.
     assert_eq!(
         delete(&app, &dana).await,
         (StatusCode::CONFLICT, json!({ "error": STILL_RUNNING }))

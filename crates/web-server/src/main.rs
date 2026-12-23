@@ -464,6 +464,7 @@ async fn main() -> ExitCode {
         idle_ttl: Duration::from_secs(args.idle_minutes.saturating_mul(60)),
         max_workspaces_per_process: args.max_workspaces,
         quota_bytes: Some(args.quota_bytes),
+        ..Limits::default()
     };
     if let (Some(root), Some(dir), Some(user)) = (&args.data_root, &args.project, &dev_user) {
         // The agent's tools reach only `<data-root>/u/<user>/p/<name>` (#1191), so a

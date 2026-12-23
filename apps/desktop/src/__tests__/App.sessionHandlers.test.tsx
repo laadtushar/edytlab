@@ -17,6 +17,7 @@ vi.mock("wavesurfer.js", async () => (await import("./wavesurferMock")).wavesurf
 
 import { type Args, appAnswer, bootIpc, node, quiet, settle, voiceTrack } from "./appHarness";
 import App from "../App";
+import { held } from "./held";
 
 const A = node(1);
 const headLabel = (id: string): string => `head ${id.slice(0, 7)}`;
@@ -185,6 +186,34 @@ describe("Save As", () => {
     await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringContaining("/tmp/copy")));
     // The recents list is read again for the copy.
     expect(backend.count("list_recent_projects")).toBeGreaterThan(1);
+  });
+});
+
+describe("Save As waits for its own view write (#1336)", () => {
+  it("sends save_project_as only once the view it flushed is written", async () => {
+    backend.answers.set("plugin:dialog|open", () => "/tmp/copy");
+    backend.answers.set("save_project_as", () => ({
+      files: 1,
+      bytes: 1,
+      skipped_cache_files: 0,
+    }));
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await start();
+    const write = held<null>();
+    const before = backend.count("save_view_state");
+    backend.answers.set("save_view_state", () => write.promise);
+
+    fireEvent.click(screen.getByTestId("save-as-button"));
+
+    // The web server copies a project only with no request in flight: a
+    // view write still on its way made Save As refuse.
+    await waitFor(() => expect(backend.count("save_view_state")).toBe(before + 1));
+    await settle();
+    expect(backend.count("save_project_as")).toBe(0);
+    await write.resolve(null);
+    await waitFor(() => expect(backend.count("save_project_as")).toBe(1));
+    const order = backend.sent.map((s) => s.cmd);
+    expect(order.lastIndexOf("save_view_state")).toBeLessThan(order.indexOf("save_project_as"));
   });
 });
 

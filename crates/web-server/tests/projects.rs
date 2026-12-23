@@ -16,14 +16,21 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use web_server::projects::PROJECT_HEADER;
-use web_server::registry::{DataRoot, Limits};
+use web_server::registry::{DataRoot, Limits, Refusal};
 use web_server::{router, AppState, WorkspaceRegistry};
 
 const EVE: &str = "eve";
 
 fn state(root: &Path) -> AppState {
+    state_waiting(root, Limits::default().busy_wait)
+}
+
+/// [`state`] whose Save As, open and delete wait `busy_wait` for a request
+/// in flight.
+fn state_waiting(root: &Path, busy_wait: std::time::Duration) -> AppState {
     let limits = Limits {
         max_workspaces_per_process: 2,
+        busy_wait,
         ..Limits::default()
     };
     let registry = WorkspaceRegistry::new(limits, Some(DataRoot::new(root)));
@@ -466,13 +473,67 @@ async fn every_project_folder_is_private_to_the_server() {
     assert!(seen > 4, "walked the store folders too ({seen})");
 }
 
-/// Save As moves the workspace to the copy in place, so it waits for the
-/// workspace to be idle: a request already checked against the old project
-/// (a load, an agent turn) must not go on to write into the new one.
+/// #1336: the page's own view save is still in flight when it sends Save As.
+/// A request that ends in a moment must not make Save As refuse: Save As
+/// waits for it, keeps any new request out meanwhile, and then runs alone.
 #[tokio::test]
-async fn save_as_waits_for_requests_in_flight() {
+async fn save_as_waits_briefly_for_a_short_request_in_flight() {
     let root = tempfile::tempdir().expect("tempdir");
     let st = state(root.path());
+    let dana = support::cookie_for(&st, support::OWNER);
+    let registry = st.registry.clone();
+    let app = router(st);
+    let first = create(&app, &dana, "P").await;
+    let second = create(&app, &dana, "D").await;
+    let (s, b) = call(&app, &dana, "open_project", json!({ "path": first }), None).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let opened = Some(folder(root.path(), support::OWNER, &first));
+
+    // The view save, in flight as Save As arrives.
+    let held = registry.lease(support::OWNER).expect("lease");
+    let saving = {
+        let (app, dana, second) = (app.clone(), dana.clone(), second.clone());
+        tokio::spawn(async move {
+            call(
+                &app,
+                &dana,
+                "save_project_as",
+                json!({ "dest": second }),
+                None,
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(!saving.is_finished(), "Save As waits instead of refusing");
+    assert_eq!(
+        registry.lease(support::OWNER).err(),
+        Some(Refusal::Busy),
+        "while Save As waits, no new request starts on the old project"
+    );
+    assert_eq!(
+        held.project_dir(),
+        opened,
+        "the request in flight keeps its project"
+    );
+    drop(held);
+
+    let (s, b) = saving.await.expect("join");
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        registry.lease(support::OWNER).expect("lease").project_dir(),
+        Some(folder(root.path(), support::OWNER, &second)),
+    );
+}
+
+/// Save As changes which project the workspace has open in place, so it waits
+/// for the workspace to be idle: a request already checked against the old
+/// project (a load, an agent turn) must not go on to write into the new one.
+/// One that outlasts the wait is refused, and the project stays.
+#[tokio::test]
+async fn save_as_refuses_a_request_that_outlasts_the_wait() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let st = state_waiting(root.path(), std::time::Duration::from_millis(100));
     let dana = support::cookie_for(&st, support::OWNER);
     let registry = st.registry.clone();
     let app = router(st);
@@ -514,4 +575,49 @@ async fn save_as_waits_for_requests_in_flight() {
         registry.lease(support::OWNER).expect("lease").project_dir(),
         Some(folder(root.path(), support::OWNER, &second)),
     );
+}
+
+/// #1336, the same clash for the other bodies that need the workspace idle:
+/// opening another project and deleting the open one wait for a request
+/// that ends in a moment instead of refusing it.
+#[tokio::test]
+async fn open_and_delete_wait_briefly_for_a_short_request_in_flight() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let st = state(root.path());
+    let dana = support::cookie_for(&st, support::OWNER);
+    let registry = st.registry.clone();
+    let app = router(st);
+    let first = create(&app, &dana, "P").await;
+    let second = create(&app, &dana, "Q").await;
+    let (s, b) = call(&app, &dana, "open_project", json!({ "path": first }), None).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    for (name, args, now_open) in [
+        (
+            "open_project",
+            json!({ "path": second }),
+            Some(second.clone()),
+        ),
+        ("delete_project", json!({ "id": second }), None),
+    ] {
+        let held = registry.lease(support::OWNER).expect("lease");
+        let asked = {
+            let (app, dana, args) = (app.clone(), dana.clone(), args.clone());
+            tokio::spawn(async move { call(&app, &dana, name, args, None).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(!asked.is_finished(), "{name} waits instead of refusing");
+        drop(held);
+        let (s, b) = asked.await.expect("join");
+        assert_eq!(s, StatusCode::OK, "{name}: {b}");
+        let open = registry
+            .existing(support::OWNER)
+            .ok()
+            .and_then(|l| l.project_dir());
+        assert_eq!(
+            open,
+            now_open.map(|id| folder(root.path(), support::OWNER, &id)),
+            "{name}"
+        );
+    }
 }
