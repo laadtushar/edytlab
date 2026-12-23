@@ -17,10 +17,12 @@ use crate::state::Workspace;
 /// `mcp::McpServerConfig` but flattened so the TS bridge can render
 /// it without an untagged-union discriminator.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct McpServerEntry {
     /// The server's name, unique in the registration file.
     pub id: String,
     /// `"stdio"` or `"sse"`.
+    #[cfg_attr(feature = "ts", ts(type = "\"stdio\" | \"sse\""))]
     pub transport: String,
     /// The program a stdio server runs; empty for sse.
     #[serde(default)]
@@ -49,10 +51,12 @@ fn default_true_helper() -> bool {
 /// One row of the server list: a registered server and how its
 /// connection is doing.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct McpServerListEntry {
     /// The server's name.
     pub id: String,
     /// `"stdio"` or `"sse"`.
+    #[cfg_attr(feature = "ts", ts(type = "\"stdio\" | \"sse\""))]
     pub transport: String,
     /// Whether the agent connects to it.
     pub enabled: bool,

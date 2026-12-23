@@ -7,6 +7,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -26,6 +27,9 @@ dirs = "7"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [features]
+# TypeScript declarations of this crate's wire types (#1388): see the
+# `ts-rs` note in the workspace manifest.
+ts = ["dep:ts-rs"]
 # `Store::open`, the open that asks the registry nothing. Only tests use it, so
 # only dev-dependencies enable it; see the doc on `Store::open`.
 raw-open = []

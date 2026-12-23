@@ -10,6 +10,9 @@ publish = false
 workspace = true
 
 [features]
+# TypeScript declarations of this crate's wire types (#1388): see the
+# `ts-rs` note in the workspace manifest.
+ts = ["dep:ts-rs"]
 default = ["os-keychain"]
 # The OS keychain (`keychain::os`: `load_api_key`, `save_model`, ... and the
 # settings file beside it) and the `keyring` crate it needs. The desktop app
@@ -26,6 +29,7 @@ os-keychain = ["dep:keyring"]
 test-endpoints = []
 
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 tools = { path = "../tools" }
 session = { path = "../session" }
 memory = { path = "../memory" }

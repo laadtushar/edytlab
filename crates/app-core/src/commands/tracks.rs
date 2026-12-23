@@ -14,6 +14,7 @@ use crate::state::Workspace;
 /// whole source at zero, a flattened WAV otherwise, and `None` for a
 /// track with no clips (see [`tools::lane_audio_path`]).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrackSummary {
     /// The track's id, as text.
     pub id: String,
@@ -42,6 +43,7 @@ pub struct TrackSummary {
 /// waveform's time axis and `set_clip_envelope` already speaks seconds;
 /// converting in two places invites the two from drifting apart.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ClipSummary {
     /// Where the clip starts on the timeline.
     pub start_sec: f64,
@@ -57,6 +59,8 @@ pub struct ClipSummary {
 
 /// One point of a clip's volume automation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "EnvelopePoint"))]
 pub struct EnvelopePointSummary {
     /// Seconds from the clip's own start.
     pub time_sec: f64,

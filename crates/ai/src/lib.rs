@@ -276,6 +276,7 @@ pub type AnthropicConfig = LlmConfig;
 /// One point of a magnitude spectrum: frequency in hertz, magnitude in
 /// dBFS.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SpectrumPoint {
     pub hz: f32,
     pub db: f32,
@@ -286,6 +287,7 @@ pub struct SpectrumPoint {
 /// the marker `agent_loop::extract_error_view` reads). The window draws a card
 /// for each, under the tool's badge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SpeechProblem {
     /// The speech model is not downloaded: Settings → Account → Download.
@@ -308,6 +310,7 @@ pub enum SpeechProblem {
 ///
 /// A tool opts in by tagging its result with a `type` this enum knows.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolView {
     /// `plot_spectrum` — an FFT magnitude curve, ordered by frequency.

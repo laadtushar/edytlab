@@ -27,6 +27,7 @@ pub fn get_node(ws: &Workspace, _host: &dyn Host, id: String) -> Result<SessionN
 /// without parsing any state ([`session::NodeHeader`], #1206). Field names are hand-aligned with the TypeScript
 /// `GraphNode` interface in `apps/desktop/src/lib/tauri-bridge.ts`.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GraphNode {
     /// The node's id, as hex.
     pub id: String,
@@ -50,6 +51,7 @@ pub struct GraphNode {
 /// Field names are hand-aligned with the TypeScript `GraphSummary`
 /// interface in `apps/desktop/src/lib/tauri-bridge.ts`.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GraphSummary {
     /// Every node of the session.
     pub nodes: Vec<GraphNode>,

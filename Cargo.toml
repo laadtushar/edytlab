@@ -33,6 +33,12 @@ repository = "https://github.com/laadtushar/edytlab"
 publish = false
 
 [workspace.dependencies]
+# TypeScript declarations for the command shapes the frontend reads (#1388).
+# Only the `ts` feature of each crate below turns it on, and only app-core's
+# own tests turn that on, so no shipped binary links it. `=` pins it: the
+# generated file is compared byte for byte, so a new release that prints a
+# type differently must be a deliberate bump with the file regenerated.
+ts-rs = { version = "=12.0.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 # One declaration of `ort` for ml-pipeline, ml-whisper and ml-demucs, so the
 # workspace builds a single copy with a single set of features.
 #

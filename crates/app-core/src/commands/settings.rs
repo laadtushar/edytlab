@@ -192,6 +192,8 @@ pub async fn test_api_key(
 /// as its own struct so the TS bindings stay self-contained, in the
 /// same way [`ModelInfoDto`] does.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ProbeReport"))]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeReportDto {
     /// The model the probe asked.
@@ -302,6 +304,8 @@ pub async fn get_active_provider(ws: &Workspace, _host: &dyn Host) -> Result<Str
 /// struct rather than re-exported so the IPC schema stays
 /// self-contained for the front-end TS bindings.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ModelInfo"))]
 pub struct ModelInfoDto {
     /// The model id the provider takes.
     pub id: String,
@@ -334,11 +338,14 @@ impl From<ai::ModelInfo> for ModelInfoDto {
 /// [`list_models_for`]. Mirrors [`ai::Catalogue`] for the IPC boundary, like
 /// [`ModelInfoDto`] mirrors [`ai::ModelInfo`].
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ModelCatalogue"))]
 pub struct ModelCatalogueDto {
     /// The models, in the provider's order.
     pub models: Vec<ModelInfoDto>,
     /// `"live"`, fetched from the provider, or `"fallback"`, edytlab's
     /// built-in list because the live one was unavailable.
+    #[cfg_attr(feature = "ts", ts(type = "\"live\" | \"fallback\""))]
     pub source: &'static str,
     /// Why the fallback is shown, in words for Settings; `None` for a live
     /// list.

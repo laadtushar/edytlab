@@ -19,6 +19,7 @@ use crate::host::Host;
 use crate::state::Workspace;
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentProfileSummary {
     /// The profile's name, its file name without `.md`.
     pub name: String,
@@ -31,6 +32,7 @@ pub struct AgentProfileSummary {
 }
 
 #[derive(Debug, Clone, serde::Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentProfileModel {
     /// The provider id, as `list_providers` names it.
     pub provider: String,
@@ -39,6 +41,7 @@ pub struct AgentProfileModel {
 }
 
 #[derive(Debug, Clone, serde::Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentProfileContent {
     /// The profile's name; must match the name it is saved under.
     pub name: String,

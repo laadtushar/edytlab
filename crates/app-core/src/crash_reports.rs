@@ -99,6 +99,7 @@ fn parse_dsn(raw: Option<&str>) -> Option<Dsn> {
 /// What Settings shows: whether the person turned reporting on, and whether
 /// this build can send at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CrashReportsStatus {
     /// The person's choice, as saved. Off on a fresh install.
     pub enabled: bool,
@@ -109,9 +110,11 @@ pub struct CrashReportsStatus {
 
 /// An uncaught error in the webview, as `lib/crashReports.ts` forwards it.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WebviewErrorReport {
     /// `"error"` (`window.onerror`) or `"unhandledrejection"`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "\"error\" | \"unhandledrejection\""))]
     pub kind: String,
     /// The error's `name`, such as `TypeError`.
     #[serde(default)]
