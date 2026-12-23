@@ -27,8 +27,9 @@
 //! 3. **Memory.** Once its turn comes, a job whose [`MemoryFloor`] is above
 //!    the memory free right now is refused rather than started (the job
 //!    before it has finished by then, so its memory is counted as free).
-//!    Free memory is the container's when the process runs under a cgroup v2
-//!    limit ([`available_bytes`]), because `/proc/meminfo` shows the host's.
+//!    Free memory is the container's when the process runs under a cgroup
+//!    limit, v2 or v1 ([`available_bytes`]), because `/proc/meminfo` shows
+//!    the host's.
 //!
 //! 4. **Each user's daily allowance** (#1189). Where the server scoped an
 //!    [`MlMeter`] around the call ([`scoped_meter`], which the dispatcher does
@@ -844,35 +845,56 @@ fn possible_with(floor: Option<u64>, total: Option<u64>) -> bool {
 // ---------------------------------------------------------------------
 
 /// The memory free now, in bytes: the smaller of the system's `MemAvailable`
-/// and what the process's cgroup v2 limit leaves. `None` off Linux and where
-/// neither can be read.
+/// and what the process's cgroup limit leaves (v2, or v1's memory
+/// controller). `None` off Linux and where neither can be read.
 pub fn available_bytes() -> Option<u64> {
-    let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemAvailable"));
+    available_from(
+        read("/proc/meminfo").as_deref(),
+        read("/proc/self/cgroup").as_deref(),
+        SYS_FS_CGROUP,
+    )
+}
+
+/// The machine's whole memory, in bytes: the smaller of `MemTotal` and the
+/// process's cgroup limit (v2, or v1's memory controller). `None` off Linux
+/// and where neither can be read.
+pub fn total_bytes() -> Option<u64> {
+    total_from(
+        read("/proc/meminfo").as_deref(),
+        read("/proc/self/cgroup").as_deref(),
+        SYS_FS_CGROUP,
+    )
+}
+
+const SYS_FS_CGROUP: &str = "/sys/fs/cgroup";
+
+/// [`available_bytes`] from the text of `/proc/meminfo` and
+/// `/proc/self/cgroup`, with the cgroup file systems under `sys`.
+fn available_from(meminfo: Option<&str>, cgroups: Option<&str>, sys: &str) -> Option<u64> {
+    let system = meminfo.and_then(|text| meminfo_field(text, "MemAvailable"));
     // A limit can sit on any group above the process's own (a systemd slice
     // with `MemoryMax=`, a pod), so every level counts and the tightest wins.
-    let cgroup = cgroup_dir()
-        .map(|dir| cgroup_levels(&dir))
-        .unwrap_or_default()
+    let cgroup = memory_groups(cgroups.unwrap_or_default(), sys)
         .into_iter()
-        .filter_map(|dir| {
-            let max = read(&format!("{dir}/memory.max"))?;
-            let current = read(&format!("{dir}/memory.current"))?;
+        .filter_map(|(dir, files)| {
+            let max = read(&format!("{dir}/{}", files.max))?;
+            let current = read(&format!("{dir}/{}", files.current))?;
             let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
-            cgroup_available(&max, &current, &stat)
+            cgroup_available(&max, &current, &stat, files.inactive_file)
         })
         .min();
     smaller(system, cgroup)
 }
 
-/// The machine's whole memory, in bytes: the smaller of `MemTotal` and the
-/// cgroup v2 limit. `None` off Linux and where neither can be read.
-pub fn total_bytes() -> Option<u64> {
-    let system = read("/proc/meminfo").and_then(|text| meminfo_field(&text, "MemTotal"));
-    let cgroup = cgroup_dir()
-        .map(|dir| cgroup_levels(&dir))
-        .unwrap_or_default()
+/// [`total_bytes`] from the text of `/proc/meminfo` and `/proc/self/cgroup`,
+/// with the cgroup file systems under `sys`.
+fn total_from(meminfo: Option<&str>, cgroups: Option<&str>, sys: &str) -> Option<u64> {
+    let system = meminfo.and_then(|text| meminfo_field(text, "MemTotal"));
+    let cgroup = memory_groups(cgroups.unwrap_or_default(), sys)
         .into_iter()
-        .filter_map(|dir| read(&format!("{dir}/memory.max")).and_then(|max| cgroup_limit(&max)))
+        .filter_map(|(dir, files)| {
+            read(&format!("{dir}/{}", files.max)).and_then(|max| cgroup_limit(&max))
+        })
         .min();
     smaller(system, cgroup)
 }
@@ -888,38 +910,93 @@ fn read(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// The directory of this process's cgroup v2 under `/sys/fs/cgroup`, from
-/// the `0::<path>` line of `/proc/self/cgroup`.
-fn cgroup_dir() -> Option<String> {
-    let text = read("/proc/self/cgroup")?;
-    cgroup_dir_from(&text)
+/// The names of a cgroup's memory files: v2's, or v1's memory controller's
+/// (https://docs.kernel.org/admin-guide/cgroup-v1/memory.html). Docker on a
+/// cgroup v1 host shows a container's `mem_limit` only in v1's files, so a
+/// server that read v2's alone saw the host's whole memory there.
+struct MemoryFiles {
+    /// The limit; v2 writes `max` for none, v1 a number near 2^63, which the
+    /// smaller-of with the system's figure turns into the system's.
+    max: &'static str,
+    /// What the group uses now.
+    current: &'static str,
+    /// The `memory.stat` line of the inactive file cache the kernel reclaims
+    /// first; v1's `total_` one counts the groups below too, as v2's does.
+    inactive_file: &'static str,
 }
 
-fn cgroup_dir_from(proc_self_cgroup: &str) -> Option<String> {
+const V2: MemoryFiles = MemoryFiles {
+    max: "memory.max",
+    current: "memory.current",
+    inactive_file: "inactive_file ",
+};
+
+const V1: MemoryFiles = MemoryFiles {
+    max: "memory.limit_in_bytes",
+    current: "memory.usage_in_bytes",
+    inactive_file: "total_inactive_file ",
+};
+
+/// Every cgroup whose memory limit holds this process, from the text of
+/// `/proc/self/cgroup`: its v2 group (the `0::<path>` line) and each group
+/// above it, and the same for its v1 memory controller (the
+/// `<n>:...memory...:<path>` line), with the file names each uses. A hybrid
+/// host has both lines; the one that has no limit files reads as nothing.
+fn memory_groups(proc_self_cgroup: &str, sys: &str) -> Vec<(String, &'static MemoryFiles)> {
+    let mut groups = Vec::new();
+    if let Some(dir) = cgroup_dir_from(proc_self_cgroup, sys) {
+        groups.extend(cgroup_levels(&dir, sys).into_iter().map(|d| (d, &V2)));
+    }
+    if let Some(dir) = cgroup_v1_memory_dir_from(proc_self_cgroup, sys) {
+        let root = format!("{sys}/memory");
+        groups.extend(cgroup_levels(&dir, &root).into_iter().map(|d| (d, &V1)));
+    }
+    groups
+}
+
+/// The directory of this process's cgroup v2 under `sys`, from the
+/// `0::<path>` line of `/proc/self/cgroup`.
+fn cgroup_dir_from(proc_self_cgroup: &str, sys: &str) -> Option<String> {
     let path = proc_self_cgroup
         .lines()
         .find_map(|line| line.strip_prefix("0::"))?
         .trim();
     // Inside a cgroup namespace (a container) the path is "/", and the files
     // are the container's own at the root.
-    Some(format!("/sys/fs/cgroup{}", path.trim_end_matches('/')))
+    Some(format!("{sys}{}", path.trim_end_matches('/')))
 }
 
-/// `leaf` and each group above it, up to the `/sys/fs/cgroup` root. The
-/// host's root has no `memory.max` and reads as nothing; inside a cgroup
-/// namespace (a container) the root is the container's own group.
-fn cgroup_levels(leaf: &str) -> Vec<String> {
-    const ROOT: &str = "/sys/fs/cgroup";
+/// The directory of this process's group in the cgroup v1 memory controller
+/// under `sys`, from the `<n>:<controllers>:<path>` line naming `memory`.
+/// Docker on v1 shows the host's path (`/docker/<id>`) here but mounts the
+/// container's own group at the controller's root, so the path's own
+/// directory may not exist and the root, among the levels, is the one read.
+fn cgroup_v1_memory_dir_from(proc_self_cgroup: &str, sys: &str) -> Option<String> {
+    let path = proc_self_cgroup.lines().find_map(|line| {
+        let mut parts = line.splitn(3, ':');
+        let (_, controllers, path) = (parts.next()?, parts.next()?, parts.next()?);
+        controllers
+            .split(',')
+            .any(|c| c == "memory")
+            .then_some(path)
+    })?;
+    Some(format!("{sys}/memory{}", path.trim().trim_end_matches('/')))
+}
+
+/// `leaf` and each group above it, up to `root`. The host's root has no
+/// limit file and reads as nothing; inside a container the root is the
+/// container's own group.
+fn cgroup_levels(leaf: &str, root: &str) -> Vec<String> {
     let mut levels = Vec::new();
     let mut dir = leaf.trim_end_matches('/');
-    while dir.len() > ROOT.len() && dir.starts_with(ROOT) {
+    while dir.len() > root.len() && dir.starts_with(root) {
         levels.push(dir.to_string());
         match dir.rfind('/') {
             Some(i) => dir = &dir[..i],
             None => break,
         }
     }
-    levels.push(ROOT.to_string());
+    levels.push(root.to_string());
     levels
 }
 
@@ -937,15 +1014,16 @@ fn cgroup_limit(max: &str) -> Option<u64> {
     max.trim().parse().ok()
 }
 
-/// What a cgroup v2 limit leaves: `memory.max` less the working set, which is
-/// `memory.current` less the inactive file cache the kernel reclaims before
-/// it would kill anything (the same working set a kubelet evicts on).
-fn cgroup_available(max: &str, current: &str, stat: &str) -> Option<u64> {
+/// What a cgroup limit leaves: the limit less the working set, which is the
+/// usage less the inactive file cache (`inactive_file`, the `memory.stat`
+/// line naming it) the kernel reclaims before it would kill anything (the
+/// same working set a kubelet evicts on).
+fn cgroup_available(max: &str, current: &str, stat: &str, inactive_file: &str) -> Option<u64> {
     let max = cgroup_limit(max)?;
     let current: u64 = current.trim().parse().ok()?;
     let inactive_file = stat
         .lines()
-        .find_map(|line| line.strip_prefix("inactive_file "))
+        .find_map(|line| line.strip_prefix(inactive_file))
         .and_then(|n| n.trim().parse::<u64>().ok())
         .unwrap_or(0);
     Some(max.saturating_sub(current.saturating_sub(inactive_file)))
@@ -1222,30 +1300,133 @@ mod tests {
         assert_eq!(cgroup_limit("2147483648\n"), Some(2 * GIB));
         let stat = "anon 900000000\nfile 300000000\ninactive_file 200000000\n";
         assert_eq!(
-            cgroup_available("2147483648\n", "1200000000\n", stat),
+            cgroup_available("2147483648\n", "1200000000\n", stat, V2.inactive_file),
             Some(2_147_483_648 - 1_000_000_000)
         );
-        assert_eq!(cgroup_available("max\n", "1200000000\n", stat), None);
-        // Over the limit is nothing free, not an overflow.
-        assert_eq!(cgroup_available("1000\n", "5000\n", ""), Some(0));
-
-        assert_eq!(cgroup_dir_from("0::/\n").as_deref(), Some("/sys/fs/cgroup"));
         assert_eq!(
-            cgroup_dir_from("0::/system.slice/edytlab.service\n").as_deref(),
+            cgroup_available("max\n", "1200000000\n", stat, V2.inactive_file),
+            None
+        );
+        // Over the limit is nothing free, not an overflow.
+        assert_eq!(
+            cgroup_available("1000\n", "5000\n", "", V2.inactive_file),
+            Some(0)
+        );
+
+        let sys = "/sys/fs/cgroup";
+        assert_eq!(cgroup_dir_from("0::/\n", sys).as_deref(), Some(sys));
+        assert_eq!(
+            cgroup_dir_from("0::/system.slice/edytlab.service\n", sys).as_deref(),
             Some("/sys/fs/cgroup/system.slice/edytlab.service")
         );
-        assert_eq!(cgroup_dir_from("12:memory:/docker/abc\n"), None);
+        assert_eq!(cgroup_dir_from("12:memory:/docker/abc\n", sys), None);
         assert_eq!(
-            cgroup_levels("/sys/fs/cgroup/system.slice/edytlab.service"),
+            cgroup_v1_memory_dir_from("12:memory:/docker/abc\n", sys).as_deref(),
+            Some("/sys/fs/cgroup/memory/docker/abc")
+        );
+        assert_eq!(
+            cgroup_v1_memory_dir_from("4:cpu,memory:/\n0::/\n", sys).as_deref(),
+            Some("/sys/fs/cgroup/memory")
+        );
+        assert_eq!(cgroup_v1_memory_dir_from("3:memoryx:/a\n0::/\n", sys), None);
+        assert_eq!(
+            cgroup_levels("/sys/fs/cgroup/system.slice/edytlab.service", sys),
             [
                 "/sys/fs/cgroup/system.slice/edytlab.service",
                 "/sys/fs/cgroup/system.slice",
                 "/sys/fs/cgroup",
             ]
         );
-        assert_eq!(cgroup_levels("/sys/fs/cgroup"), ["/sys/fs/cgroup"]);
+        assert_eq!(cgroup_levels(sys, sys), [sys]);
         assert_eq!(smaller(Some(3), Some(5)), Some(3));
         assert_eq!(smaller(None, Some(5)), Some(5));
+    }
+
+    const MEMINFO_16G: &str = "MemTotal:       16777216 kB\nMemAvailable:   15728640 kB\n";
+
+    /// Writes `files` (name, contents) into `dir` under `sys`.
+    fn group(sys: &std::path::Path, dir: &str, files: &[(&str, &str)]) {
+        let dir = sys.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+    }
+
+    /// Docker on a cgroup v1 host (#1326): the container's `mem_limit` is in
+    /// the memory controller's files at its root, while `/proc/self/cgroup`
+    /// names the host's path. It used to read as the host's whole memory.
+    #[test]
+    fn a_cgroup_v1_containers_limit_is_its_memory() {
+        let sys = tempfile::tempdir().unwrap();
+        let s = sys.path().to_str().unwrap();
+        group(
+            sys.path(),
+            "memory",
+            &[
+                ("memory.limit_in_bytes", "7516192768\n"),
+                ("memory.usage_in_bytes", "2000000000\n"),
+                (
+                    "memory.stat",
+                    "inactive_file 1\ntotal_inactive_file 500000000\n",
+                ),
+            ],
+        );
+        let cgroups = "12:memory:/docker/abc\n4:cpu,cpuacct:/docker/abc\n0::/system.slice/containerd.service\n";
+        assert_eq!(
+            total_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some(7 * GIB)
+        );
+        assert_eq!(
+            available_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some(7_516_192_768 - 1_500_000_000)
+        );
+        // v1's "no limit" is a number near 2^63: the machine's figures stand.
+        group(
+            sys.path(),
+            "memory",
+            &[("memory.limit_in_bytes", "9223372036854771712\n")],
+        );
+        assert_eq!(
+            total_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some(16 * GIB)
+        );
+        assert_eq!(
+            available_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some(15 * GIB)
+        );
+    }
+
+    /// cgroup v2 reads as it did, and on a hybrid host the tighter of the two
+    /// hierarchies' limits wins.
+    #[test]
+    fn a_cgroup_v2_limit_still_counts_and_the_tightest_wins() {
+        let sys = tempfile::tempdir().unwrap();
+        let s = sys.path().to_str().unwrap();
+        group(
+            sys.path(),
+            "app.slice",
+            &[
+                ("memory.max", "6442450944\n"),
+                ("memory.current", "1000000000\n"),
+                ("memory.stat", "inactive_file 0\n"),
+            ],
+        );
+        let v2 = "0::/app.slice/edytlab.service\n";
+        assert_eq!(total_from(Some(MEMINFO_16G), Some(v2), s), Some(6 * GIB));
+        group(
+            sys.path(),
+            "memory",
+            &[("memory.limit_in_bytes", "4294967296\n")],
+        );
+        let hybrid = "7:memory:/\n0::/app.slice/edytlab.service\n";
+        assert_eq!(
+            total_from(Some(MEMINFO_16G), Some(hybrid), s),
+            Some(4 * GIB)
+        );
+        // Neither file system: only the system's figure.
+        assert_eq!(total_from(Some(MEMINFO_16G), None, s), Some(16 * GIB));
+        assert_eq!(total_from(None, None, s), None);
     }
 
     /// A day's allowance of `allowance`, as a server keeps one user's.
