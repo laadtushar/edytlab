@@ -1499,15 +1499,12 @@ function AppSession() {
   const mixMatchesShown =
     compareMode !== null || mixIsCurrent({ mixPath, mixNodeId }, shownNode);
 
-  const notice = keychainNotice(
-    keychainError,
-    keychainPersistence,
-    transportKind === "http" ? "web" : "desktop",
-  );
+  const keyStore = transportKind === "http" ? "web" : "desktop";
+  const notice = keychainNotice(keychainError, keychainPersistence, keyStore);
   // The same words in Settings: the blocking dialog covers the banner,
   // and it is where a user who lost their key to a reboot lands.
   const storageWarning =
-    keychainNotice(null, keychainPersistence)?.message ?? null;
+    keychainNotice(null, keychainPersistence, keyStore)?.message ?? null;
 
   const errorAction = useMemo(() => {
     if (!renderError) return undefined;
