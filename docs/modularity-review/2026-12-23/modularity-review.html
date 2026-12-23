@@ -442,7 +442,7 @@ pub struct ToolContext&lt;&#39;a&gt; { /* ... */ pub env: &amp;&#39;a ToolEnv }
 <h3>Cascading Changes</h3>
 <ul>
 <li>Renaming <code>de_esser</code> requires the tool, <code>tiers.rs</code>, the test lists, <code>tool_selection.rs</code> synonyms, the generated tools reference and the site.</li>
-<li>A new path-taking tool must be added to <code>READ_PATH_ARGS</code> or <code>mcp-server/tests/tiers.rs</code> fails; in the server its path would otherwise reach the dispatcher unconfined.</li>
+<li>A new path-taking tool must also be added to <code>READ_PATH_ARGS</code>, a separate list a test keeps in step with the schemas.</li>
 <li><code>tools</code> is the most changed crate (about 2,600 file changes in 60 days), so this cost recurs constantly.</li>
 </ul>
 <h3>Recommended Improvement</h3>
@@ -493,7 +493,7 @@ pub struct ToolContext&lt;&#39;a&gt; { /* ... */ pub env: &amp;&#39;a ToolEnv }
 <ul>
 <li>Certain (read in the code at <code>af3fcea</code>): the <code>ToolContext</code> fields, the thread-local scopes and globals and their file locations, the nesting in <code>in_command_scope</code>, <code>ToolResult</code>&#39;s shape and the agent&#39;s marker parsing, the 73 hand-written TS types and the registry counts.</li>
 <li>Likely: the co-change percentages come from 78 squash-merged commits since 23 Oct, so each commit bundles a whole PR; they show direction, not precise rates.</li>
-<li>Guessing: that a thread hop in a tool would drop the scopes in practice. Outside tests, the only thread spawns found are inside the ML crates&#39; inference (<code>ml-demucs</code>, <code>ml-diarize</code>, <code>ml-whisper</code>, <code>ml-pipeline</code>), which render nothing and consult no scope, so this is a latent risk, not an observed bug.</li>
+<li>Guessing: that a thread hop in a tool would drop the scopes in practice. No current code path was found where this happens, so this is a latent design risk, not an observed bug.</li>
 </ul>
 <hr><div class="footer"><p><em>This analysis was performed using the <a href="https://coupling.dev">Balanced Coupling</a> model by <a href="https://vladikk.com">Vlad Khononov</a>.</em></p></div>
 </div>

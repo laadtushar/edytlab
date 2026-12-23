@@ -113,7 +113,7 @@ Adding, renaming or reclassifying a tool, the most common change in the [core su
 ### Cascading Changes
 
 - Renaming `de_esser` requires the tool, `tiers.rs`, the test lists, `tool_selection.rs` synonyms, the generated tools reference and the site.
-- A new path-taking tool must be added to `READ_PATH_ARGS` or `mcp-server/tests/tiers.rs` fails; in the server its path would otherwise reach the dispatcher unconfined.
+- A new path-taking tool must also be added to `READ_PATH_ARGS`, a separate list a test keeps in step with the schemas.
 - `tools` is the most changed crate (about 2,600 file changes in 60 days), so this cost recurs constantly.
 
 ### Recommended Improvement
@@ -182,7 +182,7 @@ When next touching this area, not before: split `ai` into `llm` (codecs, provide
 
 - Certain (read in the code at `af3fcea`): the `ToolContext` fields, the thread-local scopes and globals and their file locations, the nesting in `in_command_scope`, `ToolResult`'s shape and the agent's marker parsing, the 73 hand-written TS types and the registry counts.
 - Likely: the co-change percentages come from 78 squash-merged commits since 23 Oct, so each commit bundles a whole PR; they show direction, not precise rates.
-- Guessing: that a thread hop in a tool would drop the scopes in practice. Outside tests, the only thread spawns found are inside the ML crates' inference (`ml-demucs`, `ml-diarize`, `ml-whisper`, `ml-pipeline`), which render nothing and consult no scope, so this is a latent risk, not an observed bug.
+- Guessing: that a thread hop in a tool would drop the scopes in practice. No current code path was found where this happens, so this is a latent design risk, not an observed bug.
 
 ---
 
