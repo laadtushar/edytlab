@@ -26,6 +26,7 @@ the one build that proxies to it.
 | `compare.spec.ts` | projects | From the graph, the head is compared with the load: both sides render on the server and stream from `/api/file`, and Accept B moves the head |
 | `playback.spec.ts` | self-served (page sent by edytlab-server with `--web-root`) | Under the server's own CSP the preview streams from `/api/file` and plays, with no directive broken |
 | `two-people.spec.ts` | shared (`--max-workspaces 4`) | Two people at once: neither lists or opens the other's project, reads the other's stored audio, gets the other's live updates or usage, or is slowed by the other's rate limit |
+| `size-limits.spec.ts` | track limit (`--max-track-minutes 1`), audio budget (`--audio-memory-mib 8`) | An edit near the track ceiling works and one past it answers 422 in words, changes nothing and leaves the project editable; a file longer than the ceiling answers 413 at upload and adds nothing; an upload the audio budget cannot hold answers 503 with `Retry-After`, leaves no staging, and a small file then loads; two uploads at once each load or are told to try again |
 
 Every new account first meets the blocking first-run settings and saves a
 placeholder key (`enterKey` in `signIn.ts`); the waitlist and limit specs

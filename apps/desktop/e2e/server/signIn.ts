@@ -137,7 +137,11 @@ export async function projectWithTrack(page: Page, site: Site, wav: string, tag:
   await signInByEmail(page, newEmail(tag), site);
   await page.getByRole("button", { name: "New project…" }).first().click();
   await page.getByPlaceholder("Untitled project").fill("Tone");
+  // The picker closes before the new project's open answers; an upload
+  // started before then is refused with "open a project first".
+  const opened = page.waitForResponse((r) => r.url().endsWith("/api/cmd/open_project"));
   await page.getByRole("button", { name: "Create" }).click();
+  expect((await opened).status()).toBe(200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const chooser = page.waitForEvent("filechooser");
   const loaded = page.waitForResponse((r) => r.url().endsWith("/api/cmd/batch_load"));

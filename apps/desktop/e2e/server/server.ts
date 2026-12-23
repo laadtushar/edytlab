@@ -71,7 +71,14 @@ export const SHARED = site("shared", 5286, 5287, "--max-workspaces 4");
  */
 export const SELF_SERVED = site("self-served", 5279, 5279);
 
-export const SITES = [MAIN, EDITOR, PROJECTS, WAITLIST, FULL_DISK, RATE, QUOTA, RENDER_LIMIT, SHARED, SELF_SERVED];
+/** A one-minute track ceiling (#1188's result-size check), so an edit soon passes it. */
+export const TRACK_LIMIT = site("track-limit", 5277, 5278, "--max-track-minutes 1");
+/** 8 MiB of decoded audio at once (#1188's memory budget): a minute-long upload does not fit. */
+export const AUDIO_BUDGET = site("audio-budget", 5275, 5276, "--audio-memory-mib 8");
+
+export const SITES = [
+  MAIN, EDITOR, PROJECTS, WAITLIST, FULL_DISK, RATE, QUOTA, RENDER_LIMIT, SHARED, SELF_SERVED, TRACK_LIMIT, AUDIO_BUDGET,
+];
 
 export const pageUrl = (s: Site) => `http://127.0.0.1:${s.page}`;
 export const serverUrl = (s: Site) => `http://127.0.0.1:${s.server}`;
