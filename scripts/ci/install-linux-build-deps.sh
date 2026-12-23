@@ -36,10 +36,12 @@
 #   unpacked or installed"), and the install afterwards runs from those
 #   archives with `--no-download` ("Disables downloading of packages"); both
 #   from apt-get(8), https://manpages.ubuntu.com/manpages/jammy/man8/apt-get.8.html.
-#   The install has no network to wait for. It took 8-21 s on a runner (12
-#   successful ci.yml and release-dev.yml runs, 2026-11-09), so its
-#   `timeout 120` is reached only by a hang, and then fails the step in two
-#   minutes rather than at the step's cap. Without `--ignore-missing`, an
+#   The install has no network to wait for. It took 16-31 s on ubuntu-24.04
+#   runners (21 successful ci.yml and release-dev.yml runs, 22-23 Dec 2026,
+#   #1390; 8-21 s on 22.04), so its `timeout 160` is reached only by a hang,
+#   and then fails the step in under three minutes rather than at the
+#   step's cap. 160 keeps the step's worst case, 2 * (150 + 300) + 10 + 160
+#   = 1070 s, inside its 18-minute cap. Without `--ignore-missing`, an
 #   archive that is somehow missing fails the install instead of quietly
 #   leaving the package out.
 set -euo pipefail
@@ -97,5 +99,5 @@ fetch || {
 
 # Local only: unpack and configure what was downloaded. Noninteractive, so
 # no debconf question can sit waiting for input.
-sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get install -y --no-download \
+sudo DEBIAN_FRONTEND=noninteractive timeout 160 apt-get install -y --no-download \
   "${recommends[@]}" "${packages[@]}"
