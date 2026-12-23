@@ -894,8 +894,8 @@ export type ToolView =
       /**
        * `audition_effect` — an excerpt WAV to play (#258).
        *
-       * `path` is an absolute path on disk; it needs `convertFileSrc`
-       * before an `<audio>` element can load it.
+       * `path` is an absolute path on disk; an `<audio>` element loads it
+       * from `transport.mediaUrl(path)` (#1339).
        */
       type: "audition";
       path: string;

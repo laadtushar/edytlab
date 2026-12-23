@@ -19,7 +19,7 @@
  * miss it.
  */
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToolView } from "../lib/tauri-bridge";
@@ -65,13 +65,19 @@ vi.mock("../lib/tauri-bridge", () => ({
   onPlanRejected: vi.fn(noop),
 }));
 
-// The webview cannot open a filesystem path; Tauri's asset protocol is
-// what turns one into a loadable URL. Stubbed with a recognisable
-// prefix so the test can tell "converted" from "handed the raw path",
-// which is the difference between audio that plays and audio that
-// fails silently.
+// The webview cannot open a filesystem path. The loopback media server
+// (#1220) is what turns one into a URL every webview can play; the asset
+// protocol is stubbed too, with its own prefix, so the test can tell the
+// server's URL from the asset one WebKitGTK cannot play (#1339) and from
+// the raw path, which loads nothing and reports no error.
+const { MEDIA_BASE } = vi.hoisted(() => ({ MEDIA_BASE: "http://127.0.0.1:4321/token" }));
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: vi.fn((p: string) => `asset://localhost/${p}`),
+  invoke: vi.fn((cmd: string) =>
+    cmd === "media_server_url"
+      ? Promise.resolve(MEDIA_BASE)
+      : Promise.reject(new Error(`unexpected ${cmd}`)),
+  ),
 }));
 
 import { Chat } from "../components/Chat";
@@ -125,11 +131,13 @@ describe("an audition result", () => {
    * in a webview and reports no error, so this failing looks identical
    * to the player not being there at all.
    */
-  it("loads the excerpt through the asset protocol, not the raw path", async () => {
+  it("loads the excerpt from the media server, not the asset protocol or the raw path", async () => {
     await fire(AUDITION);
     const audio = screen.getByTestId("audition-audio");
-    expect(audio.getAttribute("src")).toBe(
-      `asset://localhost/${AUDITION.path}`,
+    await waitFor(() =>
+      expect(audio.getAttribute("src")).toBe(
+        `${MEDIA_BASE}/file?p=${encodeURIComponent(AUDITION.path)}`,
+      ),
     );
   });
 
