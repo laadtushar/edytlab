@@ -58,6 +58,7 @@ import { transport } from "../lib/transport";
 import type { Marker } from "../lib/tauri-bridge";
 import { isMissingFileError } from "../lib/mixState";
 import { snapRange } from "../lib/zeroCrossing";
+import { styleNonce } from "../lib/styleNonce";
 import { nextPeaksSpan, peaksPerSec, placeWindow, type PeaksSpan } from "../lib/lanePeaks";
 import { getLanePeaks } from "../lib/tauri-bridge";
 import { useNearView } from "../lib/useNearView";
@@ -540,6 +541,8 @@ function TrackLane({
     const ws = WaveSurfer.create({
       container: containerRef.current,
       media,
+      // The hosted page's CSP admits WaveSurfer's inline <style> by nonce.
+      cspNonce: styleNonce(),
       // Neutral, and resolved: WaveSurfer paints a canvas, which takes no
       // `var()`. 0.42 over the raised surface is about 4:1 (it was 3.1).
       // The violet is the selection and playhead drawn over it, and a
@@ -1642,6 +1645,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         const ws = WaveSurfer.create({
           container: host,
           media,
+          cspNonce: styleNonce(),
           height: 1,
           cursorWidth: 0,
           // Never drawn, so nothing here is a visual decision.

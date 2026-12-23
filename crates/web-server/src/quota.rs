@@ -2,8 +2,12 @@
 //!
 //! The server sums the user's folder when their workspace opens and after
 //! each command. Over the quota the workspace refuses commands that could
-//! write, and an upload is refused in advance when `used + size > quota`, so
-//! the overshoot is bounded by one command's output. An upload in flight
+//! write, and an upload is refused in advance when `used + size > quota`. A
+//! command that writes without knowing its size first can still pass the
+//! quota: inside a chat turn by one tool call (`tools::write_gate`), with a
+//! render and the lane drawings' copies possibly beside it, estimated at
+//! about 2 to 3 GB once, after which every write is refused (accepted, an
+//! estimate; #1341 records the stricter option). An upload in flight
 //! holds a [`Reservation`] for its size from before its body streams until
 //! it is imported and counted, so several at once cannot each pass the
 //! check against the same free space.

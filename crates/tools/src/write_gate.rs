@@ -15,7 +15,12 @@
 //! as the progress sink and the meters. A tool that knows the size of what
 //! it will write can ask with that size first ([`admit`]); the check before
 //! each tool asks for nothing more than the room already used, so one call
-//! can overshoot by its own output, which the tools' own size limits bound.
+//! can overshoot by its own output, which the track ceiling bounds (about
+//! 0.7 GB at 60 minutes). Work outside the turn's tools (a render, the lane
+//! drawings' copies) can run beside it, so the user's total overshoot is
+//! estimated at about 2 to 3 GB, once: after the next recount every write is
+//! refused. The estimate rests on an unmeasured render size; the owner
+//! accepted it (#1341), which also records the stricter option.
 //!
 //! The desktop, the CLI and `edytlab-mcp` set no gate: nothing is checked.
 

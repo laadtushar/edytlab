@@ -271,7 +271,8 @@ fn export_only(
         .and_then(plain_name)
         .ok_or_else(refused)?;
     let folder = project.join(EXPORTS);
-    std::fs::create_dir_all(&folder)
+    // 0700 like every other folder the server makes for a user (#1341).
+    crate::registry::make_private_dir(&folder)
         .map_err(|e| format!("could not make the exports folder: {e}"))?;
     // The folder itself must not lead out of the project (a link put
     // there by hand on a desktop-made project, say).
@@ -354,5 +355,20 @@ mod tests {
         for name in ["prepare_compare", "end_compare", "accept_b"] {
             assert_eq!(policy(name), Policy::Served, "{name}");
         }
+    }
+    /// The exports folder is private like the user's other folders, whatever
+    /// the process umask (#1341).
+    #[cfg(unix)]
+    #[test]
+    fn the_exports_folder_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let project = tempfile::tempdir().unwrap();
+        let mut args = serde_json::json!({ "outPath": "exports/mix.wav" });
+        export_only(&mut args, Some(project.path())).unwrap();
+        let mode = std::fs::metadata(project.path().join(EXPORTS))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 }

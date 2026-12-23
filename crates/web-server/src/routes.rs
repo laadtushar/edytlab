@@ -124,6 +124,12 @@ fn handler(route: &Route) -> MethodRouter<AppState> {
 }
 
 /// The server's router over `state`.
+///
+/// A request log added here (tower-http's `TraceLayer`, or any line that
+/// prints a request) logs the path only, never the query string: Supabase's
+/// sign-in redirect lands on `/?code=...`, and that code signs the browser in
+/// (#1341). Use `uri.path()`, not `uri` or `uri.to_string()`. The deploy
+/// kit's Caddy access log follows the same rule.
 pub fn router(state: AppState) -> Router {
     let mut public = Router::new();
     let mut private = Router::new();
