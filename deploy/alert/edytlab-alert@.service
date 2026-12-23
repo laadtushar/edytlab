@@ -1,0 +1,6 @@
+[Unit]
+Description=edytlab alert: %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edytlab-alert.sh failed %i
