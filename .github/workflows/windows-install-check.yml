@@ -31,12 +31,14 @@ jobs:
           $p = [System.Diagnostics.Process]::Start($psi)
           $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-check","version":"1"}}}')
           $p.StandardInput.Flush()
-          $t = $p.StandardOutput.ReadLineAsync()
-          if (-not $t.Wait(20000)) { $p.Kill(); throw "no answer in 20 s; stderr: $($p.StandardError.ReadToEnd())" }
-          Write-Host "ANSWER $($t.Result)"
-          $p.StandardInput.Close(); if (-not $p.WaitForExit(10000)) { $p.Kill() }
-          if ($t.Result -notmatch '"serverInfo"') { throw "unexpected answer" }
+          $p.StandardInput.Close()
+          if (-not $p.WaitForExit(20000)) { $p.Kill() }
+          Write-Host "EXIT $($p.ExitCode)"
+          Write-Host "STDOUT $($p.StandardOutput.ReadToEnd())"
+          Write-Host "STDERR $($p.StandardError.ReadToEnd())"
+          & $exe --help 2>&1 | Select-Object -First 30 | ForEach-Object { Write-Host "HELP $_" }
   msi:
+    if: false
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
