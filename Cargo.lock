@@ -6550,6 +6550,7 @@ dependencies = [
  "fs4",
  "hound",
  "jsonschema",
+ "libc",
  "ml-demucs",
  "ml-diarize",
  "ml-pipeline",

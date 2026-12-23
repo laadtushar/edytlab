@@ -333,7 +333,9 @@ impl Tool for ExportMultipleTool {
                 vec![t]
             };
 
-            match crate::render::render_to_wav(&single_state, &out_path, None) {
+            match crate::whole_file::write_whole(&out_path, |staged| {
+                crate::render::render_to_wav(&single_state, staged, None)
+            }) {
                 Ok(_report) => {
                     exported.push(out_path.to_string_lossy().into_owned());
                 }
@@ -400,7 +402,9 @@ fn export_regions(
 
     let mut exported: Vec<String> = Vec::with_capacity(planned.len());
     for (span, out_path) in plan.spans.iter().zip(&planned) {
-        if let Err(e) = crate::render::render_to_wav(state, out_path, Some(span.range)) {
+        if let Err(e) = crate::whole_file::write_whole(out_path, |staged| {
+            crate::render::render_to_wav(state, staged, Some(span.range))
+        }) {
             return ToolResult::Error(format!(
                 "render failed for {}: {e}; {} written before it",
                 out_path.display(),

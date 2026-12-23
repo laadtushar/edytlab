@@ -560,7 +560,8 @@ async fn main() -> ExitCode {
     // half-sent file is never in a folder another local user can read.
     let staging = match &args.data_root {
         Some(root) => {
-            let dir = web_server::registry::DataRoot::new(root).staging_dir();
+            let root = web_server::registry::DataRoot::new(root);
+            let dir = root.staging_dir();
             if let Err(e) = web_server::registry::make_private_dir(&dir) {
                 return refuse(&format!("{}: {e}", dir.display()));
             }
@@ -573,6 +574,15 @@ async fn main() -> ExitCode {
                     "edytlab-server: cleared what stopped uploads left in staging ({n} entries)"
                 ),
                 Err(e) => return refuse(&format!("cannot clear {}: {e}", dir.display())),
+            }
+            // Before any workspace exists, so no export of this server's is
+            // writing one, and after the data root's lock above (#1353), so no
+            // other server's is either.
+            match web_server::files::clear_export_staging(&root) {
+                0 => {}
+                n => eprintln!(
+                    "edytlab-server: removed what stopped exports left in projects ({n} file(s))"
+                ),
             }
             Some(dir)
         }

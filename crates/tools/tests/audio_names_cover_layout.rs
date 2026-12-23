@@ -605,6 +605,11 @@ const MAY_PUT: &[(&str, usize, &str)] = &[
         "a transcript export to the destination the user chose",
     ),
     (
+        "tools/src/whole_file.rs",
+        1,
+        "an export, whole, to the destination the user chose (#1378)",
+    ),
+    (
         "app-core/commands/skill_library.rs",
         1,
         "a skill the user saves",

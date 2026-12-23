@@ -209,8 +209,10 @@ impl Tool for RenderFinalTool {
         // lossless 16-bit PCM either way, so what the encoder receives
         // is exactly what the WAV export would have contained.
         let render_target = if transcode.is_some() {
+            // Closed at once: the render renames its finished file onto
+            // this path, which Windows refuses while a handle holds it open.
             match tempfile::Builder::new().suffix(".wav").tempfile() {
-                Ok(t) => Some(t),
+                Ok(t) => Some(t.into_temp_path()),
                 Err(e) => return Ok(ToolResult::Error(format!("temp file failed: {e}"))),
             }
         } else {
@@ -218,7 +220,7 @@ impl Tool for RenderFinalTool {
         };
         let render_path = render_target
             .as_ref()
-            .map(|t| t.path().to_path_buf())
+            .map(|t| t.to_path_buf())
             .unwrap_or_else(|| out_path.clone());
 
         // Tags the project already answered for (#225 §5).
@@ -374,55 +376,72 @@ impl Tool for RenderFinalTool {
                     )))
                 }
             };
-            let encoded = match kind {
-                Encoded::Aiff => audio_engine::write_aiff(
-                    &decoded.samples,
-                    decoded.sample_rate,
-                    decoded.channels,
-                    &out_path,
-                ),
-                Encoded::Ogg => audio_engine::write_ogg_opus(
-                    &decoded.samples,
-                    decoded.sample_rate,
-                    decoded.channels,
-                    args.bitrate_kbps,
-                    &tags,
-                    &out_path,
-                ),
-                Encoded::Flac => audio_engine::write_flac(
-                    &decoded.samples,
-                    decoded.sample_rate,
-                    decoded.channels,
-                    &out_path,
-                ),
-                Encoded::Mp3 => audio_engine::write_mp3(
-                    &decoded.samples,
-                    decoded.sample_rate,
-                    decoded.channels,
-                    args.bitrate_kbps,
-                    &out_path,
-                ),
-            };
-            if let Err(e) = encoded {
-                return Ok(ToolResult::Error(format!(
-                    "{} encoding failed: {e}",
-                    args.format
-                )));
-            }
+            // Encoded and tagged under a staging name and put at `out_path`
+            // only once whole: an encode that fails partway leaves no file
+            // there, and an earlier export there untouched.
+            let written = crate::whole_file::write_whole(&out_path, |staged| {
+                match kind {
+                    Encoded::Aiff => audio_engine::write_aiff(
+                        &decoded.samples,
+                        decoded.sample_rate,
+                        decoded.channels,
+                        staged,
+                    ),
+                    Encoded::Ogg => audio_engine::write_ogg_opus(
+                        &decoded.samples,
+                        decoded.sample_rate,
+                        decoded.channels,
+                        args.bitrate_kbps,
+                        &tags,
+                        staged,
+                    ),
+                    Encoded::Flac => audio_engine::write_flac(
+                        &decoded.samples,
+                        decoded.sample_rate,
+                        decoded.channels,
+                        staged,
+                    ),
+                    Encoded::Mp3 => audio_engine::write_mp3(
+                        &decoded.samples,
+                        decoded.sample_rate,
+                        decoded.channels,
+                        args.bitrate_kbps,
+                        staged,
+                    ),
+                }?;
 
-            // Tags go on after encoding: FLAC's blocks are rewritten in
-            // place and an ID3 tag is a prefix, so neither touches a
-            // sample. An Ogg file's are written with the stream. A tagging failure does not fail the export — the
-            // audio is already written and correct, and losing the file
-            // over a missing title would be the worse outcome.
-            if !tags.is_empty() && !matches!(kind, Encoded::Ogg) {
-                let tagged = match kind {
-                    Encoded::Aiff | Encoded::Ogg => unreachable!("refused or written above"),
-                    Encoded::Flac => audio_engine::tag_flac(&out_path, &tags),
-                    Encoded::Mp3 => audio_engine::tag_mp3(&out_path, &tags),
-                };
-                if let Err(e) = tagged {
-                    tag_warning = Some(format!("the audio was written but tagging failed: {e}"));
+                // Tags go on after encoding: FLAC's blocks are rewritten in
+                // place and an ID3 tag is a prefix, so neither touches a
+                // sample. An Ogg file's are written with the stream. A
+                // tagging failure does not fail the export — the audio is
+                // already written and correct, and losing the file over a
+                // missing title would be the worse outcome.
+                let mut warning = None;
+                if !tags.is_empty() && !matches!(kind, Encoded::Ogg) {
+                    let tagged = match kind {
+                        Encoded::Aiff | Encoded::Ogg => unreachable!("refused or written above"),
+                        Encoded::Flac => audio_engine::tag_flac(staged, &tags),
+                        Encoded::Mp3 => audio_engine::tag_mp3(staged, &tags),
+                    };
+                    if let Err(e) = tagged {
+                        // The tagger names the file it opened, which is the
+                        // staging name; say the one the user chose.
+                        let e = e.to_string().replace(
+                            &staged.display().to_string(),
+                            &out_path.display().to_string(),
+                        );
+                        warning = Some(format!("the audio was written but tagging failed: {e}"));
+                    }
+                }
+                Ok::<_, audio_engine::Error>(warning)
+            });
+            match written {
+                Ok(warning) => tag_warning = warning,
+                Err(e) => {
+                    return Ok(ToolResult::Error(format!(
+                        "{} encoding failed: {e}",
+                        args.format
+                    )));
                 }
             }
         }

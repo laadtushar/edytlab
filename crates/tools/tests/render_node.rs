@@ -576,3 +576,85 @@ fn the_export_tool_words_a_failed_render_as_before() {
 
     assert!(msg.starts_with("render failed: "), "{msg}");
 }
+
+/// Set in the child process [`a_file_render_that_fails_partway_leaves_an_earlier_file_untouched`]
+/// runs, so the file-size cap stays out of the other tests.
+#[cfg(unix)]
+const FULL_DISK_CHILD: &str = "EDYTLAB_TEST_FULL_DISK_CHILD";
+
+/// A render to a file that fails partway, as on a full disk, leaves the file
+/// the user named as it was: here an earlier export, untouched, and no
+/// staging file beside it.
+#[cfg(unix)]
+#[test]
+fn a_file_render_that_fails_partway_leaves_an_earlier_file_untouched() {
+    const NAME: &str = "a_file_render_that_fails_partway_leaves_an_earlier_file_untouched";
+    if std::env::var_os(FULL_DISK_CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+            .env(FULL_DISK_CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
+        return;
+    }
+
+    let sb = Sandbox::new();
+    let out = sb.s.dir.path().join("export.wav");
+    std::fs::write(&out, b"an earlier export").unwrap();
+    // The 1 s take renders to about 96 KB; no file may grow past 32 KB. A
+    // write past the cap fails with EFBIG once the signal it raises is
+    // ignored.
+    unsafe {
+        libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+        let cap = libc::rlimit {
+            rlim_cur: 32 * 1024,
+            rlim_max: libc::RLIM_INFINITY,
+        };
+        assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &cap), 0);
+    }
+
+    let err = render::node(
+        &sb.s.store,
+        Request {
+            node: sb.nodes[0],
+            span: Span::Whole,
+            target: Target::File {
+                path: &out,
+                destination: &out,
+            },
+        },
+    )
+    .expect_err("the disk is full");
+    // Lift the cap again before anything else writes: a coverage build
+    // writes this process's profile at exit, and a profile cut at 32 KB is
+    // one `llvm-profdata` cannot merge.
+    unsafe {
+        let none = libc::rlimit {
+            rlim_cur: libc::RLIM_INFINITY,
+            rlim_max: libc::RLIM_INFINITY,
+        };
+        assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &none), 0);
+    }
+
+    assert!(matches!(err, render::Error::Render(_)), "{err}");
+    let now = std::fs::read(&out).unwrap();
+    assert!(
+        now == b"an earlier export",
+        "the earlier export was replaced by {} bytes of a failed render",
+        now.len()
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(sb.s.dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".partial"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
