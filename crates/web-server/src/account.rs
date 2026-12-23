@@ -209,7 +209,9 @@ impl Drop for Release {
 
 /// The answer when a deletion could not be taken back
 /// ([`Admission::cancel_delete`] answered false): it goes ahead, the
-/// sessions end now, and the sweeps finish the rest (202).
+/// sessions end now, and the sweeps finish the rest (202). When the account
+/// was busy, its running work may still write files under the deleted
+/// folder for a while; the hourly sweep removes them.
 fn goes_ahead(state: &AppState, user: &str) -> Response {
     state.sessions.end_user(user);
     let mut answer = session_cookie("", Some(0));
