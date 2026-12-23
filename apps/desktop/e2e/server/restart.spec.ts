@@ -63,10 +63,10 @@ async function healthy(page: Page): Promise<void> {
     .toBe(true);
 }
 
-async function stop(server: ChildProcess): Promise<void> {
+async function stop(server: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
   if (server.exitCode !== null) return;
   const exited = new Promise((resolve) => server.once("exit", resolve));
-  server.kill("SIGTERM");
+  server.kill(signal);
   await exited;
 }
 
@@ -208,4 +208,48 @@ test("a tab whose idle workspace was evicted stops asking, and its first edit br
   await expect(page.getByTestId("status-bar-mix-missing")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("render-error")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("5-evicted-tab-first-edit.png") });
+});
+
+test("a chat turn a crash cuts off comes back to the box with a note, and is not sent again", async ({ page }, info) => {
+  test.slow();
+  // The stand-in model (`--stand-in-model`) runs `/sleep <ms>` as a turn that
+  // takes that long, so the crash lands mid-turn.
+  server = startServer(["--stand-in-model"]);
+  await healthy(page);
+  await projectWithTrack(page, RESTART, toneWav(info.outputDir, 3), "restart-turn");
+  const box = page.getByTestId("chat-form").locator("textarea");
+  await box.fill("/sleep 20000");
+  await box.press("Enter");
+  await expect(page.getByTestId("thinking-indicator")).toBeVisible();
+
+  const reloaded = page.waitForEvent("load", { timeout: 60_000 });
+  // A crash, not a stop: nothing answers the open send.
+  await stop(server, "SIGKILL");
+  await page.waitForTimeout(2_000);
+  let sent = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/cmd/send_message")) sent += 1;
+  });
+  server = startServer(["--stand-in-model"]);
+  await healthy(page);
+  await reloaded;
+
+  await expect(page.getByTestId("chat-cut-off")).toContainText("The server restarted before your last message finished");
+  await expect(box).toHaveValue("/sleep 20000");
+  await expect(box).toBeEnabled();
+  await expect(page.getByTestId("thinking-indicator")).toHaveCount(0);
+  // The project is back too, as after any restart.
+  await expect(page.getByTestId("timeline-lane")).toHaveCount(1, { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath("4-turn-cut-off-by-crash.png") });
+  // Given back, not sent: the turn may already have made edits.
+  await page.waitForTimeout(2_000);
+  expect(sent).toBe(0);
+
+  // The person sends it again, and the next turn runs on the new server.
+  await box.fill("hello again");
+  const answered = page.waitForResponse((r) => r.url().endsWith("/api/cmd/send_message"));
+  await box.press("Enter");
+  expect((await answered).status()).toBe(200);
+  await expect(page.getByTestId("message-bubble").filter({ hasText: /^echo: hello again$/ })).toBeVisible();
+  await expect(page.getByTestId("chat-cut-off")).toHaveCount(0);
 });
