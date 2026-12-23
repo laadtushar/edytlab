@@ -46,10 +46,19 @@ services:
       - --quota-bytes=${QUOTA_BYTES:-5368709120}
       - --idle-minutes=${IDLE_MINUTES:-15}
       # Daily and queue limits (#1189, #1188).
-      - --render-minutes-per-day=${RENDER_MINUTES_PER_DAY:-120}
+      - --render-minutes-per-day=${RENDER_MINUTES_PER_DAY:-20}
       - --stems-minutes-per-day=${STEMS_MINUTES_PER_DAY:-30}
       - --transcribe-minutes-per-day=${TRANSCRIBE_MINUTES_PER_DAY:-120}
       - --diarize-minutes-per-day=${DIARIZE_MINUTES_PER_DAY:-60}
+      # Editing time a day: the seconds an agent tool holds an edit slot
+      # (#1340; the owner's choice, 23 Dec: 30). Never 0: 0 turns it off.
+      - --edit-minutes-per-day=${EDIT_MINUTES_PER_DAY:-30}
+      # --edit-slots is left unset: the server takes one fewer than the cores
+      # it sees (cgroup-aware), at least 1, so 1 on Oracle's 2 cores, leaving
+      # a core for renders, sign-in and the rest. deploy.sh checks the line.
+      # One user's share of the audio budget while another user holds any
+      # (#1309); alone, a user may use all of it.
+      - --audio-memory-user-percent=${AUDIO_MEMORY_USER_PERCENT:-50}
       - --ml-max-wait-minutes=${ML_MAX_WAIT_MINUTES:-10}
       - --ml-max-job-minutes=${ML_MAX_JOB_MINUTES:-10}
       - --ml-max-waiting=${ML_MAX_WAITING:-4}
