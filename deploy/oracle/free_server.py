@@ -113,6 +113,9 @@ def cc_launch(cfg, ssh_key, comp, ad, sub):
         metadata={"ssh_authorized_keys": ssh_key})
     return cc, d
 
+PUBLIC_KEY_TYPES = {"ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
+                    "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"}
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--create", action="store_true")
@@ -124,8 +127,12 @@ def main():
     comp, ads = plan(cfg)
     if not a.create: return
     if not a.ssh_key: sys.exit("refuse: --create needs --ssh-key")
-    key = open(a.ssh_key).read().strip()
-    if key.startswith("-----BEGIN") and "PRIVATE" in key: sys.exit("refuse: that is a private key")
+    with open(a.ssh_key) as f:
+        key = f.read(16384).strip()
+    # Only OpenSSH public key lines may go into the instance's metadata.
+    lines = key.splitlines()
+    if not lines or not all(l.split(" ", 1)[0] in PUBLIC_KEY_TYPES and len(l.split()) >= 2 for l in lines):
+        sys.exit("refuse: --ssh-key must hold only OpenSSH public key lines (ssh-ed25519 ..., ssh-rsa ...)")
     cc, d = create(cfg, key, comp, ads[0])
     end = time.time() + a.retry_hours * 3600
     while True:
