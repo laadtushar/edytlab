@@ -282,12 +282,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "addMarker(timeSec, name)",
             returns: "NodeId",
-            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers().",
+            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers(). A name is one line of at most 200 characters.",
           },
           {
             name: "updateMarker(id, patch)",
             returns: "NodeId",
-            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, and end <= start.",
+            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, end <= start, and a name addMarker refuses.",
           },
           {
             name: "removeMarker(id)",
@@ -339,9 +339,9 @@ export const apiAreas: ApiArea[] = [
             desc: "List all tracks in the current session head. A project with no history yet rejects with NoSession, which is not a fault: the app (isNoSession) reads it as an empty list.",
           },
           {
-            name: "getLanePeaks(track, perSec)",
-            returns: "LanePeaks",
-            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec or track, and MissingAudio for a track with no readable audio.",
+            name: "getLanePeaks(track, perSec, startSec, endSec)",
+            returns: "LaneWindow",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. A reply covers startSec to endSec, at most 200,000 buckets a channel, and says where it starts and how many buckets the whole outline has; a lane asks for the whole file when it fits and otherwise for the seconds around its view. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec, window or track, and MissingAudio for a track with no readable audio; an error never names the file's path.",
           },
           {
             name: "renameTrack(track, name)",
@@ -773,7 +773,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "upsertMcpServer(id, entry)",
             returns: "void",
-            desc: "Register or update a server. A server installed by a plugin always arrives disabled.",
+            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed.",
           },
           {
             name: "deleteMcpServer(id)",

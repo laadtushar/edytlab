@@ -8,6 +8,7 @@ node_modules/
 .pnpm-store/
 dist/
 dist-ssr/
+apps/desktop/dist-check/
 .npm/
 # Test coverage output (pnpm test:coverage, coverage.yml)
 coverage/

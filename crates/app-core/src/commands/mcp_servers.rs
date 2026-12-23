@@ -369,26 +369,32 @@ fn mcp_server_to_entry(id: &str, cfg: &mcp::McpServerConfig) -> McpServerEntry {
 fn entry_to_server_config(e: &McpServerEntry) -> Result<mcp::McpServerConfig, CommandError> {
     match e.transport.as_str() {
         "stdio" => {
-            if e.command.trim().is_empty() {
+            // Checked trimmed, so stored trimmed (#1222): the transport hands
+            // the command to `Command::new`, which would look for a program
+            // named " npx". Spaces inside a path ("C:\Program Files\...")
+            // are part of it and stay; arguments are passed as typed.
+            let command = e.command.trim();
+            if command.is_empty() {
                 return Err(CommandError::InvalidMcpServer(
                     "stdio transport requires a `command`".into(),
                 ));
             }
             Ok(mcp::McpServerConfig::Stdio {
-                command: e.command.clone(),
+                command: command.to_string(),
                 args: e.args.clone(),
                 env: e.env.clone(),
                 enabled: e.enabled,
             })
         }
         "sse" => {
-            if e.url.trim().is_empty() {
+            let url = e.url.trim();
+            if url.is_empty() {
                 return Err(CommandError::InvalidMcpServer(
                     "sse transport requires a `url`".into(),
                 ));
             }
             Ok(mcp::McpServerConfig::Sse {
-                url: e.url.clone(),
+                url: url.to_string(),
                 headers: e.headers.clone(),
                 enabled: e.enabled,
             })
@@ -676,5 +682,58 @@ mod tests {
             .await
             .expect("list");
         assert_eq!(listed, json!([]));
+    }
+
+    /// #1222: a command or URL is checked trimmed and so is stored trimmed:
+    /// `Command::new(" npx")` looks for a program named " npx". Spaces
+    /// inside a path are part of it, on Windows and Unix alike, and stay.
+    #[test]
+    fn a_command_or_url_is_saved_without_surrounding_spaces_and_keeps_inner_ones() {
+        let stdio = |command: &str| McpServerEntry {
+            id: "s".into(),
+            transport: "stdio".into(),
+            command: command.into(),
+            args: vec![" --flag ".into()],
+            env: std::collections::HashMap::default(),
+            url: String::new(),
+            headers: std::collections::HashMap::default(),
+            enabled: true,
+        };
+        for (typed, saved) in [
+            (" npx ", "npx"),
+            ("\tnpx\n", "npx"),
+            (
+                r" C:\Program Files\nodejs\npx.cmd ",
+                r"C:\Program Files\nodejs\npx.cmd",
+            ),
+            ("/opt/my tools/server", "/opt/my tools/server"),
+            ("  /home/me/My Servers/run.sh", "/home/me/My Servers/run.sh"),
+        ] {
+            match entry_to_server_config(&stdio(typed)).expect(typed) {
+                mcp::McpServerConfig::Stdio { command, args, .. } => {
+                    assert_eq!(command, saved, "{typed:?}");
+                    assert_eq!(
+                        args,
+                        vec![" --flag ".to_string()],
+                        "an argument is passed as typed"
+                    );
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(entry_to_server_config(&stdio("   ")).is_err());
+
+        let sse = McpServerEntry {
+            transport: "sse".into(),
+            command: String::new(),
+            url: " https://mcp.example.com/sse ".into(),
+            ..stdio("")
+        };
+        match entry_to_server_config(&sse).unwrap() {
+            mcp::McpServerConfig::Sse { url, .. } => {
+                assert_eq!(url, "https://mcp.example.com/sse")
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

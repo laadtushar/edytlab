@@ -1,4 +1,4 @@
-//! Track, bus and label names are kept to one short line (#1264): a name
+//! Track and bus names are kept to one short line (#1264): a name
 //! rides every later answer and event back to the window, so a tool refuses
 //! one over the cap or with a control character, and adds no node.
 

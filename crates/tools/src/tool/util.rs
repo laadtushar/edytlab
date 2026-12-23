@@ -179,8 +179,33 @@ pub fn flattened_track_path(project_dir: &Path, clips: &[Clip]) -> PathBuf {
 /// It used to decode every source whole first — for a one-hour stereo
 /// recording, over a gigabyte of samples held at once to draw a lane.
 pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, String> {
+    flatten_track_file(project_dir, clips).map_err(|e| match e {
+        FlattenError::OverBudget(sentence) | FlattenError::Failed(sentence) => sentence,
+    })
+}
+
+/// Why [`flatten_track_file`] wrote no copy.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FlattenError {
+    /// The render meter in scope refused the copy: its sentence.
+    OverBudget(String),
+    /// Anything else.
+    Failed(String),
+}
+
+/// [`flattened_track_wav`], telling a meter's refusal from a failure.
+///
+/// A copy not yet written is charged to the render meter in scope
+/// ([`audio_engine::meter::current`]; the hosted server's, #1284) for the
+/// track's length before it is written, as a render of the track would
+/// be, and refunded if the write fails. A copy already written costs
+/// nothing, and with no meter in scope (the desktop, the CLI) nothing is
+/// charged. Every caller that makes a track copy comes through here (the
+/// lane, `analyze_track`, `generate_click_track`, `transcribe`,
+/// `local_model`), so this is the one place it is counted.
+pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
     if clips.is_empty() {
-        return Err("track has no clips".to_string());
+        return Err(FlattenError::Failed("track has no clips".to_string()));
     }
 
     // Through the store (#719): written to a temporary file and renamed
@@ -193,16 +218,67 @@ pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf
     let name = AudioName::of_lane(clips);
     let store = AudioStore::new(project_dir);
     let cas_path = store.path_of(AudioFolder::Derived, &name);
-    store
-        .put_with(AudioFolder::Derived, &name, |tmp| {
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(tmp)
-                .map_err(|e| e.to_string())?;
-            write_track_timeline(clips, file, TIMELINE_CHUNK_FRAMES).map_err(|e| e.to_string())
-        })
-        .map_err(|e| format!("failed to write {cas_path}: {e}"))
+    let mut charge: Option<FlattenCharge> = None;
+    let mut refused: Option<String> = None;
+    let put = store.put_with(AudioFolder::Derived, &name, |tmp| {
+        // Only a miss reaches here: the store answers a written copy
+        // without calling this.
+        match FlattenCharge::take(clips) {
+            Ok(c) => charge = c,
+            Err(sentence) => {
+                refused = Some(sentence.clone());
+                return Err(sentence);
+            }
+        }
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(tmp)
+            .map_err(|e| e.to_string())?;
+        write_track_timeline(clips, file, TIMELINE_CHUNK_FRAMES).map_err(|e| e.to_string())
+    });
+    match put {
+        Ok(path) => Ok(path),
+        Err(_) if refused.is_some() => Err(FlattenError::OverBudget(refused.unwrap_or_default())),
+        Err(e) => {
+            if let Some(c) = charge {
+                c.refund();
+            }
+            Err(FlattenError::Failed(format!(
+                "failed to write {cas_path}: {e}"
+            )))
+        }
+    }
+}
+
+/// A track copy charged to the render meter, given back if it is not
+/// written.
+struct FlattenCharge {
+    meter: std::sync::Arc<dyn audio_engine::meter::RenderMeter>,
+    secs: f64,
+    at: std::time::SystemTime,
+}
+
+impl FlattenCharge {
+    /// Charges the meter in scope, if any, the length of the track `clips`
+    /// lay out, or refuses with its sentence. A clip whose header cannot be
+    /// read adds nothing: the write fails on it anyway.
+    fn take(clips: &[Clip]) -> Result<Option<Self>, String> {
+        let Some(meter) = audio_engine::meter::current() else {
+            return Ok(None);
+        };
+        let secs = clips
+            .iter()
+            .filter_map(|c| clip_frames_to_seconds(c, c.start_in_track + c.length).ok())
+            .fold(0.0_f64, f64::max);
+        let at = std::time::SystemTime::now();
+        meter.charge(secs)?;
+        Ok(Some(Self { meter, secs, at }))
+    }
+
+    fn refund(self) {
+        self.meter.refund(self.secs, self.at);
+    }
 }
 
 /// The file a timeline lane draws for a track: its audio on the
@@ -224,15 +300,26 @@ pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf
 pub fn lane_audio_path(project_dir: &Path, clips: &[Clip]) -> Option<PathBuf> {
     match clips {
         [] => None,
-        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
-            match audio_decoder::WavStreamReader::open(&clip.source_path) {
-                Ok(reader) if reader.total_frames() != clip.length => {
-                    flattened_track_wav(project_dir, clips).ok()
-                }
-                _ => Some(clip.source_path.clone()),
-            }
-        }
+        [clip] if !lane_needs_flatten(clips) => Some(clip.source_path.clone()),
         _ => flattened_track_wav(project_dir, clips).ok(),
+    }
+}
+
+/// Whether [`lane_audio_path`] writes a flattened copy of `clips` rather
+/// than handing over a source as it is: any track but one clip that is its
+/// whole source at zero. A caller that must meter or refuse the write asks
+/// first (#1245); whether the copy is already written is
+/// [`flattened_track_path`]'s `exists()`.
+pub fn lane_needs_flatten(clips: &[Clip]) -> bool {
+    match clips {
+        [] => false,
+        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
+            matches!(
+                audio_decoder::WavStreamReader::open(&clip.source_path),
+                Ok(reader) if reader.total_frames() != clip.length
+            )
+        }
+        _ => true,
     }
 }
 

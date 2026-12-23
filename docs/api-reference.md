@@ -961,7 +961,9 @@ await bridge.setSelectionContext();
 ### `addMarker(timeSec: number, name: string) → NodeId`
 
 Add a named marker annotation at a specific time. Appends one node and returns
-the new head. The label's own ID is in `listMarkers()`.
+the new head. The label's own ID is in `listMarkers()`. A name longer than 200
+characters, or one with a control character such as a line break, is refused
+(#1280).
 
 ```typescript
 const newHead = await bridge.addMarker(30.5, "chorus starts");
@@ -997,6 +999,8 @@ interface Marker {
 ### `updateMarker(id: string, patch: { name?, time?, start?, end? }) → NodeId`
 
 Edit an existing marker in place. Only the fields present in `patch` change.
+A new `name` follows `addMarker`'s rule: at most 200 characters, no control
+characters (#1280).
 
 `time` moves the label to that time: a point marker sits there, and a region
 starts there and keeps its length, so dragging a region in the label lane does
@@ -1086,7 +1090,7 @@ see `isNoSession` below.
 
 ---
 
-### `getLanePeaks(track: number, perSec: number) → LanePeaks`
+### `getLanePeaks(track: number, perSec: number, startSec: number, endSec: number) → LaneWindow`
 
 The outline a timeline lane draws for track `track`: for each channel (at
 most two), the loudest absolute sample in each `1 / perSec` of a second,
@@ -1097,17 +1101,28 @@ fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
 kept in a bounded cache keyed by file, size, modification time and
 `perSec`, and the cache is emptied when a project opens.
 
+A reply covers `startSec..endSec` of the audio, and at most 200,000 buckets
+a channel from `startSec` (#1245): the whole outline of an hour of stereo
+at 1,000 a second is about 70 MB of JSON. A lane asks for the whole file
+when it fits, and otherwise for the seconds around what it shows, again
+when the view leaves them (`lib/lanePeaks.ts`). Seconds past the end of the
+audio are dropped.
+
 **Returns:**
 ```typescript
-interface LanePeaks {
-  duration_sec: number;
-  peaks: number[][];  // one array per channel, ceil(duration_sec * perSec) values in 0..1
+interface LaneWindow {
+  duration_sec: number;   // the whole audio's length
+  total_buckets: number;  // ceil(duration_sec * perSec): the whole outline's length
+  start_bucket: number;   // index of the first bucket in `peaks`
+  peaks: number[][];      // one array per channel, values in 0..1
 }
 ```
 
-**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000 or a
-track the head does not have; `MissingAudio` for a track with no audio, or a
-file that cannot be read.
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000, a
+window that is not `0 <= startSec < endSec`, or a track the head does not
+have; `MissingAudio` for a track with no audio, or a file that cannot be
+read. An error names the track, never the file's path, since on the hosted
+server it reaches the browser.
 
 ---
 
@@ -2088,7 +2103,10 @@ interface McpServerEntry {
 
 ### `upsertMcpServer(id: string, entry: McpServerEntry) → void`
 
-Create or update an MCP server entry.
+Create or update an MCP server entry. Spaces around a stdio `command` or an
+SSE `url` are removed before it is saved; spaces inside a path, such as
+`C:\Program Files\nodejs\npx.cmd`, are kept, and `args` are saved as typed
+(#1222).
 
 ### `deleteMcpServer(id: string) → void`
 

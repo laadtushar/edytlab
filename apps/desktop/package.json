@@ -14,7 +14,8 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "typecheck:e2e": "tsc --noEmit -p e2e"
+    "typecheck:e2e": "tsc --noEmit -p e2e",
+    "build:check": "vite build -c vite.check.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

@@ -69,9 +69,9 @@ impl AnnotationKind {
     }
 }
 
-/// The most characters a label's name may hold when the agent sets it. The
-/// window's box has no limit; a name goes into the session block and every
-/// listing, so a tool refuses one that would fill them.
+/// The most characters a label's name may hold. A name goes into the
+/// session block and every listing, so the agent's tools and the window's
+/// commands refuse one that would fill them (`tools::tool::markers::check_name`, #1280).
 pub const MAX_NAME_CHARS: usize = 200;
 
 /// A marker's time must be a place on the timeline: finite and not before
