@@ -1365,7 +1365,7 @@ where
     // The result now stands where the input was: hold its size until it is
     // written below (the edit's own hold on it ended with the edit).
     if !held.grow_to(4 * window.len() as u64) {
-        return ToolResult::Error(crate::audio_budget::BUSY.to_string());
+        return ToolResult::Error(held.refusal(4 * window.len() as u64).to_string());
     }
     held.shrink_to(4 * window.len() as u64);
 
@@ -1515,7 +1515,9 @@ pub(crate) fn channels_of(path: &Path) -> Result<usize, String> {
     }
     match crate::audio_budget::decode_file(path) {
         Ok((d, _)) => Ok(d.channels as usize),
-        Err(audio_decoder::DecodeError::NoRoom) => Err(crate::audio_budget::BUSY.to_string()),
+        Err(e @ (audio_decoder::DecodeError::NoRoom | audio_decoder::DecodeError::TooLarge)) => {
+            Err(crate::audio_budget::decode_refused(e))
+        }
         Err(_) => Ok(1),
     }
 }
@@ -2025,6 +2027,10 @@ pub(crate) const SNAP_SKIPPED_UNREADABLE: &str =
 /// See [`SNAP_SKIPPED_STRETCH`]: the memory budget refused the decode.
 pub(crate) const SNAP_SKIPPED_BUSY: &str =
     "not snapped: the server was short of memory for audio to read the cut point";
+/// See [`SNAP_SKIPPED_STRETCH`]: the file there needs more memory than the
+/// server's whole audio budget (#1309).
+pub(crate) const SNAP_SKIPPED_TOO_LARGE: &str =
+    "not snapped: the audio there is too large for this server to read";
 
 /// Frames either side of a cut point within which a clip may matter: 5 ms at
 /// 384 kHz, the highest rate a clip's file is expected to have. Only the
@@ -2106,6 +2112,9 @@ fn snap_frame(
         match decoded(cache, &c.source_path) {
             Ok(d) if d.channels > 0 => sources.push((*c, d)),
             Err(audio_decoder::DecodeError::NoRoom) => return unchanged(Some(SNAP_SKIPPED_BUSY)),
+            Err(audio_decoder::DecodeError::TooLarge) => {
+                return unchanged(Some(SNAP_SKIPPED_TOO_LARGE))
+            }
             _ => return unchanged(Some(SNAP_SKIPPED_UNREADABLE)),
         }
     }

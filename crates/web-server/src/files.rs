@@ -469,10 +469,15 @@ pub async fn upload(
         .map(Duration::from_secs_f64);
     let max_decode_time = state.max_decode_time;
     let usage = std::sync::Arc::clone(&state.usage);
+    // The decode's memory is counted to the uploader on the shared budget,
+    // so one user's uploads cannot crowd the rest out (#1309).
+    let audio_user: std::sync::Arc<str> = std::sync::Arc::from(&*user);
     let finished = tokio::spawn(async move {
         let started = std::time::Instant::now();
         let imported = tokio::task::spawn_blocking(move || {
-            import(&project, &staged, max_samples, max_decode_time, allowance)
+            tools::audio_budget::as_user(&audio_user, || {
+                import(&project, &staged, max_samples, max_decode_time, allowance)
+            })
         })
         .await;
         // Every second the slot was held counts, the import refused or not.
@@ -682,6 +687,16 @@ fn import(
                 .into_response(),
             ),
             audio_decoder::DecodeError::NoRoom => Refused::Answer(no_room()),
+            // More than the server's whole audio budget: no wait helps, so
+            // no Retry-After (#1309).
+            audio_decoder::DecodeError::TooLarge => Refused::Answer(
+                error_body(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "this file needs more memory for audio than this server has in all, so it \
+                     was not added; upload a shorter file or one at a lower sample rate",
+                )
+                .into_response(),
+            ),
             e => refuse(format!("not audio this app reads: {e}")),
         })?;
     if !UPLOAD_CHANNELS.contains(&decoded.channels) || decoded.samples.is_empty() {

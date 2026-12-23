@@ -78,20 +78,32 @@ struct Folder {
     channels: usize,
     frame: u64,
     peaks: Vec<Vec<f32>>,
+    /// The buckets' memory on the server's audio budget (#1309): up to
+    /// 128 MB for the longest WAV an upload holds, at 1,000 a second, and
+    /// recomputed each call when it is too big to cache, so many at once
+    /// could pass the budget unseen. Held until the outline is returned.
+    _held: crate::audio_budget::Held,
 }
 
 impl Folder {
-    fn new(rate: u32, channels: u16, per_sec: u32, total_frames: u64) -> Self {
+    /// A folder for `total_frames`, its buckets held on the audio budget
+    /// first, or [`crate::audio_budget::BUSY`] when the budget has no room.
+    fn new(rate: u32, channels: u16, per_sec: u32, total_frames: u64) -> Result<Self, String> {
         let drawn = (channels as usize).clamp(1, 2);
         let buckets = buckets_for(total_frames, rate, per_sec);
-        Folder {
+        let bytes = (buckets as u64)
+            .saturating_mul(drawn as u64)
+            .saturating_mul(std::mem::size_of::<f32>() as u64);
+        let held = crate::audio_budget::hold_bytes(bytes)?;
+        Ok(Folder {
             rate: rate.max(1) as f64,
             per_sec: per_sec as f64,
             drawn,
             channels: (channels as usize).max(1),
             frame: 0,
             peaks: vec![vec![0.0; buckets]; drawn],
-        }
+            _held: held,
+        })
     }
 
     fn fold(&mut self, interleaved: &[f32]) {
@@ -138,7 +150,7 @@ pub fn lane_peaks(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
         .map_err(|e| format!("could not read the audio: {e}"))?;
     let channels = decoded.channels.max(1);
     let frames = (decoded.samples.len() / channels as usize) as u64;
-    let mut folder = Folder::new(decoded.sample_rate, channels, per_sec, frames);
+    let mut folder = Folder::new(decoded.sample_rate, channels, per_sec, frames)?;
     folder.fold(&decoded.samples);
     Ok(folder.finish())
 }
@@ -157,12 +169,15 @@ fn wav_peaks(path: &Path, per_sec: u32) -> Option<Result<LanePeaks, String>> {
     let per_sec = per_sec.max(1);
     let mut reader = audio_decoder::WavStreamReader::open(path).ok()?;
     let channels = reader.channels().max(1);
-    let mut folder = Folder::new(
+    let mut folder = match Folder::new(
         reader.sample_rate(),
         channels,
         per_sec,
         reader.total_frames(),
-    );
+    ) {
+        Ok(folder) => folder,
+        Err(busy) => return Some(Err(busy)),
+    };
     let mut buf = vec![0.0f32; BATCH_FRAMES * channels as usize];
     loop {
         let n = match reader.read_frames(&mut buf) {

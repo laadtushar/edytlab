@@ -20,8 +20,8 @@ fn wav_bytes() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn an_upload_the_budget_has_no_room_for_is_refused_and_gives_everything_back() {
-    // Smaller than the file itself: no decode fits.
+async fn an_upload_larger_than_the_whole_budget_is_too_large_and_gives_everything_back() {
+    // Smaller than the file itself: no decode ever fits.
     assert!(tools::audio_budget::configure(16 * 1024));
     let budget = tools::audio_budget::configured().unwrap();
 
@@ -44,16 +44,19 @@ async fn an_upload_the_budget_has_no_room_for_is_refused_and_gives_everything_ba
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        res.headers()[header::RETRY_AFTER],
-        web_server::files::NO_ROOM_RETRY_AFTER.to_string().as_str()
-    );
+    // More than the whole budget: no wait makes room, so it is refused as
+    // too large for this server, with no Retry-After (#1309).
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(res.headers().get(header::RETRY_AFTER).is_none());
     let body = axum::body::to_bytes(res.into_body(), usize::MAX)
         .await
         .unwrap();
     let text = String::from_utf8_lossy(&body);
-    assert!(text.contains("short of memory"), "{text}");
+    assert!(
+        text.contains("more memory for audio than this server has"),
+        "{text}"
+    );
+    assert!(!text.contains("try again"), "{text}");
 
     assert_eq!(budget.used(), 0, "the refused decode holds nothing");
     assert_eq!(

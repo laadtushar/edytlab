@@ -962,6 +962,9 @@ impl WorkspaceRegistry {
             let gate = UserWriteGate::new(Arc::clone(&quota), Arc::clone(&self.admission));
             lock(&workspace.dispatcher).set_write_gate(Arc::new(gate));
         }
+        // The audio memory this user's work holds is counted to them, so
+        // one user cannot crowd the rest out of the shared budget (#1309).
+        lock(&workspace.dispatcher).set_audio_user(Arc::from(user));
         Arc::new(Entry {
             user: user.to_owned(),
             workspace,

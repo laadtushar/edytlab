@@ -131,6 +131,13 @@ pub enum DecodeError {
     #[error("there is no memory to spare for this decode right now")]
     NoRoom,
 
+    /// The decode needs more memory than the caller has in all, so it can
+    /// never be given room, however long it waits. [`decode_file_with_room`]
+    /// itself reports [`DecodeError::NoRoom`]; a caller that knows its whole
+    /// limit (the server's audio budget) tells the two apart.
+    #[error("the audio needs more memory than there is for audio in all")]
+    TooLarge,
+
     /// A format the decoder recognises by its bytes and does not open. The
     /// name is for the person: it is what to convert from.
     #[error(
