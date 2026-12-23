@@ -31,11 +31,20 @@ pub enum Meter {
     Transcribe,
     /// Audio diarized.
     Diarize,
+    /// Time an upload held the process's one import slot (#1286): real
+    /// seconds of probing and decoding, not seconds of audio.
+    Import,
 }
 
 impl Meter {
     /// Every meter, in the order [`UsageLedger::status`] lists them.
-    pub const ALL: [Meter; 4] = [Self::Render, Self::Stems, Self::Transcribe, Self::Diarize];
+    pub const ALL: [Meter; 5] = [
+        Self::Render,
+        Self::Stems,
+        Self::Transcribe,
+        Self::Diarize,
+        Self::Import,
+    ];
 
     /// The name in the usage file and in `workspace_status`.
     pub fn name(self) -> &'static str {
@@ -44,6 +53,7 @@ impl Meter {
             Self::Stems => "stems",
             Self::Transcribe => "transcribe",
             Self::Diarize => "diarize",
+            Self::Import => "import",
         }
     }
 
@@ -63,6 +73,8 @@ pub struct Budgets {
     pub transcribe: Option<f64>,
     /// Audio diarized.
     pub diarize: Option<f64>,
+    /// Time spent importing uploads.
+    pub import: Option<f64>,
 }
 
 /// The render budget a day unless the operator sets one: two hours of
@@ -82,6 +94,11 @@ pub const DEFAULT_TRANSCRIBE_MINUTES: u32 = 120;
 /// sets another.
 pub const DEFAULT_DIARIZE_MINUTES: u32 = 60;
 
+/// Minutes a user's uploads may hold the process's one import slot a day
+/// unless the operator sets another (#1286). Uploads import one at a time, so
+/// this is the most one user can keep everyone else's uploads waiting.
+pub const DEFAULT_IMPORT_MINUTES: u32 = 30;
+
 impl Default for Budgets {
     fn default() -> Self {
         Self {
@@ -89,6 +106,7 @@ impl Default for Budgets {
             stems: Some(f64::from(DEFAULT_STEMS_MINUTES) * 60.0),
             transcribe: Some(f64::from(DEFAULT_TRANSCRIBE_MINUTES) * 60.0),
             diarize: Some(f64::from(DEFAULT_DIARIZE_MINUTES) * 60.0),
+            import: Some(f64::from(DEFAULT_IMPORT_MINUTES) * 60.0),
         }
     }
 }
@@ -101,6 +119,7 @@ impl Budgets {
             Meter::Stems => self.stems,
             Meter::Transcribe => self.transcribe,
             Meter::Diarize => self.diarize,
+            Meter::Import => self.import,
         }
     }
 }
@@ -442,6 +461,7 @@ mod tests {
             stems: None,
             transcribe: None,
             diarize: None,
+            import: None,
         }
     }
 

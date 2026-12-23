@@ -80,6 +80,7 @@ mod tests {
                 stems: Some(stems_secs),
                 transcribe: None,
                 diarize: None,
+                import: None,
             },
             None,
         ))

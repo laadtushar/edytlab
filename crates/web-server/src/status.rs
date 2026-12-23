@@ -22,8 +22,9 @@
 //! }
 //! ```
 //!
-//! `queue.position` is 0 once the job runs; `usage` is in seconds of audio,
-//! `left` and `budget` null for a meter with no limit. `aiAudioLine` is the
+//! `queue.position` is 0 once the job runs; `usage` is in seconds of audio
+//! (`import` in seconds the user's uploads spent importing, #1286), `left`
+//! and `budget` null for a meter with no limit. `aiAudioLine` is the
 //! process's one line for stems, transcription and diarization
 //! (`tools::ml_permit`, #1188), shared by every user; null before the
 //! server configures it.

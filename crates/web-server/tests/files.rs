@@ -882,3 +882,71 @@ async fn a_decode_past_its_time_is_refused_and_gives_everything_back() {
     assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
     assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
 }
+
+/// A state whose users may spend `secs` of import time a day (#1286).
+fn with_import_allowance(state: &mut AppState, secs: f64) {
+    state.usage = std::sync::Arc::new(web_server::usage::UsageLedger::new(
+        web_server::usage::Budgets {
+            import: Some(secs),
+            ..web_server::usage::Budgets::default()
+        },
+        None,
+    ));
+}
+
+/// Each upload's import time is counted against the user's day, and once it
+/// is used up the next upload is refused with the daily-limit answer before
+/// its body is read (#1286).
+#[tokio::test]
+async fn import_time_is_counted_and_a_user_out_of_it_is_refused() {
+    let (_dir, _, _, mut state) = app().await;
+    with_import_allowance(&mut state, 3600.0);
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let meter = web_server::usage::Meter::Import;
+    let res = send(
+        &app,
+        put("/api/uploads/one.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let used = state.usage.used(support::OWNER, meter);
+    assert!(used > 0.0, "the import's time was not counted");
+
+    state.usage.record(support::OWNER, meter, 3600.0);
+    let res = send(
+        &app,
+        put("/api/uploads/two.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(res.headers().get(header::RETRY_AFTER).is_none());
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    assert_eq!(body["limit"], "import");
+    assert!(body["resetsAt"].is_string());
+}
+
+/// A decode that would outlast the user's import time left today stops when
+/// it runs out and answers with the daily limit, giving everything back: one
+/// user cannot hold the only import slot past their allowance (#1286).
+#[tokio::test]
+async fn an_import_stops_when_the_users_import_time_runs_out() {
+    let (dir, _, _, mut state) = app().await;
+    with_import_allowance(&mut state, 1e-6);
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/long.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    assert_eq!(body["limit"], "import");
+    assert_eq!(state.upload_slot.available_permits(), 1);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+}
