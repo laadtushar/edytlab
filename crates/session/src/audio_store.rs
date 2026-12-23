@@ -1018,6 +1018,18 @@ pub fn is_take_staging(name: &OsStr) -> bool {
     name.starts_with(TAKE_STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
 }
 
+/// Whether `name` is any staging file the audio store makes: a put's
+/// (`.cas-`), a copy's (`.repair-`) or a take's (`.take-`), each ending in
+/// `.wav.part`. None of them is audio a node names yet, so a project
+/// archive leaves them all out (`app_core::archive`).
+pub fn is_staging_file(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.ends_with(STAGING_SUFFIX)
+        && [PUT_STAGING_PREFIX, COPY_STAGING_PREFIX, TAKE_STAGING_PREFIX]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
 /// A take a recording left behind when the app stopped mid-take
 /// ([`AudioStore::interrupted_takes`]).
 #[derive(Debug, Clone, PartialEq, Eq)]

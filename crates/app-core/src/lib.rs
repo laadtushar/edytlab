@@ -12,6 +12,7 @@
 /// What the agent is built from: the provider settings, their one save and
 /// the one producer of the agent (ADR 0005).
 pub mod agent_settings;
+pub mod archive;
 pub mod bundled_skills;
 pub mod chatgpt;
 /// The bodies of the commands that have moved out of the desktop crate
