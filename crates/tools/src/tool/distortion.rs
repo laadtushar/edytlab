@@ -1,14 +1,13 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::schema::anthropic_tool;
-use crate::tool::util::{parse_args, EffectEdit};
-use crate::{Tool, ToolContext, ToolResult};
+use crate::tool::util::{EffectEdit, EffectTool};
+use crate::{ToolContext, ToolResult};
 
 pub(crate) use audio_dsp::effects::distortion::apply_distortion;
 
 #[derive(Debug, Deserialize)]
-struct Args {
+pub(crate) struct Args {
     track: usize,
     drive: Option<f32>,
     tone: Option<f32>,
@@ -16,48 +15,34 @@ struct Args {
 
 pub struct DistortionTool;
 
-impl Tool for DistortionTool {
-    fn name(&self) -> &'static str {
-        "distortion"
+impl EffectTool for DistortionTool {
+    type Args = Args;
+    const NAME: &'static str = "distortion";
+    const DESCRIPTION: &'static str = "Apply soft-clip distortion (tanh waveshaper) followed by a tone filter. drive > 1 increases gain before clipping; tone (0=dark, 1=bright) controls the output filter. Appends a new session node.";
+
+    fn input_schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "track": { "type": "integer" },
+                "drive": { "type": "number", "default": 3.0, "description": "Pre-gain multiplier (1=clean, 10=heavy)" },
+                "tone": { "type": "number", "default": 0.5, "description": "Tone brightness 0..1" }
+            },
+            "required": ["track"]
+        })
     }
 
-    fn schema(&self) -> Value {
-        anthropic_tool(
-            "distortion",
-            "Apply soft-clip distortion (tanh waveshaper) followed by a tone filter. drive > 1 increases gain before clipping; tone (0=dark, 1=bright) controls the output filter. Appends a new session node.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": { "type": "integer" },
-                    "drive": { "type": "number", "default": 3.0, "description": "Pre-gain multiplier (1=clean, 10=heavy)" },
-                    "tone": { "type": "number", "default": 0.5, "description": "Tone brightness 0..1" }
-                },
-                "required": ["track"]
-            }),
-        )
-    }
-
-    // A pure edit of the head's audio and one node on top of it: safe on a
-    // staged store, and safe to run again on a newer head (#421).
-    fn runs_off_the_lock(&self) -> bool {
-        true
-    }
-
-    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
-        let args: Args = match parse_args(args) {
-            Ok(a) => a,
-            Err(r) => return Ok(r),
-        };
+    fn apply(&self, args: Args, ctx: &mut ToolContext) -> ToolResult {
         let drive = args.drive.unwrap_or(3.0).max(1.0);
         let tone = args.tone.unwrap_or(0.5).clamp(0.0, 1.0);
         let (dr, tn) = (drive, tone);
-        Ok(EffectEdit::on(args.track).run(
+        EffectEdit::on(args.track).run(
             ctx,
             format!(
                 "distortion track {} drive={:.1} tone={:.2}",
                 args.track, drive, tone
             ),
             move |samples, sr, channels| apply_distortion(samples, sr, channels, dr, tn),
-        ))
+        )
     }
 }

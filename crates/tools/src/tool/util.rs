@@ -1644,6 +1644,48 @@ impl EffectEdit {
     }
 }
 
+/// A tool that is one effect applied to a track (#1331): its name,
+/// description, argument schema and how its arguments become an
+/// [`EffectEdit`]. [`crate::Tool`] is implemented once for every such tool,
+/// below, so the parts each of them used to spell out (the schema wrapper,
+/// the argument preamble and running off the lock) are written here once.
+pub(crate) trait EffectTool: Send + Sync {
+    /// The arguments the call's `Value` parses into.
+    type Args: DeserializeOwned;
+    /// The tool's name, as the model calls it.
+    const NAME: &'static str;
+    /// The description the model reads.
+    const DESCRIPTION: &'static str;
+    /// The JSON schema of [`EffectTool::Args`].
+    fn input_schema(&self) -> Value;
+    /// Apply the effect for parsed arguments, typically through
+    /// [`EffectEdit::run`] or [`EffectEdit::try_run`].
+    fn apply(&self, args: Self::Args, ctx: &mut ToolContext) -> ToolResult;
+}
+
+impl<T: EffectTool> crate::Tool for T {
+    fn name(&self) -> &'static str {
+        T::NAME
+    }
+
+    fn schema(&self) -> Value {
+        crate::schema::anthropic_tool(T::NAME, T::DESCRIPTION, self.input_schema())
+    }
+
+    // A pure edit of the head's audio and one node on top of it: safe on a
+    // staged store, and safe to run again on a newer head (#421).
+    fn runs_off_the_lock(&self) -> bool {
+        true
+    }
+
+    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
+        Ok(match parse_args(args) {
+            Ok(args) => self.apply(args, ctx),
+            Err(refused) => refused,
+        })
+    }
+}
+
 /// Interleave stride of the first clip on `track_idx`, read from the
 /// decoded source.
 ///

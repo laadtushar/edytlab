@@ -1,9 +1,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::schema::anthropic_tool;
-use crate::tool::util::{parse_args, EffectEdit};
-use crate::{Tool, ToolContext, ToolResult};
+use crate::tool::util::{EffectEdit, EffectTool};
+use crate::{ToolContext, ToolResult};
 
 /// L-R center cancellation. Effective on stereo tracks where vocals are panned center.
 pub(crate) fn apply_vocal_reduction(samples: &mut [f32], _sr: u32, channels: usize) {
@@ -21,7 +20,7 @@ pub(crate) fn apply_vocal_reduction(samples: &mut [f32], _sr: u32, channels: usi
 }
 
 #[derive(Debug, Deserialize)]
-struct Args {
+pub(crate) struct Args {
     track: usize,
     start_sec: Option<f64>,
     end_sec: Option<f64>,
@@ -29,40 +28,25 @@ struct Args {
 
 pub struct VocalReductionTool;
 
-impl Tool for VocalReductionTool {
-    fn name(&self) -> &'static str {
-        "vocal_reduction"
+impl EffectTool for VocalReductionTool {
+    type Args = Args;
+    const NAME: &'static str = "vocal_reduction";
+    const DESCRIPTION: &'static str = "Reduce center-panned vocals using L-R channel subtraction (Karaoke effect). Works on stereo tracks; results depend on how centrally the vocals are mixed. Appends a new session node.";
+
+    fn input_schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "track": { "type": "integer" },
+                "start_sec": { "type": "number" },
+                "end_sec": { "type": "number" }
+            },
+            "required": ["track"]
+        })
     }
 
-    fn schema(&self) -> Value {
-        anthropic_tool(
-            "vocal_reduction",
-            "Reduce center-panned vocals using L-R channel subtraction (Karaoke effect). Works on stereo tracks; results depend on how centrally the vocals are mixed. Appends a new session node.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "track": { "type": "integer" },
-                    "start_sec": { "type": "number" },
-                    "end_sec": { "type": "number" }
-                },
-                "required": ["track"]
-            }),
-        )
-    }
-
-    // A pure edit of the head's audio and one node on top of it: safe on a
-    // staged store, and safe to run again on a newer head (#421).
-    fn runs_off_the_lock(&self) -> bool {
-        true
-    }
-
-    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
-        let args: Args = match parse_args(args) {
-            Ok(a) => a,
-            Err(r) => return Ok(r),
-        };
-
-        Ok(EffectEdit::on(args.track)
+    fn apply(&self, args: Args, ctx: &mut ToolContext) -> ToolResult {
+        EffectEdit::on(args.track)
             .stereo_only("vocal_reduction")
             .run_in_window(
                 ctx,
@@ -70,7 +54,7 @@ impl Tool for VocalReductionTool {
                 args.end_sec,
                 format!("vocal_reduction track {}", args.track),
                 apply_vocal_reduction,
-            ))
+            )
     }
 }
 
