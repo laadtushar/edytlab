@@ -51,8 +51,14 @@ thread_local! {
 /// Set the ceiling for this process (a server, from its flags). A value that
 /// is not a positive finite number of seconds, or is over
 /// [`DESKTOP_MAX_SECONDS`], is ignored: a server can only lower it.
+///
+/// This is the one call that puts the process in server mode: from it on
+/// [`on_server`] is true, and reads are confined to each project's own
+/// store (`session::relocate::confine_reads`, #1367), both at once so no
+/// start-up order can have one without the other.
 pub fn configure(max_seconds: f64) {
     if max_seconds.is_finite() && max_seconds > 0.0 && max_seconds <= DESKTOP_MAX_SECONDS {
+        session::relocate::confine_reads();
         CEILING_BITS.store(max_seconds.to_bits(), Ordering::Relaxed);
     }
 }
@@ -230,6 +236,15 @@ pub fn admit(frames: f64, channels: usize, sample_rate: u32) -> Result<(OutputSi
     crate::write_gate::admit(size.bytes_on_disk())?;
     let held = audio_budget::hold_bytes(size.bytes_f32())?;
     Ok((size, held))
+}
+
+/// Check `frames` as [`check`] does and ask the storage gate in scope for
+/// its size on disk, for audio already decoded in memory that is about to
+/// be written as a WAV (`load`'s import on a server, #1367). Holds nothing
+/// on the memory budget: the decoded audio is held already.
+pub fn admit_stored(frames: f64, channels: usize, sample_rate: u32) -> Result<(), String> {
+    let size = check(frames, channels, sample_rate)?;
+    crate::write_gate::admit(size.bytes_on_disk())
 }
 
 /// Seconds as "1 h 2 min", "3 min 4 s" or "5.0 s"; very long values in days.

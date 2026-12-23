@@ -192,31 +192,35 @@ pub fn replay(store: &session::Store, node: session::NodeId) -> Result<Replay, S
     let dispatcher = ToolDispatcher::default_dispatcher();
     // Under a guard (a call on the server), the recorded paths are checked
     // again against this project rather than the scratch one.
-    crate::confine::replaying(store.project_dir(), || -> Result<(), String> {
-        let mut ctx = ToolContext {
-            store: &mut scratch_store,
-            user_message: "",
-            clipboard: &mut clipboard,
-            allowed_tools: None,
-        };
-        for step in &recipe.steps {
-            // A paste records the clipboard it spliced as a blob in the
-            // real project; the scratch one starts empty (#377).
-            if let Some(hash) = step.inputs.get("clipboard").and_then(|v| v.as_str()) {
-                *ctx.clipboard = Some(crate::provenance::load_clipboard_blob(
-                    store.project_dir(),
-                    hash,
-                )?);
-            }
-            match dispatcher.invoke(&step.tool, step.params.clone(), &mut ctx) {
-                Ok(crate::ToolResult::Ok(_)) => {}
-                Ok(crate::ToolResult::Error(msg)) => {
-                    return Err(format!("replaying `{}` failed: {msg}", step.tool))
+    // And the project's own audio is the scratch project's own (#1367).
+    let project = store.project_dir();
+    crate::confine::replaying(project, || -> Result<(), String> {
+        crate::tool::util::replaying_into(project, || -> Result<(), String> {
+            let mut ctx = ToolContext {
+                store: &mut scratch_store,
+                user_message: "",
+                clipboard: &mut clipboard,
+                allowed_tools: None,
+            };
+            for step in &recipe.steps {
+                // A paste records the clipboard it spliced as a blob in the
+                // real project; the scratch one starts empty (#377).
+                if let Some(hash) = step.inputs.get("clipboard").and_then(|v| v.as_str()) {
+                    *ctx.clipboard = Some(crate::provenance::load_clipboard_blob(
+                        store.project_dir(),
+                        hash,
+                    )?);
                 }
-                Err(e) => return Err(format!("replaying `{}` failed: {e}", step.tool)),
+                match dispatcher.invoke(&step.tool, step.params.clone(), &mut ctx) {
+                    Ok(crate::ToolResult::Ok(_)) => {}
+                    Ok(crate::ToolResult::Error(msg)) => {
+                        return Err(format!("replaying `{}` failed: {msg}", step.tool))
+                    }
+                    Err(e) => return Err(format!("replaying `{}` failed: {e}", step.tool)),
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     })?;
 
     // What it wrote, by every name a node may record for each file: the

@@ -118,7 +118,26 @@ impl Tool for LoadTool {
         // for unity-passthrough renders still holds — unless the file is
         // one of the project's own caches' entries, which is copied
         // (#580).
-        let source_path = match ensure_streamable_wav(ctx.store.project_dir(), &path, &decoded) {
+        // On a server a clip may only name a file in the project's audio
+        // store, the rule its open holds it to (#1367), so anything else, a
+        // file elsewhere in the user's folder or in the project's exports
+        // included, is imported, as an upload is (ADR 0013 §4). The copy is
+        // asked of the storage limit first, like any write.
+        let placed = if crate::tool::util::server_project_rules()
+            && !session::audio_store::in_store(ctx.store.project_dir(), &path)
+        {
+            match crate::output_size::admit_stored(
+                length_samples as f64,
+                decoded.channels as usize,
+                decoded.sample_rate,
+            ) {
+                Ok(()) => import_into_project(ctx.store.project_dir(), &path, &decoded),
+                Err(refusal) => Err(refusal),
+            }
+        } else {
+            ensure_streamable_wav(ctx.store.project_dir(), &path, &decoded)
+        };
+        let source_path = match placed {
             Ok(p) => p,
             Err(msg) => return Ok(ToolResult::Error(msg)),
         };
@@ -153,7 +172,7 @@ impl Tool for LoadTool {
         };
 
         // If there's already a head, append; otherwise create a fresh session.
-        let (state, track_index) = match ctx.store.head() {
+        let (mut state, track_index) = match ctx.store.head() {
             Some(head) => match ctx.store.get(head) {
                 Ok(node) => {
                     let mut s = node.state;
@@ -186,6 +205,11 @@ impl Tool for LoadTool {
             }
         };
 
+        // On a server, a track past the project's cap is refused before
+        // anything is appended (#1351).
+        if let Err(refusal) = crate::tool::util::admit_project_state(ctx.store, &mut state) {
+            return Ok(ToolResult::Error(refusal));
+        }
         let node = SessionNode {
             // `parent` and `id` are overwritten by `Store::append`.
             id: session::NodeId([0u8; 32]),
