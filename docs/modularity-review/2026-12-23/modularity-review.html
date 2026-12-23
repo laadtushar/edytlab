@@ -291,10 +291,9 @@
 
 <div class="container">
   <h1>Modularity Review</h1>
-<div class="meta"><p><strong>Scope</strong>: The whole Rust workspace (<code>crates/*</code>), the Tauri backend (<code>apps/desktop/src-tauri</code>), the hosted server (<code>crates/web-server</code>) and the frontend&#39;s backend contract (<code>apps/desktop/src/lib</code>, <code>apps/desktop/e2e</code>), at <code>af3fcea</code> on <code>main</code>.
-<strong>Date</strong>: 2026-12-23</p></div>
+<div class="meta"><p><strong>Scope</strong>: The whole Rust workspace (<code>crates/*</code>), the Tauri backend (<code>apps/desktop/src-tauri</code>), the hosted server (<code>crates/web-server</code>) and the frontend&#39;s backend contract (<code>apps/desktop/src/lib</code>, <code>apps/desktop/e2e</code>), at <code>af3fcea</code> on <code>main</code>.<br><strong>Date</strong>: 2026-12-23</p></div>
 <h2>Executive Summary</h2>
-<p>edytlab is a desktop audio editor driven by an AI agent: a model plans and calls about 115 deterministic editing tools that write non-destructive nodes into a session graph, with a React window over Tauri and, now, a hosted server that serves the same commands over HTTP. The <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> of the domain core is mostly healthy: <code>session</code>, <code>audio-engine</code>, <code>audio-decoder</code> and the agent&#39;s model port (ADR 0007) meet through narrow contracts, and several recent seams (the decoder&#39;s <code>room</code> callback, <code>SecretStore</code>, the <code>Host</code> trait, the <code>LiveStore</code> type gate) are textbook <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract coupling</a>. The system needs attention at the seams the hosted version is stressing. The most important finding is that per-user hosting policy (quota, render meter, memory budget, ML queue, path guard, progress sink) reaches the core <code>tools</code> and <code>audio-engine</code> crates through a growing set of thread-local &quot;ambient&quot; scopes and process globals rather than through the tool context, so the most <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">volatile</a> rules in the repository travel over its most implicit channel, and they fail open when a scope is missing.</p>
+<p>edytlab is a desktop audio editor driven by an AI agent: a model plans and calls about 115 deterministic editing tools that write non-destructive nodes into a session graph, with a React window over Tauri and, now, a hosted server that serves the same commands over HTTP. The <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> of the domain core is mostly healthy: <code>session</code>, <code>audio-engine</code>, <code>audio-decoder</code> and the agent&#39;s model port (ADR 0007) meet through narrow contracts, and several recent seams (the decoder&#39;s <code>room</code> callback, <code>SecretStore</code>, the <code>Host</code> trait, the <code>LiveStore</code> type gate) are textbook <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract coupling</a>. The system needs attention at the seams the hosted version is stressing. The most important finding is that per-user hosting policy (quota, render meter, memory budget, ML queue, path guard, progress sink) reaches the core <code>tools</code> and <code>audio-engine</code> crates through five thread-local &quot;ambient&quot; scopes and three process-wide settings rather than through the tool context, so the most <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">volatile</a> rules in the repository travel over its most implicit channel, and they fail open when a scope is missing.</p>
 <h2>Coupling Overview</h2>
 <table>
 <thead>
@@ -307,70 +306,70 @@
 </tr>
 </thead>
 <tbody><tr>
-<td>web-server / app-core -&gt; tools, audio-engine (per-user policy via thread-local scopes and globals)</td>
+<td>web-server / app-core → tools, audio-engine (per-user policy via thread-local scopes and globals)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a>, implicit</td>
 <td>Cross-crate, two hosts, hidden runtime channel</td>
-<td>High (hosted limits changed in 7+ PRs this month)</td>
+<td>High (13 commits changed these channels from 21 to 23 Dec)</td>
 <td>No: Critical</td>
 </tr>
 <tr>
-<td>frontend (TS) -&gt; backend commands (Tauri IPC and HTTP)</td>
+<td>frontend (TS) → backend commands (Tauri IPC and HTTP)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a>, hand-mirrored</td>
 <td>Cross-language, cross-process, now network</td>
-<td>High (about 110 commands, UI is the second most changed area)</td>
+<td>High (113 Tauri commands; the frontend changed in 72 of 395 code commits since 23 Oct)</td>
 <td>No: Significant</td>
 </tr>
 <tr>
-<td>tools &lt;- ai, tiers, confine, web policy, tests, docs (what each tool <em>is</em>, by name)</td>
+<td>tools ← ai, tiers, confine, web policy, tests, docs (what each tool <em>is</em>, by name)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a>, duplicated</td>
 <td>Same crate to cross-crate to website</td>
-<td>High (core subdomain, most changed crate)</td>
+<td>High (core subdomain; <code>tools</code> is the most changed crate, 135 of 395 code commits since 23 Oct)</td>
 <td>No: Significant</td>
 </tr>
 <tr>
-<td>tools -&gt; ai -&gt; window (tool result cards)</td>
+<td>tools → ai → window (tool result cards)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a>, in-band string protocol</td>
 <td>Cross-crate</td>
 <td>Medium</td>
 <td>No: Significant</td>
 </tr>
 <tr>
-<td>ai agent policy &lt;-&gt; ai provider plumbing (same crate)</td>
+<td>ai agent policy ↔ ai provider plumbing (same crate)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a> (ModelExchange port)</td>
 <td>Same crate</td>
 <td>High (vendor implementation volatility)</td>
 <td>No: low cohesion, Minor</td>
 </tr>
 <tr>
-<td>tools -&gt; session</td>
+<td>tools → session</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a></td>
 <td>Cross-crate, same team, co-deployed</td>
 <td>High (core)</td>
 <td>Yes: strong but close</td>
 </tr>
 <tr>
-<td>tools / audio-engine -&gt; audio-decoder (<code>decode_file_with_room</code>)</td>
+<td>tools / audio-engine → audio-decoder (<code>decode_file_with_room</code>)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a></td>
 <td>Cross-crate</td>
 <td>Medium</td>
 <td>Yes</td>
 </tr>
 <tr>
-<td>ai agent loop -&gt; providers (ModelExchange, ADR 0007)</td>
+<td>ai agent loop → providers (ModelExchange, ADR 0007)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a></td>
 <td>Same crate</td>
 <td>High</td>
 <td>Yes (see the cohesion note)</td>
 </tr>
 <tr>
-<td>app-core -&gt; Host / SecretStore (desktop and server)</td>
+<td>app-core → Host / SecretStore (desktop and server)</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a></td>
 <td>Cross-crate, two hosts</td>
 <td>High</td>
 <td>Yes</td>
 </tr>
 <tr>
-<td>src-tauri / web-server -&gt; app-core registry</td>
+<td>src-tauri / web-server → app-core registry</td>
 <td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a> (same bodies, same JSON)</td>
 <td>Cross-crate, guarded by <code>command_registry.rs</code>, <code>web_policy.rs</code></td>
 <td>High while 31 commands are still <code>NotMoved</code></td>
@@ -378,22 +377,23 @@
 </tr>
 </tbody></table>
 <div class="issue"><h2>Issue: Hosted policy reaches the core through ambient thread-local scopes</h2>
-<p class="issue-meta"><strong>Integration</strong>: web-server and app-core (<code>Workspace::in_command_scope</code>) -&gt; tools (<code>progress</code>, <code>confine</code>, <code>write_gate</code>, <code>ml_permit</code>, <code>audio_budget</code>, <code>output_size</code>, <code>render</code>) and audio-engine (<code>meter</code>)
+<p class="issue-meta"><strong>Integration</strong>: web-server and app-core (<code>Workspace::in_command_scope</code>) → tools (<code>progress</code>, <code>confine</code>, <code>write_gate</code>, <code>ml_permit</code>, <code>audio_budget</code>, <code>output_size</code>, <code>render</code>) and audio-engine (<code>meter</code>)
 <strong>Severity</strong>: <span class="severity severity-critical">Critical</span></p>
 <h3>Knowledge Leakage</h3>
-<p><code>ToolContext</code> (<code>crates/tools/src/dispatcher.rs:25</code>) carries the store, the user&#39;s message, the clipboard and the turn&#39;s whitelist, and nothing about the host. Every per-user rule the hosted server added since 21 Dec therefore travels another way: a thread-local &quot;current&quot; value with a <code>scoped(...)</code> wrapper (<code>confine.rs:307</code>, <code>write_gate.rs:36</code>, <code>progress.rs:139</code>, <code>ml_permit.rs:360</code>, <code>render.rs:82</code>, <code>output_size.rs:47</code>, <code>audio_engine/src/meter.rs</code>), or a process global set once at launch (<code>audio_budget::BUDGET</code>, <code>ml_permit::SERVER</code>, <code>output_size::CEILING_BITS</code>). The <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">integration strength</a> is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional</a>: the server and the tools must agree on rules that appear in no signature:</p>
+<p><code>ToolContext</code> (<code>crates/tools/src/dispatcher.rs:25</code>) carries the store, the user&#39;s message, the clipboard and the turn&#39;s whitelist, and nothing about the host. The per-user policy is held instead as fields of the workspace&#39;s dispatcher (path guard, write gate, render meter, progress sink, ML meter) and handed onward through five thread-local scopes that the dispatcher enters around each tool, so that a dispatcher a tool builds for itself, and the renderer, can find them: <code>confine.rs:307</code>, <code>write_gate.rs:36</code>, <code>progress.rs:139</code>, <code>ml_permit.rs:360</code> and <code>audio_engine/src/meter.rs:39</code>. Three more rules are process-wide settings a server sets once at launch: <code>audio_budget::BUDGET</code>, <code>ml_permit::SERVER</code> and <code>output_size::CEILING_BITS</code>. Most of this arrived between 21 and 23 Dec. The <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">integration strength</a> is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional</a>: the server and the tools must agree on rules that appear in no signature:</p>
 <ul>
-<li>which entry points must be wrapped, and in which order: &quot;guard, then gate, then meter&quot; is written once in the dispatcher and again in <code>Workspace::in_command_scope</code> (<code>crates/app-core/src/state.rs:705-733</code>);</li>
+<li>which entry points must be wrapped, and in which order: the dispatcher nests all five (guard, write gate, render meter, progress, ML meter; <code>dispatcher.rs:754-782</code>), and <code>Workspace::in_command_scope</code> restates the first three in the same order and leaves out the other two (<code>crates/app-core/src/state.rs:705-733</code>);</li>
 <li>that a tool which runs other tools does so on the same thread: &quot;sound only while a tool runs the tools it runs on its own thread&quot; (<code>confine.rs:315-321</code>);</li>
 <li>that every render enters through one of <code>audio-engine</code>&#39;s two public entry points (<code>meter.rs:5-7</code>);</li>
-<li>that a missing scope means &quot;the desktop&quot;, so no meter, no gate and no budget is the same as &quot;allow&quot; (<code>audio_budget.rs:30</code>, <code>meter.rs:8-9</code>, <code>write_gate.rs:20</code>).</li>
+<li>that a missing scope means &quot;the desktop&quot;, so no meter, no gate and no budget is the same as &quot;allow&quot; (<code>audio_budget.rs:30</code>, <code>meter.rs:8-9</code>, <code>write_gate.rs:20</code>);</li>
+<li>that some tools word their answers by host: <code>ml_permit::models_are_the_operators()</code> switches the missing-model answers of <code>diarize</code> and <code>separate_stems</code> between a desktop sentence and a server sentence.</li>
 </ul>
 <p>The trait contracts themselves (<code>RenderMeter</code>, <code>WriteGate</code>, the decoder&#39;s room callback) are good <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract coupling</a>. The leak is the channel, which is implicit.</p>
 <h3>Complexity Impact</h3>
-<p>A developer changing a tool has to hold, at once: the tool&#39;s audio logic, whether it runs off the lock (a staged store and fresh clipboard), whether it spawns a thread or builds its own dispatcher, the seven ambient scopes and their nesting order, and the rule that their absence means &quot;allow&quot;. That is past the 4±1 units a person can hold, and the failure is silent: a thread hop or a new render path outside the scopes runs unmetered and unconfined on the server and still passes every desktop test. That is the definition of an unpredictable change outcome, <a href="https://coupling.dev/posts/core-concepts/complexity/">complexity</a> rather than complication. The fail-open default turns a <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> gap into a security and cost gap on a free-tier server.</p>
+<p>A developer changing a tool has to hold, at once: the tool&#39;s audio logic, whether it runs off the lock (a staged store and fresh clipboard), whether it spawns a thread or builds its own dispatcher, the five scopes and three process-wide settings, the scopes&#39; nesting order, and the rule that their absence means &quot;allow&quot;. That is past the 4±1 units a person can hold, and the failure is silent: a thread hop or a new render path outside the scopes runs unmetered and unconfined on the server and still passes every desktop test. That is the definition of an unpredictable change outcome, <a href="https://coupling.dev/posts/core-concepts/complexity/">complexity</a> rather than complication. The fail-open default turns a <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> gap into a security and cost gap on a free-tier server.</p>
 <h3>Cascading Changes</h3>
 <ul>
-<li>A new per-user limit (the import-time allowance of #1286, the per-turn storage check of 22 Dec) adds a module to <code>tools</code>, a thread-local, a <code>scoped</code> wrapper, a line in the dispatcher&#39;s nesting, a line in <code>in_command_scope</code>, and a server test. Recent history shows the pattern: #1189/#1217, #1215, #1250, #1324, #1325 and #1327 each touched <code>tools</code> or <code>audio-engine</code> to change hosting behaviour, and <code>tools</code> changes with <code>web-server</code> in 80% of the commits that touch either (co-change over the last 60 days).</li>
+<li>A new per-user limit lands in the core crates. The per-turn storage check (#1303) added <code>write_gate.rs</code> to <code>tools</code>, with its thread-local, its <code>scoped</code> wrapper, a place in the dispatcher&#39;s nesting and a line in <code>in_command_scope</code>; the server&#39;s audio memory budget and edit size limits (#1324) added <code>audio_budget.rs</code> and <code>output_size.rs</code>. From 21 to 23 Dec, 13 commits changed these channels (among them #1153, #1225, #1234, #1251, #1272, #1303, #1316, #1324, #1325 and #1327). Since 1 Dec, 13 of the 46 commits that touched <code>tools</code> also touched <code>web-server</code>, and 4 of the 6 that touched <code>audio-engine</code> did.</li>
 <li>A tool that starts using a worker thread (a parallel stem or analysis path) silently drops the user&#39;s meter, gate, guard and progress sink.</li>
 <li>A third host (a CLI batch mode with limits, or a second server profile) must rediscover the nesting order by reading two files.</li>
 </ul>
@@ -415,46 +415,46 @@ pub struct ToolContext&lt;&#39;a&gt; { /* ... */ pub env: &amp;&#39;a ToolEnv }
 <li>Nested dispatchers (<code>batch_apply</code>, <code>apply_recipe</code>, <code>rederive</code>) receive <code>ctx.env</code>. This is exactly the argument <code>ToolContext::allowed_tools</code> already makes in its own doc comment for #238: &quot;leaving it out is a compile error, not a hole.&quot;</li>
 <li><code>in_command_scope</code> shrinks to building the <code>ToolEnv</code> once; the nesting order disappears because there is nothing left to nest.</li>
 </ul>
-<p>Prior art: Go&#39;s <code>context</code> package, &quot;Do not store Contexts inside a struct type; instead, pass a Context explicitly to each function that needs it&quot; (<a href="https://pkg.go.dev/context">https://pkg.go.dev/context</a>). Trade-off: a wide mechanical change (every <code>invoke</code> signature already takes <code>ctx</code>, so most tools change nothing; render and decode call sites change) and one more field in tests. It is worth it because it converts a hidden, fail-open functional coupling into a typed contract at the moment hosted rules are changing fastest, and it can land in stages, one scope at a time, starting with the render meter and write gate.</p>
+<p>Prior art: Go&#39;s <code>context</code> package, &quot;Do not store Contexts inside a struct type; instead, pass a Context explicitly to each function that needs it&quot; (<a href="https://pkg.go.dev/context">https://pkg.go.dev/context</a>). Trade-off: a wide mechanical change (every <code>invoke</code> signature already takes <code>ctx</code>, so most tools change nothing; render and decode call sites change) and one more field in tests. It is worth it because it converts a hidden, fail-open functional coupling into a typed contract at the moment hosted rules are changing fastest, and it can land in stages, one scope at a time, starting with the render meter and write gate. Two open issues already change this area, #1309 (per-user share of the audio budget) and #1340 (CPU time in editing tools), so a plan should start from where their work stands. Whether and when to build it is the owner&#39;s call.</p>
 </div><div class="issue"><h2>Issue: The frontend restates the backend&#39;s model by hand, now over two transports</h2>
-<p class="issue-meta"><strong>Integration</strong>: <code>apps/desktop/src/lib/tauri-bridge.ts</code>, <code>lib/transport/http.ts</code>, <code>e2e/backend.ts</code> -&gt; Tauri commands and the app-core registry
+<p class="issue-meta"><strong>Integration</strong>: <code>apps/desktop/src/lib/tauri-bridge.ts</code>, <code>lib/transport/http.ts</code>, <code>e2e/backend.ts</code> → Tauri commands and the app-core registry
 <strong>Severity</strong>: <span class="severity severity-significant">Significant</span></p>
 <h3>Knowledge Leakage</h3>
-<p>The window knows the Rust serde shape of every command&#39;s arguments and result. <code>tauri-bridge.ts</code> declares 73 exported types and 93 <code>invoke</code> calls by hand; the 1,133-line fake backend says its answers are &quot;taken from the command&#39;s own source&quot; by reading it (<code>e2e/backend.ts:1-18</code>). This is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">model coupling</a> with no generated contract: the model is shared, but only through people copying it. A command&#39;s name lives in <code>generate_handler!</code>, the registry, <code>web-server/src/policy.rs</code> (<code>SERVED</code>/<code>OFF</code>), the bridge, the fake backend, <code>docs/api-reference.md</code> and <code>website/lib/docs/api-data.ts</code>. The Rust-side lists are guarded by tests; the TypeScript shapes are not.</p>
+<p>The window knows the Rust serde shape of every command&#39;s arguments and result. <code>tauri-bridge.ts</code> declares 73 exported types and 90 <code>invoke</code> calls by hand (the session-changing ones are in <code>sessionCommands.ts</code>); the 1,133-line fake backend says its answers are &quot;taken from the command&#39;s own source&quot; by reading it (<code>e2e/backend.ts:1-18</code>). This is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">model coupling</a> with no generated contract: the model is shared, but only through people copying it. A command&#39;s name lives in <code>generate_handler!</code>, the registry, <code>web-server/src/policy.rs</code> (<code>SERVED</code>/<code>OFF</code>), the bridge, the fake backend, <code>docs/api-reference.md</code> and <code>website/lib/docs/api-data.ts</code>. The Rust-side name lists are guarded by tests. Four IPC tests in <code>src-tauri/tests</code> (<code>ml_models_ipc.rs</code>, <code>chatgpt_ipc.rs</code>, <code>save_provider_settings_ipc.rs</code>, <code>render_warnings.rs</code>) assert a few commands&#39; answer shapes by hand; nothing derives the TypeScript types or checks them for the rest.</p>
 <h3>Complexity Impact</h3>
-<p><a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">Distance</a> here is the largest in the system: two languages, two processes, and since ADR 0013 a network and a browser. A changed field (an <code>Option</code> added, an enum variant renamed) compiles on both sides and fails only in the running app, or not at all in CI, because the e2e fake was written from the old source. The bug class ADR 0001 lists (#596, #602, #595) is partly this: the window guessing what the backend returns.</p>
+<p><a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">Distance</a> here is the largest in the system: two languages, two processes, and since ADR 0013 a network and a browser. A changed field (an <code>Option</code> added, an enum variant renamed) compiles on both sides and fails only in the running app, or not at all in CI, because the e2e fake was written from the old source.</p>
 <h3>Cascading Changes</h3>
 <ul>
-<li>Adding a field to <code>TrackSummary</code> or a variant to <code>ToolView</code> needs edits in Rust, the bridge type, the fake backend, the API docs and the site, with only the docs guarded.</li>
+<li>Adding a field to <code>TrackSummary</code> or a variant to <code>ToolView</code> needs edits in Rust, the bridge type, the fake backend, the API docs and the site, with only the docs&#39; name coverage guarded.</li>
 <li>Serving a moved command on the web changes its error shapes (<code>CallError</code> to HTTP status), which the bridge must learn separately for <code>http.ts</code>.</li>
-<li>With about 110 commands and the UI the second most changed area after <code>tools</code>, this is weekly work.</li>
+<li>With 113 commands, and the frontend changing in 72 and the Tauri crate in 129 of the 395 code commits since 23 Oct, this is weekly work.</li>
 </ul>
 <h3>Recommended Improvement</h3>
 <p>Reduce strength to a published contract generated from the Rust source. <code>tauri-specta</code> (v2, &quot;Completely typesafe Tauri commands&quot;, listed in <a href="https://github.com/tauri-apps/awesome-tauri">https://github.com/tauri-apps/awesome-tauri</a>) generates the command table and types; <code>ts-rs</code> (&quot;keep your types in one place&quot;, <a href="https://github.com/aleph-alpha/ts-rs">https://github.com/aleph-alpha/ts-rs</a>) generates only the types and fits better here, because the registry, not Tauri, is now the source of truth for both transports. Derive the TS types for the registry&#39;s argument and result structs into <code>src/lib/generated/</code>, have <code>tauri-bridge.ts</code> import them, and type the fake backend&#39;s answers with the same types so a stale answer stops compiling. Trade-off: a build step and a codegen dependency (vet it per the repo&#39;s dependency rules), and a one-time migration of 73 types; in return the highest-distance integration gets a compiler-checked contract.</p>
 </div><div class="issue"><h2>Issue: What a tool is gets restated outside the tool, by name</h2>
-<p class="issue-meta"><strong>Integration</strong>: tools -&gt; <code>tools::tiers</code>, <code>tools::confine::READ_PATH_ARGS</code>, <code>crates/tools/tests</code> (<code>READ_ONLY</code>, <code>OFF_LOCK</code>), <code>ai::tool_selection</code> (<code>SLIM_CORE_TOOLS</code> and synonyms), <code>web-server</code> policy, docs and marketing counts
+<p class="issue-meta"><strong>Integration</strong>: tools → <code>tools::tiers</code>, <code>tools::confine::READ_PATH_ARGS</code>, <code>crates/tools/tests</code> (<code>READ_ONLY</code>, <code>OFF_LOCK</code>), <code>ai::tool_selection</code> (<code>SLIM_CORE_TOOLS</code> and synonyms), <code>web-server</code> policy, docs and marketing counts
 <strong>Severity</strong>: <span class="severity severity-significant">Significant</span></p>
 <h3>Knowledge Leakage</h3>
-<p>A tool declares its name, schema, <code>mutates()</code> and <code>runs_off_the_lock()</code> on the trait (<code>dispatcher.rs:54</code>). Everything else about it is kept elsewhere under its name as a string: its tier (<code>tiers.rs</code>), which arguments are paths (<code>confine.rs:24-38</code>), whether it is read-only or off-lock (pinned lists in <code>crates/tools/tests</code>), the words people use for it (&quot;harsh&quot; for <code>de_esser</code>, 166 tool-name strings in <code>crates/ai/src/tool_selection.rs</code>), and its count in docs, the site and marketing (the CLAUDE.md staleness sweep lists them). That is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional coupling</a> through duplicated knowledge, some of it across crates (<code>ai</code>) and some across deployables (the website).</p>
+<p>A tool declares its name, schema, <code>mutates()</code> and <code>runs_off_the_lock()</code> on the trait (<code>dispatcher.rs:54</code>). Everything else about it is kept elsewhere under its name as a string: its tier (<code>tiers.rs</code>), which arguments are paths (<code>confine.rs:24-38</code>), whether it is read-only or off-lock (pinned lists in <code>crates/tools/tests</code>), the words people use for it (<code>CUES</code> in <code>crates/ai/src/tool_selection.rs</code>, such as &quot;harsh&quot; for <code>de_esser</code>; its non-test code holds 36 tool-name literals, 30 distinct), and its count in docs, the site and marketing (the CLAUDE.md staleness sweep lists them). That is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional coupling</a> through duplicated knowledge, some of it across crates (<code>ai</code>) and some across deployables (the website).</p>
 <p>Some of this is deliberate and right: tiers are pinned by name so a new tool is in no tier until someone classifies it (deny by default). The finding is not the pinning; it is that the knowledge is scattered across five places, so the deny-by-default property is enforced by many scanning tests instead of by the type.</p>
 <h3>Complexity Impact</h3>
-<p>Adding, renaming or reclassifying a tool, the most common change in the <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">core subdomain</a>, means remembering about six places, each with its own guard test, and the <code>ai</code> synonyms with none (a renamed tool silently loses its natural-language triggers). The many source-scanning guards (<code>off_lock_tools.rs</code>, <code>no_unregistered_open.rs</code>, <code>main_thread_commands.rs</code>, <code>tiers.rs</code>) are a signal of the same thing: knowledge that should be a type is held as text and checked by reading text.</p>
+<p>Adding, renaming or reclassifying a tool, the most common change in the <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">core subdomain</a>, means remembering about six places, each with its own guard test, and the <code>ai</code> cues with none: <code>SLIM_CORE_TOOLS</code> is checked against the registered tools (<code>every_core_tool_is_registered</code>), <code>CUES</code> is not, so a renamed tool silently loses its natural-language triggers. The many source-scanning guards (<code>off_lock_tools.rs</code>, <code>no_unregistered_open.rs</code>, <code>main_thread_commands.rs</code>, <code>tiers.rs</code>) are a signal of the same thing: knowledge that should be a type is held as text and checked by reading text.</p>
 <h3>Cascading Changes</h3>
 <ul>
 <li>Renaming <code>de_esser</code> requires the tool, <code>tiers.rs</code>, the test lists, <code>tool_selection.rs</code> synonyms, the generated tools reference and the site.</li>
 <li>A new path-taking tool must also be added to <code>READ_PATH_ARGS</code>, a separate list a test keeps in step with the schemas.</li>
-<li><code>tools</code> is the most changed crate (about 2,600 file changes in 60 days), so this cost recurs constantly.</li>
+<li><code>tools</code> is the most changed crate (135 of the 395 code commits since 23 Oct), and <code>ai</code> changed with it in 37 of its 74, so this cost recurs constantly.</li>
 </ul>
 <h3>Recommended Improvement</h3>
 <p>Reduce <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">distance</a> by co-locating the knowledge with the tool, and keep the review gate as a snapshot:</p>
 <ul>
-<li>Add required trait items with no default: <code>fn tier(&amp;self) -&gt; Tier</code>, <code>fn path_args(&amp;self) -&gt; PathArgs</code>, <code>fn aliases(&amp;self) -&gt; &amp;&#39;static [&amp;&#39;static str]</code>. Forgetting one is a compile error, which keeps deny-by-default.</li>
+<li>Add required trait items with no default: <code>fn tier(&amp;self) → Tier</code>, <code>fn path_args(&amp;self) → PathArgs</code>, <code>fn aliases(&amp;self) → &amp;&#39;static [&amp;&#39;static str]</code>. Forgetting one is a compile error, which keeps deny-by-default.</li>
 <li>Replace the hand lists with one generated snapshot (<code>tests/tool_classification.snap</code>) that a test compares against the registered tools. A tier change still shows up in review as a diff to that file, so the owner-approval rule for guard lists still has a single place to act.</li>
 <li><code>ai::tool_selection</code> reads <code>aliases()</code> from the dispatcher it already builds instead of keeping its own synonym table.</li>
 </ul>
-<p>Trade-off: touching all 112 tool files once, and the guard-list approval rule now applies to the snapshot file. In exchange, a tool&#39;s nature is one screen of code, and the counts in docs can be generated from the same source.</p>
+<p>Trade-off: touching the tool files (about 104) once, and the guard-list approval rule now applies to the snapshot file. In exchange, a tool&#39;s nature is one screen of code, and the counts in docs can be generated from the same source.</p>
 </div><div class="issue"><h2>Issue: Tool results smuggle UI cards through an in-band string protocol</h2>
-<p class="issue-meta"><strong>Integration</strong>: tools (<code>transcribe::MARKERS</code>, <code>{&quot;type&quot;: &quot;spectrum&quot; | &quot;audition&quot;}</code>) -&gt; ai (<code>extract_error_view</code>, <code>extract_tool_view</code>, <code>agent_loop.rs:1855-1900</code>) -&gt; window (<code>ToolView</code>)
+<p class="issue-meta"><strong>Integration</strong>: tools (<code>transcribe::MARKERS</code>, <code>{&quot;type&quot;: &quot;spectrum&quot; | &quot;audition&quot;}</code>) → ai (<code>extract_error_view</code>, <code>extract_tool_view</code>, <code>agent_loop.rs:1859-1897</code>) → window (<code>ToolView</code>)
 <strong>Severity</strong>: <span class="severity severity-significant">Significant</span></p>
 <h3>Knowledge Leakage</h3>
 <p><code>ToolResult</code> is <code>Ok(Value) | Error(String)</code> (<code>crates/tools/src/lib.rs:89</code>): text and JSON for the model. When a tool needs the window to show a card, it encodes that in the text: an error that starts with a marker defined in <code>transcribe.rs</code>, or a result whose <code>type</code> is one of two magic strings. The agent loop imports <code>tools::tool::transcribe::{MARKERS, SpeechError}</code> and sniffs results to build a <code>ToolView</code>. The agent crate therefore knows the private vocabulary of individual tools, a <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">model coupling</a> that is implicit (no type says a result carries a view) and leaks implementation detail from one tool into the orchestration layer.</p>
@@ -462,13 +462,13 @@ pub struct ToolContext&lt;&#39;a&gt; { /* ... */ pub env: &amp;&#39;a ToolEnv }
 <p>A tool author cannot tell from <code>ToolResult</code> that wording an error a certain way changes what the user sees, and the agent&#39;s author must know which tools speak this dialect. The code already defends against the protocol&#39;s ambiguity (&quot;a marker quoted further in, by a tool that echoes what it was given, is not the tool saying it&quot;), which is the cost of an in-band channel.</p>
 <h3>Cascading Changes</h3>
 <ul>
-<li>A second tool that needs a &quot;fix your setup&quot; card (diarize or stems missing a model) needs markers in that tool, a new arm in <code>extract_error_view</code>, a new <code>SpeechProblem</code> variant and a frontend case.</li>
+<li><code>diarize</code> and <code>separate_stems</code> have the same kind of setup failure (a missing or damaged model) and no card. Their tests already import <code>transcribe::MARKERS</code>, only to prove they never emit one (<code>diarize.rs:651</code>, <code>separate_stems.rs:583</code>). Giving them a card needs markers in each tool, new arms in <code>extract_error_view</code>, a new <code>SpeechProblem</code> variant and a frontend case.</li>
 <li>Rewording a transcription error for the model can break the card without any type error.</li>
 </ul>
 <h3>Recommended Improvement</h3>
 <p>Make the card an explicit part of the result contract: <code>ToolResult::Ok { value, view: Option&lt;ToolView&gt; }</code> and <code>ToolResult::Error { message, view: Option&lt;ToolView&gt; }</code>, with <code>ToolView</code> defined in <code>tools</code> (it is the tools&#39; published language for the window) and forwarded unchanged by <code>ai</code>. The model still sees only <code>value</code>/<code>message</code>. This lowers strength from implicit model coupling to <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract coupling</a> and removes <code>ai</code>&#39;s import of <code>transcribe</code> internals. Trade-off: a <code>ToolResult</code> shape change touches every tool&#39;s return sites once (mechanical with a constructor helper) and moves <code>ToolView</code> from <code>ai</code> to <code>tools</code>.</p>
 </div><div class="issue"><h2>Issue: <code>ai</code> co-locates the core agent policy with generic vendor plumbing</h2>
-<p class="issue-meta"><strong>Integration</strong>: <code>ai::{agent_loop, plan_gate, approval, tool_selection, session_context, conversation}</code> &lt;-&gt; <code>ai::{anthropic, chat_completions, responses, chatgpt, oauth, keychain, models}</code>
+<p class="issue-meta"><strong>Integration</strong>: <code>ai::{agent_loop, plan_gate, approval, tool_selection, session_context, conversation}</code> ↔ <code>ai::{anthropic, chat_completions, responses, chatgpt, oauth, keychain, models}</code>
 <strong>Severity</strong>: <span class="severity severity-minor">Minor</span></p>
 <h3>Knowledge Leakage</h3>
 <p>ADR 0007 already did the hard part: the agent policy talks to models through the <code>ModelExchange</code> port, so the two halves of <code>ai</code> share only a <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract</a>. Low strength at low distance is the <a href="https://coupling.dev/posts/core-concepts/balance/">low cohesion</a> case: the core agent policy (the competitive part) shares a crate with a <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">generic subdomain</a> whose functional volatility is low but whose implementation volatility is high (wire formats, model ids, OAuth, the OS keychain).</p>
@@ -483,17 +483,19 @@ pub struct ToolContext&lt;&#39;a&gt; { /* ... */ pub env: &amp;&#39;a ToolEnv }
 <p>When next touching this area, not before: split <code>ai</code> into <code>llm</code> (codecs, providers, models catalogue, OAuth, ChatGPT session) and <code>agent</code> (turn, plan gate, approval, tool selection, session context), with the <code>ModelExchange</code> port as the seam, and move <code>keychain::os</code> behind <code>app-core</code>&#39;s <code>SecretStore</code> in the desktop crate. Trade-off: one more crate and a churn of imports, for a dependency graph that states what a feature flag and a test state today. Accept the current shape until a second consumer of <code>llm</code> alone (the CLI or a server-side summariser) appears.</p>
 </div><h2>Balanced areas worth keeping</h2>
 <ul>
-<li><code>audio-decoder::decode_file_with_room</code> takes a <code>room: FnMut(u64) -&gt; bool</code> callback (&quot;may I hold N more bytes?&quot;): the decoder knows nothing about servers, budgets or users. This is the shape the first issue recommends for the rest.</li>
+<li><code>audio-decoder::decode_file_with_room</code> takes a <code>room: FnMut(u64) → bool</code> callback (&quot;may I hold N more bytes?&quot;): the decoder knows nothing about servers, budgets or users. This is the shape the first issue recommends for the rest.</li>
 <li><code>session</code>&#39;s <code>LiveStore</code> type gate and the <code>raw-open</code> feature turn a lock-ordering rule into a type.</li>
 <li><code>app-core</code>&#39;s <code>Host</code> and <code>SecretStore</code> give two hosts one contract; <code>secrets_only_through_secret_store.rs</code> checks it.</li>
-<li><code>tools -&gt; session</code> is strong <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">model coupling</a>, and correctly so: both are the core, one owner, one workspace, co-deployed. Do not split them.</li>
-<li>The app-core registry migration (82 bodies moved, 31 <code>NotMoved</code>) is temporary <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">lifecycle coupling</a> between <code>src-tauri</code>, <code>app-core</code> and <code>web-server</code> (they change together in about 90% of commits that touch them); ADR 0012 already plans its end.</li>
+<li><code>tools → session</code> is strong <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">model coupling</a>, and correctly so: both are the core, one owner, one workspace, co-deployed. Do not split them.</li>
+<li>The app-core registry migration (82 bodies moved, 31 <code>NotMoved</code>) is temporary <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">lifecycle coupling</a> between <code>src-tauri</code>, <code>app-core</code> and <code>web-server</code> (since 23 Oct, <code>app-core</code> changed with <code>src-tauri</code> in 29 and with <code>web-server</code> in 20 of its 43 commits); ADR 0012 already plans its end.</li>
 </ul>
 <h2>Evidence and confidence</h2>
+<p>Every claim above was re-checked against the code at <code>af3fcea</code> on 23 Dec, after the first draft.</p>
 <ul>
-<li>Certain (read in the code at <code>af3fcea</code>): the <code>ToolContext</code> fields, the thread-local scopes and globals and their file locations, the nesting in <code>in_command_scope</code>, <code>ToolResult</code>&#39;s shape and the agent&#39;s marker parsing, the 73 hand-written TS types and the registry counts.</li>
-<li>Likely: the co-change percentages come from 78 squash-merged commits since 23 Oct, so each commit bundles a whole PR; they show direction, not precise rates.</li>
-<li>Guessing: that a thread hop in a tool would drop the scopes in practice. No current code path was found where this happens, so this is a latent design risk, not an observed bug.</li>
+<li>Certain (read in the code): the <code>ToolContext</code> fields; the five thread-local scopes, the three process-wide settings and their file locations; the dispatcher&#39;s five-scope nesting and the three that <code>in_command_scope</code> restates; <code>ToolResult</code>&#39;s shape, the transcription markers and the agent&#39;s parsing of them; the 73 hand-written TypeScript types, 90 bridge <code>invoke</code> calls and 113 Tauri commands; the registry&#39;s 82 moved and 31 <code>NotMoved</code> commands; which tool lists are and are not tested against the registered tools.</li>
+<li>Certain (from git history fetched back to 23 Oct): the commit counts and co-change figures. They count squash-merged PRs, so one commit is one PR.</li>
+<li>Corrected from the first draft: it counted seven per-thread channels (two of those thread-locals are a test hook and the render permit&#39;s own counter, not policy), gave co-change rates from a shallow clone of two days of history, counted 166 tool-name strings in <code>tool_selection.rs</code> (that included its tests) and said no TypeScript shape was tested (four IPC tests check some by hand).</li>
+<li>Not shown: that a thread hop would drop the scopes in practice. No current code path was found where this happens, so it is a latent design risk, not an observed bug.</li>
 </ul>
 <hr><div class="footer"><p><em>This analysis was performed using the <a href="https://coupling.dev">Balanced Coupling</a> model by <a href="https://vladikk.com">Vlad Khononov</a>.</em></p></div>
 </div>
