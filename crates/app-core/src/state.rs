@@ -709,23 +709,34 @@ impl Workspace {
     /// dispatcher runs is checked against the user's quota; and inside its
     /// render meter, if it has one ([`Self::set_render_meter`], #1215), so a
     /// render `f` makes outside the dispatcher (a compare, a bounce) is
-    /// counted. A command body behind the registry runs this way, blocking
-    /// or on the blocking pool from an async body. The dispatcher lock is
-    /// taken only to read the guard and the gate. Nesting matches the
-    /// dispatcher's: guard, then gate, then meter.
+    /// counted; and as its user on the shared audio budget, if it has one
+    /// (`ToolDispatcher::set_audio_user`, #1309), so a render or decode `f`
+    /// makes counts to that user. A command body behind the registry runs
+    /// this way, blocking or on the blocking pool from an async body. The
+    /// dispatcher lock is taken only to read the guard, the gate and the
+    /// user. Nesting matches the dispatcher's: guard, then gate, then user,
+    /// then meter.
     pub fn in_command_scope<R>(&self, f: impl FnOnce() -> R) -> R {
-        let (guard, gate) = {
+        let (guard, gate, user) = {
             let d = self
                 .dispatcher
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            (d.guard().cloned(), d.write_gate().cloned())
+            (
+                d.guard().cloned(),
+                d.write_gate().cloned(),
+                d.audio_user().cloned(),
+            )
         };
         let meter = self.render_meter();
         let metered = || audio_engine::meter::scoped(meter.as_ref(), f);
-        let gated = || match &gate {
-            Some(gate) => tools::write_gate::scoped(gate, metered),
+        let counted = || match &user {
+            Some(user) => tools::audio_budget::as_user(user, metered),
             None => metered(),
+        };
+        let gated = || match &gate {
+            Some(gate) => tools::write_gate::scoped(gate, counted),
+            None => counted(),
         };
         match guard {
             Some(guard) => tools::confine::scoped(&guard, gated),

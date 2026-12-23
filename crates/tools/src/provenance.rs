@@ -275,6 +275,24 @@ fn check_inputs(store: &session::Store, node: &str, op: &session::NodeOp) -> Vec
                         });
                     }
                 }
+                // A full audio budget is a wait, not a broken file: the
+                // source could not be checked now, and says so (#1309).
+                Err(audio_decoder::DecodeError::NoRoom) => problems.push(Problem {
+                    node: node.to_string(),
+                    tool: op.tool.clone(),
+                    reason: format!(
+                        "source file could not be checked now ({path}): {}",
+                        crate::audio_budget::BUSY
+                    ),
+                }),
+                Err(audio_decoder::DecodeError::TooLarge) => problems.push(Problem {
+                    node: node.to_string(),
+                    tool: op.tool.clone(),
+                    reason: format!(
+                        "source file could not be checked here ({path}): {}",
+                        crate::audio_budget::TOO_LARGE
+                    ),
+                }),
                 Err(e) => problems.push(Problem {
                     node: node.to_string(),
                     tool: op.tool.clone(),

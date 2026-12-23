@@ -328,6 +328,24 @@ fn the_agent_reaches_only_its_own_users_files() {
     assert!(!root.join("u/bob/p/proj/planted.wav").exists());
 }
 
+/// Each workspace counts its audio memory to its own user on the shared
+/// budget (#1309), in its tools and in its commands' scope alike.
+#[test]
+fn each_workspace_counts_its_audio_memory_to_its_own_user() {
+    let t = two();
+    for (lease, name) in [(&t.alice, "alice"), (&t.bob, "bob")] {
+        let ws = lease.workspace();
+        let user = ws.dispatcher.lock().unwrap().audio_user().cloned();
+        assert_eq!(user.as_deref(), Some(name));
+        let in_scope = ws.in_command_scope(tools::audio_budget::current_user);
+        assert_eq!(in_scope.as_deref(), Some(name));
+    }
+    assert!(
+        tools::audio_budget::current_user().is_none(),
+        "the scope ended"
+    );
+}
+
 /// What the two workspaces share is nothing a user owns: separate hosts,
 /// stores, dispatchers and key stores.
 #[test]

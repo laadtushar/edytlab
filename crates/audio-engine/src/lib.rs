@@ -59,6 +59,13 @@ pub enum Error {
     /// ([`admission`]); never on the desktop.
     #[error("the server is short of memory for audio right now; try again in a minute")]
     NoRoom,
+    /// The render needs more memory than the server's whole audio budget,
+    /// so no wait makes room for it ([`admission`], #1309).
+    #[error(
+        "this needs more memory for audio than this server has in all, so it cannot be done \
+         here; try a shorter track or a lower sample rate"
+    )]
+    TooLarge,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

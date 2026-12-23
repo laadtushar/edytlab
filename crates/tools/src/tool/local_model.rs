@@ -159,6 +159,11 @@ pub fn decode_for(job: ml_permit::MlJob, path: &Path) -> Result<(DecodedAudio, f
         Err(audio_decoder::DecodeError::NoRoom) => {
             Err(audio_budget::busy_answer(job.what(), job.tool()))
         }
+        Err(audio_decoder::DecodeError::TooLarge) => Err(format!(
+            "{} did not start: {}. Nothing was changed.",
+            job.what(),
+            audio_budget::TOO_LARGE
+        )),
         Err(e) => Err(format!("decode failed: {e}")),
     }
 }

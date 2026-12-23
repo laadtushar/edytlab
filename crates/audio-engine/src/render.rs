@@ -287,7 +287,9 @@ fn report_admitted(path: &Path) -> Result<RenderReport, Error> {
         grants.room(bytes)
     });
     let decoded = match decoded {
-        Err(audio_decoder::DecodeError::NoRoom) => return Err(Error::NoRoom),
+        Err(audio_decoder::DecodeError::NoRoom) => {
+            return Err(crate::admission::refused(grants.refused_at))
+        }
         other => other?,
     };
     let report = report_from_decoded(&decoded);
@@ -309,6 +311,9 @@ struct Grants<A> {
     admit: A,
     tokens: Vec<Box<dyn std::any::Any + Send>>,
     granted: u64,
+    /// The total asked for when a grant was last refused, to tell a full
+    /// budget from one too small for the decode at all.
+    refused_at: u64,
 }
 
 impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
@@ -317,6 +322,7 @@ impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
             admit,
             tokens: Vec::new(),
             granted: 0,
+            refused_at: 0,
         }
     }
 
@@ -335,6 +341,7 @@ impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
                 return true;
             }
         }
+        self.refused_at = bytes;
         false
     }
 }
@@ -1532,19 +1539,19 @@ fn render_streaming(
         .iter()
         .filter(|p| p.contributes && p.length > 0)
         .count();
-    let _readers = crate::admission::admit(crate::admission::reader_bytes(contributing))
-        .ok_or(Error::NoRoom)?;
+    let readers = crate::admission::reader_bytes(contributing);
+    let _readers =
+        crate::admission::admit(readers).ok_or_else(|| crate::admission::refused(readers))?;
     let (max_channels, total_project_frames) = streaming_dimensions(graph)?;
 
     let project_rate = graph.project_sample_rate;
     let chans = max_channels as usize;
 
-    let _buffers = crate::admission::admit(crate::admission::buffer_bytes(
-        contributing,
-        project_rate,
-        chans,
-    ))
-    .ok_or(Error::NoRoom)?;
+    let buffers = crate::admission::buffer_bytes(contributing, project_rate, chans);
+    // Refused past the whole budget with the readers counted too: those
+    // already hold their share of it.
+    let _buffers = crate::admission::admit(buffers)
+        .ok_or_else(|| crate::admission::refused(readers.saturating_add(buffers)))?;
 
     let total_frames = total_project_frames as usize;
     let (streamers, sought) = range_streamers(state, graph, chans, total_frames, out, range)?;

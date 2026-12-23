@@ -15,18 +15,30 @@ use std::sync::OnceLock;
 /// render's length, or `None` to refuse it.
 pub type Admit = fn(bytes: u64) -> Option<Box<dyn Any + Send>>;
 
-static ADMIT: OnceLock<Admit> = OnceLock::new();
+static ADMIT: OnceLock<(Admit, u64)> = OnceLock::new();
 
-/// Sets the process's hook; `false` if one was already set (the first stays).
-pub fn set(admit: Admit) -> bool {
-    ADMIT.set(admit).is_ok()
+/// Sets the process's hook, and the most it will ever grant in all (`limit`,
+/// the budget's size), so a render that needs more is told apart from one
+/// that only has to wait; `false` if one was already set (the first stays).
+pub fn set(admit: Admit, limit: u64) -> bool {
+    ADMIT.set((admit, limit)).is_ok()
+}
+
+/// Why the hook refused a render whose memory comes to `total` bytes in
+/// all: [`crate::Error::TooLarge`] past the hook's whole limit, which no
+/// wait makes room for (#1309), else [`crate::Error::NoRoom`].
+pub(crate) fn refused(total: u64) -> crate::Error {
+    match ADMIT.get() {
+        Some((_, limit)) if total > *limit => crate::Error::TooLarge,
+        _ => crate::Error::NoRoom,
+    }
 }
 
 /// The hook's answer for `bytes`: `Some` token (a unit one with no hook set)
 /// or `None` when refused.
 pub(crate) fn admit(bytes: u64) -> Option<Box<dyn Any + Send>> {
     match ADMIT.get() {
-        Some(admit) => admit(bytes),
+        Some((admit, _)) => admit(bytes),
         None => Some(Box::new(())),
     }
 }
