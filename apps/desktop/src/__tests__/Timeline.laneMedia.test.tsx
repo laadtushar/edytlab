@@ -100,7 +100,11 @@ describe("a lane's media element", () => {
     // A short session asks from the start for a whole reply's worth.
     expect(startSec).toBe(0);
     expect(endSec).toBeGreaterThan(PEAKS.duration_sec);
-    const [, peaks, duration] = lane.loads[0];
+    const [url, peaks, duration] = lane.loads[0];
+    // No address either: WaveSurfer would hand it to the element, and
+    // WebKitGTK cannot play the file's `asset://` address, so every lane
+    // ended on a media error and showed it as its load error (#1339).
+    expect(url).toBe("");
     expect((peaks as Float32Array[]).map((c) => Array.from(c))).toEqual(PEAKS.peaks);
     expect(duration).toBe(PEAKS.duration_sec);
   });
@@ -117,7 +121,9 @@ describe("a lane's media element", () => {
     const [lane] = created.filter((c) => c.options.barWidth !== undefined);
     await waitFor(() => expect(lane.loads).toHaveLength(1));
     expect(peaksCalls).toEqual([]);
-    const [, peaks, duration] = lane.loads[0];
+    const [url, peaks, duration] = lane.loads[0];
+    // Fetched into a blob, which the element can play on every webview.
+    expect(url).not.toBe("");
     expect(peaks).toBeUndefined();
     expect(duration).toBeGreaterThan(0);
   });
