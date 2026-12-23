@@ -248,7 +248,14 @@ working on audio (the owner's choice, 23 Dec), one tool at a time on 2 cores.
 While two users hold decoded audio, each may grow to at most half the budget.
 The usage counter line (`--counters-minutes`, every 15 minutes by default)
 is left at the server's default. Longest track an edit may make: 60 minutes
-(`--max-track-minutes`, PR 1324). Set in `.env`.
+(`--max-track-minutes`, PR 1324). Downloads (#1389): 10 GiB per user a day,
+project archives (the Download button) and exports together, and 250 GB a
+day for the whole server, past which a download answers 503; at most 4
+project downloads at once and 1 per user, each for at most 2 hours
+(`--download-gib-per-day`, `--server-download-gb-per-day`; the owner's card,
+23 Dec). `deploy.sh` refuses 0 for either, which turns it off. Caddy does
+not compress the archives (`application/zip` is not in its encode list).
+Set in `.env`.
 
 ## Updating
 

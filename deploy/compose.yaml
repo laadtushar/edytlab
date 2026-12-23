@@ -82,6 +82,12 @@ services:
       # The longest track an edit may make (PR 1324): 60 minutes on the
       # server (the owner's card, 22 Dec 18:38); the desktop allows 24 hours.
       - --max-track-minutes=${MAX_TRACK_MINUTES:-60}
+      # Downloads, a UTC day (#1389, the owner's card 23 Dec 19:57): GiB one
+      # user may take as project archives and exports together, and GB the
+      # whole server sends before it answers 503. Never 0: 0 turns a limit
+      # off; deploy.sh refuses it.
+      - --download-gib-per-day=${DOWNLOAD_GIB_PER_DAY:-10}
+      - --server-download-gb-per-day=${SERVER_DOWNLOAD_GB_PER_DAY:-250}
       # Decoded audio shares one memory budget (PR 1324). No
       # --audio-memory-mib: the server reads this container's cgroup limit
       # (mem_limit below) and keeps 4 GiB for stem separation and 2 GiB for
