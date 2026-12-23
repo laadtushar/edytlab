@@ -61,9 +61,6 @@ const worker = {
     headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
     headers.set("Content-Length", String(end - start + 1));
     asset.body?.cancel();
-    if (request.method === "HEAD") {
-      return new Response(null, { status: 206, headers });
-    }
     // A FixedLengthStream makes the response carry Content-Length, as Vercel's
     // does, instead of being sent chunked. The bytes come from the parts that
     // hold the range: whole parts are piped by the runtime without running

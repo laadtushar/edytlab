@@ -11,10 +11,13 @@
 #     (release-signed.yml) or a dispatch that failed;
 #   - by hand (workflow_dispatch).
 #
-# It needs two repository secrets, CLOUDFLARE_API_TOKEN (an API token with
-# the "Edit Cloudflare Workers" template, scoped to the one account) and
-# CLOUDFLARE_ACCOUNT_ID. Until both exist the job builds and checks the site
-# and skips the deploy, so it stays green.
+# It needs two secrets of the `site-production` environment (deployment
+# branches: main only), not repository secrets: CLOUDFLARE_API_TOKEN, an
+# account-owned API token with the Workers Editor role on Worker
+# edytlab-site only, and CLOUDFLARE_ACCOUNT_ID. Until both exist the job
+# builds and checks the site and skips the deploy, so it stays green.
+# The account needs a workers.dev subdomain before the first deploy
+# (wrangler.jsonc has workers_dev: true), or `wrangler deploy` fails.
 #
 # Ubuntu only: it never takes a macOS runner.
 name: Site deploy
