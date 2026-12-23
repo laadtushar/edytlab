@@ -454,6 +454,9 @@ async fn delete_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
         Ok(id) => id.to_owned(),
         Err(res) => return res,
     };
+    // A download holds no lease, so nothing above waits for it: it is
+    // stopped instead, before the folder goes (#1389).
+    state.downloads.stop(user);
     // Deleting the open project closes it, which needs it idle: a read the
     // page has in flight is waited for, briefly (#1336).
     if let Ok(dir) = existing(data, user, &id) {

@@ -41,17 +41,21 @@ pub enum Meter {
     /// Time the agent's tools held one of the server's edit slots (#1340):
     /// real seconds of work on audio, not seconds of audio.
     Edit,
+    /// Bytes downloaded: whole-project archives and export files (#1389).
+    /// The one meter counted in bytes, not seconds.
+    Download,
 }
 
 impl Meter {
     /// Every meter, in the order [`UsageLedger::status`] lists them.
-    pub const ALL: [Meter; 6] = [
+    pub const ALL: [Meter; 7] = [
         Self::Render,
         Self::Stems,
         Self::Transcribe,
         Self::Diarize,
         Self::Import,
         Self::Edit,
+        Self::Download,
     ];
 
     /// The name in the usage file and in `workspace_status`.
@@ -63,6 +67,7 @@ impl Meter {
             Self::Diarize => "diarize",
             Self::Import => "import",
             Self::Edit => "editing",
+            Self::Download => "download",
         }
     }
 
@@ -100,6 +105,8 @@ pub struct Budgets {
     pub import: Option<f64>,
     /// Time the agent's tools spent working on audio.
     pub edit: Option<f64>,
+    /// Bytes downloaded, in bytes, not seconds ([`Meter::Download`]).
+    pub download: Option<f64>,
 }
 
 /// Minutes a user's renders may work a day unless the operator sets
@@ -109,6 +116,9 @@ pub struct Budgets {
 /// renders of it, while the costliest project the caps allow stops partway
 /// instead of holding the server's one render line for hours.
 pub const DEFAULT_RENDER_MINUTES: u32 = 20;
+
+/// A gibibyte, in bytes, as the download meter counts.
+pub const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// Minutes of audio a user may split into stems a day unless the operator
 /// sets another (Tushar's card, 2026-12-21). Stems are the costliest job:
@@ -136,6 +146,12 @@ pub const DEFAULT_IMPORT_MINUTES: u32 = 30;
 /// looping chat keeping a core busy all day.
 pub const DEFAULT_EDIT_MINUTES: u32 = 30;
 
+/// GiB a user may download a day unless the operator sets another (#1389,
+/// Tushar's card, 23 Dec 2026): whole-project archives and export files
+/// together. The free server sends 10 TB a month, about 333 GB a day, which
+/// the server-wide cap (`archive::DEFAULT_SERVER_GB_PER_DAY`) keeps to.
+pub const DEFAULT_DOWNLOAD_GIB: u32 = 10;
+
 impl Default for Budgets {
     fn default() -> Self {
         Self {
@@ -145,6 +161,7 @@ impl Default for Budgets {
             diarize: Some(f64::from(DEFAULT_DIARIZE_MINUTES) * 60.0),
             import: Some(f64::from(DEFAULT_IMPORT_MINUTES) * 60.0),
             edit: Some(f64::from(DEFAULT_EDIT_MINUTES) * 60.0),
+            download: Some(f64::from(DEFAULT_DOWNLOAD_GIB) * GIB),
         }
     }
 }
@@ -159,6 +176,7 @@ impl Budgets {
             Meter::Diarize => self.diarize,
             Meter::Import => self.import,
             Meter::Edit => self.edit,
+            Meter::Download => self.download,
         }
     }
 }
@@ -638,6 +656,7 @@ mod tests {
             diarize: None,
             import: None,
             edit: None,
+            download: None,
         }
     }
 
@@ -738,6 +757,7 @@ mod tests {
         let clock = Fake::at(2026, 12, 21, 10);
         let budgets = Budgets {
             edit: Some(1800.0),
+            download: None,
             ..render(1.0)
         };
         let ledger = Arc::new(UsageLedger::with_clock(budgets, None, clock.now()));

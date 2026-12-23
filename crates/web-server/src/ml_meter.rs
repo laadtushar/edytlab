@@ -82,6 +82,7 @@ mod tests {
                 diarize: None,
                 import: None,
                 edit: None,
+                download: None,
             },
             None,
         ))

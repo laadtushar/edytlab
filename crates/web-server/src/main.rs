@@ -31,8 +31,9 @@ use web_server::registry::{
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::{read_secret_key_file, Supabase};
 use web_server::usage::{
-    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_EDIT_MINUTES, DEFAULT_IMPORT_MINUTES,
-    DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES, DEFAULT_TRANSCRIBE_MINUTES,
+    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_DOWNLOAD_GIB, DEFAULT_EDIT_MINUTES,
+    DEFAULT_IMPORT_MINUTES, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES,
+    DEFAULT_TRANSCRIBE_MINUTES,
 };
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -122,6 +123,14 @@ struct Args {
     /// (UTC), the time they hold an edit slot (#1340); 0 for no limit.
     #[arg(long, default_value_t = DEFAULT_EDIT_MINUTES)]
     edit_minutes_per_day: u32,
+    /// GiB one user may download a day (UTC): whole-project archives and
+    /// export files together (#1389); 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_DOWNLOAD_GIB)]
+    download_gib_per_day: u32,
+    /// GB the whole server may send as downloads a day (UTC), all users
+    /// together (#1389); 0 for no limit.
+    #[arg(long, default_value_t = web_server::archive::DEFAULT_SERVER_GB_PER_DAY)]
+    server_download_gb_per_day: u32,
     /// Agent tool calls that may work on audio at once across all users
     /// (#1340). By default one fewer than the cores the process may use,
     /// at least one, so commands, uploads and renders keep a core.
@@ -597,6 +606,8 @@ async fn main() -> ExitCode {
         diarize: per_day(args.diarize_minutes_per_day),
         import: per_day(args.import_minutes_per_day),
         edit: per_day(args.edit_minutes_per_day),
+        download: (args.download_gib_per_day > 0)
+            .then(|| f64::from(args.download_gib_per_day) * web_server::usage::GIB),
     };
     // The flag kept its name when it changed meaning (#1376), so the log
     // says which one this server counts.
@@ -650,6 +661,11 @@ async fn main() -> ExitCode {
         Duration::from_secs(10),
     );
     state.usage = usage;
+    state.downloads = Arc::new(web_server::archive::Downloads::new(
+        (args.server_download_gb_per_day > 0)
+            .then(|| u64::from(args.server_download_gb_per_day) * 1_000_000_000),
+        web_server::archive::MAX_DOWNLOAD_TIME,
+    ));
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }

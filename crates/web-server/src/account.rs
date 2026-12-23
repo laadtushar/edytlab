@@ -236,6 +236,9 @@ async fn carry_out(state: AppState, user: String) -> Response {
         admission: admission.clone(),
         user: user.clone(),
     };
+    // A download holds no lease, so settling does not wait for it: it is
+    // stopped (#1389).
+    state.downloads.stop(&user);
     // The tombstone keeps any new request out; one the page already has in
     // flight (a view save, a read) is waited for, briefly, rather than
     // refused (#1336).

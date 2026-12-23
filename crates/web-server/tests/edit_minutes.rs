@@ -76,6 +76,7 @@ async fn editing_time_is_counted_and_a_user_out_of_it_can_still_open_play_undo_e
     let ledger = Arc::new(UsageLedger::new(
         Budgets {
             edit: Some(60.0),
+            download: None,
             ..Budgets::default()
         },
         None,
