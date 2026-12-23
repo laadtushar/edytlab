@@ -1,0 +1,147 @@
+# edytlab on one VM: the server and Caddy in front of it.
+#
+# Same file on every host (Oracle A1 arm64, AWS m7i-flex x86, OVH VPS x86).
+# Host differences live in .env only (see .env.example).
+name: edytlab
+
+services:
+  server:
+    image: edytlab-server:${EDYTLAB_TAG:-latest}
+    # One server per data root (quota counts are in memory): a fixed name
+    # makes Docker refuse a second copy, even from another compose project.
+    container_name: edytlab-server
+    restart: unless-stopped
+    init: true
+    # The dedicated server user (provision.sh names it `edytlab` on the host).
+    user: "65532:65532"
+    # No other service mounts /srv/edytlab/data: the server is its only writer.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    command:
+      # Flags on main as of 9a99edb (2026-12-23).
+      - --bind=0.0.0.0:8787          # reachable only on the compose network
+      - --data-root=/data
+      - --supabase-url=${SUPABASE_URL}
+      - --origin=https://${SITE_HOST}
+      # The page talks to Supabase Auth directly: the server adds
+      # --supabase-url's origin to the CSP's connect-src itself (PR 1300).
+      # The bot-check page's origin (PR 1310), framed by the sign-in page:
+      # with CHECK_HOST set this is --frame-src=https://<CHECK_HOST>.
+      # Unset, it is --connect-src=<SUPABASE_URL>, which the server already
+      # adds, so the CSP is unchanged (compose has no way to drop an item).
+      - ${CHECK_HOST:+--frame-src=https://}${CHECK_HOST:---connect-src=${SUPABASE_URL}}
+      # The browser build (deploy.sh builds it with no source maps); only
+      # that folder, read-only.
+      - --web-root=/web
+      - --secrets-key-file=/run/edytlab/server.key
+      - --models-dir=/models
+      - --onnxruntime=/opt/onnxruntime/libonnxruntime.so
+      # Templates and notices for every user (templates/, licenses/), and the
+      # bundled skills: root-owned, read-only to the server user; deploy.sh
+      # checks the host folder before each start.
+      - --resources-dir=/resources
+      - --bundled-skills=/resources/skills
+      - --quota-bytes=${QUOTA_BYTES:-5368709120}
+      - --idle-minutes=${IDLE_MINUTES:-15}
+      # Daily and queue limits (#1189, #1188).
+      - --render-minutes-per-day=${RENDER_MINUTES_PER_DAY:-120}
+      - --stems-minutes-per-day=${STEMS_MINUTES_PER_DAY:-30}
+      - --transcribe-minutes-per-day=${TRANSCRIBE_MINUTES_PER_DAY:-120}
+      - --diarize-minutes-per-day=${DIARIZE_MINUTES_PER_DAY:-60}
+      - --ml-max-wait-minutes=${ML_MAX_WAIT_MINUTES:-10}
+      - --ml-max-job-minutes=${ML_MAX_JOB_MINUTES:-10}
+      - --ml-max-waiting=${ML_MAX_WAITING:-4}
+      # Sign-up caps and the sign-in limit (#1194).
+      # Caddy is the only proxy (Cloudflare is DNS only) and 8787 is not
+      # published, so only Caddy reaches it. Proxied by Cloudflare it would
+      # be 2, with 80/443 firewalled to Cloudflare's ranges; a wrong count
+      # puts many users on one sign-in limit.
+      - --proxy-hops=1
+      # On before public opening, with Turnstile in Supabase (stops one
+      # person hopping between accounts); new users past it join a waitlist.
+      - --max-accounts=${MAX_ACCOUNTS:-100}
+      - --disk-high-water=${DISK_HIGH_WATER:-60}
+      # Account deletion (#1195) deletes the user at Supabase with this key:
+      # chmod 600, outside --data-root, or the server refuses to start.
+      - --supabase-secret-key-file=/run/edytlab/supabase-secret.key
+      # Minutes one user's uploads may spend importing a day: wall-clock time
+      # holding the import slot, not minutes of audio (#1286, d085fd7).
+      # Never 0: 0 turns the limit off; deploy.sh refuses it.
+      - --import-minutes-per-day=${IMPORT_MINUTES_PER_DAY:-30}
+      # The longest track an edit may make (PR 1324): 60 minutes on the
+      # server (the owner's card, 22 Dec 18:38); the desktop allows 24 hours.
+      - --max-track-minutes=${MAX_TRACK_MINUTES:-60}
+      # Decoded audio shares one memory budget (PR 1324). No
+      # --audio-memory-mib: the server reads this container's cgroup limit
+      # (mem_limit below) and keeps 4 GiB for stem separation and 2 GiB for
+      # itself, never under 2 GiB: 4 GiB at MEM_LIMIT=10g. It refuses to start
+      # if it can't read the limit; then set --audio-memory-mib here.
+    environment:
+      ORT_DYLIB_PATH: /opt/onnxruntime/libonnxruntime.so
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      # The data volume keeps the in-container path /data on every host:
+      # project paths are absolute (ADR 0013 §4).
+      - ${DATA_DIR:-/srv/edytlab/data}:/data
+      - ${MODELS_DIR:-/srv/edytlab/models}:/models:ro
+      # Operator folders, owned by root and read-only to the server user.
+      - ${WEB_DIR:-/srv/edytlab/web}:/web:ro
+      - ${RESOURCES_DIR:-/srv/edytlab/resources}:/resources:ro
+      # Outside the data volume and its backups, as decided 22:44.
+      - ${KEY_FILE:-/etc/edytlab/server.key}:/run/edytlab/server.key:ro
+      - ${SUPABASE_SECRET_FILE:-/etc/edytlab/supabase-secret.key}:/run/edytlab/supabase-secret.key:ro
+    # The job limiter (#1188) and the audio budget (PR 1324) read this
+    # cgroup v2 limit: a stem split needs 4 GiB of it, and decoded audio gets
+    # what is left after 4 GiB for stems and 2 GiB for the process.
+    # No default: each host sets its own in .env (README, Per host).
+    mem_limit: ${MEM_LIMIT:?set MEM_LIMIT in .env}
+    memswap_limit: ${MEM_LIMIT:?set MEM_LIMIT in .env}
+    # Open files: the usual 1,024 is too few for one process serving every
+    # user (each connection holds one, and a render up to 64 source files),
+    # and a failed open fails for whoever hit it. 65,536 is far above what
+    # 100 accounts can use, and costs the kernel only a little memory per
+    # file actually open. The server raises its soft limit to this hard one
+    # and logs it; deploy.sh checks both.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    # Logs go to the host's journal, so they outlive a deploy (which
+    # recreates the container) and are deleted after 30 days by the clock
+    # (logs/edytlab-logs.sh). The journal is capped at 1 GB.
+    logging:
+      driver: journald
+      options: { tag: edytlab-server }
+
+  caddy:
+    # Pinned by digest (the index: it covers amd64 and arm64). Update it by
+    # hand, README "Updating images and packages".
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    # One open file per connection (two when proxied); same limit as the server.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    logging:
+      driver: journald
+      options: { tag: edytlab-caddy }
+    depends_on: [server]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      CHECK_HOST: ${CHECK_HOST:-}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # sites/check.caddy, only when CHECK_HOST is set (deploy.sh).
+      - ./sites:/etc/caddy/sites:ro
+      # The bot-check page (built by deploy.sh, root-owned, read-only).
+      - ${CHECK_DIR:-/srv/edytlab/check}:/check:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
