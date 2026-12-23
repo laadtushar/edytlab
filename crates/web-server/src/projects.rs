@@ -507,6 +507,11 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
                 return Err(OpenFailed::Foreign(foreign.len()));
             }
             tighten(&dir);
+            // A key saved before the project opened (the first-run settings)
+            // makes an agent only now that a project is open, as the
+            // desktop's open does; without it every message answers "no
+            // agent configured".
+            app_core::agent_settings::reapply_soon(ws);
             fresh = Some(info);
             Ok(())
         })?;
@@ -580,6 +585,10 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
         if report.is_ok() {
             tighten(&dest);
             app_core::host::grant_project_read(&*host, &dest);
+            // The agent holds the store it was built with, so left alone it
+            // would go on editing the project this one just left (#506), as
+            // the desktop's Save As rebuilds it.
+            app_core::agent_settings::reapply_soon(lease.workspace());
         }
         lease.quota().recount();
         report
