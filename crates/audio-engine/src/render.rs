@@ -282,33 +282,62 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
 /// of the shared audio budget and is refused as [`Error::NoRoom`] when the
 /// budget is full. Asked in steps of [`ADMIT_STEP`], not per packet.
 fn report_admitted(path: &Path) -> Result<RenderReport, Error> {
-    let mut tokens = Vec::new();
-    let mut granted = 0u64;
+    let mut grants = Grants::new(crate::admission::admit);
     let decoded = audio_decoder::decode_file_with_room(path, usize::MAX, None, &mut |bytes| {
-        if bytes <= granted {
-            return true;
-        }
-        let ask = (bytes - granted).max(ADMIT_STEP);
-        match crate::admission::admit(ask) {
-            Some(token) => {
-                tokens.push(token);
-                granted += ask;
-                true
-            }
-            None => false,
-        }
+        grants.room(bytes)
     });
     let decoded = match decoded {
         Err(audio_decoder::DecodeError::NoRoom) => return Err(Error::NoRoom),
         other => other?,
     };
     let report = report_from_decoded(&decoded);
-    drop(tokens);
+    // The samples go before the memory granted for them.
+    drop(decoded);
+    drop(grants);
     Ok(report)
 }
 
 /// How much more [`report_admitted`] asks for at a time.
 const ADMIT_STEP: u64 = 16 * 1024 * 1024;
+
+/// The memory a decode was granted so far, asked of `admit` as it grows: in
+/// steps of [`ADMIT_STEP`] so the budget is asked rarely, and for exactly
+/// what is needed when a whole step does not fit (as the budget's own
+/// `Held::grow_to` does), so a budget with less than a step free still
+/// admits a decode that fits.
+struct Grants<A> {
+    admit: A,
+    tokens: Vec<Box<dyn std::any::Any + Send>>,
+    granted: u64,
+}
+
+impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
+    fn new(admit: A) -> Self {
+        Self {
+            admit,
+            tokens: Vec::new(),
+            granted: 0,
+        }
+    }
+
+    /// Whether the decode may hold `bytes` in all.
+    fn room(&mut self, bytes: u64) -> bool {
+        if bytes <= self.granted {
+            return true;
+        }
+        let need = bytes - self.granted;
+        let step = need.max(ADMIT_STEP);
+        let asks: &[u64] = if step > need { &[step, need] } else { &[need] };
+        for &ask in asks {
+            if let Some(token) = (self.admit)(ask) {
+                self.tokens.push(token);
+                self.granted += ask;
+                return true;
+            }
+        }
+        false
+    }
+}
 
 /// [`report_from_decoded`] for the WAV at `path`, read a chunk at a time;
 /// `None` when the streaming reader does not open it.
@@ -1913,5 +1942,50 @@ mod unity_report_tests {
             assert_eq!(streamed.channels, decoded.channels);
             assert_eq!(streamed.peak_dbfs.to_bits(), decoded.peak_dbfs.to_bits());
         }
+    }
+}
+
+#[cfg(test)]
+mod grants_tests {
+    use super::{Grants, ADMIT_STEP};
+    use std::cell::Cell;
+
+    /// A budget of `free` bytes, as the server's admission hook answers.
+    fn budget(free: &Cell<u64>) -> impl FnMut(u64) -> Option<Box<dyn std::any::Any + Send>> + '_ {
+        move |ask| {
+            (ask <= free.get()).then(|| {
+                free.set(free.get() - ask);
+                Box::new(()) as Box<dyn std::any::Any + Send>
+            })
+        }
+    }
+
+    #[test]
+    fn a_decode_is_asked_for_in_steps_while_they_fit() {
+        let free = Cell::new(10 * ADMIT_STEP);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(1));
+        assert_eq!(grants.granted, ADMIT_STEP, "a whole step");
+        assert!(grants.room(ADMIT_STEP), "within the step: not asked again");
+        assert_eq!(grants.tokens.len(), 1);
+        assert!(grants.room(ADMIT_STEP + 1));
+        assert_eq!(grants.granted, 2 * ADMIT_STEP);
+    }
+
+    /// The end-to-end suite's server runs an 8 MiB budget, less than a step:
+    /// a decode that fits is admitted for exactly what it needs.
+    #[test]
+    fn less_than_a_step_free_still_admits_what_fits() {
+        let free = Cell::new(8 * 1024 * 1024);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(5 * 1024 * 1024));
+        assert_eq!(grants.granted, 5 * 1024 * 1024);
+        assert!(grants.room(8 * 1024 * 1024));
+        assert_eq!(free.get(), 0);
+        assert!(
+            !grants.room(8 * 1024 * 1024 + 1),
+            "past the budget is refused"
+        );
+        assert_eq!(grants.granted, 8 * 1024 * 1024, "a refusal takes nothing");
     }
 }
