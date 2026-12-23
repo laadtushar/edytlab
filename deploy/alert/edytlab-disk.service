@@ -1,0 +1,6 @@
+[Unit]
+Description=edytlab disk and journal check (alerts at 50% full and 500 MB of logs by default)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edytlab-alert.sh disk

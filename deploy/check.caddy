@@ -1,0 +1,23 @@
+# The bot-check page (Cloudflare Turnstile) on its own origin, never the app's
+# (PR 1310). Static files only, and no reverse_proxy: a compromised check page
+# can't reach the API through its own host. deploy.sh installs this file as
+# sites/check.caddy on the host when CHECK_HOST is set.
+{$CHECK_HOST} {
+	root * /check
+	# Only the page and its hashed assets; everything else 404.
+	@page path / /index.html /assets/*
+	handle @page {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors https://{$SITE_HOST}; base-uri 'none'; form-action 'none'"
+		# No includeSubDomains: the app's block covers the apex.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=edytlab off-site backup (restic to Oracle Object Storage)
+Wants=network-online.target
+OnFailure=edytlab-alert@%n.service
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edytlab-backup.sh
+Nice=10
+IOSchedulingClass=idle
