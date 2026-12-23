@@ -145,6 +145,31 @@ impl<'a> SecretRef<'a> {
     }
 }
 
+/// The program a stdio server's `command` names, as `Command::new` needs it.
+///
+/// The command is one program path, never a shell line: its arguments go in
+/// `args`, and no shell reads it. So spaces around it (#1222) and one matching
+/// pair of `"` or `'` around it (#1320) are typing, not part of the path, and
+/// come off. Windows' "Copy as path" adds those quotes. A file name can't hold
+/// `"` on Windows, and on any system one wrapped in quotes at both ends is not
+/// a real program. Spaces inside the path (`C:\Program Files\...`) stay, and
+/// so does a lone or unmatched quote. Quotes inside the pair mean the field
+/// holds more than one path (`"C:\node.exe" "C:\srv.js"`), so it is left as
+/// typed for the start to report rather than turned into a string nobody typed.
+pub fn program_path(command: &str) -> &str {
+    let trimmed = command.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = trimmed
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+            .filter(|inner| !inner.contains(quote))
+        {
+            return inner.trim();
+        }
+    }
+    trimmed
+}
+
 pub fn load_config(path: &Path) -> Result<McpConfig> {
     match fs::read_to_string(path) {
         Ok(s) => serde_json::from_str(&s).map_err(|e| McpError::Parse {
@@ -193,6 +218,47 @@ pub fn save_config(path: &Path, cfg: &McpConfig) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1320: what comes off a typed command and what stays.
+    #[test]
+    fn a_program_path_loses_surrounding_spaces_and_one_pair_of_quotes() {
+        for (typed, program) in [
+            ("npx", "npx"),
+            ("  npx ", "npx"),
+            (
+                r#""C:\Program Files\nodejs\npx.cmd""#,
+                r"C:\Program Files\nodejs\npx.cmd",
+            ),
+            (
+                r#"  "C:\Program Files\nodejs\npx.cmd"  "#,
+                r"C:\Program Files\nodejs\npx.cmd",
+            ),
+            ("'/opt/my tools/server'", "/opt/my tools/server"),
+            (
+                r#""/Applications/My App.app/Contents/MacOS/server""#,
+                "/Applications/My App.app/Contents/MacOS/server",
+            ),
+            // Spaces inside a path are part of it.
+            (
+                r"C:\Program Files\nodejs\npx.cmd",
+                r"C:\Program Files\nodejs\npx.cmd",
+            ),
+            // Only one matching pair comes off; anything else is left for
+            // the start to report.
+            (r#""""npx""""#, r#""""npx""""#),
+            (
+                r#""C:\Program Files\nodejs\node.exe" "C:\srv\index.js""#,
+                r#""C:\Program Files\nodejs\node.exe" "C:\srv\index.js""#,
+            ),
+            (r#""npx'"#, r#""npx'"#),
+            (r#""npx"#, r#""npx"#),
+            ("it's", "it's"),
+            (r#""C:\x.exe" --flag"#, r#""C:\x.exe" --flag"#),
+            (r#""""#, ""),
+        ] {
+            assert_eq!(program_path(typed), program, "{typed}");
+        }
+    }
 
     #[test]
     fn missing_file_loads_as_empty() {

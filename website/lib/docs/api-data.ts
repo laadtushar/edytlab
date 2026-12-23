@@ -773,7 +773,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "upsertMcpServer(id, entry)",
             returns: "void",
-            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed.",
+            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url, and quote marks around the command, are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed.",
           },
           {
             name: "deleteMcpServer(id)",
