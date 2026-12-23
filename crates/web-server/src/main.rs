@@ -278,15 +278,32 @@ fn configure_dirs(args: &Args) -> Result<(), String> {
 /// from the machine's memory; refuses to start with neither (security pass).
 fn configure_audio_budget(args: &Args) -> Result<(), String> {
     use tools::audio_budget;
+    use tools::ml_permit::{self, MemorySource};
+    let total = ml_permit::total_bytes_and_source();
     let limit = audio_budget::server_limit(
         args.audio_memory_mib,
-        tools::ml_permit::total_bytes(),
-        tools::ml_permit::MemoryFloor::MEASURED.stems,
+        total.map(|(bytes, _)| bytes),
+        ml_permit::MemoryFloor::MEASURED.stems,
     )?;
     audio_budget::configure(limit);
+    let mib = |bytes: u64| bytes / (1024 * 1024);
+    // Say where the figure came from, so an operator can see a container
+    // limit that was missed (a cgroup v2 parent's, or no memory controller
+    // mounted, cannot be seen from inside).
+    let source = match (args.audio_memory_mib, total) {
+        (Some(_), _) => "set by --audio-memory-mib".to_string(),
+        (None, Some((bytes, MemorySource::Machine))) => format!(
+            "from {} ({} MiB); in a container, pass --audio-memory-mib, \
+             since a limit set outside it may not be visible",
+            MemorySource::Machine.what(),
+            mib(bytes)
+        ),
+        (None, Some((bytes, source))) => format!("from {} ({} MiB)", source.what(), mib(bytes)),
+        (None, None) => unreachable!("server_limit refuses with neither"),
+    };
     eprintln!(
-        "edytlab-server: decoded audio may hold {} MiB at once",
-        limit / (1024 * 1024)
+        "edytlab-server: decoded audio may hold {} MiB at once, {source}",
+        mib(limit)
     );
     Ok(())
 }

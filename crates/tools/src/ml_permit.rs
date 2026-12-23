@@ -859,11 +859,41 @@ pub fn available_bytes() -> Option<u64> {
 /// process's cgroup limit (v2, or v1's memory controller). `None` off Linux
 /// and where neither can be read.
 pub fn total_bytes() -> Option<u64> {
-    total_from(
+    total_bytes_and_source().map(|(bytes, _)| bytes)
+}
+
+/// [`total_bytes`] and which figure it is, so a server can log where its
+/// memory budget came from.
+pub fn total_bytes_and_source() -> Option<(u64, MemorySource)> {
+    total_and_source_from(
         read("/proc/meminfo").as_deref(),
         read("/proc/self/cgroup").as_deref(),
         SYS_FS_CGROUP,
     )
+}
+
+/// Which figure [`total_bytes_and_source`] read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemorySource {
+    /// `MemTotal`: no cgroup limit below it was visible. Inside a container
+    /// this can be the host's memory, since a limit on a group above the
+    /// container may not be seen (cgroup v2, or no memory controller mounted).
+    Machine,
+    /// A cgroup v2 `memory.max`.
+    CgroupV2,
+    /// A cgroup v1 memory controller's limit, its own or one above it.
+    CgroupV1,
+}
+
+impl MemorySource {
+    /// Where the figure came from, for a log line.
+    pub fn what(self) -> &'static str {
+        match self {
+            MemorySource::Machine => "the machine's memory",
+            MemorySource::CgroupV2 => "the cgroup v2 memory limit",
+            MemorySource::CgroupV1 => "the cgroup v1 memory limit",
+        }
+    }
 }
 
 const SYS_FS_CGROUP: &str = "/sys/fs/cgroup";
@@ -877,10 +907,10 @@ fn available_from(meminfo: Option<&str>, cgroups: Option<&str>, sys: &str) -> Op
     let cgroup = memory_groups(cgroups.unwrap_or_default(), sys)
         .into_iter()
         .filter_map(|(dir, files)| {
-            let max = read(&format!("{dir}/{}", files.max))?;
-            let current = read(&format!("{dir}/{}", files.current))?;
             let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
-            cgroup_available(&max, &current, &stat, files.inactive_file)
+            let limit = group_limit(&dir, files, &stat)?;
+            let current = read(&format!("{dir}/{}", files.current))?;
+            cgroup_available(limit, &current, &stat, files.inactive_file)
         })
         .min();
     smaller(system, cgroup)
@@ -888,15 +918,50 @@ fn available_from(meminfo: Option<&str>, cgroups: Option<&str>, sys: &str) -> Op
 
 /// [`total_bytes`] from the text of `/proc/meminfo` and `/proc/self/cgroup`,
 /// with the cgroup file systems under `sys`.
+#[cfg(test)]
 fn total_from(meminfo: Option<&str>, cgroups: Option<&str>, sys: &str) -> Option<u64> {
-    let system = meminfo.and_then(|text| meminfo_field(text, "MemTotal"));
+    total_and_source_from(meminfo, cgroups, sys).map(|(bytes, _)| bytes)
+}
+
+/// [`total_bytes_and_source`] from the text of `/proc/meminfo` and
+/// `/proc/self/cgroup`, with the cgroup file systems under `sys`.
+fn total_and_source_from(
+    meminfo: Option<&str>,
+    cgroups: Option<&str>,
+    sys: &str,
+) -> Option<(u64, MemorySource)> {
+    let system = meminfo
+        .and_then(|text| meminfo_field(text, "MemTotal"))
+        .map(|bytes| (bytes, MemorySource::Machine));
     let cgroup = memory_groups(cgroups.unwrap_or_default(), sys)
         .into_iter()
         .filter_map(|(dir, files)| {
-            read(&format!("{dir}/{}", files.max)).and_then(|max| cgroup_limit(&max))
+            let stat = read(&format!("{dir}/memory.stat")).unwrap_or_default();
+            group_limit(&dir, files, &stat).map(|bytes| (bytes, files.source))
         })
-        .min();
-    smaller(system, cgroup)
+        .min_by_key(|(bytes, _)| *bytes);
+    match (system, cgroup) {
+        // A cgroup's figure stands only when it is below the machine's: v1's
+        // "no limit" is a number near 2^63.
+        (Some(system), Some(cgroup)) if cgroup.0 < system.0 => Some(cgroup),
+        (Some(system), _) => Some(system),
+        (None, cgroup) => cgroup,
+    }
+}
+
+/// A group's memory limit: its own limit file, or, in v1, the tighter
+/// `hierarchical_memory_limit` its `memory.stat` gives for every group above
+/// it. A container on v1 sees only its own group, so a limit set on a parent
+/// (`--cgroup-parent`, a slice with a limit) is visible there alone.
+fn group_limit(dir: &str, files: &MemoryFiles, stat: &str) -> Option<u64> {
+    let own = read(&format!("{dir}/{}", files.max)).and_then(|max| cgroup_limit(&max));
+    let above = files
+        .hierarchical_limit
+        .and_then(|key| stat_field(stat, key));
+    match (own, above) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 fn smaller(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -923,18 +988,28 @@ struct MemoryFiles {
     /// The `memory.stat` line of the inactive file cache the kernel reclaims
     /// first; v1's `total_` one counts the groups below too, as v2's does.
     inactive_file: &'static str,
+    /// The `memory.stat` line of the tightest limit at or above the group,
+    /// where the hierarchy has one (v1's `hierarchical_memory_limit`; v2 has
+    /// none, so a v2 container cannot see a parent's limit).
+    hierarchical_limit: Option<&'static str>,
+    /// Which hierarchy these files belong to.
+    source: MemorySource,
 }
 
 const V2: MemoryFiles = MemoryFiles {
     max: "memory.max",
     current: "memory.current",
     inactive_file: "inactive_file ",
+    hierarchical_limit: None,
+    source: MemorySource::CgroupV2,
 };
 
 const V1: MemoryFiles = MemoryFiles {
     max: "memory.limit_in_bytes",
     current: "memory.usage_in_bytes",
     inactive_file: "total_inactive_file ",
+    hierarchical_limit: Some("hierarchical_memory_limit "),
+    source: MemorySource::CgroupV1,
 };
 
 /// Every cgroup whose memory limit holds this process, from the text of
@@ -1014,19 +1089,24 @@ fn cgroup_limit(max: &str) -> Option<u64> {
     max.trim().parse().ok()
 }
 
-/// What a cgroup limit leaves: the limit less the working set, which is the
-/// usage less the inactive file cache (`inactive_file`, the `memory.stat`
-/// line naming it) the kernel reclaims before it would kill anything (the
-/// same working set a kubelet evicts on).
-fn cgroup_available(max: &str, current: &str, stat: &str, inactive_file: &str) -> Option<u64> {
-    let max = cgroup_limit(max)?;
+/// A `<key> <n>` line of `memory.stat`; `key` carries its trailing space.
+fn stat_field(stat: &str, key: &str) -> Option<u64> {
+    stat.lines()
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|n| n.trim().parse().ok())
+}
+
+/// What a cgroup limit leaves: the limit less the group's working set, which
+/// is the usage less the inactive file cache (`inactive_file`, the
+/// `memory.stat` line naming it) the kernel reclaims before it would kill
+/// anything (the same working set a kubelet evicts on). Where the limit sits
+/// on a parent the container cannot see, other groups under that parent use
+/// it too, so this can be more than is really free; the permit's memory floor
+/// is checked against it, and a model then runs under the kernel's limit.
+fn cgroup_available(limit: u64, current: &str, stat: &str, inactive_file: &str) -> Option<u64> {
     let current: u64 = current.trim().parse().ok()?;
-    let inactive_file = stat
-        .lines()
-        .find_map(|line| line.strip_prefix(inactive_file))
-        .and_then(|n| n.trim().parse::<u64>().ok())
-        .unwrap_or(0);
-    Some(max.saturating_sub(current.saturating_sub(inactive_file)))
+    let inactive_file = stat_field(stat, inactive_file).unwrap_or(0);
+    Some(limit.saturating_sub(current.saturating_sub(inactive_file)))
 }
 
 #[cfg(test)]
@@ -1300,18 +1380,20 @@ mod tests {
         assert_eq!(cgroup_limit("2147483648\n"), Some(2 * GIB));
         let stat = "anon 900000000\nfile 300000000\ninactive_file 200000000\n";
         assert_eq!(
-            cgroup_available("2147483648\n", "1200000000\n", stat, V2.inactive_file),
+            cgroup_available(2 * GIB, "1200000000\n", stat, V2.inactive_file),
             Some(2_147_483_648 - 1_000_000_000)
         );
         assert_eq!(
-            cgroup_available("max\n", "1200000000\n", stat, V2.inactive_file),
+            cgroup_available(2 * GIB, "not a number\n", stat, V2.inactive_file),
             None
         );
         // Over the limit is nothing free, not an overflow.
         assert_eq!(
-            cgroup_available("1000\n", "5000\n", "", V2.inactive_file),
+            cgroup_available(1000, "5000\n", "", V2.inactive_file),
             Some(0)
         );
+        assert_eq!(stat_field(stat, "inactive_file "), Some(200_000_000));
+        assert_eq!(stat_field(stat, "missing "), None);
 
         let sys = "/sys/fs/cgroup";
         assert_eq!(cgroup_dir_from("0::/\n", sys).as_deref(), Some(sys));
@@ -1394,6 +1476,79 @@ mod tests {
         assert_eq!(
             available_from(Some(MEMINFO_16G), Some(cgroups), s),
             Some(15 * GIB)
+        );
+    }
+
+    /// Docker on cgroup v1 with the limit only on a parent group
+    /// (`--cgroup-parent`, a slice with a limit): the container's own group
+    /// says "no limit" and the parent is not mounted, but the kernel gives the
+    /// parent's limit as `hierarchical_memory_limit` in the container's own
+    /// `memory.stat`. It used to read as the host's whole memory.
+    #[test]
+    fn a_cgroup_v1_limit_on_a_parent_is_read_from_the_containers_stat() {
+        let sys = tempfile::tempdir().unwrap();
+        let s = sys.path().to_str().unwrap();
+        group(
+            sys.path(),
+            "memory",
+            &[
+                ("memory.limit_in_bytes", "9223372036854771712\n"),
+                ("memory.usage_in_bytes", "2000000000\n"),
+                (
+                    "memory.stat",
+                    "total_inactive_file 500000000\nhierarchical_memory_limit 9663676416\n",
+                ),
+            ],
+        );
+        let cgroups = "12:memory:/limited.slice/docker/abc\n";
+        assert_eq!(
+            total_and_source_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some((9 * GIB, MemorySource::CgroupV1))
+        );
+        assert_eq!(
+            available_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some(9 * GIB - 1_500_000_000)
+        );
+        // Its own limit, when tighter, still wins over the parent's.
+        group(
+            sys.path(),
+            "memory",
+            &[("memory.limit_in_bytes", "4294967296\n")],
+        );
+        assert_eq!(
+            total_and_source_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some((4 * GIB, MemorySource::CgroupV1))
+        );
+        // No limit anywhere: v1 reports "no limit" in both places and the
+        // machine's figure stands, named as such.
+        group(
+            sys.path(),
+            "memory",
+            &[
+                ("memory.limit_in_bytes", "9223372036854771712\n"),
+                (
+                    "memory.stat",
+                    "hierarchical_memory_limit 9223372036854771712\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            total_and_source_from(Some(MEMINFO_16G), Some(cgroups), s),
+            Some((16 * GIB, MemorySource::Machine))
+        );
+        // v2 has no such line: a parent's limit there is not visible, and the
+        // stat line is not read for it.
+        group(
+            sys.path(),
+            "app",
+            &[
+                ("memory.max", "max\n"),
+                ("memory.stat", "hierarchical_memory_limit 1073741824\n"),
+            ],
+        );
+        assert_eq!(
+            total_and_source_from(Some(MEMINFO_16G), Some("0::/app\n"), s),
+            Some((16 * GIB, MemorySource::Machine))
         );
     }
 
