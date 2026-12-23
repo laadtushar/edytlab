@@ -61,9 +61,10 @@ test.describe("on a server whose tracks stop at one minute", () => {
   test("an edit near the ceiling works; one past it is refused in words, changes nothing, and the project still edits", async ({ page }, testInfo) => {
     await projectWithTrack(page, TRACK_LIMIT, toneWav(testInfo.outputDir, 50), "ceiling");
     // Near: a nudge (1% of the track, 0.5 s) ends at 50.5 s, inside the minute.
-    await page.getByTestId("clip-chip-0").focus();
+    const chip = page.getByTestId("clip-chip-0");
+    await chip.focus();
     const nudged = page.waitForResponse((r) => r.url().endsWith("/api/cmd/move_clip"));
-    await page.keyboard.press("ArrowRight");
+    await chip.press("ArrowRight");
     expect((await nudged).status()).toBe(200);
 
     const before = await graph(page);
@@ -145,17 +146,19 @@ test.describe("on a server with 8 MiB for decoded audio", () => {
       headers: { "Content-Type": "audio/wav" },
       data: readFileSync(toneWav(testInfo.outputDir, 1, "probe.wav")),
     });
+    expect(probe.status(), await probe.text()).toBe(201);
     const path = ((await probe.json()) as { path: string }).path;
     const userDir = path.slice(0, path.indexOf("/p/"));
     const staging = join(userDir, "uploads");
     const left = existsSync(staging) ? readdirSync(staging) : [];
     console.log(`staging after: ${JSON.stringify(left)}`);
     expect(left).toEqual([]);
-    const derived = path.slice(0, path.lastIndexOf("/"));
-    console.log(`derived after: ${JSON.stringify(readdirSync(derived))}`);
+    const derived = readdirSync(path.slice(0, path.lastIndexOf("/")));
+    console.log(`derived after: ${JSON.stringify(derived)}`);
+    expect(derived.filter((n) => n.includes("big"))).toEqual([]);
   });
 
-  test("two uploads at once on a tight budget each load or are told to try again", async ({ page }, testInfo) => {
+  test("two uploads at once on a tight budget: each is accepted or told to try again, and at least one is accepted", async ({ page }, testInfo) => {
     await signInByEmail(page, newEmail("budget-pair"), AUDIO_BUDGET);
     await newProject(page, "Pair");
     // 20 s each: 1.8 MB of file plus 3.5 MB of samples while decoding, so
@@ -168,6 +171,14 @@ test.describe("on a server with 8 MiB for decoded audio", () => {
     for (const a of answers)
       console.log(`pair upload: ${a.status()} ${JSON.stringify(a.headers())} ${(await a.text()).slice(0, 160)}`);
     // Whatever overlapped, every answer is either a success or a readable busy refusal.
-    for (const a of answers) expect([201, 503]).toContain(a.status());
+    for (const a of answers) {
+      expect([201, 503]).toContain(a.status());
+      if (a.status() === 503) {
+        expect(Number(a.headers()["retry-after"])).toBeGreaterThan(0);
+        expect(await a.text()).toMatch(/try again/i);
+      }
+    }
+    // Either one alone fits, so whichever was admitted first loads.
+    expect(answers.some((a) => a.status() === 201)).toBe(true);
   });
 });
