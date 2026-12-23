@@ -232,6 +232,140 @@ async fn a_tab_whose_project_is_no_longer_open_is_refused() {
     );
 }
 
+/// A tab whose workspace was evicted while it idled sends its next edit to
+/// a fresh workspace with no project open: the server opens the tab's
+/// project again first, so the edit goes through (#1352), but never over a
+/// project another tab opened meanwhile, and never another user's.
+#[tokio::test]
+async fn an_evicted_tabs_next_edit_opens_its_project_again() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let limits = Limits {
+        max_workspaces_per_process: 2,
+        idle_ttl: std::time::Duration::ZERO,
+        ..Limits::default()
+    };
+    let registry = Arc::new(WorkspaceRegistry::new(
+        limits,
+        Some(DataRoot::new(root.path())),
+    ));
+    let state = AppState::new(Arc::clone(&registry));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let eve = support::cookie_for(&state, EVE);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    give_a_head(&folder(root.path(), support::OWNER, &a));
+    give_a_head(&folder(root.path(), support::OWNER, &b));
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": a }), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(registry.evict_idle(), vec![support::OWNER.to_owned()]);
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the evicted tab's edit goes through: {body}"
+    );
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::OK, "and A stays open: {body}");
+
+    // A headerless request makes an empty workspace first: still reopened.
+    registry.evict_idle();
+    // (With no project open the command itself fails; its lease stays made.)
+    call(&app, &dana, "list_markers", json!({}), None).await;
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Another tab opened B after the eviction: A's tab is stale, not B's thief.
+    registry.evict_idle();
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": b }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["reload"], true, "{body}");
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&b)).await;
+    assert_eq!(status, StatusCode::OK, "B is still the open one: {body}");
+
+    // Another user's tab naming Dana's project opens nothing.
+    let (status, body) = call(&app, &eve, "list_markers", json!({}), Some(&a)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = call(&app, &dana, "list_markers", json!({}), Some(&b)).await;
+    assert_eq!(status, StatusCode::OK, "Dana's B untouched: {body}");
+}
+
+/// An open, an evicted tab's reopen or a Save As racing a delete of the
+/// same project never brings the deleted folder back, nor leaves a
+/// workspace on it, once the delete answered OK (#1380). Before the fix
+/// about half of these runs left the folder behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_project_deleted_while_it_opens_stays_deleted() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let limits = Limits {
+        max_workspaces_per_process: 4,
+        idle_ttl: std::time::Duration::ZERO,
+        ..Limits::default()
+    };
+    let registry = Arc::new(WorkspaceRegistry::new(
+        limits,
+        Some(DataRoot::new(root.path())),
+    ));
+    let mut state = AppState::new(Arc::clone(&registry));
+    state.limits = Arc::new(web_server::limits::RateLimits::new(100_000, 100_000));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let source = create(&app, &dana, "Source").await;
+    give_a_head(&folder(root.path(), support::OWNER, &source));
+    for round in 0..120 {
+        let kind = round % 3;
+        let id = create(&app, &dana, "A").await;
+        let dir = folder(root.path(), support::OWNER, &id);
+        if kind != 2 {
+            give_a_head(&dir);
+        } else {
+            // Save As copies the open project into a fresh `id`.
+            let (status, _) =
+                call(&app, &dana, "open_project", json!({ "path": source }), None).await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        registry.evict_idle();
+        let (app1, app2, c1, c2, i1, i2) = (
+            app.clone(),
+            app.clone(),
+            dana.clone(),
+            dana.clone(),
+            id.clone(),
+            id.clone(),
+        );
+        let racer = tokio::spawn(async move {
+            match kind {
+                0 => call(&app1, &c1, "open_project", json!({ "path": i1 }), None).await,
+                1 => call(&app1, &c1, "list_markers", json!({}), Some(&i1)).await,
+                _ => call(&app1, &c1, "save_project_as", json!({ "dest": i1 }), None).await,
+            }
+        });
+        let deleter = tokio::spawn(async move {
+            call(&app2, &c2, "delete_project", json!({ "id": i2 }), None).await
+        });
+        let (_, deleted) = (racer.await.expect("racer"), deleter.await.expect("deleter"));
+        if deleted.0 == StatusCode::OK {
+            assert!(
+                !dir.exists(),
+                "round {round} (kind {kind}): the deleted folder came back"
+            );
+            if let Ok(lease) = registry.existing(support::OWNER) {
+                let open = app_core::open_project::project_dir(lease.workspace()).ok();
+                assert_ne!(
+                    open.as_deref(),
+                    Some(dir.as_path()),
+                    "round {round}: a workspace on the deleted folder"
+                );
+            }
+        }
+        registry.evict_idle();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[tokio::test]
 async fn save_as_copies_into_a_new_empty_project_and_keeps_its_name() {
     let root = tempfile::tempdir().expect("tempdir");

@@ -29,10 +29,10 @@
 //! it sends `workspace://evicted`, drops the agent and the plan gate, and
 //! releases the `LiveStore`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use app_core::host::Host;
@@ -179,6 +179,33 @@ impl DataRoot {
     pub fn projects_dir(&self, user: &str) -> PathBuf {
         self.user_dir(user).join(crate::projects::PROJECTS_DIR)
     }
+    /// The file a running server holds locked: `<root>/server.lock`.
+    pub fn lock_file(&self) -> PathBuf {
+        self.0.join("server.lock")
+    }
+
+    /// Takes the data root for this process until the answer is dropped, or
+    /// answers [`DataRootTaken`] while another process holds it. Start-up
+    /// work that assumes it is the only server (clearing half-sent uploads,
+    /// finishing deletions) runs only after this. The lock is the operating
+    /// system's, so a server that is killed lets go of it at once.
+    pub fn lock(&self) -> Result<DataRootLock, DataRootTaken> {
+        let io = |e: std::io::Error| DataRootTaken::Io(self.lock_file(), e);
+        if !self.0.exists() {
+            std::fs::create_dir_all(&self.0).map_err(io)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(self.lock_file()).map_err(io)?;
+        match file.try_lock() {
+            Ok(()) => Ok(DataRootLock(file)),
+            Err(std::fs::TryLockError::WouldBlock) => Err(DataRootTaken::Held(self.0.clone())),
+            Err(std::fs::TryLockError::Error(e)) => Err(io(e)),
+        }
+    }
+
     /// Makes `user`'s folder and config folder, both private to the server
     /// (see [`make_private_dir`]), and returns the config folder.
     pub fn make_user_dirs(&self, user: &str) -> std::io::Result<PathBuf> {
@@ -187,6 +214,32 @@ impl DataRoot {
         let cfg = self.config_dir(user);
         make_private_dir(&cfg)?;
         Ok(cfg)
+    }
+}
+
+/// A data root held by this process ([`DataRoot::lock`]); dropping it lets go.
+#[derive(Debug)]
+pub struct DataRootLock(#[allow(dead_code)] std::fs::File);
+
+/// Why [`DataRoot::lock`] could not take the data root.
+#[derive(Debug)]
+pub enum DataRootTaken {
+    /// Another process holds it: another server is running on this root.
+    Held(PathBuf),
+    /// The lock file could not be made or locked.
+    Io(PathBuf, std::io::Error),
+}
+
+impl std::fmt::Display for DataRootTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Held(root) => write!(
+                f,
+                "another edytlab-server is running on {}; one server per data root",
+                root.display()
+            ),
+            Self::Io(file, e) => write!(f, "{}: {e}", file.display()),
+        }
     }
 }
 
@@ -425,6 +478,24 @@ impl Prepared {
     }
 }
 
+/// Which idle workspace of the user's an open may close and replace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replace {
+    /// Any: the person asked for this project.
+    AnyIdle,
+    /// Only one with no project open: an evicted tab coming back.
+    OnlyEmpty,
+}
+
+impl Replace {
+    fn allows(self, entry: &Entry) -> bool {
+        match self {
+            Replace::AnyIdle => true,
+            Replace::OnlyEmpty => entry.project_dir().is_none(),
+        }
+    }
+}
+
 /// Every live workspace in the process.
 pub struct WorkspaceRegistry {
     live: Mutex<HashMap<String, Arc<Entry>>>,
@@ -435,6 +506,25 @@ pub struct WorkspaceRegistry {
     usage: Option<Arc<UsageLedger>>,
     secrets: Option<Arc<Secrets>>,
     clock: Arc<dyn Clock>,
+    /// Users with a project folder being opened, copied into or deleted
+    /// ([`WorkspaceRegistry::hold_projects`]).
+    projects_held: Mutex<HashSet<String>>,
+    projects_freed: Condvar,
+}
+
+/// One user's project folders, held by an open, a Save As or a delete
+/// until dropped: they never overlap, so a delete cannot remove a folder an
+/// open is about to bring back (#1380).
+pub struct ProjectsHold<'a> {
+    registry: &'a WorkspaceRegistry,
+    user: String,
+}
+
+impl Drop for ProjectsHold<'_> {
+    fn drop(&mut self) {
+        lock(&self.registry.projects_held).remove(&self.user);
+        self.registry.projects_freed.notify_all();
+    }
 }
 
 impl WorkspaceRegistry {
@@ -455,6 +545,27 @@ impl WorkspaceRegistry {
             usage: None,
             secrets: None,
             clock,
+            projects_held: Mutex::new(HashSet::new()),
+            projects_freed: Condvar::new(),
+        }
+    }
+
+    /// Waits until no other open, Save As or delete of `user`'s holds their
+    /// project folders, then holds them until the hold is dropped. Blocks:
+    /// call it off the async workers. Take it before the registry's lock,
+    /// never while holding it.
+    pub fn hold_projects(&self, user: &str) -> ProjectsHold<'_> {
+        let mut held = lock(&self.projects_held);
+        while held.contains(user) {
+            held = self
+                .projects_freed
+                .wait(held)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        held.insert(user.to_owned());
+        ProjectsHold {
+            registry: self,
+            user: user.to_owned(),
         }
     }
 
@@ -645,15 +756,31 @@ impl WorkspaceRegistry {
         dir: &Path,
         open: impl FnOnce(&Workspace) -> Result<(), E>,
     ) -> Result<Result<Lease, E>, Refusal> {
+        self.open_replacing(user, dir, Replace::AnyIdle, open)
+    }
+
+    /// [`Self::open`], with `replace` saying which idle workspace of the
+    /// user's it may close: [`Replace::OnlyEmpty`] for a tab whose workspace
+    /// was evicted, so a project another tab opened meanwhile is never
+    /// replaced ([`Refusal::Busy`] instead, checked before the open and
+    /// again under the lock when it commits).
+    pub fn open_replacing<E>(
+        &self,
+        user: &str,
+        dir: &Path,
+        replace: Replace,
+        open: impl FnOnce(&Workspace) -> Result<(), E>,
+    ) -> Result<Result<Lease, E>, Refusal> {
         self.refuse_deleted(user)?;
-        let prepared = match self.prepare(user, dir)? {
+        let _hold = self.hold_projects(user);
+        let prepared = match self.prepare_with(user, dir, replace)? {
             Opening::Attached(lease) => return Ok(Ok(lease)),
             Opening::Fresh(prepared) => prepared,
         };
         if let Err(e) = open(prepared.workspace()) {
             return Ok(Err(e));
         }
-        self.commit(prepared).map(Ok)
+        self.commit_with(prepared, replace).map(Ok)
     }
 
     /// The first half of opening `dir` for `user`: the checks [`Self::open`]
@@ -663,6 +790,10 @@ impl WorkspaceRegistry {
     /// to give up, drop it. The registry's lock is not held in between, so a
     /// slow open never stalls another user.
     pub fn prepare(&self, user: &str, dir: &Path) -> Result<Opening, Refusal> {
+        self.prepare_with(user, dir, Replace::AnyIdle)
+    }
+
+    fn prepare_with(&self, user: &str, dir: &Path, replace: Replace) -> Result<Opening, Refusal> {
         self.refuse_deleted(user)?;
         {
             let live = lock(&self.live);
@@ -673,7 +804,7 @@ impl WorkspaceRegistry {
                 if entry.project_dir().as_deref() == Some(dir) {
                     return Ok(Opening::Attached(self.hold(Arc::clone(entry))));
                 }
-                if !entry.is_idle() {
+                if !entry.is_idle() || !replace.allows(entry) {
                     return Err(Refusal::Busy);
                 }
             } else {
@@ -693,6 +824,10 @@ impl WorkspaceRegistry {
     /// works), and the prepared one is dropped. An idle workspace the user
     /// had is closed and replaced.
     pub fn commit(&self, prepared: Prepared) -> Result<Lease, Refusal> {
+        self.commit_with(prepared, Replace::AnyIdle)
+    }
+
+    fn commit_with(&self, prepared: Prepared, replace: Replace) -> Result<Lease, Refusal> {
         let Prepared { entry: made, dir } = prepared;
         let (lease, evicted) = {
             let mut live = lock(&self.live);
@@ -708,7 +843,7 @@ impl WorkspaceRegistry {
                 if entry.project_dir().as_deref() == Some(dir.as_path()) {
                     return Ok(self.hold(Arc::clone(entry)));
                 }
-                if !entry.is_idle() {
+                if !entry.is_idle() || !replace.allows(entry) {
                     return Err(Refusal::Busy);
                 }
                 evicted.extend(live.remove(&made.user));
@@ -1246,6 +1381,54 @@ mod tests {
             Some(b.path())
         );
         assert_eq!(reg.users(), ["dana"]);
+    }
+
+    #[test]
+    fn an_evicted_tabs_reopen_never_replaces_a_project_opened_meanwhile() {
+        let (reg, _) = registry(4);
+        let a = tempfile::tempdir().expect("tempdir");
+        let b = tempfile::tempdir().expect("tempdir");
+        // An empty workspace (the evicted tab's first lease) may be replaced.
+        drop(reg.lease("dana").expect("room"));
+        let back = reg
+            .open_replacing("dana", a.path(), Replace::OnlyEmpty, opener(a.path()))
+            .expect("room")
+            .expect("open");
+        assert_eq!(
+            lock(&back.workspace().project_dir).as_deref(),
+            Some(a.path())
+        );
+        drop(back);
+
+        // An idle workspace with another project open is not: before the
+        // open, and when another tab opens one while it runs.
+        assert_eq!(
+            reg.open_replacing("dana", b.path(), Replace::OnlyEmpty, opener(b.path()))
+                .err(),
+            Some(Refusal::Busy)
+        );
+        reg.remove("dana").expect("idle");
+        drop(reg.lease("dana").expect("room"));
+        let Opening::Fresh(slow) = reg
+            .prepare_with("dana", a.path(), Replace::OnlyEmpty)
+            .expect("empty")
+        else {
+            panic!("a is not open");
+        };
+        drop(
+            reg.open("dana", b.path(), opener(b.path()))
+                .expect("room")
+                .expect("open"),
+        );
+        assert_eq!(
+            reg.commit_with(slow, Replace::OnlyEmpty).err(),
+            Some(Refusal::Busy)
+        );
+        let still = reg.lease("dana").expect("live");
+        assert_eq!(
+            lock(&still.workspace().project_dir).as_deref(),
+            Some(b.path())
+        );
     }
 
     #[test]

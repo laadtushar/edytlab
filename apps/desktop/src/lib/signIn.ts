@@ -36,8 +36,13 @@ export interface SupabaseAuth {
    * the project turns CAPTCHA on. Rejects with a message the page can show.
    */
   sendLink(email: string, redirectTo: string, captchaToken?: string): Promise<void>;
-  /** Ends the Supabase session in this browser. */
+  /** Ends the Supabase session: everywhere, or in this browser at least when Supabase is out of reach. */
   signOut(): Promise<void>;
+  /**
+   * The access token of the session this browser holds, or `null` when it
+   * holds none (#1352: a server restart ends the server's session, not this one).
+   */
+  currentToken(): Promise<string | null>;
 }
 
 export interface SupabaseConfig {
@@ -95,7 +100,16 @@ export async function loadSupabaseAuth(config: SupabaseConfig): Promise<Supabase
       if (error) throw linkError(error);
     },
     async signOut() {
-      await client.signOut();
+      // Everywhere first. When Supabase cannot be reached that fails, keeps
+      // this browser's session and fires no sign-out, so the next load would
+      // sign back in: then end it here at least ("local" removes the session
+      // before its own request, and fires the sign-out).
+      const { error } = await client.signOut();
+      if (error) await client.signOut({ scope: "local" });
+    },
+    async currentToken() {
+      const { data } = await client.getSession();
+      return data.session?.access_token ?? null;
     },
   };
 }

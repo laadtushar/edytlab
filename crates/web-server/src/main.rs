@@ -466,6 +466,13 @@ async fn main() -> ExitCode {
     }
     .map(Arc::new);
     let data = args.data_root.clone().map(DataRoot::new);
+    // Held until the process ends. First, because what follows (finishing
+    // deletions, clearing half-sent uploads) assumes no other server runs
+    // on this root.
+    let _root_lock = match data.as_ref().map(DataRoot::lock).transpose() {
+        Ok(lock) => lock,
+        Err(e) => return refuse(&e.to_string()),
+    };
     let admission = match &data {
         Some(data) => {
             let settings = AdmissionSettings {
@@ -510,6 +517,16 @@ async fn main() -> ExitCode {
             let dir = web_server::registry::DataRoot::new(root).staging_dir();
             if let Err(e) = web_server::registry::make_private_dir(&dir) {
                 return refuse(&format!("{}: {e}", dir.display()));
+            }
+            // A server stopped mid-upload left its partial files (#1353).
+            // None of this server's can be running before it listens, and
+            // the data root is locked, so none of another's either.
+            match web_server::files::clear_staging(&dir) {
+                Ok(0) => {}
+                Ok(n) => eprintln!(
+                    "edytlab-server: cleared what stopped uploads left in staging ({n} entries)"
+                ),
+                Err(e) => return refuse(&format!("cannot clear {}: {e}", dir.display())),
             }
             Some(dir)
         }

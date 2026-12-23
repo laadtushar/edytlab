@@ -41,6 +41,25 @@ test("signing out ends the server's session too", async ({ page }) => {
   expect((await page.request.get("/api/account")).status()).toBe(401);
 });
 
+/**
+ * Supabase out of reach at sign-out: auth-js's global sign-out then keeps the
+ * browser's session and sends no sign-out event, so the server's session
+ * stayed and the next load signed the person back in (#1352's reload made
+ * that matter more).
+ */
+test("signing out while Supabase is out of reach still signs out, here and on the server", async ({ page }) => {
+  await signInByEmail(page, newEmail("signout-offline"));
+  await expect(accountButton(page)).toBeVisible();
+  await page.route(`${STANDIN.url}/auth/v1/logout**`, (route) => route.abort("connectionrefused"));
+  await accountButton(page).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Email me a sign-in link" })).toBeVisible();
+  await expect.poll(async () => (await page.request.get("/api/account")).status()).toBe(401);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Email me a sign-in link" })).toBeVisible();
+  await expect(accountButton(page)).toHaveCount(0);
+});
+
 test("a link opened a second time does not sign anyone in", async ({ page, browser }) => {
   const email = newEmail("reuse");
   await signInByEmail(page, email);

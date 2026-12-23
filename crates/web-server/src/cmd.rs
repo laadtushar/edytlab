@@ -250,14 +250,27 @@ pub async fn invoke(
         Ok(slot) => slot,
         Err(limited) => return limited_answer(&state, &user, limited),
     };
-    let lease = match state.registry.lease(&user) {
+    let mut lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
         Err(refusal) => {
             return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
         }
     };
+    let mut open = app_core::open_project::project_dir(lease.workspace()).ok();
+    // No project open, from a tab that has one: its workspace was evicted
+    // while it idled. Open the tab's project again so this edit goes through.
+    if open.is_none() && headers.contains_key(crate::projects::PROJECT_HEADER) {
+        drop(lease);
+        crate::projects::reopen_for_evicted_tab(&state, &user, &headers).await;
+        lease = match state.registry.lease(&user) {
+            Ok(lease) => lease,
+            Err(refusal) => {
+                return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
+            }
+        };
+        open = app_core::open_project::project_dir(lease.workspace()).ok();
+    }
     // A tab whose project is no longer the open one would act on another.
-    let open = app_core::open_project::project_dir(lease.workspace()).ok();
     if let Err(text) =
         crate::projects::check_tab_project(state.registry.data(), &user, &headers, open.as_deref())
     {

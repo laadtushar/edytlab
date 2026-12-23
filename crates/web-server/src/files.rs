@@ -514,6 +514,31 @@ pub async fn upload(
     }
 }
 
+/// Removes everything in the staging folder `dir`, keeping `dir` itself:
+/// the half-sent uploads of a server that was stopped mid-upload, whose own
+/// clean-up never ran (#1353). Only for start-up, with the data root locked
+/// ([`crate::registry::DataRoot::lock`]) and before the server listens, when
+/// no upload can be running. Answers how many entries it removed.
+pub fn clear_staging(dir: &Path) -> std::io::Result<usize> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let mut removed = 0;
+    for entry in entries {
+        let entry = entry?;
+        // Not followed: a link is removed, never what it points at.
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// An upload's staging folder, removed when the upload ends: by
 /// [`Staging::remove`], awaited before the answer, or on drop if the
 /// connection goes first.
@@ -760,6 +785,31 @@ fn over_import_time(usage: &UsageLedger, user: &str, over: &OverBudget) -> Respo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Clearing staging removes a link in it, never what the link points at
+    /// (#1353): staging is the server's own, but a removal must not follow.
+    #[cfg(unix)]
+    #[test]
+    fn clearing_staging_does_not_follow_links() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).expect("mkdir");
+        std::fs::write(outside.join("keep.wav"), b"x").expect("write");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(staging.join("ann").join("up")).expect("mkdir");
+        std::fs::write(staging.join("ann").join("up").join("half.wav"), b"x").expect("write");
+        std::os::unix::fs::symlink(&outside, staging.join("link")).expect("link");
+        assert_eq!(clear_staging(&staging).expect("clear"), 2);
+        assert!(staging.is_dir(), "staging itself stays");
+        assert_eq!(std::fs::read_dir(&staging).expect("read").count(), 0);
+        assert!(outside.join("keep.wav").exists(), "followed the link");
+    }
+
+    #[test]
+    fn clearing_a_staging_folder_that_is_not_there_is_nothing_to_do() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        assert_eq!(clear_staging(&tmp.path().join("none")).expect("clear"), 0);
+    }
 
     #[test]
     fn a_decode_gets_time_for_the_audio_it_may_hold_up_to_the_ceiling() {

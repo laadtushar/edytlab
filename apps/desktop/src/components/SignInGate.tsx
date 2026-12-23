@@ -29,6 +29,14 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { BotCheck } from "./BotCheck";
 import { ErrorBanner } from "./ErrorBanner";
 import { botCheckSetting, type BotCheckSetting } from "../lib/botCheck";
+import {
+  mayReloadForRestart,
+  personOf,
+  setTabPerson,
+  turnEnded,
+  waitForQuiet,
+  type TabStorage,
+} from "../lib/restartRecovery";
 import { loadSupabaseAuth, supabaseConfig, type SupabaseAuth } from "../lib/signIn";
 import { localTime, serverNotices, type NoticeChannel, type ServerNotice } from "../lib/serverNotices";
 import { serverSession, type ServerSession } from "../lib/transport/http";
@@ -67,15 +75,31 @@ interface SignInGateProps {
   botCheck?: string | null;
   /** Where a pending delete is remembered; the page's `localStorage` by default. */
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
-  now?: () => number;
-  /** Reloads the page; `location.reload` by default. */
+  /** Where the reload after a server restart is marked; the page's `sessionStorage` by default. */
+  tabStorage?: TabStorage;
+  /** Reloads the page; `window.location.reload` by default. */
   reload?: () => void;
+  now?: () => number;
+  /**
+   * Calls `then` at the first moment a reload loses nothing (no unsent text,
+   * no drag); answers a function that stops waiting. `waitForQuiet` on the
+   * page by default.
+   */
+  whenQuiet?: (then: () => void) => () => void;
   children: ReactNode;
 }
 
-/** The default `reload`: one function, so the sign-in watch is not set up again each render. */
+/**
+ * The default `reload`: one function, so the notices subscription and the
+ * sign-in watch are not set up again each render.
+ */
 function reloadPage() {
   window.location.reload();
+}
+
+/** The default `whenQuiet`, defined once for the same reason. */
+function whenPageQuiet(then: () => void): () => void {
+  return waitForQuiet(document, then);
 }
 
 /** Storage that may be missing or refuse (private windows): a failure is no pending delete. */
@@ -94,8 +118,10 @@ export function SignInGate({
   redirectTo,
   botCheck = null,
   storage = safely(() => window.localStorage, undefined),
-  now = Date.now,
+  tabStorage = safely(() => window.sessionStorage, undefined),
   reload = reloadPage,
+  now = Date.now,
+  whenQuiet = whenPageQuiet,
   children,
 }: SignInGateProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
@@ -109,6 +135,12 @@ export function SignInGate({
   const [checkResets, setCheckResets] = useState(0);
   /** The signed-in account's address, from Supabase, for a fresh link before deleting. */
   const accountEmail = useRef<string | null>(null);
+  /** Set by Sign out until the next sign-in: a 401 after it is not a restart to recover from. */
+  const signedOutOnPurpose = useRef(false);
+  /** Whose token this page traded last: a restart recovers only that person. */
+  const tradedPerson = useRef<string | null>(null);
+  /** Stops a recovery that waits for a quiet moment. */
+  const stopWaiting = useRef<(() => void) | null>(null);
   const link = redirectTo ?? window.location.origin + window.location.pathname;
 
   /** Whether this account asked to delete before a fresh sign-in, still inside the server's window. */
@@ -194,6 +226,9 @@ export function SignInGate({
         accountEmail.current = address;
         if (token === traded) return;
         traded = token;
+        signedOutOnPurpose.current = false;
+        tradedPerson.current = personOf(token);
+        setTabPerson(tradedPerson.current);
         server.start(token).then(
           () => checkAccount(isLive),
           (error: unknown) =>
@@ -209,6 +244,8 @@ export function SignInGate({
         accountEmail.current = null;
         traded = null;
         person = null;
+        setTabPerson(null);
+        turnEnded(tabStorage);
         // A sign-out elsewhere (another tab) ends the server's session too.
         server.end().catch(() => {});
         setPhase((p) =>
@@ -220,15 +257,67 @@ export function SignInGate({
       live = false;
       stop();
     };
-  }, [auth, server, checkAccount, reload]);
+  }, [auth, server, checkAccount, reload, tabStorage]);
+
+  /**
+   * The server's session ended while Supabase's may not have: a restart ends
+   * every server session (#1352). Reload to trade the held one again, at the
+   * first moment the reload loses nothing the person is doing, unless there
+   * is none, it is someone else's, or the page reloaded for this a moment ago.
+   */
+  const recoverOrAsk = useCallback(
+    async (isLive: () => boolean) => {
+      const ask = () => {
+        // A message kept for after a reload (#1377) is not this page's to give back now.
+        turnEnded(tabStorage);
+        setPhase({ kind: "failed", message: "Your session on the server ended. Sign in again." });
+      };
+      const sameSession = (held: string | null): held is string =>
+        held !== null && personOf(held) !== null && personOf(held) === tradedPerson.current;
+      // Signed out on purpose: Supabase may still hold its session (its
+      // sign-out threw), and trading it again would undo the sign-out.
+      if (signedOutOnPurpose.current) return;
+      const held = auth && typeof auth !== "string" ? await auth.currentToken().catch(() => null) : null;
+      if (!isLive() || signedOutOnPurpose.current) return;
+      // Another person signed in since (another tab): not this page's to recover.
+      if (!sameSession(held)) {
+        ask();
+        return;
+      }
+      stopWaiting.current?.();
+      stopWaiting.current = whenQuiet(() => {
+        stopWaiting.current = null;
+        void (async () => {
+          if (!isLive() || signedOutOnPurpose.current) return;
+          // Again at the reload: another person may have signed in, in
+          // another tab, while this one waited for quiet.
+          const still = auth && typeof auth !== "string" ? await auth.currentToken().catch(() => null) : null;
+          if (!isLive() || signedOutOnPurpose.current) return;
+          if (!sameSession(still)) {
+            ask();
+            return;
+          }
+          // Checked and marked at the reload itself, so a wait for quiet
+          // cannot stretch the once-a-minute limit.
+          if (mayReloadForRestart(tabStorage, now())) reload();
+          else ask();
+        })();
+      });
+    },
+    [auth, tabStorage, now, reload, whenQuiet],
+  );
 
   useEffect(() => {
     if (!notices) return;
     let live = true;
     const isLive = () => live;
+    /** Every call in flight answers 401 at once: act on the first. */
+    let recovering = false;
     const stop = notices.subscribe((notice) => {
       if (notice.kind === "signedOut") {
-        setPhase({ kind: "failed", message: "Your session on the server ended. Sign in again." });
+        if (recovering) return;
+        recovering = true;
+        void recoverOrAsk(isLive);
       } else if (notice.kind === "accountCheck") {
         void checkAccount(isLive);
       } else {
@@ -238,19 +327,31 @@ export function SignInGate({
     return () => {
       live = false;
       stop();
+      stopWaiting.current?.();
+      stopWaiting.current = null;
     };
-  }, [notices, checkAccount]);
+  }, [notices, checkAccount, recoverOrAsk]);
 
   async function startOver() {
     setAccountOpen(false);
     setDeleting(false);
+    signedOutOnPurpose.current = true;
+    stopWaiting.current?.();
+    stopWaiting.current = null;
+    setTabPerson(null);
+    turnEnded(tabStorage);
     if (auth && typeof auth !== "string") await auth.signOut().catch(() => {});
+    // Not only on Supabase's sign-out event: none comes when Supabase cannot
+    // be reached, and the server's session would outlive the sign-out.
+    server.end().catch(() => {});
     setPhase({ kind: "signedOut" });
   }
 
   async function deleted() {
     setDeleting(false);
     setAccountOpen(false);
+    setTabPerson(null);
+    turnEnded(tabStorage);
     setPhase({ kind: "deleted" });
     // The server already ended its session and the Supabase user is gone.
     if (auth && typeof auth !== "string") await auth.signOut().catch(() => {});
