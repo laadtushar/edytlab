@@ -111,24 +111,27 @@ test.describe("on a server whose tracks stop at one minute", () => {
 test.describe("on a server with 8 MiB for decoded audio", () => {
   test.use({ baseURL: pageUrl(AUDIO_BUDGET) });
 
-  test("an upload the budget cannot hold is told to try again, nothing is added, and a small one then loads", async ({ page }, testInfo) => {
+  test("an upload bigger than the whole audio budget is refused as too large, nothing is added, and a small one then loads", async ({ page }, testInfo) => {
     await signInByEmail(page, newEmail("budget"), AUDIO_BUDGET);
     await newProject(page, "Budget");
     const empty = await graph(page);
 
-    // 60 s of 44.1 kHz mono: 5.3 MB of file and 10.6 MB of samples.
+    // 60 s of 44.1 kHz mono: 5.3 MB of file and 10.6 MB of samples, more
+    // than the server's whole 8 MiB, so no wait would make room (#1309):
+    // 413 with the reason and no Retry-After, not 503 "try again".
     const big = await openAudio(page, toneWav(testInfo.outputDir, 60, "big.wav"));
-    expect(big.status()).toBe(503);
+    expect(big.status()).toBe(413);
     const direct = await page.request.put("/api/uploads/big2.wav", {
       headers: { "Content-Type": "audio/wav" },
       data: readFileSync(toneWav(testInfo.outputDir, 60, "big2.wav")),
     });
     const text = await direct.text();
     console.log(`budget upload: ${direct.status()} retry-after=${direct.headers()["retry-after"]} ${text}`);
-    expect(direct.status(), text).toBe(503);
-    expect(Number(direct.headers()["retry-after"])).toBeGreaterThan(0);
-    expect(text).toMatch(/try again/i);
-    await expect(page.getByText(/try again/i)).toBeVisible();
+    expect(direct.status(), text).toBe(413);
+    expect(direct.headers()["retry-after"]).toBeUndefined();
+    expect(text).toMatch(/more memory for audio than this server has in all/);
+    expect(text).not.toMatch(/try again/i);
+    await expect(page.getByRole("alert")).toContainText(/more memory for audio than this server has in all/);
     await page.screenshot({ path: testInfo.outputPath("budget-refused.png") });
     await expect(page.getByTestId("timeline-lane")).toHaveCount(0);
     expect(await graph(page)).toBe(empty);
