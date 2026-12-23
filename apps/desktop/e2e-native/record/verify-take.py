@@ -9,19 +9,22 @@ the tempo (an onset autocorrelation at 120, 124 and 128 BPM, and the peak over 1
 window played at normal speed, so a silent or off-tempo mix shows before the cut. Needs numpy, ffmpeg.
 """
 import json
+import os
 import re
 import subprocess
 import sys
 
 import numpy as np
 
-run, sid = sys.argv[1], sys.argv[2]
+run, sid = os.path.realpath(sys.argv[1]), sys.argv[2]
 found = [x for x in json.load(open(f"{run}/results.json")) if x["id"] == sid]
 if not found: sys.exit(f"no result for {sid} in {run}/results.json")
 r = found[0]
 print("status", r["status"], r.get("error", "")[:200])
 if "video" not in r: sys.exit("no video: the story recorded nothing (see the status above and suite.log)")
-mkv = f"{run}/{r['video']}"
+# An absolute path inside the run folder: ffmpeg never reads it as an option, and results.json cannot point elsewhere.
+mkv = os.path.realpath(os.path.join(run, r["video"]))
+if not mkv.startswith(run + os.sep): sys.exit(f"video path leaves the run folder: {r['video']}")
 for s in r["steps"]:
     if "mix player" in s["caption"] or "correction" in s["caption"]: print("  note:", s["caption"][:160])
 def probe(*a): return subprocess.run(["ffprobe", "-v", "error", *a, "-of", "json", mkv], capture_output=True, text=True).stdout

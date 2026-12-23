@@ -21,7 +21,7 @@ RUN=$RUN_ROOT/$NAME
 if pgrep -x "Xvfb|tauri-driver|edytlab-desktop|WebKitWebDriver" >/dev/null; then
   echo "another native run is up: $(pgrep -a -x "Xvfb|tauri-driver|edytlab-desktop|WebKitWebDriver")"; exit 3
 fi
-[ -x "$APP" ] || { echo "no app binary at $APP (set APP)"; exit 2; }
+[[ -x "$APP" ]] || { echo "no app binary at $APP (set APP)"; exit 2; }
 if curl -s -o /dev/null http://127.0.0.1:8788/; then echo "port 8788 is taken (another Claude proxy?)"; exit 3; fi
 mkdir -p -m 700 "$RUN_ROOT"; rm -rf "$RUN"; mkdir -p -m 700 "$RUN"
 SOCK=$RUN/pulse.sock
@@ -34,8 +34,8 @@ pactl set-default-sink demo || { echo "PulseAudio did not start: $RUN/pulse.log"
 PROXY=""; MON=""
 # Stop everything this run started, also when it is interrupted, so the next run does not refuse to start.
 cleanup() {
-  [ -n "$MON" ] && kill "$MON" 2>/dev/null
-  [ -n "$PROXY" ] && kill "$PROXY" 2>/dev/null
+  [[ -n "$MON" ]] && kill "$MON" 2>/dev/null
+  [[ -n "$PROXY" ]] && kill "$PROXY" 2>/dev/null
   for f in edytlab-desktop WebKitWebDriver tauri-driver openbox Xvfb; do pkill -x "$f"; done
   kill "$PULSE_PID" 2>/dev/null
 }
@@ -51,11 +51,11 @@ for _ in $(seq 1 20); do curl -sf http://127.0.0.1:8788/__usage >/dev/null && br
     for p in $PULSE_PID $(pgrep -x Xvfb) $(pgrep -x edytlab-desktop) $(pgrep -f WebKitWebProcess) $(pgrep -f WebKitNetworkProcess) $(pgrep -x WebKitWebDriver); do renice -n -10 -p "$p" >/dev/null 2>&1; done
     x=$(pgrep -x Xvfb); f=""
     for p in $(pgrep -x ffmpeg); do grep -q ':99+' "/proc/$p/cmdline" 2>/dev/null && { f=$p; renice -n -10 -p "$p" >/dev/null 2>&1; }; done
-    echo "$(date +%T) load=$(cut -d' ' -f1 /proc/loadavg) xvfb_shm=$([ -n "$x" ] && awk '/RssShmem/{print int($2/1024)}' "/proc/$x/status")M ff_cpu=$([ -n "$f" ] && ps -o %cpu= -p "$f") avail=$(free -m | awk '/Mem/{print $7}')M" >>"$RUN/monitor.log"
+    echo "$(date +%T) load=$(cut -d' ' -f1 /proc/loadavg) xvfb_shm=$([[ -n "$x" ]] && awk '/RssShmem/{print int($2/1024)}' "/proc/$x/status")M ff_cpu=$([[ -n "$f" ]] && ps -o %cpu= -p "$f") avail=$(free -m | awk '/Mem/{print $7}')M" >>"$RUN/monitor.log"
     sleep 5
   done ) &
 MON=$!
-K=${ANTHROPIC_KEY:-}; [ -n "${DUMMY:-}" ] && K=sk-dummy-not-a-key
+K=${ANTHROPIC_KEY:-}; [[ -n "${DUMMY:-}" ]] && K=sk-dummy-not-a-key
 # shellcheck disable=SC2086 # EXTRA_ENV is a list of VAR=value words
 env NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-}" no_proxy="127.0.0.1,localhost,${no_proxy:-}" \
   OUT="$RUN" APP="$APP" ANTHROPIC_E2E_KEY="$K" \
