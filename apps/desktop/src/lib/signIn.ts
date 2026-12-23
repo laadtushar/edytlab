@@ -22,11 +22,14 @@
 export interface SupabaseAuth {
   /**
    * Calls `onToken` with the access token whenever there is a session (at
-   * once if there is one already, and on every refresh) and the account's
-   * email address, and `onSignedOut` when there is none. Returns a function
-   * that stops watching.
+   * once if there is one already, and on every refresh), the account's
+   * email address and its user id, and `onSignedOut` when there is none.
+   * Returns a function that stops watching.
    */
-  watch(onToken: (accessToken: string, email: string | null) => void, onSignedOut: () => void): () => void;
+  watch(
+    onToken: (accessToken: string, email: string | null, userId?: string) => void,
+    onSignedOut: () => void,
+  ): () => void;
   /**
    * Emails a sign-in link that comes back to `redirectTo`. Sign-up is open:
    * a new address gets an account. `captchaToken` is passed to Supabase when
@@ -74,7 +77,10 @@ export async function loadSupabaseAuth(config: SupabaseConfig): Promise<Supabase
       const { data } = client.onAuthStateChange((_event, session) => {
         // Supabase asks that the callback not await: hand off to a task.
         setTimeout(
-          () => (session ? onToken(session.access_token, session.user.email ?? null) : onSignedOut()),
+          () =>
+            session
+              ? onToken(session.access_token, session.user.email ?? null, session.user.id)
+              : onSignedOut(),
           0,
         );
       });

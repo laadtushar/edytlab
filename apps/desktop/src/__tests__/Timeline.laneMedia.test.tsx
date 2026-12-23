@@ -15,8 +15,8 @@
  * the element will never load (#1207).
  */
 
-import { render, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface Created {
   options: { media?: HTMLMediaElement; barWidth?: number };
@@ -68,7 +68,47 @@ vi.mock("wavesurfer.js", async () => {
 
 import { Timeline } from "../components/Timeline";
 
+/** jsdom measures every element 0 wide; a lane waits for a measured timeline. */
+function pinWidth(px: number) {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: px });
+}
+
 describe("a lane's media element", () => {
+  beforeEach(() => pinWidth(1000));
+  afterEach(() => pinWidth(0));
+
+  // An outline asked for before the width is known is at the coarsest step,
+  // and asked again at the right one a moment later: two per lane on every
+  // open, which a 20-track project on the web spent its allowance on (#1349).
+  it("asks for its outline once, after the timeline is measured", async () => {
+    pinWidth(0);
+    created.length = 0;
+    peaksCalls.length = 0;
+    render(
+      <Timeline
+        tracks={[
+          {
+            index: 0,
+            name: "music",
+            audioPath: "/tmp/music.wav",
+            muted: false,
+            clips: [{ start_sec: 0, length_sec: 3, source_path: "/tmp/music.wav", volume_envelope: [] }],
+          },
+        ]}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(peaksCalls).toEqual([]);
+    pinWidth(1000);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await waitFor(() => expect(peaksCalls).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(peaksCalls).toHaveLength(1);
+    expect(peaksCalls[0][1]).toBeGreaterThan(25);
+  });
+
   it("is created not to load, and the lane draws the backend's peaks", async () => {
     created.length = 0;
     peaksCalls.length = 0;

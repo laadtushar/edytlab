@@ -28,6 +28,7 @@ import type {
   CapabilityDescriptor,
 } from "../lib/tauri-bridge";
 import { listCapabilities } from "../lib/tauri-bridge";
+import { failureToShow } from "../lib/serverNotices";
 
 const LS_KEY = "edytlab.capabilities.disabled";
 
@@ -97,7 +98,7 @@ export function CapabilitiesMenu({ open, onClose }: CapabilitiesMenuProps) {
         if (!cancelled) setCaps(c);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setError(failureToShow(e));
       });
     return () => {
       cancelled = true;

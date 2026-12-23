@@ -24,7 +24,7 @@
  * The desktop build never mounts this (`main.tsx`).
  */
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
 import { BotCheck } from "./BotCheck";
 import { ErrorBanner } from "./ErrorBanner";
@@ -68,7 +68,14 @@ interface SignInGateProps {
   /** Where a pending delete is remembered; the page's `localStorage` by default. */
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => number;
+  /** Reloads the page; `location.reload` by default. */
+  reload?: () => void;
   children: ReactNode;
+}
+
+/** The default `reload`: one function, so the sign-in watch is not set up again each render. */
+function reloadPage() {
+  window.location.reload();
 }
 
 /** Storage that may be missing or refuse (private windows): a failure is no pending delete. */
@@ -88,6 +95,7 @@ export function SignInGate({
   botCheck = null,
   storage = safely(() => window.localStorage, undefined),
   now = Date.now,
+  reload = reloadPage,
   children,
 }: SignInGateProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
@@ -161,8 +169,28 @@ export function SignInGate({
     }
     /** Supabase reports one session more than once (initial, signed in): trade each token once. */
     let traded: string | null = null;
+    /**
+     * Whose session the last token was. A token for someone else with no
+     * sign-out between (auth-js can report only "signed in" when an emailed
+     * link replaces another person's session) reloads the page, so nothing
+     * of the last person's stays in memory or on screen: their tracks, chat,
+     * shared reads and waiting outlines. The session is already in storage
+     * and the link's code already gone from the address (auth-js saves the
+     * one and removes the other before it reports), so the reloaded page
+     * signs the new person in as its first, which is no change. The same
+     * person's hourly renewal keeps the id and changes nothing.
+     */
+    let person: string | null = null;
     const stop = auth.watch(
-      (token, address) => {
+      (token, address, userId) => {
+        if (userId !== undefined) {
+          if (person !== null && userId !== person) {
+            setPhase({ kind: "loading" });
+            reload();
+            return;
+          }
+          person = userId;
+        }
         accountEmail.current = address;
         if (token === traded) return;
         traded = token;
@@ -180,6 +208,7 @@ export function SignInGate({
         if (!live) return;
         accountEmail.current = null;
         traded = null;
+        person = null;
         // A sign-out elsewhere (another tab) ends the server's session too.
         server.end().catch(() => {});
         setPhase((p) =>
@@ -191,7 +220,7 @@ export function SignInGate({
       live = false;
       stop();
     };
-  }, [auth, server, checkAccount]);
+  }, [auth, server, checkAccount, reload]);
 
   useEffect(() => {
     if (!notices) return;
@@ -245,8 +274,18 @@ export function SignInGate({
   if (phase.kind === "signedIn") {
     return (
       <>
-        {children}
-        {banner && <NoticeBanner notice={banner} onDismiss={() => setBanner(null)} />}
+        {/* The notice takes its own row above the app, so it never covers the
+            app's header (#1355); the app fills what is left. */}
+        <div className="flex h-full flex-col" style={{ [ACCOUNT_ROOM]: "6.5rem" } as CSSProperties}>
+          {banner && <NoticeBanner
+              notice={banner}
+              onDismiss={() => {
+                notices?.dismissed();
+                setBanner(null);
+              }}
+            />}
+          <div className="min-h-0 flex-1">{children}</div>
+        </div>
         <AccountMenu
           open={accountOpen}
           onToggle={() => setAccountOpen((o) => !o)}
@@ -395,6 +434,11 @@ export function SignInGate({
   );
 }
 
+/** "1 second", "2 seconds" (#1355). */
+function seconds(n: number): string {
+  return n === 1 ? "1 second" : `${n} seconds`;
+}
+
 /** The words for a page-wide notice, with what the person can do about it. */
 function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: () => void }) {
   let message: string;
@@ -404,7 +448,7 @@ function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: 
     case "rate":
       message =
         notice.retryAfterSeconds !== null && notice.retryAfterSeconds > 0
-          ? `Too many requests at once. Wait ${notice.retryAfterSeconds} seconds, then try again.`
+          ? `Too many requests at once. Wait ${seconds(notice.retryAfterSeconds)}, then try again.`
           : "Too many requests at once. Wait a moment, then try again.";
       break;
     case "dailyLimit": {
@@ -422,7 +466,7 @@ function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: 
       break;
   }
   return (
-    <div className="fixed inset-x-0 top-0 z-50" data-testid="server-notice">
+    <div className="shrink-0" data-testid="server-notice">
       <ErrorBanner
         message={message}
         tone={tone}
@@ -433,6 +477,13 @@ function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: 
     </div>
   );
 }
+
+/**
+ * The CSS custom property through which the signed-in page asks the app's
+ * status bar to leave room at its right end for the Account button. The
+ * desktop has no gate, so the bar there keeps its own padding.
+ */
+export const ACCOUNT_ROOM = "--account-room";
 
 function AccountMenu({
   open,
@@ -446,7 +497,9 @@ function AccountMenu({
   onDelete: () => void;
 }) {
   return (
-    <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-1 text-sm">
+    // Sits at the right end of the app's status bar, which leaves it room
+    // (`ACCOUNT_ROOM`) rather than having it cover the version (#1365).
+    <div className="fixed bottom-[3px] right-2 z-40 flex flex-col items-end gap-1 text-sm">
       {open && (
         <div
           role="menu"
@@ -471,7 +524,7 @@ function AccountMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-elev-2)] px-3 py-1"
+        className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-elev-2)] px-2.5 py-0.5 text-xs"
       >
         Account
       </button>

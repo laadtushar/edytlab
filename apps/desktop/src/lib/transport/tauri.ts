@@ -66,7 +66,7 @@ export const tauriTransport: Transport = {
 
   isNative: () => isTauri(),
 
-  originalName: () => undefined,
+  originalNames: () => undefined,
 
   openDialog: (options) => open(options),
 

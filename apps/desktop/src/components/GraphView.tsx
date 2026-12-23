@@ -67,6 +67,7 @@ import {
 import { READS, readGraph } from "../lib/sessionReads";
 import type { GraphNode, NodeId } from "../lib/tauri-bridge";
 import { focusOnMount } from "../lib/focusOnMount";
+import { failureToShow } from "../lib/serverNotices";
 
 export interface GraphViewProps {
   /** The session's head node id; rendered with a highlight ring. */
@@ -247,7 +248,7 @@ export function GraphView({
       try {
         await onSetHead(nodeId);
       } catch (e) {
-        setError(String(e));
+        setError(failureToShow(e));
       }
     },
     [onSetHead],
@@ -258,7 +259,7 @@ export function GraphView({
       try {
         await onRenameNode(nodeId, label);
       } catch (e) {
-        setError(String(e));
+        setError(failureToShow(e));
       }
     },
     [onRenameNode],

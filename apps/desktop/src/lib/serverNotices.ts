@@ -74,20 +74,73 @@ export interface NoticeChannel {
   report(notice: ServerNotice): void;
   /** Calls `listener` with each notice from now on; returns a function that stops. */
   subscribe(listener: (notice: ServerNotice) => void): () => void;
+  /** The person closed the notice above the app. */
+  dismissed(): void;
+  /**
+   * Whether `failure` is the refusal the daily-limit notice above the app
+   * already says, so the place that called need not say it again.
+   */
+  saysAlready(failure: unknown): boolean;
 }
 
 export function createNoticeChannel(): NoticeChannel {
   const listeners = new Set<(notice: ServerNotice) => void>();
+  /** The daily-limit refusal the notice above the app says now, if any. */
+  let dailyShown: string | null = null;
   return {
     report(notice) {
+      // The gate shows one notice at a time: any other banner replaces a
+      // daily-limit one, and a session that ended replaces the whole app.
+      if (notice.kind === "dailyLimit") dailyShown = notice.message;
+      else if (notice.kind !== "accountCheck") dailyShown = null;
       for (const listener of [...listeners]) listener(notice);
     },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    dismissed() {
+      dailyShown = null;
+    },
+    saysAlready(failure) {
+      return dailyShown !== null && String(failure) === dailyShown;
+    },
   };
 }
 
 /** The browser build's channel: `httpTransport` reports to it, `BrowserSignIn` listens. */
 export const serverNotices: NoticeChannel = createNoticeChannel();
+
+/** The errors `droppedWork` made: only those are the page's own, quiet drops. */
+const dropped = new WeakSet<object>();
+
+/**
+ * The error for a read or a lane outline the transport did not send because
+ * the page left its project or session (`pageTicket` in the http transport).
+ * An `AbortError`, so code that already ignores aborts goes on doing so; and
+ * marked, so `failureToShow` can tell it from any other abort, which may be
+ * a real failure.
+ */
+export function droppedWork(message: string): DOMException {
+  const error = new DOMException(message, "AbortError");
+  dropped.add(error);
+  return error;
+}
+
+/** Whether `failure` is a drop `droppedWork` made. */
+export function isDroppedWork(failure: unknown): boolean {
+  return typeof failure === "object" && failure !== null && dropped.has(failure);
+}
+
+/**
+ * The text a caller shows for `failure`, or `null` when the daily-limit
+ * notice above the app already says it: a render refused for the day was
+ * shown twice, once there and once in the caller's red banner. Any other
+ * failure is shown as before; the desktop has no notices, so it always is.
+ * Also `null` for work the page dropped itself when it moved on
+ * (`droppedWork`): nothing failed that the person needs to hear about.
+ */
+export function failureToShow(failure: unknown, notices: NoticeChannel = serverNotices): string | null {
+  if (isDroppedWork(failure)) return null;
+  return notices.saysAlready(failure) ? null : String(failure);
+}

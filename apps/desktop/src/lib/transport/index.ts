@@ -66,16 +66,20 @@ export interface Transport {
   confirm(message: string): Promise<boolean>;
   /**
    * Subscribe to OS-level file drops, handing over every dropped path.
-   * Resolves to a no-op unlisten where there is no native webview.
+   * Resolves to a no-op unlisten where there is no native webview. The
+   * browser uploads a drop first, and tells `onError` the server's string
+   * when it refuses one (#1350); the desktop's drops cannot fail.
    */
-  onFileDrop(handler: (paths: string[]) => void): Promise<Unlisten>;
+  onFileDrop(handler: (paths: string[]) => void, onError?: (message: string) => void): Promise<Unlisten>;
   /**
-   * The name a file had on the person's machine, for a path `openDialog` or
-   * `onFileDrop` handed over, when that path does not carry it. The browser
-   * uploads each file to a stored name (#1282); the desktop's paths are the
-   * files themselves, so it answers `undefined` and the stem stands.
+   * The names the files had on the person's machine, in order, for a list of
+   * paths `openDialog` or `onFileDrop` handed over (the list itself, as
+   * handed over: identical files share one stored path, so only the list
+   * tells them apart, #1354). The browser uploads each file to a stored name
+   * (#1282); the desktop's paths are the files themselves, so it answers
+   * `undefined` and each stem stands.
    */
-  originalName(path: string): string | undefined;
+  originalNames(paths: readonly string[]): (string | undefined)[] | undefined;
   /**
    * Hand a file the app just wrote to the person: nothing on the desktop,
    * where it is already on their disk; a download in the browser.

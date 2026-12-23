@@ -20,7 +20,7 @@ import {
 
 /** A Supabase whose session the test sets with `token` and `signOut`. */
 function fakeAuth() {
-  let onToken: (t: string, email: string | null) => void = () => {};
+  let onToken: (t: string, email: string | null, userId?: string) => void = () => {};
   let onSignedOut: () => void = () => {};
   const auth: SupabaseAuth & { sent: [string, string][] } = {
     sent: [],
@@ -36,7 +36,8 @@ function fakeAuth() {
   };
   return {
     auth,
-    token: (t: string, email: string | null = "person@example.com") => act(() => onToken(t, email)),
+    token: (t: string, email: string | null = "person@example.com", userId?: string) =>
+      act(() => onToken(t, email, userId)),
     signedOut: () => act(() => onSignedOut()),
   };
 }
@@ -112,6 +113,45 @@ describe("SignInGate", () => {
     expect(await screen.findByText("the app")).toBeTruthy();
     token("t2");
     await waitFor(() => expect(server.tokens).toEqual(["t1", "t2"]));
+  });
+
+  it("reloads for a new person with no sign-out between, leaving nothing of the last on screen; a renewal does not", async () => {
+    const { auth, token } = fakeAuth();
+    const server = fakeServer();
+    const reload = vi.fn();
+    render(
+      <SignInGate auth={auth} server={server} redirectTo="https://app.example/" storage={memoryStorage()} reload={reload}>
+        <p>the app</p>
+      </SignInGate>,
+    );
+    token("t1", "a@example.com", "user-a");
+    expect(await screen.findByText("the app")).toBeTruthy();
+    // The hourly renewal: a new token, the same person.
+    token("t2", "a@example.com", "user-a");
+    await waitFor(() => expect(server.tokens).toEqual(["t1", "t2"]));
+    expect(reload).not.toHaveBeenCalled();
+    // An emailed link that replaced the session with someone else's.
+    token("t3", "b@example.com", "user-b");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("the app")).toBeNull();
+    // The open page never trades the new person's token: the reloaded one does.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(server.tokens).toEqual(["t1", "t2"]);
+  });
+
+  it("after the reload, the new person is the page's first, not a change", async () => {
+    const { auth, token } = fakeAuth();
+    const server = fakeServer();
+    const reload = vi.fn();
+    render(
+      <SignInGate auth={auth} server={server} redirectTo="https://app.example/" storage={memoryStorage()} reload={reload}>
+        <p>the app</p>
+      </SignInGate>,
+    );
+    token("t3", "b@example.com", "user-b");
+    expect(await screen.findByText("the app")).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(server.tokens).toEqual(["t3"]);
   });
 
   it("sends an email link when signed out", async () => {
@@ -202,6 +242,29 @@ describe("SignInGate", () => {
     await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
     expect(screen.queryByTestId("server-notice")).toBeNull();
     expect(screen.getByText("the app")).toBeTruthy();
+  });
+
+  it("asks the app to leave room at the status bar's end for the Account button (#1365)", async () => {
+    const { auth, token } = fakeAuth();
+    gate(auth, fakeServer());
+    token("t1");
+    const app = await screen.findByText("the app");
+    const room = app.closest<HTMLElement>("[style]")?.style.getPropertyValue("--account-room");
+    expect(room).toBe("6.5rem");
+  });
+
+  it("says one second, not one seconds, and puts the notice above the app rather than over it (#1355)", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    gate(auth, fakeServer(), { notices });
+    token("t1");
+    const app = await screen.findByText("the app");
+    act(() => notices.report({ kind: "rate", message: "too many", retryAfterSeconds: 1 }));
+    const notice = await screen.findByTestId("server-notice");
+    expect(notice.textContent).toContain("Wait 1 second, then try again.");
+    // Its own row in the page's flow, before the app: never a layer pinned over the app's header.
+    expect(notice.className).not.toMatch(/\b(fixed|absolute)\b/);
+    expect(notice.compareDocumentPosition(app) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("goes back to sign-in when the server's session ends", async () => {

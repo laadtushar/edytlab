@@ -17,6 +17,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
 import { getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
 import { transport, transportKind } from "./lib/transport";
+import { askForStoredKey } from "./lib/keyCheck";
+import { failureToShow } from "./lib/serverNotices";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
@@ -132,7 +134,7 @@ function AppSession() {
     holdInput,
     dropInput,
     sentValue,
-  } = useSession({ onReadError: (err) => setRenderError(String(err)) });
+  } = useSession({ onReadError: (err) => setRenderError(failureToShow(err)) });
   // The node the history graph is previewing, apart from `head` (#522): a
   // click there shows a node, and only "Set as head" moves the head, so the
   // undo path and the file it is saved to follow real moves alone.
@@ -363,7 +365,7 @@ function AppSession() {
       try {
         await move({ kind: "undo" });
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     });
   }, [runHeadMove, move]);
@@ -392,7 +394,7 @@ function AppSession() {
         await edit("setSyncLock", [enabled]);
         setSyncLockState(enabled);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit],
@@ -403,7 +405,7 @@ function AppSession() {
       try {
         await move({ kind: "redo" });
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     });
   }, [runHeadMove, move]);
@@ -510,7 +512,13 @@ function AppSession() {
 
   useEffect(() => {
     let cancelled = false;
-    hasApiKey()
+    askForStoredKey(hasApiKey, {
+      web: transportKind === "http",
+      // The web waits out a refusal it already showed in the notice row
+      // (#1374); that is not a keyring prompt to tell the person about.
+      onWaiting: () => !cancelled && setKeyCheckPending(false),
+      cancelled: () => cancelled,
+    })
       .then((ok) => {
         if (cancelled) return;
         setKeyConfigured(ok);
@@ -544,10 +552,14 @@ function AppSession() {
 
     // Keep the 8 bundled skill files current in ~/.edytlab/skills/: install
     // the missing ones, update those the user has not edited. Fire-and-forget
-    // — non-fatal if the resource dir is absent (dev mode).
-    installBundledSkills().catch(() => {
-      // Non-fatal: bundled skills may not be available in dev mode
-    });
+    // — non-fatal if the resource dir is absent (dev mode). The hosted server
+    // installs them when the account is made and refuses this (501), so the
+    // web does not spend a request of its allowance on it (#1349).
+    if (transportKind !== "http") {
+      installBundledSkills().catch(() => {
+        // Non-fatal: bundled skills may not be available in dev mode
+      });
+    }
 
     return () => {
       cancelled = true;
@@ -611,7 +623,7 @@ function AppSession() {
       const paths = await pickAudioFiles(true);
       if (paths) await loadFiles(paths);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [loadFiles]);
 
@@ -624,7 +636,7 @@ function AppSession() {
     try {
       await edit("applyTemplate", [name]);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [edit]);
 
@@ -652,7 +664,7 @@ function AppSession() {
       try {
         await edit(name, args, { hold });
       } catch (e) {
-        setRenderError(String(e));
+        setRenderError(failureToShow(e));
       }
     },
     [edit],
@@ -890,7 +902,7 @@ function AppSession() {
         setProjectOpens((n) => n + 1);
         setRecents(await listRecentProjects());
       } catch (e) {
-        setRenderError(String(e));
+        setRenderError(failureToShow(e));
       }
     },
     [restoreView, move, persistView],
@@ -925,7 +937,7 @@ function AppSession() {
       if (!dir) return;
       await handleOpenRecent(dir);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [handleOpenRecent]);
 
@@ -948,7 +960,7 @@ function AppSession() {
       if (!dir) return;
       await handleOpenRecent(dir);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [handleOpenRecent]);
 
@@ -988,7 +1000,7 @@ function AppSession() {
           `${report.skipped_cache_files} cached preview and audition file(s) left behind.`,
       );
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [persistView, move]);
 
@@ -997,7 +1009,7 @@ function AppSession() {
     try {
       setRecents(await forgetRecentProject(path));
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, []);
 
@@ -1065,7 +1077,7 @@ function AppSession() {
         await edit("addMarker", [timeSec, name]);
         // The lane reads again when the edit settles (`useMarkers`).
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit],
@@ -1086,7 +1098,7 @@ function AppSession() {
     try {
       await edit("removeMarker", [id]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1123,7 +1135,7 @@ function AppSession() {
         await edit("cutTranscriptWords", [transcriptCutTrack, from, to]);
         setSelection(null);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit, transcriptCutTrack],
@@ -1133,7 +1145,7 @@ function AppSession() {
     try {
       await edit("updateMarker", [id, { name }]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1141,7 +1153,7 @@ function AppSession() {
     try {
       await edit("updateMarker", [id, { time: timeSec }]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1173,7 +1185,11 @@ function AppSession() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    listenToFileDrops((paths) => void loadFiles(paths))
+    listenToFileDrops(
+      (paths) => void loadFiles(paths),
+      // Shown as a refused Open Audio is (#1350).
+      (message) => setRenderError(message),
+    )
       .then((fn) => {
         if (cancelled) fn();
         else unlisten = fn;
@@ -1229,7 +1245,7 @@ function AppSession() {
       // A download in the browser; nothing on the desktop, where it is on disk.
       await transport.reveal(outPath);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     } finally {
       setExporting(false);
     }
@@ -1384,7 +1400,7 @@ function AppSession() {
       setMix(path, shownNode);
       return path;
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
       return null;
     } finally {
       setRendering(false);
@@ -1406,7 +1422,7 @@ function AppSession() {
         const path = await bridgeRenderPreview(nodeId);
         setMix(path, nodeId);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       } finally {
         setRendering(false);
       }
@@ -1546,7 +1562,7 @@ function AppSession() {
     // No entry animation on `<main>`, or on anything else above the
     // timeline: it is an ancestor of every WaveSurfer canvas, and an
     // animated ancestor re-composites them (docs/motion-audit.md).
-    <main className="grid h-screen w-screen grid-rows-[auto_1fr_auto] bg-[var(--bg)] text-[var(--text)]">
+    <main className="grid h-full w-full grid-rows-[auto_1fr_auto] bg-[var(--bg)] text-[var(--text)]">
       <AppHeader
         leftView={leftView}
         onSelectView={setLeftView}
@@ -1920,11 +1936,14 @@ export function StatusBar({
   return (
     <footer
       data-testid="status-bar"
+      // The browser's Account button sits at the bar's right end; the
+      // sign-in gate sets --account-room so the version stays clear of it.
+      style={{ paddingRight: "calc(1rem + var(--account-room, 0px))" }}
       className="
         flex shrink-0 items-center gap-4
         border-t border-[var(--border)]
         bg-[var(--surface-elev)]
-        px-4 py-1.5
+        pl-4 py-1.5
         font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]
       "
     >

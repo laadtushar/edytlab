@@ -6,6 +6,7 @@ import {
   type InterruptedTake,
 } from "../lib/interruptedTakes";
 import { interruptedTakes, resolveInterruptedTake } from "../lib/tauri-bridge";
+import { transportKind } from "../lib/transport";
 
 /**
  * The takes a crash cut off in the open project, offered one at a time
@@ -31,6 +32,10 @@ export function useInterruptedTakes(
   useEffect(() => {
     opensRef.current = projectOpens;
     let cancelled = false;
+    // The browser records nothing on the server, so it has no take a crash
+    // cut off; the server refuses the read (501), and each request spends
+    // the person's allowance (#1349).
+    if (transportKind === "http") return;
     interruptedTakes()
       .then((found) => {
         if (!cancelled) setTakes(Array.isArray(found) ? found : []);

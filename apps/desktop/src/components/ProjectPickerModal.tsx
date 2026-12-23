@@ -8,6 +8,7 @@ import { useDialog } from "../hooks/useDialog";
 import { usePresence } from "../hooks/usePresence";
 import { registerWebProjectPicker, type ProjectPickPurpose } from "../lib/projectPicker";
 import { createProject, listRecentProjects, type RecentProject } from "../lib/tauri-bridge";
+import { failureToShow } from "../lib/serverNotices";
 
 const TITLES: Record<ProjectPickPurpose, string> = {
   open: "Open project",
@@ -41,7 +42,7 @@ export function ProjectPickerModal({ open, purpose, onPick, onClose }: ProjectPi
     let live = true;
     listRecentProjects()
       .then(rows => { if (live) setProjects(rows); })
-      .catch(e => { if (live) setError(String(e)); });
+      .catch(e => { if (live) setError(failureToShow(e)); });
     return () => { live = false; };
   }, [open, listing]);
 
@@ -55,7 +56,7 @@ export function ProjectPickerModal({ open, purpose, onPick, onClose }: ProjectPi
       const made = await createProject(trimmed);
       onPick(made.path);
     } catch (e) {
-      setError(String(e));
+      setError(failureToShow(e));
     } finally {
       setBusy(false);
     }
