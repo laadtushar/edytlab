@@ -59,6 +59,14 @@ project by hand.
    and `journalctl --disk-usage`. Together under about 15,000 lines a day is
    safe. Above that, set `ufw logging low`, or switch ufw logging off and keep
    sshd's own lines.
+9. Before testers, time one render on this server. The 20 minutes of render
+   time were sized on x86: a one-hour podcast project (two voices with 78 cuts
+   each, high-pass, low-pass and a limiter on each, a stereo music bed, a
+   master limiter) renders in 27.9 s on 4 vCPU, so about 43 full renders a
+   day. On Arm that is an estimate (1.5 to 2 times slower, about 21 to 29
+   renders). Export that project once as the owner with test audio, and note
+   the time the export took. If 20 minutes holds fewer than about 20 full
+   renders, raise `RENDER_MINUTES_PER_DAY` with the owner's OK.
 
 ## Rules from the security review
 
@@ -231,9 +239,15 @@ No separate `--connect-src` is needed for Supabase any more: since PR 1300
 the server adds `--supabase-url`'s origin to the CSP's `connect-src` itself.
 Web chat (1302) and A/B compare (1301) need no new flags.
 
-Per-user daily limits (UTC day, minutes of audio): render 120, stems 30,
-transcription 120, speakers 60 (the owner's choice, 21 Dec); import time 30
-minutes of importing. Longest track an edit may make: 60 minutes
+Per-user daily limits (UTC day). Rendering: 20 minutes of render time a day
+(the time the server spends rendering, not the length of the audio). A render
+that runs out partway is stopped, and nothing is saved. Minutes of audio:
+stems 30, transcription 120, speakers 60 (the owner's choice, 21 Dec). Import
+time: 30 minutes of importing. Editing: 30 minutes a day of agent tools
+working on audio (the owner's choice, 23 Dec), one tool at a time on 2 cores.
+While two users hold decoded audio, each may grow to at most half the budget.
+The usage counter line (`--counters-minutes`, every 15 minutes by default)
+is left at the server's default. Longest track an edit may make: 60 minutes
 (`--max-track-minutes`, PR 1324). Set in `.env`.
 
 ## Updating

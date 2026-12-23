@@ -108,6 +108,8 @@ esac
 # --import-minutes-per-day).
 import_min=$(ssh "$host" "grep -s ^IMPORT_MINUTES_PER_DAY= /srv/edytlab/app/.env | cut -d= -f2")
 [ "$import_min" != "0" ] || refuse "IMPORT_MINUTES_PER_DAY=0 on $host turns the import limit off; set a number (default 30)."
+edit_min=$(env_val EDIT_MINUTES_PER_DAY)
+[ "$edit_min" != "0" ] || refuse "EDIT_MINUTES_PER_DAY=0 on $host turns the editing limit off; set a number (default 30)."
 
 # The web app: built for the HTTP transport, with no source maps, against
 # the host's Supabase project (both values are public: the project URL and
@@ -257,6 +259,31 @@ case "$files_line" in
   'edytlab-server: may hold 65536 files open at once') ;;
   *) refuse "the server reports \"${files_line#edytlab-server: }\", not 65536 open files from compose.yaml." ;;
 esac
+# --render-minutes-per-day counts render time from #1376; before that the
+# same flag counted minutes of audio, so 20 would allow 20 minutes of audio.
+# A server that does not print the render-time line is that older server.
+render_min=$(env_val RENDER_MINUTES_PER_DAY); render_min=${render_min:-20}
+case "$render_min" in
+  0) render_want='edytlab-server: render time is not limited' ;;
+  *[!0-9]*|'') refuse "RENDER_MINUTES_PER_DAY=$render_min on $host is not a whole number of minutes." ;;
+  1) render_want='edytlab-server: each user may render for 1 minute a day (render time, not audio length)' ;;
+  *) render_want="edytlab-server: each user may render for $render_min minutes a day (render time, not audio length)" ;;
+esac
+render_line=$(ssh "$host" "cd /srv/edytlab/app && sudo docker compose logs --no-log-prefix --since '$server_started' server" \
+  | awk '/^edytlab-server: (each user may render for |render time is not limited)/ && !f { print; f = 1 }' || true)
+[ -n "$render_line" ] \
+  || refuse "the server logged no render-time line: it is from before #1376 and counts RENDER_MINUTES_PER_DAY in minutes of audio. Deploy a build with #1376."
+[ "$render_line" = "$render_want" ] \
+  || refuse "the server logged \"${render_line#edytlab-server: }\", not \"${render_want#edytlab-server: }\" from RENDER_MINUTES_PER_DAY."
+# Edit slots (#1340): unset in compose, so one fewer than the cores the
+# server sees, at least 1. It must see the host's cores (no CPU limit hides
+# them) and keep one free for everything else.
+host_cores=$(ssh "$host" nproc || true)
+want_slots=$(( ${host_cores:-0} - 1 )); [ "$want_slots" -ge 1 ] || want_slots=1
+slots_line=$(ssh "$host" "cd /srv/edytlab/app && sudo docker compose logs --no-log-prefix --since '$server_started' server" \
+  | awk '/^edytlab-server: agent tools work on audio [0-9]+ at a time/ && !f { print; f = 1 }' || true)
+[ "$slots_line" = "edytlab-server: agent tools work on audio $want_slots at a time ($host_cores cores); the rest wait their turn" ] \
+  || refuse "the server's edit-slot line is \"${slots_line:-missing}\", not $want_slots at a time on the host's ${host_cores:-unknown} cores (a server from before #1340 prints none)."
 # Caddy's own warnings print the whole request (client address, browser,
 # Referer, the URL with its query: file paths with user ids, a one-time
 # ?code=) unless the Caddyfile's log filter is loaded; the journal keeps them
