@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy a PNG, JPEG or GIF without its metadata, for PR evidence.
+"""Copy a PNG or GIF without its metadata, for PR evidence.
 
     python3 scripts/strip-image-metadata.py IN OUT
 
@@ -14,16 +14,13 @@ block, keeping only what drawing it needs.
 - PNG: IHDR, PLTE, tRNS, IDAT, IEND, and APNG's acTL, fcTL, fdAT. Text
   chunks (tEXt, zTXt, iTXt, which carry XMP), eXIf, tIME, iCCP and every
   other ancillary chunk are dropped.
-- JPEG: every APPn segment except a plain JFIF APP0 with no thumbnail and
-  Adobe's APP14 colour-transform block (APP1 is EXIF and XMP, APP2 ICC,
-  APP13 IPTC) and every COM segment are dropped, and so is anything after
-  the end-of-image marker. A JPEG whose EXIF orientation turns it is
-  refused, since without that tag it would show turned.
 - GIF: comment and plain-text extensions and every application extension
   except the animation loop (NETSCAPE2.0, ANIMEXTS1.0) are dropped, and so
   is anything after the trailer.
 
-A file it cannot parse is refused (exit 1), never passed through.
+A file it cannot parse is refused (exit 1), never passed through. JPEG is
+refused too: Playwright writes PNG, and a JPEG's colour (Adobe APP14),
+EXIF orientation and reserved markers would each need their own rules.
 """
 
 import struct
@@ -65,69 +62,6 @@ def strip_png(data: bytes) -> bytes:
         pos = end
         if kind == b"IEND":
             return b"".join(out)
-
-
-def strip_jpeg(data: bytes) -> bytes:
-    need(data[:2] == b"\xff\xd8", "not a JPEG")
-    out = [b"\xff\xd8"]
-    pos = 2
-    while True:
-        need(pos + 2 <= len(data) and data[pos] == 0xFF, "JPEG marker expected")
-        marker = data[pos + 1]
-        if marker == 0xFF:  # fill byte
-            pos += 1
-            continue
-        if marker == 0xD9:  # end of image: drop whatever follows
-            out.append(b"\xff\xd9")
-            return b"".join(out)
-        if 0xD0 <= marker <= 0xD7 or marker == 0x01:  # no length
-            out.append(data[pos : pos + 2])
-            pos += 2
-            continue
-        need(pos + 4 <= len(data), "JPEG ends inside a segment header")
-        (length,) = struct.unpack(">H", data[pos + 2 : pos + 4])
-        need(length >= 2, "JPEG segment too short")
-        end = pos + 2 + length
-        need(end <= len(data), "JPEG ends inside a segment")
-        segment = data[pos:end]
-        is_app = 0xE0 <= marker <= 0xEF
-        plain_jfif = marker == 0xE0 and length == 16 and segment[4:9] == b"JFIF\x00" and segment[16:18] == b"\x00\x00"
-        # Adobe's APP14 says how to read RGB and CMYK pictures' colours; its
-        # 12 bytes hold nothing else, so it stays.
-        adobe = marker == 0xEE and length == 14 and segment[4:9] == b"Adobe"
-        if marker == 0xE1 and segment[4:10] == b"Exif\x00\x00":
-            need(exif_orientation(segment[10:]) in (None, 1),
-                 "JPEG turned by its EXIF orientation; save it upright first")
-        if (is_app and not (plain_jfif or adobe)) or marker == 0xFE:
-            pos = end
-            continue
-        out.append(segment)
-        pos = end
-        if marker == 0xDA:  # start of scan: copy entropy-coded data to the next marker
-            scan = pos
-            while True:
-                need(pos + 1 < len(data), "JPEG ends inside scan data")
-                if data[pos] == 0xFF and data[pos + 1] != 0x00 and not 0xD0 <= data[pos + 1] <= 0xD7:
-                    break
-                pos += 1
-            out.append(data[scan:pos])
-
-
-def exif_orientation(tiff: bytes):
-    """The Orientation tag (0x0112) of an EXIF block's first IFD, or None."""
-    order = {b"II": "<", b"MM": ">"}.get(tiff[:2])
-    need(order is not None and len(tiff) >= 8, "JPEG with a damaged EXIF block")
-    (ifd,) = struct.unpack(order + "I", tiff[4:8])
-    need(ifd + 2 <= len(tiff), "JPEG with a damaged EXIF block")
-    (count,) = struct.unpack(order + "H", tiff[ifd : ifd + 2])
-    for i in range(count):
-        entry = ifd + 2 + 12 * i
-        need(entry + 12 <= len(tiff), "JPEG with a damaged EXIF block")
-        tag, kind = struct.unpack(order + "HH", tiff[entry : entry + 4])
-        if tag == 0x0112:
-            need(kind == 3, "JPEG with a damaged EXIF orientation")
-            return struct.unpack(order + "H", tiff[entry + 8 : entry + 10])[0]
-    return None
 
 
 def gif_sub_blocks(data: bytes, pos: int) -> int:
@@ -177,11 +111,9 @@ def strip_gif(data: bytes) -> bytes:
 def strip(data: bytes) -> bytes:
     if data.startswith(PNG_SIGNATURE):
         return strip_png(data)
-    if data[:2] == b"\xff\xd8":
-        return strip_jpeg(data)
     if data[:6] in (b"GIF87a", b"GIF89a"):
         return strip_gif(data)
-    raise Refused("not a PNG, JPEG or GIF")
+    raise Refused("not a PNG or GIF")
 
 
 def main(argv: list[str]) -> int:

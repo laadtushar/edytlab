@@ -8,7 +8,7 @@ name: PR evidence
 # To post evidence for PR <n>:
 #   1. From current main, on a branch named evidence/pr-<n>, commit the files
 #      under evidence/ and nothing else. Names: letters, digits, dot, dash,
-#      underscore; PNG, JPEG or GIF (an animated GIF or APNG for motion); at
+#      underscore; PNG or GIF (an animated GIF or APNG for motion); at
 #      most 20 MB each and 30 files.
 #   2. Push it. This run checks each file's real type, uploads it as
 #      pr<n>-<name>, and deletes that branch, so nothing reaches main or the PR.
@@ -67,15 +67,15 @@ jobs:
           count=0
           while IFS= read -r -d '' f; do
             name=${f#evidence/}
-            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpg|jpeg|gif)$ ]] \
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|gif)$ ]] \
               || { echo "::error::bad file name under evidence/"; exit 1; }
             [ -f "$f" ] && [ ! -L "$f" ] || { echo "::error::$name is not a plain file"; exit 1; }
             size=$(stat -c %s -- "$f")
             (( size > 0 && size <= 20971520 )) || { echo "::error::$name is empty or over 20 MB"; exit 1; }
             mime=$(file -b --mime-type -- "$f")
             case "$mime" in
-              image/png|image/apng|image/jpeg|image/gif) ;;
-              *) echo "::error::$name is $mime, not a PNG, JPEG or GIF"; exit 1 ;;
+              image/png|image/apng|image/gif) ;;
+              *) echo "::error::$name is $mime, not a PNG or GIF"; exit 1 ;;
             esac
             count=$((count + 1))
           done < <(find evidence -mindepth 1 -print0)
