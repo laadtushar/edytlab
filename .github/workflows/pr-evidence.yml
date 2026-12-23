@@ -15,6 +15,12 @@ name: PR evidence
 #
 # The repository and this release are public: only test accounts, test audio
 # and made-up names; no emails, ids, tokens or home paths in any picture.
+# Deleting the branch does not unpublish a pushed commit: GitHub can still
+# serve it by its SHA for a while, and purging a leaked picture from there
+# takes a request to GitHub Support. Check every picture before pushing.
+# The release's tag points at main, never at the evidence commit, so the
+# release's source archives hold no evidence; metadata (EXIF, text chunks,
+# container tags) is stripped from each file before upload.
 on:
   push:
     branches: ['evidence/pr-*']
@@ -48,10 +54,13 @@ jobs:
           echo "PR_NUMBER=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
           # Only evidence/ may differ from main: no workflow or code rides along.
           git fetch --no-tags --depth=1 origin main
-          changed=$(git diff --name-only FETCH_HEAD HEAD)
+          main_sha=$(git rev-parse FETCH_HEAD)
+          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
+          changed=$(git diff --name-only "$main_sha" HEAD)
           if grep -qv '^evidence/' <<<"$changed"; then
             echo "::error::only files under evidence/ may differ from main"; grep -v '^evidence/' <<<"$changed"; exit 1
           fi
+          [ -d evidence ] || { echo "::error::no files found under evidence/"; exit 1; }
           count=0
           while IFS= read -r -d '' f; do
             name=${f#evidence/}
@@ -67,14 +76,17 @@ jobs:
             esac
             count=$((count + 1))
           done < <(find evidence -mindepth 1 -print0)
-          (( count >= 1 && count <= 30 )) || { echo "::error::evidence/ must hold 1 to 30 files"; exit 1; }
+          (( count >= 1 )) || { echo "::error::no files found under evidence/"; exit 1; }
+          (( count <= 30 )) || { echo "::error::evidence/ holds $count files; at most 30"; exit 1; }
       - name: Upload to the pr-evidence release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view pr-evidence >/dev/null 2>&1; then
-            gh release create pr-evidence --target "$GITHUB_SHA" --prerelease --latest=false \
+            # Tagged at main: a tag on the evidence commit would keep it in
+            # git history and in the release's source archives.
+            gh release create pr-evidence --target "$MAIN_SHA" --prerelease --latest=false \
               --title "Pull request evidence" \
               --notes "Screenshots and recordings embedded in pull request comments. Not an app release: it has no installers."
           fi
@@ -82,10 +94,18 @@ jobs:
           held=$(gh release view pr-evidence --json assets --jq '.assets | length')
           (( held + $(ls evidence | wc -l) <= 1000 )) \
             || { echo "::error::pr-evidence is nearly full ($held assets): rename it and let this run make a new one"; exit 1; }
+          command -v ffmpeg >/dev/null || { echo "::error::ffmpeg is missing on this runner"; exit 1; }
           mkdir -p "$RUNNER_TEMP/up"
           for f in evidence/*; do
             name="pr${PR_NUMBER}-${f#evidence/}"
-            cp -- "$f" "$RUNNER_TEMP/up/$name"
+            # ffmpeg (on GitHub's Ubuntu runners) rewrites each file without
+            # its metadata: images are re-encoded losslessly where the format
+            # allows, videos are copied stream for stream.
+            case "$name" in
+              *.webm|*.mp4) ffmpeg -nostdin -loglevel error -i "$f" -map 0 -map_metadata -1 -c copy "$RUNNER_TEMP/up/$name" ;;
+              *.jpg|*.jpeg) ffmpeg -nostdin -loglevel error -i "$f" -map_metadata -1 -q:v 2 "$RUNNER_TEMP/up/$name" ;;
+              *) ffmpeg -nostdin -loglevel error -i "$f" -map_metadata -1 "$RUNNER_TEMP/up/$name" ;;
+            esac
             gh release upload pr-evidence "$RUNNER_TEMP/up/$name" --clobber
             echo "https://github.com/$GITHUB_REPOSITORY/releases/download/pr-evidence/$name" >> "$GITHUB_STEP_SUMMARY"
           done
