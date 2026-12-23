@@ -365,7 +365,7 @@ impl Tool for RenderFinalTool {
         }
 
         if let Some(kind) = transcode {
-            let decoded = match audio_decoder::decode_file(&render_path) {
+            let (decoded, _held) = match crate::audio_budget::decode_file(&render_path) {
                 Ok(d) => d,
                 Err(e) => {
                     return Ok(ToolResult::Error(format!(

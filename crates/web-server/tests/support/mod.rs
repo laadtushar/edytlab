@@ -130,3 +130,84 @@ pub async fn invoke(app: &Router, cookie: &str, name: &str, args: Value) -> (Sta
     };
     (status, body)
 }
+
+/// `seconds` of 8 kHz mono as a WAV file's bytes.
+pub fn wav_bytes(seconds: usize) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.wav");
+    let samples: Vec<f32> = (0..8_000 * seconds)
+        .map(|i| (i as f32 * 0.01).sin() * 0.5)
+        .collect();
+    audio_engine::write_wav(&samples, 8_000, 1, &path).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+/// PUTs `bytes` as upload `name`; answers the status and the body, with
+/// any `Retry-After` in front as `retry-after N: `.
+pub async fn upload(
+    app: &axum::Router,
+    cookie: &str,
+    name: &str,
+    bytes: Vec<u8>,
+) -> (StatusCode, String) {
+    let res = app
+        .clone()
+        .oneshot(
+            Request::put(format!("/api/uploads/{name}"))
+                .header(header::COOKIE, cookie)
+                .body(Body::from(bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    let retry = res
+        .headers()
+        .get(header::RETRY_AFTER)
+        .map(|v| v.to_str().unwrap().to_owned());
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&body).into_owned();
+    (
+        status,
+        retry.map_or(text.clone(), |r| format!("retry-after {r}: {text}")),
+    )
+}
+
+/// A fixture project, a router over it with its own uploads folder, and a
+/// signed-in cookie.
+pub async fn upload_app() -> (tempfile::TempDir, axum::Router, String) {
+    let dir = project();
+    let mut state = state_with(dir.path());
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = web_server::router(state);
+    let cookie = sign_in(&app).await;
+    (dir, app, cookie)
+}
+
+/// A one-second silent mono 8 kHz WAV.
+pub fn write_wav(path: &std::path::Path) {
+    let data: u32 = 16_000;
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    for v in [1u16, 1] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [8_000u32, 16_000] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [2u16, 16] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    b.resize(44 + data as usize, 0);
+    std::fs::write(path, b).unwrap();
+}

@@ -530,10 +530,14 @@ pub fn mark_missing(list: Vec<RecentProject>) -> Vec<RecentProject> {
 /// Drop an entry — for a project the user moved or deleted, where the
 /// row is now a dead link.
 pub fn forget_recent(home: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
-    let config = home.join(".edytlab");
-    let mut list = read_recents_in(&config);
+    forget_recent_in(&home.join(".edytlab"), project_path)
+}
+
+/// [`forget_recent`] for the config folder `config`.
+pub fn forget_recent_in(config: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
+    let mut list = read_recents_in(config);
     list.retain(|r| r.path != project_path);
-    write_recents(&config, &list)?;
+    write_recents(config, &list)?;
     Ok(list)
 }
 

@@ -31,8 +31,8 @@ use web_server::registry::{
 use web_server::secrets::{MasterKeys, Secrets, SecretsBackend};
 use web_server::supabase::{read_secret_key_file, Supabase};
 use web_server::usage::{
-    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_RENDER_MINUTES, DEFAULT_STEMS_MINUTES,
-    DEFAULT_TRANSCRIBE_MINUTES,
+    Budgets, UsageLedger, DEFAULT_DIARIZE_MINUTES, DEFAULT_IMPORT_MINUTES, DEFAULT_RENDER_MINUTES,
+    DEFAULT_STEMS_MINUTES, DEFAULT_TRANSCRIBE_MINUTES,
 };
 use web_server::{router, AppState, WorkspaceRegistry};
 
@@ -57,6 +57,11 @@ struct Args {
     /// being named here.
     #[arg(long = "connect-src")]
     connect_src: Vec<String>,
+    /// An origin the page may frame, the bot-check page
+    /// (`https://check.<domain>`); repeatable. It becomes the CSP's
+    /// `frame-src`, and may not be this server's own `--origin`.
+    #[arg(long = "frame-src")]
+    frame_src: Vec<String>,
     /// Where users' folders live (`<data-root>/u/<user>/`); the storage
     /// quota counts nothing without it.
     #[arg(long)]
@@ -107,6 +112,10 @@ struct Args {
     /// limit.
     #[arg(long, default_value_t = DEFAULT_DIARIZE_MINUTES)]
     diarize_minutes_per_day: u32,
+    /// Minutes one user's uploads may spend importing a day (UTC), the time
+    /// they hold the one import slot; 0 for no limit.
+    #[arg(long, default_value_t = DEFAULT_IMPORT_MINUTES)]
+    import_minutes_per_day: u32,
     /// The browser build to serve at `/` (the output folder of
     /// `VITE_EDYTLAB_TRANSPORT=http vite build`: `index.html` and `assets/`).
     #[arg(long)]
@@ -156,6 +165,12 @@ struct Args {
     /// diarization 512 MiB.
     #[arg(long)]
     no_ml_memory_floor: bool,
+    /// The memory, in MiB, that decoded audio may hold at once across every
+    /// upload and model job (#1188); past it they are refused as busy. By
+    /// default the machine's memory less the 4 GiB stem separation needs and
+    /// 2 GiB for the rest of the process, and never under 2 GiB.
+    #[arg(long)]
+    audio_memory_mib: Option<u64>,
     /// A file holding the Supabase project's secret key (`sb_secret_...`),
     /// which account deletion needs to delete the user at Supabase. A file,
     /// so the key is not in the process list or shell history. It must be
@@ -177,6 +192,34 @@ struct Args {
     /// there. Firewall the port so only the proxy reaches it.
     #[arg(long, default_value_t = 0)]
     proxy_hops: usize,
+    /// The longest track, in minutes, an edit may make (insert silence,
+    /// repeat, slow down, paste, generate); longer results are refused before
+    /// they are allocated. The desktop's ceiling is 24 hours.
+    #[arg(long, default_value_t = DEFAULT_MAX_TRACK_MINUTES)]
+    max_track_minutes: u32,
+}
+
+/// `--max-track-minutes` unless set: an hour of 48 kHz stereo is 1.3 GiB as
+/// samples, and an edit holds its input and its result, so two such edits fit
+/// the memory budget of a 12 GB server beside an upload.
+const DEFAULT_MAX_TRACK_MINUTES: u32 = 60;
+
+/// The track ceiling (`tools::output_size`) from `--max-track-minutes`.
+fn configure_track_ceiling(args: &Args) -> Result<(), String> {
+    let seconds = f64::from(args.max_track_minutes) * 60.0;
+    if args.max_track_minutes == 0 || seconds > tools::output_size::DESKTOP_MAX_SECONDS {
+        return Err(format!(
+            "--max-track-minutes must be between 1 and {}; got {}",
+            tools::output_size::DESKTOP_MAX_SECONDS / 60.0,
+            args.max_track_minutes
+        ));
+    }
+    tools::output_size::configure(seconds);
+    eprintln!(
+        "edytlab-server: an edit may make a track up to {} minutes long",
+        args.max_track_minutes
+    );
+    Ok(())
 }
 
 /// `--rewrap-secrets`: reports each user rewrapped or not opened, and exits
@@ -231,6 +274,40 @@ fn configure_dirs(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// Sets the process's audio budget (#1188) from `--audio-memory-mib`, or
+/// from the machine's memory; refuses to start with neither (security pass).
+fn configure_audio_budget(args: &Args) -> Result<(), String> {
+    use tools::audio_budget;
+    use tools::ml_permit::{self, MemorySource};
+    let total = ml_permit::total_bytes_and_source();
+    let limit = audio_budget::server_limit(
+        args.audio_memory_mib,
+        total.map(|(bytes, _)| bytes),
+        ml_permit::MemoryFloor::MEASURED.stems,
+    )?;
+    audio_budget::configure(limit);
+    let mib = |bytes: u64| bytes / (1024 * 1024);
+    // Say where the figure came from, so an operator can see a container
+    // limit that was missed (a cgroup v2 parent's, or no memory controller
+    // mounted, cannot be seen from inside).
+    let source = match (args.audio_memory_mib, total) {
+        (Some(_), _) => "set by --audio-memory-mib".to_string(),
+        (None, Some((bytes, MemorySource::Machine))) => format!(
+            "from {} ({} MiB); in a container, pass --audio-memory-mib, \
+             since a limit set outside it may not be visible",
+            MemorySource::Machine.what(),
+            mib(bytes)
+        ),
+        (None, Some((bytes, source))) => format!("from {} ({} MiB)", source.what(), mib(bytes)),
+        (None, None) => unreachable!("server_limit refuses with neither"),
+    };
+    eprintln!(
+        "edytlab-server: decoded audio may hold {} MiB at once, {source}",
+        mib(limit)
+    );
+    Ok(())
+}
+
 /// Configure where the models come from and how heavy jobs run, or say why
 /// the server cannot start.
 fn configure_ml(args: &Args) -> Result<(), String> {
@@ -256,6 +333,11 @@ fn configure_ml(args: &Args) -> Result<(), String> {
         ..tools::ml_permit::ServerLimits::default()
     };
     tools::ml_permit::configure_server(limits);
+    // The ceiling only reads its flag, so a wrong one is named even on a
+    // machine whose memory cannot be read (macOS, Windows), where the budget
+    // below refuses to start without --audio-memory-mib.
+    configure_track_ceiling(args)?;
+    configure_audio_budget(args)?;
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
@@ -418,6 +500,7 @@ async fn main() -> ExitCode {
         stems: per_day(args.stems_minutes_per_day),
         transcribe: per_day(args.transcribe_minutes_per_day),
         diarize: per_day(args.diarize_minutes_per_day),
+        import: per_day(args.import_minutes_per_day),
     };
     let usage = Arc::new(UsageLedger::new(budgets, data.clone()));
     let mut registry = WorkspaceRegistry::new(limits, data)
@@ -445,16 +528,18 @@ async fn main() -> ExitCode {
     let mut state = AppState::new(registry);
     state.dev_user = dev_user;
     state.supabase = supabase;
-    state.origin = args.origin;
+    state.origin = args.origin.clone();
     state.proxy_hops = args.proxy_hops;
     state.limits = Arc::new(RateLimits::new(args.rate_burst, args.rate_per_minute));
     state.usage = usage;
     if let Some(dir) = staging {
         state.uploads_dir = dir;
     }
-    state.security = match web_server::security::Headers::with_sign_in(
+    state.security = match web_server::security::Headers::for_server(
         &args.connect_src,
         args.supabase_url.as_deref(),
+        &args.frame_src,
+        args.origin.as_deref(),
     ) {
         Ok(headers) => headers,
         Err(e) => return refuse(&e),

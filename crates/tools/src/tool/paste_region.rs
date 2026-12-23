@@ -238,6 +238,11 @@ impl Tool for PasteRegionTool {
                 // unchanged under the summary "paste clipboard at …" —
                 // and would now have moved the labels for audio that never
                 // went in.
+                // The track grows by the clipboard each time: copy all and
+                // paste, again and again, doubles it. Checked first.
+                let stride = channels.max(1);
+                let frames = (samples.len() / stride) as f64 + clip_frames as f64;
+                let _held = crate::output_size::admit(frames, stride, sample_rate)?;
                 apply(samples, sample_rate, channels, at, &clipboard_snap)
                     .map_err(|e| e.to_string())?;
                 Ok((sample_rate, chans))

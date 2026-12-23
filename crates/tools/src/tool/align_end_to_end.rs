@@ -118,9 +118,15 @@ impl Tool for AlignEndToEndTool {
         };
         let mut moved = Vec::new();
         for (&t, &rate) in args.tracks.iter().zip(&rates).skip(1) {
-            let target = seconds_to_frames(end_sec + args.gap_sec, rate) as i64;
             let clips = &mut state.tracks[t].clips;
             let earliest = clips.iter().map(|c| c.start_in_track).min().unwrap_or(0);
+            // Where this track will end, in seconds, before any frame sum:
+            // the next edit of it lays it out to that end.
+            let span_sec = timeline_end(clips).saturating_sub(earliest) as f64 / rate;
+            if let Err(msg) = crate::output_size::check_end(end_sec + args.gap_sec + span_sec) {
+                return Ok(ToolResult::Error(msg));
+            }
+            let target = seconds_to_frames(end_sec + args.gap_sec, rate) as i64;
             let delta = target - earliest as i64;
             for clip in clips.iter_mut() {
                 clip.start_in_track = (clip.start_in_track as i64 + delta).max(0) as u64;

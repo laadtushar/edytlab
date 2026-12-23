@@ -125,10 +125,17 @@ pub struct AppState {
     /// ([`files::decoded_limit`]).
     pub max_upload_bytes: u64,
     /// One upload decodes and imports at a time in the process; another
-    /// waits its turn once its body is staged.
+    /// waits its turn once its body is staged. Keep it at one permit: the
+    /// daily import allowance (#1286) reads a user's time left when their
+    /// import starts and records what it used afterwards, which is exact only
+    /// while one user's imports run one after another. With more permits,
+    /// reserve the allowance when the slot is taken instead.
     pub upload_slot: Arc<tokio::sync::Semaphore>,
     /// [`files::UPLOAD_IDLE`], shorter in tests.
     pub upload_idle: Duration,
+    /// The longest an upload's decode may run ([`files::MAX_DECODE_TIME`]),
+    /// shorter in tests. Most uploads get far less: [`files::decode_budget`].
+    pub max_decode_time: Duration,
     /// The security headers every response carries.
     pub security: security::Headers,
     /// The browser build to serve at `/` and `/assets/` ([`web`]); none
@@ -162,6 +169,7 @@ impl AppState {
             max_upload_bytes: files::MAX_UPLOAD_BYTES,
             upload_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             upload_idle: files::UPLOAD_IDLE,
+            max_decode_time: files::MAX_DECODE_TIME,
             security: security::Headers::default(),
             web_root: None,
         }

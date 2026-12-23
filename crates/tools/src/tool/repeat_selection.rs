@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::schema::anthropic_tool;
-use crate::tool::util::{parse_args, EffectEdit};
+use crate::tool::util::{check_seconds_order, parse_args, EffectEdit};
 use crate::{Tool, ToolContext, ToolResult};
 
 /// Appends `times` copies of the region `[start_sec, end_sec)` to the
@@ -21,9 +21,7 @@ pub(crate) fn apply_repeat(
     end_sec: f64,
     times: u32,
 ) {
-    let stride = channels.max(1);
-    let start = ((start_sec * sr as f64) as usize * stride).min(samples.len());
-    let end = ((end_sec * sr as f64) as usize * stride).min(samples.len());
+    let (start, end) = region(samples.len(), sr, channels.max(1), start_sec, end_sec);
     if end <= start || times == 0 {
         return;
     }
@@ -31,6 +29,15 @@ pub(crate) fn apply_repeat(
     for _ in 0..times {
         samples.extend_from_slice(&region);
     }
+}
+
+/// The sample indices `[start, end)` of `[start_sec, end_sec)`, clamped to
+/// the buffer. The frame is clamped before it is scaled by `stride`, so a
+/// huge second cannot overflow the product.
+fn region(len: usize, sr: u32, stride: usize, start_sec: f64, end_sec: f64) -> (usize, usize) {
+    let frames = len / stride;
+    let to_sample = |sec: f64| ((sec * f64::from(sr)) as usize).min(frames) * stride;
+    (to_sample(start_sec), to_sample(end_sec))
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,14 +103,29 @@ impl Tool for RepeatSelectionTool {
             return Ok(ToolResult::Error("start_sec must be < end_sec".into()));
         }
 
+        if let Err(e) = check_seconds_order(args.start_sec, args.end_sec) {
+            return Ok(ToolResult::Error(e));
+        }
+
         let (s, e, t) = (args.start_sec, args.end_sec, args.times);
-        Ok(EffectEdit::on(args.track).run(
+        Ok(EffectEdit::on(args.track).try_run(
             ctx,
             format!(
                 "repeat_selection track {} {:.3}s..{:.3}s x{}",
                 args.track, args.start_sec, args.end_sec, args.times
             ),
-            move |samples, sr, channels| apply_repeat(samples, sr, channels, s, e, t),
+            move |samples, sr, channels| {
+                // The result is the track plus `times` copies of the region:
+                // checked before the copies are made, since `times` can be
+                // four billion.
+                let stride = channels.max(1);
+                let (start, end) = region(samples.len(), sr, stride, s, e);
+                let region_frames = ((end - start) / stride) as f64;
+                let frames = (samples.len() / stride) as f64 + region_frames * f64::from(t);
+                let _held = crate::output_size::admit(frames, stride, sr)?;
+                apply_repeat(samples, sr, channels, s, e, t);
+                Ok(())
+            },
         ))
     }
 }

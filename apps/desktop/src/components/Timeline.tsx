@@ -721,7 +721,6 @@ function isAbort(err: unknown): boolean {
     // decodes as it always did; otherwise it draws the backend's outline.
     const usePeaks = peaksTrack !== undefined && !spectrogramEnabled;
     try {
-      const url = transport.fileUrl(audioPath);
       if (usePeaks) {
         getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end)
           .then((w) => {
@@ -732,7 +731,13 @@ function isAbort(err: unknown): boolean {
             // reply is laid into the whole outline's length, so the bars
             // land on their seconds; outside it the lane is flat until
             // the view gets there and asks.
-            return ws.load(url, placeWindow(w), w.duration_sec);
+            //
+            // No address: the element is given no source at all (#1339).
+            // A lane never plays, and WebKitGTK cannot play the file's
+            // `asset://` address (tauri-apps/tauri#3725), so handing it
+            // one ended every lane on MEDIA_ERR_SRC_NOT_SUPPORTED, and
+            // WaveSurfer passed that on as the lane's load error.
+            return ws.load("", placeWindow(w), w.duration_sec);
           })
           .catch(fail);
       } else {
@@ -741,7 +746,9 @@ function isAbort(err: unknown): boolean {
         // decodes, unless it is given a duration, and an element that never
         // loads never sends one. This figure only releases that wait: the
         // lane's duration is read from the decoded audio.
-        ws.load(url, undefined, LANE_DURATION_HINT).catch(fail);
+        // Fetched into a blob, so the element plays a `blob:` source,
+        // which every webview can play.
+        ws.load(transport.fileUrl(audioPath), undefined, LANE_DURATION_HINT).catch(fail);
       }
     } catch (err) {
       fail(err);

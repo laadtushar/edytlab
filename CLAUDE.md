@@ -40,8 +40,8 @@ A PR or a main commit is **green** when every required check on its head commit 
 | Bot | What it is | Its status |
 |---|---|---|
 | SonarCloud | Static analysis with a new-code quality gate | Its new-code duplication counts edited lines inside the boilerplate every tool shares, so a tool PR can fail it while adding no real duplication |
-| DeepSource | Static analysis (Rust, JavaScript, Python, shell, secrets) and coverage | Per-finding. It analyses with the config stored in its dashboard, not `.deepsource.toml`: change both together (the DeepSource connector's `save_repository_config` writes the stored one). Dashboard settings, ignore rules and false positives: "Scanner dashboards" in `docs/agents/ci-release.md` |
-| FOSSA | Licence, vulnerability and outdated-dependency scan | Per-issue. Each issue no change in this repository can fix is ignored in FOSSA with its reason, so a red status names something new or fixable; its GitHub import also scans `marketing/` and does not read `.fossa.yml`. Current counts and how to read and ignore: "Scanner dashboards" in `docs/agents/ci-release.md` |
+| DeepSource | Static analysis (Rust, JavaScript, Python, shell, secrets) and coverage | Per-finding. Its config lives in its dashboard as well as `.deepsource.toml`: "Scanner dashboards" in `docs/agents/ci-release.md` |
+| FOSSA | Licence, vulnerability and outdated-dependency scan | Per-issue; an issue no change here can fix is ignored in FOSSA with its reason: "Scanner dashboards" in `docs/agents/ci-release.md` |
 | Gitar, CodeRabbit (and Gemini) | AI reviewers | Per-comment |
 
 - **Verify a bot finding against the code before acting.** Fix one that holds; decline one that does not.
@@ -50,15 +50,7 @@ A PR or a main commit is **green** when every required check on its head commit 
 
 ## Release day
 
-Do these in order; each step is done only when its criterion holds.
-
-1. **Release PR merges first.** The `claude/chore/release-<version>` PR bumps every manifest and `Cargo.lock`, adds the changelog entry in `website/app/changelog/page.tsx`, and moves the version's rows in the "Shipped in" table (`docs/agents/ci-release.md`). Done when it is squash-merged green.
-2. **Hold other pushes while it waits on CI.** macOS runners are scarce, and every push to a PR queues another macOS leg ahead of it. Keep holding merges to main until main's CI run on the release merge commit has started: main runs share one concurrency group, and a newer push replaces one still pending. Done when that run is in progress.
-3. **Main is green.** Done when the `CI` run on the merge commit succeeded.
-4. **Dispatch the release.** `gh workflow run release-dev.yml --ref main -f tag=vX.Y.Z -f channel=release -f notes='…'`. Done when that run succeeded.
-5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 9 assets; the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
-6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (the release starts a `Site deploy` rebuild; wait for it).
-7. **Then tool PRs, one at a time.** Merge main into the next, re-run `cargo test -p ai --test request_size -- --nocapture` and update its ratchets, recompute the tool counts (Staleness sweep), wait for green, merge. Done when the queue is empty.
+Follow the seven ordered steps in "Release day" in `docs/agents/ci-release.md`, each done only when its criterion holds: the release PR merges first, other pushes and merges hold until main's CI run on its merge commit has started, and the site, marketing and tool PRs wait for the published release.
 
 ## Repo map
 
@@ -79,7 +71,7 @@ Each guide in `docs/agents/` holds one area's design notes and rules. Read it be
 - Touching which files import (decoders, M4A, Opus) → `docs/agents/formats.md`
 - Touching how project audio is named, written or deleted, a writer's destination, clip frames, envelopes or what a render reports → `docs/agents/audio-store.md`
 - Touching playback, recording, latency calibration or punch-in → `docs/agents/recording.md`
-- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer or dialogs → `docs/agents/frontend-state.md`
+- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer, dialogs or the browser sign-in's bot check → `docs/agents/frontend-state.md`
 - Adding or documenting a Tauri command, taking a lock, the plan gate, opening a store, thinking-block replay or bundled skills → `docs/agents/tauri-conventions.md`
 - Adding or changing an agent tool → `docs/agents/agent-tools.md`
 - Touching a workflow, a release, a dependency's notices, the ML workflow, the Mintlify docs, or whether a feature has shipped → `docs/agents/ci-release.md`
@@ -120,4 +112,4 @@ Facts in this repo are copied by hand into many files, and most copies have no t
 - A UI change: the site's user guide section that describes it, the `apps/desktop/e2e-native` stories that drive it (grep them for `"class"`, colours and `data-` attributes: a restyle breaks a story that reads a class name, which CI cannot see because the native suite is not in it), and any screenshot or recording that shows it: `docs/brand/`, the demo videos under `website/public/demos/`, `marketing/reels/`, `marketing/launch-video/`, and the LinkedIn screenshots and renders in `marketing/social-kit/linkedin/` (`shots/` and `out/`; `node render.mjs --shots` retakes and re-renders them).
 - A new site page, a site page's content changed, a demo re-recorded, or a reel or the launch video re-cut: "Site pages" and "Videos" in `docs/agents/website.md`.
 
-**When a release ships:** Release day above, then update version mentions in `marketing/`.
+**When a release ships:** Release day (`docs/agents/ci-release.md`), then update version mentions in `marketing/`.

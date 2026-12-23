@@ -31,11 +31,12 @@
 use std::path::PathBuf;
 
 /// Every workflow carrying the Linux build-deps step.
-const WORKFLOWS: [&str; 4] = [
+const WORKFLOWS: [&str; 5] = [
     "ci.yml",
     "release-dev.yml",
     "release-signed.yml",
     "coverage.yml",
+    "hosted-e2e.yml",
 ];
 
 /// The release builds, which also bundle an AppImage.

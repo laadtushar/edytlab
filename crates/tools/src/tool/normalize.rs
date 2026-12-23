@@ -90,7 +90,11 @@ impl Tool for NormalizeTool {
             ));
         }
 
-        let TrackAudio { window, .. } = match flatten_track(&track.clips) {
+        let TrackAudio {
+            window,
+            held: _held,
+            ..
+        } = match flatten_track(&track.clips) {
             Ok(a) => a,
             Err(msg) => return Ok(ToolResult::Error(msg)),
         };

@@ -427,11 +427,18 @@ async fn create_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
         return refused(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA);
     }
     let (data, user) = (data.clone(), user.to_owned());
-    match blocking(move || create(&data, &user, &name)).await {
-        Ok(row) => {
+    // The lease goes into the disk work, so a client that disconnects lets
+    // the workspace idle only once the project is written (#1250).
+    let created = blocking(move || {
+        let row = create(&data, &user, &name);
+        if row.is_ok() {
             lease.quota().recount();
-            Json(json!({ "path": row.path, "name": row.name })).into_response()
         }
+        row
+    })
+    .await;
+    match created {
+        Ok(row) => Json(json!({ "path": row.path, "name": row.name })).into_response(),
         Err(e) => project_refused(&e),
     }
 }

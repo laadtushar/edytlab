@@ -23,6 +23,9 @@
 //! implementations can assume their inputs already conform to the
 //! advertised schema.
 
+/// One memory budget for the decoded audio a server holds: uploads and model
+/// jobs (#1188); no budget on the desktop.
+pub mod audio_budget;
 /// The path resolver a server runs before dispatch: reads confined to the
 /// project and import roots, writes to `exports/` and export roots (ADR 0010
 /// §3). `edytlab-mcp` uses it; the web server will (ADR 0013 §7).
@@ -33,6 +36,9 @@ pub mod dispatcher;
 /// daily allowance (#1188, #1189); free and unchecked on the desktop.
 pub mod ml_permit;
 pub mod names;
+/// How long an edit's result may be, checked before it is allocated: one
+/// ceiling for every tool that grows audio (24 h, lower on a server).
+pub mod output_size;
 pub mod peaks;
 pub mod preview_cache;
 pub mod progress;
@@ -68,8 +74,9 @@ pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
 /// outside this crate that need something to draw. Re-exported rather
 /// than made module-public so the rest of `tool::util` stays internal.
 pub use tool::util::{
-    clip_frames_to_seconds, clip_source_rate, flattened_track_path, flattened_track_wav,
-    head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames, track_take_format,
+    clip_frames_to_seconds, clip_source_rate, flatten_track_file, flattened_track_path,
+    flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames,
+    track_take_format, FlattenError,
 };
 
 /// Result returned by an individual tool invocation.

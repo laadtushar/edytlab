@@ -66,7 +66,7 @@
 
 use std::path::Path;
 
-use audio_decoder::{decode_file, DecodedAudio, WavStreamReader};
+use audio_decoder::{DecodedAudio, WavStreamReader};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Resampler};
@@ -263,11 +263,116 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
     let bytes = std::fs::read(&unity.source_path)?;
     std::fs::write(out, &bytes)?;
 
-    // Decode just to compute the report (peak, frames, duration). We pay this
-    // cost once per render, never per-sample, so it doesn't affect the
-    // 20× real-time budget.
-    let decoded = decode_file(&unity.source_path)?;
-    Ok(report_from_decoded(&decoded))
+    // Read the source once more to compute the report (peak, frames,
+    // duration). We pay this cost once per render, never per-sample, so it
+    // doesn't affect the 20× real-time budget. Streamed, a chunk at a time,
+    // so the report costs no more memory than one chunk however long the
+    // source is (it used to decode the whole file: over a gigabyte of
+    // samples for an hour of stereo). The stream converts samples exactly as
+    // the decoder does; a WAV it does not open is decoded as before.
+    match report_from_stream(&unity.source_path) {
+        Some(report) => Ok(report),
+        None => report_admitted(&unity.source_path),
+    }
+}
+
+/// [`report_from_decoded`] of a whole decode of `path` that asks the
+/// admission hook ([`crate::admission`]) for its memory as the decode grows
+/// and keeps it until the report is made, so on a server it takes its share
+/// of the shared audio budget and is refused as [`Error::NoRoom`] when the
+/// budget is full. Asked in steps of [`ADMIT_STEP`], not per packet.
+fn report_admitted(path: &Path) -> Result<RenderReport, Error> {
+    let mut grants = Grants::new(crate::admission::admit);
+    let decoded = audio_decoder::decode_file_with_room(path, usize::MAX, None, &mut |bytes| {
+        grants.room(bytes)
+    });
+    let decoded = match decoded {
+        Err(audio_decoder::DecodeError::NoRoom) => return Err(Error::NoRoom),
+        other => other?,
+    };
+    let report = report_from_decoded(&decoded);
+    // The samples go before the memory granted for them.
+    drop(decoded);
+    drop(grants);
+    Ok(report)
+}
+
+/// How much more [`report_admitted`] asks for at a time.
+const ADMIT_STEP: u64 = 16 * 1024 * 1024;
+
+/// The memory a decode was granted so far, asked of `admit` as it grows: in
+/// steps of [`ADMIT_STEP`] so the budget is asked rarely, and for exactly
+/// what is needed when a whole step does not fit (as the budget's own
+/// `Held::grow_to` does), so a budget with less than a step free still
+/// admits a decode that fits.
+struct Grants<A> {
+    admit: A,
+    tokens: Vec<Box<dyn std::any::Any + Send>>,
+    granted: u64,
+}
+
+impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
+    fn new(admit: A) -> Self {
+        Self {
+            admit,
+            tokens: Vec::new(),
+            granted: 0,
+        }
+    }
+
+    /// Whether the decode may hold `bytes` in all.
+    fn room(&mut self, bytes: u64) -> bool {
+        if bytes <= self.granted {
+            return true;
+        }
+        let need = bytes - self.granted;
+        let step = need.max(ADMIT_STEP);
+        let asks: &[u64] = if step > need { &[step, need] } else { &[need] };
+        for &ask in asks {
+            if let Some(token) = (self.admit)(ask) {
+                self.tokens.push(token);
+                self.granted += ask;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// [`report_from_decoded`] for the WAV at `path`, read a chunk at a time;
+/// `None` when the streaming reader does not open it.
+fn report_from_stream(path: &Path) -> Option<RenderReport> {
+    let mut reader = WavStreamReader::open(path).ok()?;
+    let channels = reader.channels();
+    if channels == 0 {
+        return None;
+    }
+    let sample_rate = reader.sample_rate();
+    let mut chunk = vec![0.0f32; 65_536 * usize::from(channels)];
+    let mut frames: u64 = 0;
+    let mut peak: f32 = 0.0;
+    loop {
+        // A file the stream gives up on part way (cut short, say) is left
+        // to the decoder, which says what it says about it.
+        let got = reader.read_frames(&mut chunk).ok()?;
+        if got == 0 {
+            break;
+        }
+        frames += got as u64;
+        for s in &chunk[..got * usize::from(channels)] {
+            let a = s.abs();
+            if a > peak {
+                peak = a;
+            }
+        }
+    }
+    Some(RenderReport {
+        frames_written: frames,
+        sample_rate,
+        channels,
+        peak_dbfs: peak_to_dbfs(peak),
+        warnings: Vec::new(),
+    })
 }
 
 /// One contributing track, set up for streaming.
@@ -1419,10 +1524,27 @@ fn render_streaming(
     // gate inside the mix loop (the primary gate is plan.contributes, which
     // graph::build already resolves). Both gates must agree by construction.
     let any_solo = state.tracks.iter().any(|t| t.soloed);
+    // The render's memory, asked before any source is opened and held to its
+    // end: its readers first, then (once their headers name the channels)
+    // its buffers.
+    let contributing = graph
+        .tracks
+        .iter()
+        .filter(|p| p.contributes && p.length > 0)
+        .count();
+    let _readers = crate::admission::admit(crate::admission::reader_bytes(contributing))
+        .ok_or(Error::NoRoom)?;
     let (max_channels, total_project_frames) = streaming_dimensions(graph)?;
 
     let project_rate = graph.project_sample_rate;
     let chans = max_channels as usize;
+
+    let _buffers = crate::admission::admit(crate::admission::buffer_bytes(
+        contributing,
+        project_rate,
+        chans,
+    ))
+    .ok_or(Error::NoRoom)?;
 
     let total_frames = total_project_frames as usize;
     let (streamers, sought) = range_streamers(state, graph, chans, total_frames, out, range)?;
@@ -1774,5 +1896,96 @@ mod envelope_tests {
     #[test]
     fn empty_envelope_returns_zero_db() {
         assert!((interp_envelope_gain_db(&[], 1000) - 0.0).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod unity_report_tests {
+    use super::*;
+
+    fn write(path: &Path, spec: hound::WavSpec, samples: &[f32]) {
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for &s in samples {
+            match spec.sample_format {
+                hound::SampleFormat::Float => w.write_sample(s).unwrap(),
+                hound::SampleFormat::Int => w.write_sample((s * 32_767.0) as i16).unwrap(),
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    /// The streamed report is the decoded one, field for field, for 16-bit
+    /// and float WAVs longer than one chunk.
+    #[test]
+    fn the_streamed_report_matches_the_decoded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples: Vec<f32> = (0..200_001 * 2)
+            .map(|i| (i as f32 * 0.003).sin() * 0.7)
+            .collect();
+        for format in [hound::SampleFormat::Int, hound::SampleFormat::Float] {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: 48_000,
+                bits_per_sample: if format == hound::SampleFormat::Int {
+                    16
+                } else {
+                    32
+                },
+                sample_format: format,
+            };
+            let path = dir.path().join(format!("{format:?}.wav"));
+            write(&path, spec, &samples);
+            let streamed = report_from_stream(&path).unwrap();
+            let decoded = report_from_decoded(&audio_decoder::decode_file(&path).unwrap());
+            assert_eq!(streamed.frames_written, decoded.frames_written);
+            assert_eq!(streamed.sample_rate, decoded.sample_rate);
+            assert_eq!(streamed.channels, decoded.channels);
+            assert_eq!(streamed.peak_dbfs.to_bits(), decoded.peak_dbfs.to_bits());
+        }
+    }
+}
+
+#[cfg(test)]
+mod grants_tests {
+    use super::{Grants, ADMIT_STEP};
+    use std::cell::Cell;
+
+    /// A budget of `free` bytes, as the server's admission hook answers.
+    fn budget(free: &Cell<u64>) -> impl FnMut(u64) -> Option<Box<dyn std::any::Any + Send>> + '_ {
+        move |ask| {
+            (ask <= free.get()).then(|| {
+                free.set(free.get() - ask);
+                Box::new(()) as Box<dyn std::any::Any + Send>
+            })
+        }
+    }
+
+    #[test]
+    fn a_decode_is_asked_for_in_steps_while_they_fit() {
+        let free = Cell::new(10 * ADMIT_STEP);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(1));
+        assert_eq!(grants.granted, ADMIT_STEP, "a whole step");
+        assert!(grants.room(ADMIT_STEP), "within the step: not asked again");
+        assert_eq!(grants.tokens.len(), 1);
+        assert!(grants.room(ADMIT_STEP + 1));
+        assert_eq!(grants.granted, 2 * ADMIT_STEP);
+    }
+
+    /// The end-to-end suite's server runs an 8 MiB budget, less than a step:
+    /// a decode that fits is admitted for exactly what it needs.
+    #[test]
+    fn less_than_a_step_free_still_admits_what_fits() {
+        let free = Cell::new(8 * 1024 * 1024);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(5 * 1024 * 1024));
+        assert_eq!(grants.granted, 5 * 1024 * 1024);
+        assert!(grants.room(8 * 1024 * 1024));
+        assert_eq!(free.get(), 0);
+        assert!(
+            !grants.room(8 * 1024 * 1024 + 1),
+            "past the budget is refused"
+        );
+        assert_eq!(grants.granted, 8 * 1024 * 1024, "a refusal takes nothing");
     }
 }

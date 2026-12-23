@@ -76,6 +76,11 @@ impl Tool for ChangeSpeedTool {
             ctx,
             args.track,
             move |samples, sr, chans| {
+                // The result is input / factor: a tiny factor asks for an
+                // enormous buffer, so the length is checked first.
+                let stride = channels.max(1);
+                let frames = ((samples.len() / stride) as f64 / f64::from(factor)).max(1.0);
+                let _held = crate::output_size::admit(frames, stride, sr)?;
                 let resampled = apply_change_speed(samples, channels, factor);
                 *samples = resampled;
                 Ok((sr, chans))

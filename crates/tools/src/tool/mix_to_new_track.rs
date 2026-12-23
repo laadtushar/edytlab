@@ -66,6 +66,19 @@ impl Tool for MixToNewTrackTool {
             ));
         }
 
+        // A track named twice is mixed twice (louder), which the desktop
+        // keeps. On a shared server each mention is rendered again, so a
+        // list of thousands costs minutes of CPU: refused there, as
+        // export_multiple refuses it everywhere.
+        let mut seen = std::collections::HashSet::new();
+        for &idx in &args.track_indices {
+            if !seen.insert(idx) && crate::output_size::on_server() {
+                return Ok(ToolResult::Error(format!(
+                    "track_indices contains duplicate index {idx}"
+                )));
+            }
+        }
+
         // Checked before the render, so a bad name costs no work (#1264).
         let name = match args.name {
             // A blank name means the default, as `load` reads it.

@@ -616,7 +616,8 @@ export function Settings({
     setBaseUrlUnread(null);
     // The ChatGPT plan has no address to read or save (the backend refuses
     // both for it).
-    if (provider === "chatgpt") return;
+    // The hosted server fixes every address (#1283): nothing to read.
+    if (provider === "chatgpt" || onWeb) return;
     // Asked apart: the placeholder is only a hint, and a read of the
     // stored URL that failed must not take it down, nor the reverse. A
     // settings panel that cannot read one optional field should still
@@ -722,7 +723,7 @@ export function Settings({
     const active = await getActiveProvider().catch(() => null);
     if (active !== "chatgpt") {
       const at = await setActiveProvider("chatgpt");
-      const notice = savedNotice([at]);
+      const notice = savedNotice([at], onWeb ? "web" : "desktop");
       if (notice) setSavedSessionOnly(notice.message);
     }
     onProviderChanged?.(true);
@@ -839,14 +840,15 @@ export function Settings({
         provider,
         key: needsKey ? key : undefined,
         model: modelKnown && model.trim() ? model : undefined,
-        baseUrl: baseUrlKnown ? baseUrl : undefined,
+        // The hosted server fixes every address and refuses one (#1283).
+        baseUrl: !onWeb && baseUrlKnown ? baseUrl : undefined,
         effort: supportsEffort && effortKnown ? effort : undefined,
       });
       setKey("");
       setTest({ kind: "idle" });
       // A durable save shows nothing new. One that fell back stays on
       // screen until the person goes on (`handleContinue`).
-      const notice = savedNotice([landing]);
+      const notice = savedNotice([landing], onWeb ? "web" : "desktop");
       if (notice) {
         setSavedSessionOnly(notice.message);
       } else {
@@ -883,7 +885,7 @@ export function Settings({
       const report = await testApiKeyFor(
         provider,
         key,
-        baseUrl.trim() || undefined,
+        onWeb ? undefined : baseUrl.trim() || undefined,
         model.trim() || undefined,
       );
       setTest(
@@ -1251,9 +1253,21 @@ export function Settings({
           <>
           {mode === "blocking" ? (
             <p className="mb-5 text-sm leading-relaxed text-[var(--text-dim)]">
-              edytlab needs an LLM API key or a ChatGPT plan to power the
-              assistant. Pick a provider below; a key is stored in your OS
-              keychain — never on disk in plaintext.
+              {onWeb ? (
+                // No keychain and no ChatGPT plan on the web: the server
+                // keeps each account's key sealed (#1185, #1283).
+                <>
+                  edytlab needs an LLM API key to power the assistant. Pick a
+                  provider below; your key is stored encrypted on the server,
+                  for this account only.
+                </>
+              ) : (
+                <>
+                  edytlab needs an LLM API key or a ChatGPT plan to power the
+                  assistant. Pick a provider below; a key is stored in your OS
+                  keychain — never on disk in plaintext.
+                </>
+              )}
             </p>
           ) : null}
           {storageWarning ? (
@@ -1444,51 +1458,57 @@ export function Settings({
             </p>
           ) : null}
 
-          <label
-            htmlFor="settings-base-url-input"
-            className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]"
-          >
-            Base URL
-          </label>
-          <input
-            {...IDENTIFIER_INPUT}
-            id="settings-base-url-input"
-            value={baseUrl}
-            onChange={(e) => {
-              setBaseUrl(e.target.value);
-              // Typed over: the user means this, whatever was stored.
-              setBaseUrlKnown(true);
-            }}
-            data-testid="settings-base-url-input"
-            aria-label="Base URL"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={defaultBaseUrl}
-            className="
-              field
-              mb-1 w-full
-              px-3 py-2 text-sm font-mono
-              outline-none
-              transition
-            "
-          />
-          {baseUrlUnread !== null && !baseUrlKnown ? (
-            <p
-              data-testid="settings-base-url-unread"
-              role="status"
-              className="mb-1 text-xs text-[var(--warning)]"
-            >
-              Couldn&apos;t read the saved base URL from the system keychain, so
-              Save leaves it as it is. ({baseUrlUnread})
-            </p>
-          ) : null}
-          <p className="mb-4 text-xs text-[var(--text-faint)]">
-            Point this provider anywhere that speaks its API — a local
-            server on another port, a gateway, a proxy. Leave empty for
-            the default. LM Studio and most local runners serve an
-            OpenAI-compatible API, usually at{" "}
-            <code className="font-mono">http://localhost:1234/v1</code>.
-          </p>
+          {/* The hosted server fixes every provider's address and refuses
+              a save that names one (ADR 0013 §5, #1283). */}
+          {onWeb ? null : (
+            <>
+              <label
+                htmlFor="settings-base-url-input"
+                className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]"
+              >
+                Base URL
+              </label>
+              <input
+                {...IDENTIFIER_INPUT}
+                id="settings-base-url-input"
+                value={baseUrl}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  // Typed over: the user means this, whatever was stored.
+                  setBaseUrlKnown(true);
+                }}
+                data-testid="settings-base-url-input"
+                aria-label="Base URL"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={defaultBaseUrl}
+                className="
+                  field
+                  mb-1 w-full
+                  px-3 py-2 text-sm font-mono
+                  outline-none
+                  transition
+                "
+              />
+              {baseUrlUnread !== null && !baseUrlKnown ? (
+                <p
+                  data-testid="settings-base-url-unread"
+                  role="status"
+                  className="mb-1 text-xs text-[var(--warning)]"
+                >
+                  Couldn&apos;t read the saved base URL from the system keychain, so
+                  Save leaves it as it is. ({baseUrlUnread})
+                </p>
+              ) : null}
+              <p className="mb-4 text-xs text-[var(--text-faint)]">
+                Point this provider anywhere that speaks its API — a local
+                server on another port, a gateway, a proxy. Leave empty for
+                the default. LM Studio and most local runners serve an
+                OpenAI-compatible API, usually at{" "}
+                <code className="font-mono">http://localhost:1234/v1</code>.
+              </p>
+            </>
+          )}
 
           <label
             htmlFor="settings-model-input"
@@ -1526,8 +1546,9 @@ export function Settings({
               role="status"
               className="mb-1 text-xs text-[var(--warning)]"
             >
-              Couldn&apos;t read the saved model from the system keychain, so
-              Save leaves it as it is. ({modelUnread})
+              Couldn&apos;t read the saved model from{" "}
+              {onWeb ? "the server" : "the system keychain"}, so Save leaves it
+              as it is. ({modelUnread})
             </p>
           ) : null}
           {modelHint ? (
@@ -1614,8 +1635,9 @@ export function Settings({
                   role="status"
                   className="mb-1 text-xs text-[var(--warning)]"
                 >
-                  Couldn&apos;t read the saved level from the system keychain,
-                  so Save leaves it as it is. ({effortUnread})
+                  Couldn&apos;t read the saved level from{" "}
+                  {onWeb ? "the server" : "the system keychain"}, so Save
+                  leaves it as it is. ({effortUnread})
                 </p>
               ) : null}
               <p

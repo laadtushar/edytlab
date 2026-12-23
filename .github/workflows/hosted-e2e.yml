@@ -1,0 +1,99 @@
+name: Hosted e2e
+
+# The hosted version end to end (ADR 0013 §9 row 7): the real frontend over
+# HttpTransport in Chromium, against the real edytlab-server, signing in
+# through a local Supabase stand-in (apps/desktop/e2e/server/README.md).
+#
+# Its own workflow, not a job in ci.yml, so it is never part of green: the
+# macOS runners are the queue's bottleneck and this needs none, and a path
+# filter is safe here because nothing requires this check. It runs only when
+# a pull request touches what it tests, and a newer push cancels the older run.
+#
+# Cheap by design: one Linux job, a debug build of the server and the fixture
+# example only (`-p web-server`, never the workspace, no Tauri), the runner
+# image's Chrome libraries, and one Playwright worker. The one system library
+# the server links is ALSA (alsa-sys, through cpal), which the runner image
+# lacks, so the job runs the shared Linux build-deps script with ci.yml's cap.
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.lock"
+      - "apps/desktop/src/**"
+      - "apps/desktop/e2e/server/**"
+      - "apps/desktop/playwright.server.config.ts"
+      - "apps/desktop/package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/hosted-e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: hosted-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    name: hosted e2e (chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The same script and cap as ci.yml's Linux leg
+      # (scripts/ci/install-linux-build-deps.sh); it holds libasound2-dev.
+      - name: Install Linux build deps
+        timeout-minutes: 18
+        run: bash scripts/ci/install-linux-build-deps.sh
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry & target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: hosted-e2e
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the server and the fixture
+        run: cargo build --locked -p web-server --bin edytlab-server --example e2e_fixture
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: pnpm install
+        # --ignore-scripts: as in ci.yml's e2e job (SonarCloud S6505).
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install Chromium for Playwright
+        # The browser only, no --with-deps (apt): see ci.yml's e2e job.
+        run: pnpm --filter @edytlab/desktop exec playwright install chromium
+
+      - name: Playwright
+        run: pnpm --filter @edytlab/desktop exec playwright test -c playwright.server.config.ts --trace off
+
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-e2e-report
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
+          retention-days: 7

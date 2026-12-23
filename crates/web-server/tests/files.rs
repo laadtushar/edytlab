@@ -702,3 +702,251 @@ async fn a_third_upload_at_once_is_refused_until_one_ends() {
         let _ = upload.await;
     }
 }
+
+/// Polls `done` every 20 ms for up to 10 s. Only the FIFO test below uses
+/// it, and that test needs `mkfifo`, so Unix only.
+#[cfg(unix)]
+async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let give_up = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(tokio::time::Instant::now() < give_up, "{what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A client that disconnects while its upload imports drops only the
+/// request: until the import really ends, the workspace stays busy (the
+/// sweeper evicts nothing), the import slot stays taken, the upload still
+/// counts against the user's two at once, and its staging folder stays put
+/// (#1250). The import is held by swapping its staged file for a FIFO, so it
+/// blocks inside its first read until the test writes the audio.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dropped_connection_holds_everything_until_its_import_ends() {
+    use std::io::Write as _;
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        idle_ttl: Duration::ZERO,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-drop-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let wav = wav_bytes(48_000, 1);
+
+    // The body lands while the import slot is held, so the staged file can
+    // be swapped before the import opens it.
+    let slot = state.upload_slot.clone().try_acquire_owned().unwrap();
+    let upload = tokio::spawn({
+        let (app, cookie, wav) = (app.clone(), cookie.clone(), wav.clone());
+        async move { send(&app, put("/api/uploads/held.wav", &cookie), Body::from(wav)).await }
+    });
+    let user_dir = state.uploads_dir.join(support::OWNER);
+    let staged = || -> Option<PathBuf> {
+        let folder = files_in(&user_dir).into_iter().next()?;
+        let file = folder.join("held.wav");
+        (std::fs::metadata(&file).ok()?.len() == wav.len() as u64).then_some(file)
+    };
+    eventually("the upload was never staged", || staged().is_some()).await;
+    let staged = staged().unwrap();
+    std::fs::remove_file(&staged).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&staged)
+        .status()
+        .expect("run mkfifo");
+    assert!(made.success(), "mkfifo {}", staged.display());
+    drop(slot);
+
+    // Opening the FIFO to write returns once the import has opened it to read.
+    let writer = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::task::spawn_blocking({
+            let staged = staged.clone();
+            move || std::fs::OpenOptions::new().write(true).open(staged)
+        }),
+    )
+    .await
+    .expect("the import never opened the staged file")
+    .unwrap()
+    .unwrap();
+
+    // The client goes away mid-import.
+    upload.abort();
+    let _ = upload.await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        state.registry.evict_idle().is_empty(),
+        "the workspace was evicted while its import was still writing"
+    );
+    assert_eq!(
+        state.upload_slot.available_permits(),
+        0,
+        "the import slot was given back while the import ran"
+    );
+    assert!(staged.parent().unwrap().exists(), "staging went mid-import");
+    // One more upload in flight makes two: a third is refused.
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+    let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    }));
+    let second = tokio::spawn({
+        let (app, cookie) = (app.clone(), cookie.clone());
+        let req = put("/api/uploads/slow.wav", &cookie).header(header::CONTENT_LENGTH, "1000000");
+        async move { send(&app, req, body).await.status() }
+    });
+    tx.send(Ok(b"RIFF".to_vec())).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let third = send(
+        &app,
+        put("/api/uploads/third.wav", &cookie),
+        Body::from(wav.clone()),
+    )
+    .await;
+    assert_eq!(
+        third.status(),
+        StatusCode::CONFLICT,
+        "the dropped upload stopped counting before its import ended"
+    );
+
+    // Let the import finish: a plain copy takes the path for the decode's
+    // own open, then the probe reading the FIFO gets its bytes.
+    let plain = staged.with_extension("wav.part");
+    std::fs::write(&plain, &wav).unwrap();
+    std::fs::rename(&plain, &staged).unwrap();
+    // The probe may stop reading once it has the header and close its end,
+    // so a broken pipe means the reader is done, not a failure. (macOS's
+    // 16 KiB pipe buffer shows it; Linux's 64 KiB one usually hides it.)
+    let wrote = tokio::task::spawn_blocking(move || {
+        let mut writer = writer;
+        writer.write_all(&wav)
+    })
+    .await
+    .unwrap();
+    if let Err(e) = wrote {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
+    eventually("the import slot was never given back", || {
+        state.upload_slot.available_permits() == 1
+    })
+    .await;
+    let folder = staged.parent().unwrap().to_path_buf();
+    eventually("the staging folder stayed", || !folder.exists()).await;
+    assert!(
+        !files_in(&dir.path().join(".audiograph").join("derived")).is_empty(),
+        "the import did not land"
+    );
+    drop(tx);
+    let _ = second.await;
+    eventually("the workspace never idled", || {
+        state.registry.evict_idle() == vec![support::OWNER.to_owned()]
+    })
+    .await;
+}
+
+/// A decode that runs past its time is refused with a message that says
+/// what to do, and the upload gives back everything it held: the import
+/// slot, the workspace and its staging folder (#1250).
+#[tokio::test]
+async fn a_decode_past_its_time_is_refused_and_gives_everything_back() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        idle_ttl: Duration::ZERO,
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-slow-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    state.max_decode_time = Duration::ZERO;
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/slow.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let text = body["error"].as_str().expect("an error");
+    assert!(text.contains("convert it to WAV or FLAC"), "{text}");
+    assert_eq!(state.upload_slot.available_permits(), 1);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+    assert_eq!(state.registry.evict_idle(), vec![support::OWNER.to_owned()]);
+}
+
+/// A state whose users may spend `secs` of import time a day (#1286).
+fn with_import_allowance(state: &mut AppState, secs: f64) {
+    state.usage = std::sync::Arc::new(web_server::usage::UsageLedger::new(
+        web_server::usage::Budgets {
+            import: Some(secs),
+            ..web_server::usage::Budgets::default()
+        },
+        None,
+    ));
+}
+
+/// Each upload's import time is counted against the user's day, and once it
+/// is used up the next upload is refused with the daily-limit answer before
+/// its body is read (#1286).
+#[tokio::test]
+async fn import_time_is_counted_and_a_user_out_of_it_is_refused() {
+    let (_dir, _, _, mut state) = app().await;
+    with_import_allowance(&mut state, 3600.0);
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let meter = web_server::usage::Meter::Import;
+    let res = send(
+        &app,
+        put("/api/uploads/one.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let used = state.usage.used(support::OWNER, meter);
+    assert!(used > 0.0, "the import's time was not counted");
+
+    state.usage.record(support::OWNER, meter, 3600.0);
+    let res = send(
+        &app,
+        put("/api/uploads/two.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(res.headers().get(header::RETRY_AFTER).is_none());
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    assert_eq!(body["limit"], "import");
+    assert!(body["resetsAt"].is_string());
+}
+
+/// A decode that would outlast the user's import time left today stops when
+/// it runs out and answers with the daily limit, giving everything back: one
+/// user cannot hold the only import slot past their allowance (#1286).
+#[tokio::test]
+async fn an_import_stops_when_the_users_import_time_runs_out() {
+    let (dir, _, _, mut state) = app().await;
+    with_import_allowance(&mut state, 1e-6);
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/long.wav", &cookie),
+        Body::from(wav_bytes(48_000, 1)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    assert_eq!(body["limit"], "import");
+    assert_eq!(state.upload_slot.available_permits(), 1);
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+    assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
+}

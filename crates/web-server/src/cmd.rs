@@ -63,6 +63,15 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
 /// project name or detail it refuses, 500 for a command that ran and failed or
 /// a result that would not encode.
 pub fn status_of(err: &CallError) -> StatusCode {
+    // The audio budget was full (`tools::audio_budget::BUSY`, which an edit,
+    // a render or a decode answers with): busy, not broken, and the room
+    // comes back as other work ends. The refusal reaches here as a command's
+    // text, so it is known by the one sentence every refusal shares.
+    if let CallError::Failed(failed) = err {
+        if failed.to_string().contains(tools::audio_budget::BUSY) {
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+    }
     match err {
         CallError::Unknown(_) => StatusCode::NOT_FOUND,
         CallError::NotServed(_) => StatusCode::NOT_IMPLEMENTED,
@@ -72,6 +81,13 @@ pub fn status_of(err: &CallError) -> StatusCode {
         // A project name or detail the window cannot keep is the caller's
         // mistake, not the server's.
         CallError::Failed(CommandError::InvalidProjectMeta(_)) => StatusCode::BAD_REQUEST,
+        // A track control out of range (a clip start that is not a number) is
+        // a bad argument too.
+        CallError::Failed(CommandError::InvalidTrackControl(_)) => StatusCode::BAD_REQUEST,
+        // An edit the tool refused (a result past the track ceiling, a range
+        // the track does not have): understood, and not made. Logging it as a
+        // server fault hid real faults among ordinary refusals.
+        CallError::Failed(CommandError::EditFailed(_)) => StatusCode::UNPROCESSABLE_ENTITY,
         CallError::Failed(_) | CallError::BadReply(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -286,8 +302,19 @@ pub async fn invoke(
     };
     match answer_or_job_with(work, state.job_after, host, on_job).await {
         Answer::Done(Ok(result)) => (StatusCode::OK, Json(result)).into_response(),
-        Answer::Done(Err(err)) => over_budget(&state, &user_for_answer, &err)
-            .unwrap_or_else(|| error_body(status_of(&err), &err.to_string()).into_response()),
+        Answer::Done(Err(err)) => {
+            over_budget(&state, &user_for_answer, &err).unwrap_or_else(|| {
+                let status = status_of(&err);
+                let mut res = error_body(status, &err.to_string()).into_response();
+                if status == StatusCode::SERVICE_UNAVAILABLE {
+                    res.headers_mut().insert(
+                        header::RETRY_AFTER,
+                        header::HeaderValue::from(crate::files::NO_ROOM_RETRY_AFTER),
+                    );
+                }
+                res
+            })
+        }
         Answer::Job(id) => (StatusCode::ACCEPTED, Json(json!({ "job": id }))).into_response(),
     }
 }
@@ -399,6 +426,30 @@ mod tests {
         assert_eq!(status_of(&refused), StatusCode::BAD_REQUEST);
         let failed = CallError::Failed(CommandError::PlanUsage("x".into()));
         assert_eq!(status_of(&failed), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// A refused edit is the caller's to act on: a track control out of range
+    /// is a bad request, and an edit the tool would not make (one past the
+    /// track ceiling) is 422, not a server fault.
+    #[test]
+    fn a_refused_edit_is_not_a_server_fault() {
+        let control = CallError::Failed(CommandError::InvalidTrackControl("start".into()));
+        assert_eq!(status_of(&control), StatusCode::BAD_REQUEST);
+        let refused = CallError::Failed(CommandError::EditFailed("too long".into()));
+        assert_eq!(status_of(&refused), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn a_full_audio_budget_answers_busy_not_broken() {
+        for err in [
+            CommandError::EditFailed(tools::audio_budget::BUSY.into()),
+            CommandError::Engine(audio_engine::Error::NoRoom),
+        ] {
+            assert_eq!(
+                status_of(&CallError::Failed(err)),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
     }
 
     /// A command that is still running when the threshold passes is answered

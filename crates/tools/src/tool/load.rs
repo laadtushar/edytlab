@@ -93,9 +93,9 @@ impl Tool for LoadTool {
             )));
         }
 
-        let decoded = match audio_decoder::decode_file(&path) {
+        let (decoded, _held) = match crate::audio_budget::decode_file(&path) {
             Ok(d) => d,
-            Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
+            Err(e) => return Ok(ToolResult::Error(crate::audio_budget::decode_refused(e))),
         };
 
         let chans = decoded.channels as usize;
@@ -103,6 +103,10 @@ impl Tool for LoadTool {
             return Ok(ToolResult::Error("decoded source has 0 channels".into()));
         }
         let length_samples = (decoded.samples.len() / chans) as u64;
+        // A track past the ceiling could be loaded but never edited.
+        if let Err(msg) = crate::output_size::check_loaded(length_samples, decoded.sample_rate) {
+            return Ok(ToolResult::Error(msg));
+        }
         let source_hash =
             crate::provenance::audio_hash(&decoded.samples, decoded.sample_rate, decoded.channels);
 

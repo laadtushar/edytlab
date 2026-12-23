@@ -433,23 +433,6 @@ async fn a_second_turn_is_answered_409() {
     let cookie = support::sign_in(&app).await;
     let (status, body) =
         support::invoke(&app, &cookie, "send_message", json!({"text": "again"})).await;
-    // While the web does not serve the turn (not moved yet, or listed off
-    // in the web policy until #1191 and #1185 are wired), it answers 501
-    // before any limit applies; this test then checks 409 on its own once
-    // the turn is served.
-    let unmoved = matches!(
-        app_core::registry::find("send_message").map(|c| c.body),
-        Some(app_core::registry::Body::NotMoved)
-    );
-    let off = matches!(
-        web_server::policy::policy("send_message"),
-        web_server::policy::Policy::Off(_)
-    );
-    if unmoved || off {
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-        drop(running);
-        return;
-    }
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         body,
