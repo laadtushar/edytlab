@@ -844,6 +844,7 @@ mod tests {
         state.usage = Arc::new(UsageLedger::new(
             crate::usage::Budgets {
                 edit: Some(60.0),
+                download: None,
                 ..crate::usage::Budgets::default()
             },
             None,

@@ -39,6 +39,8 @@ use std::time::Duration;
 pub mod account;
 /// The account cap and waitlist, the disk high-water mark, tombstones.
 pub mod admission;
+/// `GET /api/archive`: the whole-project download (#1389).
+pub mod archive;
 /// Sessions, the `require_user` layer and the dev sign-in.
 pub mod auth;
 /// `POST /api/cmd/{name}`: arguments, statuses and the 5-second job rule.
@@ -125,6 +127,9 @@ pub struct AppState {
     pub job_after: Duration,
     /// Each user's audio used today, against the daily budgets.
     pub usage: Arc<usage::UsageLedger>,
+    /// The running whole-project downloads and what the server sent today
+    /// (#1389).
+    pub downloads: Arc<archive::Downloads>,
     /// The line the window's renders wait in, one process-wide.
     pub renders: Arc<queue::JobQueue>,
     /// Where uploads are staged before they are imported, one folder per
@@ -173,6 +178,7 @@ impl AppState {
             origin: None,
             job_after: JOB_AFTER,
             usage: Arc::new(usage::UsageLedger::default()),
+            downloads: Arc::new(archive::Downloads::default()),
             renders: Arc::new(queue::JobQueue::new(
                 "render",
                 tools::render::MAX_CONCURRENT_RENDERS,

@@ -94,6 +94,8 @@ chrono = "0.4"
 hound = "3.5"
 http-body-util = "0.1"
 tempfile = "3"
+# The archive tests read the ZIP `GET /api/archive` sends (#1389).
+zip = { version = "9", default-features = false }
 # The user-folder test writes memory through the store, as the memory commands do.
 memory = { path = "../memory" }
 tower = { version = "0.5", features = ["util"] }

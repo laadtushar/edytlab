@@ -340,7 +340,38 @@ pub async fn export(
         })
         .collect();
     let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
-    serve(&real, req, "no-cache", Some(disposition)).await
+    let res = serve(&real, req, "no-cache", Some(disposition)).await;
+    charged_download(&state, &user, res)
+}
+
+/// `res`, a download's answer, counted against the user's daily download
+/// allowance and the server's (#1389, shared with `GET /api/archive`): one
+/// that would not fit what is left is refused before a byte is sent (429,
+/// or 503 for the server). Its length is held at the start, so exports
+/// fetched at once cannot together pass either, and what a client did not
+/// take is given back ([`crate::archive::Reservation`]).
+fn charged_download(state: &AppState, user: &str, res: Response) -> Response {
+    if !res.status().is_success() {
+        return res;
+    }
+    let length = res
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut reservation = match crate::archive::Reservation::take(state, user, length) {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    let (parts, body) = res.into_parts();
+    let counted = futures_util::StreamExt::map(body.into_data_stream(), move |chunk| {
+        if let Ok(bytes) = &chunk {
+            reservation.sent(bytes.len() as u64);
+        }
+        chunk
+    });
+    Response::from_parts(parts, Body::from_stream(counted))
 }
 
 /// `PUT /api/uploads/{name}`: stage, check, import; answers `201

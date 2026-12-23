@@ -7119,6 +7119,7 @@ dependencies = [
  "uuid",
  "wiremock",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

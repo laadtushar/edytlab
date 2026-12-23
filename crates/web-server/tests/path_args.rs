@@ -209,6 +209,11 @@ const ROUTE_INPUTS: &[(&str, &str, Input)] = &[
     ("GET", "/api/file", Input::FilePath { query: "p" }),
     ("PUT", "/api/uploads/{name}", Input::FileName),
     ("GET", "/api/exports/{name}", Input::FileName),
+    (
+        "GET",
+        "/api/archive",
+        Input::NotAPath("the open project as a ZIP; takes no argument (#1389)"),
+    ),
     ("GET", "/assets/{*file}", Input::ServedFile),
     (
         "GET",
