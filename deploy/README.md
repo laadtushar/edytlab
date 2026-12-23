@@ -476,7 +476,8 @@ where a connector allows it.
 | Cloudflare R2 (not used: backups go to Oracle Object Storage) | Not enabled (API: R2 not on the account) | 10 GB-month, 1M Class A, 10M Class B, free egress ([pricing](https://developers.cloudflare.com/r2/pricing/)) | Under 1 GB | Billed monthly for usage past the free tier ([get started](https://developers.cloudflare.com/r2/get-started/)) | **Turning it on is a checkout with billing, and usage past the free tier is charged.** Don't enable it without the owner's yes; see the backup choice below. |
 | Vercel (website) | Hobby (team, read live; project edytlab-desktop) | 100 GB transfer, 1M function calls, 5K image transforms a month ([fair use](https://vercel.com/docs/limits/fair-use-guidelines)) | Unchanged by the test | Hobby team paused, stays paused until restored | None on Hobby. Hobby's terms for commercial use not checked here. |
 | GitHub (Actions, releases) | Public repository (read live); account plan and payment method not readable from here | Standard runners free on public repositories; 500 MB artifacts, 10 GB cache ([Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)) | Unchanged | Without a payment method, use past the included amount is blocked | Storage overage is billed only with a payment method; check github.com/settings/billing by hand |
-| Monitoring | None in the kit | n/a | n/a | n/a | Sentry and PostHog are connected to the project but not used by the server |
+| Cloudflare Workers (uptime check, not yet on) | Free (no Workers on the account, read live 23 Dec) | 100,000 requests/day, 5 Cron Triggers, KV 100,000 reads and 1,000 writes a day ([limits](https://developers.cloudflare.com/workers/platform/limits/), [KV](https://developers.cloudflare.com/kv/platform/pricing/)) | 288 runs a day, a few KV writes | Requests past the limit fail (Error 1027); KV operations fail | None on Free; the Paid plan is a separate $5/month subscription, never turned on here |
+| Monitoring | Uptime Worker above; nothing else | n/a | n/a | n/a | Sentry and PostHog are connected to the project but not used by the server |
 | Domain edytlab.com | Paid yearly registration | n/a | n/a | n/a | Not a free service; renewal is outside this check |
 
 Free-plan terms (official pages, 22 Dec):
@@ -621,6 +622,52 @@ mark, fires again, and never sends an empty mail from a broken file. The
 script refuses an `alert.env` not owned by root or readable by others, and
 passes the Resend key to curl through a file, not its command line (which
 any local user can read in `ps`).
+
+## Uptime check (outside the server)
+
+The alerts above run on the server, so they cannot report the server itself
+being off, unreachable or hung. `uptime/` is a Cloudflare Worker on a Cron
+Trigger that fetches `https://<SITE_HOST>/healthz` every 5 minutes from
+Cloudflare's network. After 2 failed checks in a row (refused, any answer
+but 204, or no answer in 10 s) it mails "not answering" once through Resend,
+and mails "back up" at the first good check. A mail Resend refuses is tried
+again at the next check. The mail names the host, what failed and when; no
+user, path or log line.
+
+Free plan cost: one of the account's 5 Cron Triggers, 288 runs a day (of
+100,000 requests), one KV read a run (of 100,000 a day) and a KV write only
+when the state changes (of 1,000 a day), at most 2 mails per outage (of
+Resend's 100 a day). No route and no workers.dev URL: nothing can call it.
+Cloudflare health checks would do the same but need the Pro plan. A
+scheduled GitHub workflow is free too, but GitHub may delay or drop
+scheduled runs, and would need the address as a repository secret.
+
+Test locally (no account; needs Docker, Node and an `edytlab-server`
+image): `SERVER_IMAGE=edytlab-server:<tag> bash uptime/uptime-test.sh` from
+`deploy/`. It runs the Worker in wrangler's local runtime against a real
+server, with a stand-in for Resend, through: up, one failure (no mail), two
+(mail), more (no mail), back (mail), refused port, HTTP 502, a server that
+never answers, and a mail Resend refuses then accepts. 18 checks, passed
+23 Dec.
+
+Switching it on needs the owner's OK (it is a new Worker on the account),
+once the server has its address:
+
+1. `cd deploy/uptime && npx wrangler@4.177.0 login`, then
+   `npx wrangler kv namespace create edytlab-uptime` and put the id it
+   prints in `wrangler.jsonc` (keep that edit out of the repository; the id
+   names nothing personal, but it is the account's).
+2. Set the four secrets, so no address is ever in a file:
+   `npx wrangler secret put HEALTH_URL` (`https://<SITE_HOST>/healthz`),
+   `ALERT_FROM` (an address on mail.edytlab.com), `ALERT_TO` (the owner's)
+   and `RESEND_API_KEY`: a key of its own, sending access to mail.edytlab.com
+   only, not the server's alert key. The Worker sends it only to
+   api.resend.com, a constant in `worker.js`.
+3. `npx wrangler deploy`. Then stop the server for 11 minutes
+   (`sudo docker compose stop server`), check the mail arrives, start it
+   again, and check the "back up" mail.
+
+To switch it off: `npx wrangler delete edytlab-uptime`.
 
 ## Logs
 

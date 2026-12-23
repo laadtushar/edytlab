@@ -1,0 +1,12 @@
+// The uptime Worker (README, "Uptime check"). Nothing here names the account,
+// the server or the owner: the KV id is set at deploy time, and HEALTH_URL,
+// ALERT_FROM, ALERT_TO and RESEND_API_KEY are Worker secrets.
+{
+  "name": "edytlab-uptime",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "STATE", "id": "<KV namespace id>" }]
+}
