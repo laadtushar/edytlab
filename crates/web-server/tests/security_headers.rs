@@ -98,6 +98,8 @@ fn the_policy_is_the_shipped_one_without_the_desktop_sources() {
     assert!(directives.contains(&"frame-ancestors 'none'"));
     assert!(directives.contains(&"script-src 'self'"));
     assert!(directives.contains(&"object-src 'none'"));
+    // Inline styles come only by the page's nonce (#1341, `web::index`).
+    assert!(directives.contains(&"style-src 'self'"));
     assert!(directives.contains(&"img-src 'self' data: blob:"));
     // Playback streams from /api/file, on the page's own origin.
     assert!(directives.contains(&"media-src 'self' blob:"));

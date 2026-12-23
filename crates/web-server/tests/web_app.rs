@@ -1,5 +1,6 @@
 //! `GET /` and `GET /assets/{*file}` serve the browser build (#1192): the
-//! right content types, `index.html` revalidated on every load, hashed assets
+//! right content types, `index.html` fetched whole on every load with a style
+//! nonce of its own (#1341), hashed assets
 //! cached for a year, no path out of the build, and no unknown path (an
 //! `/api/...` one included) answered with the page.
 
@@ -15,7 +16,7 @@ use tower::ServiceExt;
 use web_server::router;
 use web_server::web::{ASSET_CACHE, INDEX_CACHE};
 
-const INDEX: &str = "<!doctype html><title>edytlab</title><script type=\"module\" src=\"/assets/index-AbC123.js\"></script>";
+const INDEX: &str = "<!doctype html><html><head><title>edytlab</title><script type=\"module\" src=\"/assets/index-AbC123.js\"></script></head></html>";
 
 /// A build like Vite's (`index.html` and hashed files in `assets/`) inside
 /// a folder that also holds a file the server must never send.
@@ -53,29 +54,55 @@ async fn get_with(app: &Router, req: Request<Body>) -> (StatusCode, axum::http::
 }
 
 #[tokio::test]
-async fn the_page_is_served_signed_out_and_revalidated_on_every_load() {
+async fn the_page_is_served_signed_out_with_a_fresh_style_nonce_on_every_load() {
     let dir = build();
     let project = support::project();
     let app = app(project.path(), Some(&dir.path().join("web")));
     let (status, headers, body) = get(&app, "/").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, INDEX);
     assert_eq!(headers[header::CONTENT_TYPE], "text/html");
     assert_eq!(headers[header::CACHE_CONTROL], INDEX_CACHE);
-    assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
     assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    // No validator: a 304 would pair a stored page's nonce with a new policy.
+    assert!(!headers.contains_key(header::ETAG));
+    assert!(!headers.contains_key(header::LAST_MODIFIED));
 
-    // Revalidation answers 304, and keeps the policy so the copy stays fresh.
-    let etag = headers
-        .get(header::ETAG)
-        .or(headers.get(header::LAST_MODIFIED));
-    let req = match headers.get(header::LAST_MODIFIED) {
-        Some(lm) => Request::get("/").header(header::IF_MODIFIED_SINCE, lm),
-        None => Request::get("/").header(header::IF_NONE_MATCH, etag.expect("a validator")),
-    };
-    let (status, headers, _) = get_with(&app, req.body(Body::empty()).unwrap()).await;
-    assert_eq!(status, StatusCode::NOT_MODIFIED);
-    assert_eq!(headers[header::CACHE_CONTROL], INDEX_CACHE);
+    // The page is the build's, with the nonce's <meta> first in <head>.
+    let nonce = nonce_of(&body);
+    assert_eq!(
+        body,
+        INDEX.replace(
+            "<head>",
+            &format!("<head><meta name=\"csp-nonce\" content=\"{nonce}\">")
+        )
+    );
+    // The same nonce, and only it, admits inline styles.
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    let style = csp
+        .split("; ")
+        .find(|d| d.starts_with("style-src "))
+        .expect("style-src");
+    assert_eq!(style, format!("style-src 'self' 'nonce-{nonce}'"));
+
+    // Every load gets its own.
+    let (_, again, body) = get(&app, "/").await;
+    let second = nonce_of(&body);
+    assert_ne!(second, nonce);
+    assert!(again[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .contains(&format!("'nonce-{second}'")));
+}
+
+/// The nonce in a page's `<meta name="csp-nonce">`: 128 bits as base64.
+fn nonce_of(page: &str) -> String {
+    let start = page.find("content=\"").expect("the nonce's meta") + "content=\"".len();
+    let nonce = &page[start..start + page[start..].find('"').unwrap()];
+    assert_eq!(nonce.len(), 24, "{nonce}");
+    assert!(nonce
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c)));
+    nonce.to_owned()
 }
 
 #[tokio::test]

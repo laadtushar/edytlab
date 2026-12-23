@@ -8,7 +8,11 @@
 //! Supabase project, once sign-in is hosted), `frame-src` is added when the
 //! page frames another origin (the bot-check page, which runs Cloudflare
 //! Turnstile so the app's own origin never does), and `frame-ancestors 'none'`
-//! is added, because the window has no reason to be framed. The values follow
+//! is added, because the window has no reason to be framed. `style-src` loses
+//! `'unsafe-inline'` (#1341): inline styles would let injected markup read the
+//! page through attribute selectors. The one inline `<style>` the app makes
+//! (WaveSurfer's, in each waveform's shadow root) is admitted by a nonce made
+//! for each load of the page ([`Headers::page_csp`], `web::index`). The values follow
 //! OWASP's HTTP Headers Cheat Sheet
 //! (<https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html>),
 //! without HSTS `preload`: that puts the domain on a list browsers ship, which
@@ -22,6 +26,10 @@ use axum::response::Response;
 /// The desktop app's configuration, whose `app.security.csp` the browser
 /// build's policy is made from.
 const TAURI_CONF: &str = include_str!("../../../apps/desktop/src-tauri/tauri.conf.json");
+
+/// Sources the browser build drops from `style-src`: the page's inline
+/// `<style>` is admitted by a nonce instead (see the module docs).
+const STYLE_DROPPED: [&str; 1] = ["'unsafe-inline'"];
 
 /// Sources that exist only inside the Tauri webview.
 const DESKTOP_ONLY: [&str; 5] = [
@@ -133,6 +141,26 @@ impl Headers {
     pub fn csp(&self) -> &str {
         self.csp.to_str().unwrap_or_default()
     }
+
+    /// The policy for one load of the page: [`Self::csp`] with
+    /// `'nonce-<nonce>'` added to `style-src`, so the page's inline `<style>`
+    /// carrying that nonce applies and no other does. `nonce` is base64, so
+    /// it cannot add a source or a directive.
+    pub fn page_csp(&self, nonce: &str) -> HeaderValue {
+        let csp = self
+            .csp()
+            .split("; ")
+            .map(|d| {
+                if d.split(' ').next() == Some("style-src") {
+                    format!("{d} 'nonce-{nonce}'")
+                } else {
+                    d.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        HeaderValue::from_str(&csp).unwrap_or_else(|_| self.csp.clone())
+    }
 }
 
 impl Default for Headers {
@@ -168,6 +196,11 @@ fn csp(connect: &[String], frames: &[String]) -> Result<String, String> {
                 .collect()
         } else if name == "frame-src" {
             frames.iter().map(String::as_str).collect()
+        } else if name == "style-src" {
+            sources
+                .split_whitespace()
+                .filter(|s| !STYLE_DROPPED.contains(s))
+                .collect()
         } else {
             sources
                 .split_whitespace()
@@ -228,11 +261,14 @@ fn is_secure_or_local(origin: &str) -> bool {
 }
 
 /// Middleware: sets the security headers on every response, the refusals
-/// of the sign-in layer included.
+/// of the sign-in layer included. A response that set its own policy (the
+/// page, with its style nonce: [`Headers::page_csp`]) keeps it.
 pub async fn add_headers(State(headers): State<Headers>, req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let out = res.headers_mut();
-    out.insert(header::CONTENT_SECURITY_POLICY, headers.csp.clone());
+    if !out.contains_key(header::CONTENT_SECURITY_POLICY) {
+        out.insert(header::CONTENT_SECURITY_POLICY, headers.csp.clone());
+    }
     out.insert(
         header::STRICT_TRANSPORT_SECURITY,
         HeaderValue::from_static(HSTS),
