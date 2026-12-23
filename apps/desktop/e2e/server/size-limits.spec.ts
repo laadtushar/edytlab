@@ -28,7 +28,9 @@ async function tracks(page: Page): Promise<unknown> {
 async function newProject(page: Page, name: string) {
   await page.getByRole("button", { name: "New project…" }).first().click();
   await page.getByPlaceholder("Untitled project").fill(name);
+  const opened = page.waitForResponse((r) => r.url().endsWith("/api/cmd/open_project"));
   await page.getByRole("button", { name: "Create" }).click();
+  expect((await opened).status()).toBe(200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => (await command(page, "get_graph")).status).toBe(200);
 }
