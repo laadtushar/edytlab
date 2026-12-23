@@ -270,6 +270,14 @@ fn export_only(
         .strip_prefix("exports/")
         .and_then(plain_name)
         .ok_or_else(refused)?;
+    // The server clears files named like an export's staging file from
+    // exports folders when it starts (`files::clear_export_staging`), so an
+    // export saved under such a name would be deleted at the next restart.
+    if tools::whole_file::is_staging_name(std::ffi::OsStr::new(name)) {
+        return Err(format!(
+            "{name} is a name the server keeps for exports still being written; choose another"
+        ));
+    }
     let folder = project.join(EXPORTS);
     // 0700 like every other folder the server makes for a user (#1341).
     crate::registry::make_private_dir(&folder)

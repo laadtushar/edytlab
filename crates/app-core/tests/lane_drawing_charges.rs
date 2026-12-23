@@ -118,12 +118,17 @@ fn workspace_with_a_cut_track(dir: &std::path::Path) -> Workspace {
 struct Renders(Mutex<f64>);
 
 impl audio_engine::meter::RenderMeter for Renders {
-    fn charge(&self, secs: f64) -> Result<(), String> {
-        *self.0.lock().unwrap() += secs;
+    fn check(&self) -> Result<(), String> {
         Ok(())
     }
-    fn refund(&self, secs: f64, _at: std::time::SystemTime) {
-        *self.0.lock().unwrap() -= secs;
+    fn left(&self) -> Option<f64> {
+        None
+    }
+    fn record(&self, secs: f64) {
+        *self.0.lock().unwrap() += secs;
+    }
+    fn stopped(&self, _left: f64) -> String {
+        String::new()
     }
 }
 

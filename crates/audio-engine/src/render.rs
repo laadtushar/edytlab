@@ -164,30 +164,9 @@ fn is_unity_passthrough(
             .all(|t| t.effects.iter().all(|e| e.bypassed))
 }
 
-/// Render the requested range, or the full session, without cancellation.
-pub fn render(
-    state: &SessionState,
-    out: &Path,
-    range: Option<TimeRange>,
-) -> Result<RenderReport, Error> {
-    match render_controlled(state, out, range, &|| false)? {
-        RenderOutcome::Complete(report) => Ok(report),
-        // This wrapper supplies the only cancellation callback, which
-        // always returns false. No caller input can reach this arm.
-        RenderOutcome::Cancelled => unreachable!("legacy renders cannot be cancelled"),
-    }
-}
-
-pub(crate) fn render_range_cancellable(
-    state: &SessionState,
-    out: &Path,
-    range: TimeRange,
-    cancel: &dyn Fn() -> bool,
-) -> Result<RenderOutcome, Error> {
-    render_controlled(state, out, Some(range), cancel)
-}
-
-fn render_controlled(
+/// Render the requested range, or the full session, checking `cancel`
+/// before setup, before each block and after the last one.
+pub(crate) fn render_controlled(
     state: &SessionState,
     out: &Path,
     range: Option<TimeRange>,
@@ -1374,13 +1353,22 @@ impl StreamingTracks {
         this_chunk: usize,
         dst: &mut [f32],
         buses: &mut StreamingBuses,
-    ) -> Result<(), Error> {
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<bool, Error> {
         let chans = self.chans;
         // Sum each track's contribution. Track order is graph order ==
         // state.tracks insertion order. Per-sample summation order is fixed
         // by track index, then by interleaved sample index. See determinism
         // invariant.
-        for mix in self.track_mixes.iter_mut() {
+        for (n, mix) in self.track_mixes.iter_mut().enumerate() {
+            // A block of a project with many tracks can take seconds (4 s
+            // for the costliest project the server's caps allow, #1376), so
+            // it is checked within too, every few tracks: a render the
+            // meter stops ends near the moment its time runs out. A block
+            // left half-mixed is never written.
+            if n > 0 && n % TRACKS_PER_CHECK == 0 && cancel() {
+                return Ok(false);
+            }
             // Secondary mute/solo gate — primary is plan.contributes resolved
             // at graph-build time; this call ensures the predicate is live
             // and exercised so dead-code elimination cannot remove it.
@@ -1418,9 +1406,14 @@ impl StreamingTracks {
             }
         }
 
-        Ok(())
+        Ok(true)
     }
 }
+
+/// How many tracks a block mixes between two stop checks inside it
+/// ([`StreamingTracks::mix_chunk`]). A project with fewer is checked only
+/// between blocks.
+const TRACKS_PER_CHECK: usize = 16;
 
 /// Parallel sends and their persistent bus chains in declaration order.
 struct StreamingBuses {
@@ -1627,7 +1620,6 @@ fn render_streaming(
 
     let (start_frame, end_frame) = resolve_range(range, total_frames)?;
     let frames_to_write = end_frame - start_frame;
-    crate::meter::note_asked(frames_to_write as u64);
 
     let spec = WavSpec {
         channels: max_channels,
@@ -1677,7 +1669,9 @@ fn render_streaming(
             *v = 0.0;
         }
         buses.clear(this_chunk, chans);
-        tracks.mix_chunk(state, any_solo, this_chunk, dst, &mut buses)?;
+        if !tracks.mix_chunk(state, any_solo, this_chunk, dst, &mut buses, cancel)? {
+            return Ok(RenderOutcome::Cancelled);
+        }
         buses.mix_into_master(this_chunk, chans, dst);
 
         // Master chain, in declaration order — see the determinism
@@ -1688,7 +1682,6 @@ fn render_streaming(
         }
 
         write_streaming_chunk(&mut writer, dst, &mut peak)?;
-        crate::meter::note_written(this_chunk as u64);
 
         frames_remaining -= this_chunk;
     }

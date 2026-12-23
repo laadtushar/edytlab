@@ -118,21 +118,29 @@ pub enum RenderOutcome {
 
 /// Render `state` to a 16-bit PCM WAV at `out`. Always uses the source
 /// sample rate and channel count.
+///
+/// Under a [`meter`] the render is charged the time it works and stopped
+/// with [`Error::OverBudget`] once it has run through what was left when
+/// it started; the file at `out` is then partial, and the caller must
+/// publish it only on `Ok`.
 pub fn render_state_to_wav(
     state: &SessionState,
     out: &Path,
     range: Option<TimeRange>,
 ) -> Result<RenderReport> {
-    let charge = meter::Charge::take(state, range)?;
-    let report = render::render(state, out, range);
-    charge.settle(report.is_ok());
-    report
+    let timed = meter::Timed::start().map_err(Error::OverBudget)?;
+    match render::render_controlled(state, out, range, &|| timed.over())? {
+        RenderOutcome::Complete(report) => Ok(report),
+        // The meter is the only thing that stops this render.
+        RenderOutcome::Cancelled => Err(Error::OverBudget(timed.stopped())),
+    }
 }
 
 /// Render a range to 16-bit PCM WAV, checking `cancel` before setup,
 /// before each existing prefix-discard and output block, and after the
 /// final block. Blocks contain at most one second of project frames;
-/// setup and an in-progress block are not interrupted.
+/// setup is not interrupted, and a block is checked within only every 16
+/// tracks, so a project with fewer finishes the block in progress.
 ///
 /// A pre-cancelled call leaves `out` untouched. Later cancellation may
 /// leave a partial WAV at `out`; the caller owns its cleanup and must
@@ -140,14 +148,28 @@ pub fn render_state_to_wav(
 /// that always returns false preserves the legacy range render's bytes
 /// and report. Whole renders retain their existing byte-copy fast path
 /// through [`render_state_to_wav`].
+///
+/// Under a [`meter`], a render that runs through the time left when it
+/// started is stopped the same way and fails with [`Error::OverBudget`],
+/// not [`RenderOutcome::Cancelled`]: a user's cancel shows nothing, a
+/// stopped render shows why.
 pub fn render_state_range_to_wav_cancellable(
     state: &SessionState,
     out: &Path,
     range: TimeRange,
     cancel: &dyn Fn() -> bool,
 ) -> Result<RenderOutcome> {
-    let charge = meter::Charge::take(state, Some(range))?;
-    let outcome = render::render_range_cancellable(state, out, range, cancel);
-    charge.settle(matches!(outcome, Ok(RenderOutcome::Complete(_))));
-    outcome
+    let timed = meter::Timed::start().map_err(Error::OverBudget)?;
+    let stopped = std::cell::Cell::new(false);
+    let outcome = render::render_controlled(state, out, Some(range), &|| {
+        if cancel() {
+            return true;
+        }
+        stopped.set(timed.over());
+        stopped.get()
+    })?;
+    match outcome {
+        RenderOutcome::Cancelled if stopped.get() => Err(Error::OverBudget(timed.stopped())),
+        outcome => Ok(outcome),
+    }
 }

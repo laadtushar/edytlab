@@ -1,47 +1,60 @@
 //! An optional per-thread meter on every render (ADR 0013 §7, #1215).
 //!
-//! The hosted server counts each user's rendered audio against a daily
-//! budget. Renders start from many places (the window's commands, compare,
-//! the agent's tools), and all of them come through this crate's two public
-//! render entry points, so the count is taken here rather than at each
-//! caller. A caller that renders for a user runs inside [`scoped`] with that
-//! user's [`RenderMeter`]; a render with no meter in scope (the desktop, the
-//! CLI, tests) is not counted and never refused.
+//! The hosted server counts each user's render time against a daily
+//! allowance. Renders start from many places (the window's commands,
+//! compare, the agent's tools), and all of them come through this crate's
+//! two public render entry points, so the count is taken here rather than
+//! at each caller. A caller that renders for a user runs inside [`scoped`]
+//! with that user's [`RenderMeter`]; a render with no meter in scope (the
+//! desktop, the CLI, tests) is not counted, never refused and never
+//! stopped.
 //!
-//! A render is charged its length before it starts (the requested range,
-//! clamped to the session, or the whole session). One that fails or is
-//! cancelled is refunded only the share it did not write: all of it when it
-//! stopped before writing began, otherwise its charge times the frames left
-//! unwritten over the frames asked. So a render cancelled after its last
-//! block costs what a finished one does, and render-then-cancel is no way
-//! round the budget.
-//! A charge the meter refuses fails the render with
-//! [`crate::Error::OverBudget`] before anything is written.
+//! A render is charged the wall time it works, from the moment it is let
+//! start to the moment it ends, however it ends: finished, failed,
+//! cancelled or panicked. Rendered audio was charged before, by its
+//! length, and that let one costly project hold the server's one render
+//! line for hours on an allowance of minutes (#1376): what a render costs
+//! depends on its tracks, effects and stacked clips, not on its length.
+//! Time is what holds the line, so time is what is counted.
+//!
+//! A render starts only while some time is left
+//! ([`crate::Error::OverBudget`] with the meter's sentence otherwise), and
+//! one that works past what was left when it started is stopped at the
+//! renderer's next stop check: before setup, before each block of at most
+//! one second of project audio, and after the last block. So the most it
+//! can run past the allowance is the setup and one block. A stopped render
+//! fails with [`crate::Error::OverBudget`] and the meter's sentence for a
+//! render stopped partway; it is never reported as a user's cancel, which
+//! shows nothing.
+//!
+//! Waiting for the render line happens before a render reaches here, so
+//! time spent queued behind someone else is never charged, and a render
+//! that is answered from a cache never reaches here at all, so it costs
+//! nothing.
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use std::time::SystemTime;
-
-use session::SessionState;
-
-use crate::TimeRange;
-
-/// Counts rendered audio for one user.
-pub trait RenderMeter: Send + Sync {
-    /// Charges `secs` of audio about to be rendered, or refuses with the
-    /// sentence the render fails with.
-    fn charge(&self, secs: f64) -> Result<(), String>;
-    /// Gives back `secs` of a charge made `charged_at`, for a render that
-    /// did not finish.
-    fn refund(&self, secs: f64, charged_at: SystemTime);
-}
+use std::time::Instant;
 
 thread_local! {
-    /// Frames the render on this thread has written and was asked for,
-    /// reset by [`Charge::take`].
-    static WRITTEN: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
-
     static METER: RefCell<Option<Arc<dyn RenderMeter>>> = const { RefCell::new(None) };
+}
+
+/// Counts one user's render time.
+pub trait RenderMeter: Send + Sync {
+    /// Refuses with the sentence a render is refused with when no render
+    /// time is left today.
+    fn check(&self) -> Result<(), String>;
+    /// The seconds of render time left today, read live: what every piece
+    /// of the user's work has recorded so far, finished or still running.
+    /// `None` without a limit.
+    fn left(&self) -> Option<f64>;
+    /// Charges `secs` of render time already spent, past the allowance if
+    /// need be: the work is done.
+    fn record(&self, secs: f64);
+    /// The sentence for a render stopped partway because it ran through
+    /// the `left` seconds there were when it started.
+    fn stopped(&self, left: f64) -> String;
 }
 
 /// Runs `f` with `meter` counting every render on this thread; the meter in
@@ -69,81 +82,91 @@ pub fn current() -> Option<Arc<dyn RenderMeter>> {
     METER.with(|m| m.borrow().clone())
 }
 
-/// Seconds a render of `state` over `range` produces.
-pub fn render_secs(state: &SessionState, range: Option<TimeRange>) -> f64 {
-    let rate = f64::from(state.sample_rate.max(1));
-    let total = state.length_samples;
-    let (start, end) = match range {
-        None => (0, total),
-        Some(r) => (r.start_frame.min(total), r.end_frame.min(total)),
-    };
-    end.saturating_sub(start) as f64 / rate
+/// How much work time a running piece of work may hold unrecorded: it
+/// records what it has spent each time this much has gone by, so the
+/// user's live total counts work still running and two renders of one user
+/// at once do not each spend the whole of what was left (#1376). A record
+/// writes the user's usage file, so it is not done at every block.
+const RECORD_EVERY_SECS: f64 = 0.25;
+
+/// Work timed against the meter in scope: charged the wall time from
+/// [`Timed::start`] to its drop, recorded as it goes.
+///
+/// The renderer's two entry points take one per render; other audio work
+/// the meter pays for (a track copy written for a lane or a model tool,
+/// #1284) takes one too, so all of a user's render work draws on the same
+/// time.
+pub struct Timed {
+    meter: Option<Running>,
 }
 
-/// The render on this thread will write `frames` in all.
-pub(crate) fn note_asked(frames: u64) {
-    WRITTEN.with(|w| w.set((0, frames)));
+struct Running {
+    meter: Arc<dyn RenderMeter>,
+    /// What was left when the work started, for the sentence.
+    left_at_start: f64,
+    started: Instant,
+    /// Seconds of this work already recorded.
+    recorded: Cell<f64>,
 }
 
-/// The render on this thread wrote `frames` more.
-pub(crate) fn note_written(frames: u64) {
-    WRITTEN.with(|w| {
-        let (done, asked) = w.get();
-        w.set((done.saturating_add(frames), asked));
-    });
+impl Running {
+    /// Records what this work has spent since the last record, if `at
+    /// least` that much has gone by; answers what is still unrecorded.
+    fn record_due(&self, at_least: f64) -> f64 {
+        let spent = self.started.elapsed().as_secs_f64() - self.recorded.get();
+        if spent >= at_least && spent > 0.0 {
+            self.meter.record(spent);
+            self.recorded.set(self.recorded.get() + spent);
+            return 0.0;
+        }
+        spent.max(0.0)
+    }
 }
 
-/// A charge taken for one render; settled by [`Charge::settle`], or refunded
-/// in full if dropped unsettled (a panic before writing).
-pub(crate) struct Charge {
-    meter: Option<(Arc<dyn RenderMeter>, f64, SystemTime)>,
-}
-
-impl Charge {
-    /// Charges the meter in scope, if any, for a render of `state`.
-    pub(crate) fn take(state: &SessionState, range: Option<TimeRange>) -> crate::Result<Self> {
-        WRITTEN.with(|w| w.set((0, 0)));
+impl Timed {
+    /// Starts timing against the meter in scope, if any, or refuses with
+    /// its sentence when no time is left.
+    pub fn start() -> Result<Self, String> {
         let meter = match current() {
             Some(meter) => {
-                let secs = render_secs(state, range);
-                meter.charge(secs).map_err(crate::Error::OverBudget)?;
-                Some((meter, secs, SystemTime::now()))
+                meter.check()?;
+                let left_at_start = meter.left().unwrap_or(f64::INFINITY);
+                Some(Running {
+                    meter,
+                    left_at_start,
+                    started: Instant::now(),
+                    recorded: Cell::new(0.0),
+                })
             }
             None => None,
         };
         Ok(Self { meter })
     }
 
-    /// The render ended: a finished one keeps its charge; any other is
-    /// refunded the share it did not write.
-    pub(crate) fn settle(mut self, finished: bool) {
-        let Some((meter, secs, at)) = self.meter.take() else {
-            return;
+    /// Whether the user's render time has run out while this work ran:
+    /// what is left today, read live, less what this work has spent and not
+    /// yet recorded. Never without a meter or a limit.
+    pub fn over(&self) -> bool {
+        let Some(r) = &self.meter else {
+            return false;
         };
-        if finished {
-            return;
-        }
-        let unrendered = secs * unwritten_share();
-        if unrendered > 0.0 {
-            meter.refund(unrendered, at);
+        let unrecorded = r.record_due(RECORD_EVERY_SECS);
+        r.meter.left().is_some_and(|left| left - unrecorded <= 0.0)
+    }
+
+    /// The sentence for work [`Self::over`] stopped.
+    pub fn stopped(&self) -> String {
+        match &self.meter {
+            Some(r) => r.meter.stopped(r.left_at_start),
+            None => String::new(),
         }
     }
 }
 
-/// The share of the render on this thread left unwritten: 1 when it never
-/// began writing.
-fn unwritten_share() -> f64 {
-    let (done, asked) = WRITTEN.with(Cell::get);
-    if asked == 0 {
-        return 1.0;
-    }
-    (1.0 - done as f64 / asked as f64).clamp(0.0, 1.0)
-}
-
-impl Drop for Charge {
+impl Drop for Timed {
     fn drop(&mut self) {
-        if let Some((meter, secs, at)) = self.meter.take() {
-            meter.refund(secs, at);
+        if let Some(r) = self.meter.take() {
+            r.record_due(0.0);
         }
     }
 }
@@ -151,96 +174,145 @@ impl Drop for Charge {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use super::*;
 
-    /// A meter with `left` seconds that records what it was asked.
-    struct Budget(Mutex<f64>);
+    /// A meter with `budget` seconds that records what it was charged.
+    struct Budget {
+        budget: Option<f64>,
+        recorded: Mutex<Vec<f64>>,
+    }
+
+    impl Budget {
+        fn new(budget: Option<f64>) -> Arc<Self> {
+            Arc::new(Self {
+                budget,
+                recorded: Mutex::new(Vec::new()),
+            })
+        }
+        fn total(&self) -> f64 {
+            self.recorded.lock().unwrap().iter().sum()
+        }
+    }
 
     impl RenderMeter for Budget {
-        fn charge(&self, secs: f64) -> Result<(), String> {
-            let mut left = self.0.lock().unwrap();
-            if secs > *left {
-                return Err(format!("only {left} s left"));
+        fn check(&self) -> Result<(), String> {
+            match self.left() {
+                Some(left) if left <= 0.0 => Err("none left".to_owned()),
+                _ => Ok(()),
             }
-            *left -= secs;
-            Ok(())
         }
-        fn refund(&self, secs: f64, _charged_at: SystemTime) {
-            *self.0.lock().unwrap() += secs;
+        fn left(&self) -> Option<f64> {
+            Some((self.budget? - self.total()).max(0.0))
+        }
+        fn record(&self, secs: f64) {
+            self.recorded.lock().unwrap().push(secs);
+        }
+        fn stopped(&self, left: f64) -> String {
+            format!("stopped after {left} s")
         }
     }
 
-    fn state(seconds: u64) -> SessionState {
-        SessionState {
-            tracks: Vec::new(),
-            bus_routing: session::BusGraph::default(),
-            master_chain: Vec::new(),
-            tempo_map: session::TempoMap::default(),
-            key_map: None,
-            transcript: None,
-            sample_rate: 1_000,
-            length_samples: seconds * 1_000,
-            annotations: Vec::new(),
-            sync_lock: false,
-        }
+    fn scope<R>(budget: &Arc<Budget>, f: impl FnOnce() -> R) -> R {
+        let meter: Arc<dyn RenderMeter> = budget.clone();
+        scoped(Some(&meter), f)
     }
 
     #[test]
-    fn a_range_is_clamped_to_the_session() {
-        let s = state(10);
-        assert_eq!(render_secs(&s, None), 10.0);
-        let r = |a, b| {
-            Some(TimeRange {
-                start_frame: a,
-                end_frame: b,
-            })
-        };
-        assert_eq!(render_secs(&s, r(2_000, 5_000)), 3.0);
-        assert_eq!(render_secs(&s, r(8_000, u64::MAX)), 2.0);
-        assert_eq!(render_secs(&s, r(20_000, 30_000)), 0.0);
-    }
-
-    #[test]
-    fn without_a_meter_nothing_is_charged_or_refused() {
+    fn without_a_meter_nothing_is_charged_refused_or_stopped() {
         assert!(current().is_none());
-        Charge::take(&state(10), None).unwrap().settle(true);
+        let timed = Timed::start().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(!timed.over());
     }
 
     #[test]
-    fn only_what_was_not_written_is_given_back() {
-        let concrete = Arc::new(Budget(Mutex::new(30.0)));
-        let meter: Arc<dyn RenderMeter> = concrete.clone();
-        let left = || *concrete.0.lock().unwrap();
-        scoped(Some(&meter), || {
-            Charge::take(&state(10), None).unwrap().settle(true);
-            assert_eq!(left(), 20.0, "a finished render keeps its charge");
-
-            Charge::take(&state(10), None).unwrap().settle(false);
-            assert_eq!(left(), 20.0, "stopped before writing: all back");
-
-            let halfway = Charge::take(&state(10), None).unwrap();
-            note_asked(1000);
-            note_written(500);
-            halfway.settle(false);
-            assert_eq!(left(), 15.0, "half written, five seconds back");
-
-            let at_the_end = Charge::take(&state(10), None).unwrap();
-            note_asked(1000);
-            note_written(1000);
-            at_the_end.settle(false);
-            assert_eq!(left(), 5.0, "cancelled after the last block: nothing back");
-
-            let err = Charge::take(&state(10), None).err().expect("over");
-            assert!(matches!(err, crate::Error::OverBudget(ref t) if t.contains("5 s left")));
+    fn work_is_charged_the_time_it_took_however_it_ends() {
+        let budget = Budget::new(Some(60.0));
+        scope(&budget, || {
+            let timed = Timed::start().unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+            drop(timed);
+            let _ = std::panic::catch_unwind(|| {
+                let _timed = Timed::start().unwrap();
+                std::thread::sleep(Duration::from_millis(20));
+                panic!("boom");
+            });
         });
-        assert!(current().is_none(), "the scope ends with the closure");
+        let recorded = budget.recorded.lock().unwrap().clone();
+        assert_eq!(recorded.len(), 2, "{recorded:?}");
+        assert!((0.03..0.5).contains(&recorded[0]), "{recorded:?}");
+        assert!((0.02..0.5).contains(&recorded[1]), "a panic is charged too");
+    }
+
+    #[test]
+    fn no_time_left_refuses_before_any_work() {
+        let budget = Budget::new(Some(0.0));
+        scope(&budget, || {
+            assert_eq!(Timed::start().err().as_deref(), Some("none left"));
+        });
+        assert!(
+            budget.recorded.lock().unwrap().is_empty(),
+            "nothing charged"
+        );
+    }
+
+    #[test]
+    fn work_is_over_once_it_has_run_through_what_was_left() {
+        let budget = Budget::new(Some(0.05));
+        scope(&budget, || {
+            let timed = Timed::start().unwrap();
+            assert!(!timed.over());
+            std::thread::sleep(Duration::from_millis(80));
+            assert!(timed.over());
+            assert_eq!(timed.stopped(), "stopped after 0.05 s");
+        });
+        let unlimited = Budget::new(None);
+        scope(&unlimited, || {
+            let timed = Timed::start().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(!timed.over(), "no limit never stops");
+        });
+    }
+
+    /// Two pieces of one user's work at once (a chat render beside an
+    /// export) share what is left: each records as it goes, so the other
+    /// sees it, and the two together spend about what was left, not twice
+    /// it.
+    #[test]
+    fn two_works_at_once_share_what_is_left() {
+        let budget = Budget::new(Some(0.6));
+        let meter: Arc<dyn RenderMeter> = budget.clone();
+        let started = Instant::now();
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                let meter = Arc::clone(&meter);
+                s.spawn(move || {
+                    scoped(Some(&meter), || {
+                        let timed = Timed::start().unwrap();
+                        while !timed.over() {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    })
+                });
+            }
+        });
+        let total = budget.total();
+        // Each alone would run 0.6 s, 1.2 s together; each may hold one
+        // record's worth unseen by the other.
+        assert!(total < 0.6 + RECORD_EVERY_SECS + 0.1, "charged {total} s");
+        assert!(
+            started.elapsed().as_secs_f64() < 0.6,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
     fn a_scope_restores_the_one_before_also_on_a_panic() {
-        let outer: Arc<dyn RenderMeter> = Arc::new(Budget(Mutex::new(1.0)));
-        let inner: Arc<dyn RenderMeter> = Arc::new(Budget(Mutex::new(2.0)));
+        let outer: Arc<dyn RenderMeter> = Budget::new(Some(1.0));
+        let inner: Arc<dyn RenderMeter> = Budget::new(Some(2.0));
         scoped(Some(&outer), || {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 scoped(Some(&inner), || panic!("boom"))

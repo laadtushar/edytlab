@@ -169,3 +169,39 @@ async fn an_empty_or_reversed_range_is_a_bad_request() {
     }
     assert!(!project.path().join("exports/mix.wav").exists());
 }
+
+/// A name shaped like an export's staging file is refused: the server
+/// clears those from exports folders at start (#1378), so the export would
+/// not survive a restart.
+#[tokio::test]
+async fn a_name_the_start_up_sweep_would_clear_is_refused() {
+    let project = support::project();
+    let app = router(support::state_with(project.path()));
+    let cookie = support::sign_in(&app).await;
+    let node = with_a_track(&app, &cookie, project.path()).await;
+    let (status, body) = support::invoke(
+        &app,
+        &cookie,
+        "render_range",
+        export(&node, "exports/.edytlab-export-mine.partial"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("keeps for exports still being written")),
+        "{body}"
+    );
+    assert!(!project
+        .path()
+        .join("exports")
+        .join(".edytlab-export-mine.partial")
+        .exists());
+    // A name that only starts or only ends that way is the person's own.
+    for name in ["exports/.edytlab-export-mine.wav", "exports/mine.partial"] {
+        let (status, body) =
+            support::invoke(&app, &cookie, "render_range", export(&node, name)).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+    }
+}
