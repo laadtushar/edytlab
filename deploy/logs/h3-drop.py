@@ -9,7 +9,7 @@ from aioquic.h3.connection import H3_ALPN, H3Connection
 from aioquic.h3.events import DataReceived, HeadersReceived
 from aioquic.quic.configuration import QuicConfiguration
 
-host, port, path, ua, ref = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+host, port, path, ua, ref, cafile = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
 got = asyncio.Event()
 status = {}
 
@@ -26,8 +26,9 @@ class Client(QuicConnectionProtocol):
                 got.set()
 
 async def main():
-    # Test-only client against a local Caddy with its own internal certificate.
-    cfg = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, verify_mode=ssl.CERT_NONE, server_name=host)
+    # The local Caddy's certificate comes from its own internal CA: trust that root.
+    cfg = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, verify_mode=ssl.CERT_REQUIRED, server_name=host)
+    cfg.load_verify_locations(cafile)
     async with connect(host, port, configuration=cfg, create_protocol=Client) as c:
         sid = c._quic.get_next_available_stream_id()
         c.h3.send_headers(sid, [(b":method", b"GET"), (b":scheme", b"https"), (b":authority", host.encode()),

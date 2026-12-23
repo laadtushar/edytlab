@@ -30,12 +30,14 @@ docker run -d --name "$net-caddy" --network "$net" -p 127.0.0.1:18443:443 -p 127
   -e SITE_HOST=localhost -e ACME_EMAIL=ops@example.invalid \
   -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/sites:/etc/caddy/sites:ro" "$image" >/dev/null
 sleep 3
+# Caddy signs localhost with its own internal CA; trust that root, not any.
+docker cp "$net-caddy:/data/caddy/pki/authorities/local/root.crt" "$work/ca.crt" >/dev/null
 id=3f2a9c1e-1111-4222-8333-444455556666
 u="https://localhost:18443/api/file?p=/data/u/$id/a.wav&code=SECRETCODE42"
-h=(-s -o /dev/null -k -A UA-MARK-9 -e https://ref.example/REFMARK -H "Cookie: edytlab_session=COOKIEMARK")
+h=(-s -o /dev/null --cacert "$work/ca.crt" -A UA-MARK-9 -e https://ref.example/REFMARK -H "Cookie: edytlab_session=COOKIEMARK")
 curl "${h[@]}" --limit-rate 200k --max-time 2 "$u" || true                    # leaves mid-response, HTTP/2
 curl "${h[@]}" --http1.1 --limit-rate 200k --max-time 2 "$u" || true          # the same, HTTP/1.1
-"$h3py" -I "$(dirname "$0")/h3-drop.py" localhost 18443 "${u#https://localhost:18443}" UA-MARK-9 https://ref.example/REFMARK \
+"$h3py" -I "$(dirname "$0")/h3-drop.py" localhost 18443 "${u#https://localhost:18443}" UA-MARK-9 https://ref.example/REFMARK "$work/ca.crt" \
   || { echo "the HTTP/3 request did not get a response"; exit 2; }          # the same, HTTP/3
 curl "${h[@]}" --limit-rate 1M --max-time 2 -T "$work/big" "$u" || true       # upload cut off
 curl "${h[@]}" --http1.1 --limit-rate 1M --max-time 2 -T "$work/big" "$u" || true

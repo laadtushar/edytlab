@@ -70,7 +70,7 @@ ARG ORT_URL=https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23
 ARG ORT_SHA256=25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a
 RUN set -eux; \
     apt-get update; apt-get install -y --no-install-recommends ca-certificates curl unzip; \
-    curl -fsSL "$ORT_URL" -o /ort.nupkg; \
+    curl -fsSL --proto =https --tlsv1.2 "$ORT_URL" -o /ort.nupkg; \
     echo "$ORT_SHA256  /ort.nupkg" | sha256sum -c -; \
     case "$TARGETARCH" in \
       amd64) dir=linux-x64;   lib=13ab8084954fa4a47c777880180b90810d6020f021441395712b48a75b74c68b ;; \
