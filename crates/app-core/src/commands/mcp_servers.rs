@@ -369,11 +369,12 @@ fn mcp_server_to_entry(id: &str, cfg: &mcp::McpServerConfig) -> McpServerEntry {
 fn entry_to_server_config(e: &McpServerEntry) -> Result<mcp::McpServerConfig, CommandError> {
     match e.transport.as_str() {
         "stdio" => {
-            // Checked trimmed, so stored trimmed (#1222): the transport hands
-            // the command to `Command::new`, which would look for a program
-            // named " npx". Spaces inside a path ("C:\Program Files\...")
-            // are part of it and stay; arguments are passed as typed.
-            let command = e.command.trim();
+            // Checked as the program path, so stored as it (#1222, #1320):
+            // the transport hands the command to `Command::new`, which would
+            // look for a program named " npx" or "\"C:\...\"". Spaces inside
+            // a path ("C:\Program Files\...") are part of it and stay;
+            // arguments are passed as typed.
+            let command = mcp::program_path(&e.command);
             if command.is_empty() {
                 return Err(CommandError::InvalidMcpServer(
                     "stdio transport requires a `command`".into(),
@@ -708,6 +709,15 @@ mod tests {
             ),
             ("/opt/my tools/server", "/opt/my tools/server"),
             ("  /home/me/My Servers/run.sh", "/home/me/My Servers/run.sh"),
+            // #1320: a pasted, quoted path is saved without its quotes.
+            (
+                r#""C:\Program Files\nodejs\npx.cmd""#,
+                r"C:\Program Files\nodejs\npx.cmd",
+            ),
+            (
+                " '/Applications/My App.app/Contents/MacOS/server' ",
+                "/Applications/My App.app/Contents/MacOS/server",
+            ),
         ] {
             match entry_to_server_config(&stdio(typed)).expect(typed) {
                 mcp::McpServerConfig::Stdio { command, args, .. } => {
@@ -722,6 +732,10 @@ mod tests {
             }
         }
         assert!(entry_to_server_config(&stdio("   ")).is_err());
+        assert!(
+            entry_to_server_config(&stdio(r#" "" "#)).is_err(),
+            "a pair of quotes with nothing in them names no program"
+        );
 
         let sse = McpServerEntry {
             transport: "sse".into(),

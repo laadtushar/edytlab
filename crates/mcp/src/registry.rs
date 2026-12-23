@@ -144,15 +144,16 @@ impl McpRegistry {
         if !cfg.enabled() {
             return Err("server is disabled".into());
         }
-        // Spaces around a command or URL are trimmed here as well as where
-        // the window saves one (#1222), so a server saved before that fix,
-        // or typed into the config file by hand, still starts. Spaces inside
-        // a path ("C:\Program Files\...") are part of it and stay.
+        // Spaces around a command or URL (#1222), and quote marks around a
+        // command (#1320), come off here as well as where the window saves
+        // one, so a server saved before those fixes, or typed into the
+        // config file by hand, still starts. Spaces inside a path
+        // ("C:\Program Files\...") are part of it and stay.
         let mut client = match cfg {
             McpServerConfig::Stdio {
                 command, args, env, ..
             } => Client::Stdio(
-                StdioClient::spawn(command.trim(), args, env, resolve_secret)
+                StdioClient::spawn(crate::program_path(command), args, env, resolve_secret)
                     .map_err(|e| e.to_string())?,
             ),
             McpServerConfig::Sse { url, headers, .. } => Client::Http(
@@ -406,5 +407,43 @@ mod tests {
             err.contains("io error on no-such-mcp-server-1222:"),
             "{err}"
         );
+    }
+
+    /// #1320: a program path pasted with quote marks around it, as
+    /// Windows' "Copy as path" makes it, starts the program at that path,
+    /// spaces in the folder name included. The program here is this test
+    /// binary, placed in "my tools"; it is not an MCP server, so the
+    /// handshake fails, but only after the program was found and launched.
+    /// CI runs this on Linux, macOS and Windows.
+    #[test]
+    fn a_quoted_program_path_with_spaces_is_launched_without_the_quotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("my tools");
+        std::fs::create_dir(&folder).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let copy = folder.join(exe.file_name().unwrap());
+        // A link on Unix: a copy still open for writing when a parallel
+        // test forks could fail to start with "Text file busy". Windows has
+        // no such race, and its links need extra rights, so it copies.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&exe, &copy).unwrap();
+        #[cfg(not(unix))]
+        std::fs::copy(&exe, &copy).unwrap();
+        let path = copy.to_str().unwrap();
+        let registry = McpRegistry::new();
+        for quoted in [format!("\"{path}\""), format!(" '{path}' ")] {
+            let cfg = McpServerConfig::Stdio {
+                command: quoted.clone(),
+                // Lists this binary's tests and exits: launched, not an MCP server.
+                args: vec!["--list".into()],
+                env: HashMap::default(),
+                enabled: true,
+            };
+            let err = registry.start("local", &cfg, |_| None).unwrap_err();
+            // A failed launch is the only "io error on"; once the program
+            // runs, its non-MCP output fails the handshake as invalid config.
+            assert!(!err.contains("io error on"), "{quoted}: {err}");
+            assert!(err.starts_with("invalid server config:"), "{quoted}: {err}");
+        }
     }
 }

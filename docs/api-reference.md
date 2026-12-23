@@ -2104,9 +2104,10 @@ interface McpServerEntry {
 ### `upsertMcpServer(id: string, entry: McpServerEntry) → void`
 
 Create or update an MCP server entry. Spaces around a stdio `command` or an
-SSE `url` are removed before it is saved; spaces inside a path, such as
-`C:\Program Files\nodejs\npx.cmd`, are kept, and `args` are saved as typed
-(#1222).
+SSE `url` are removed before it is saved, and so is one pair of `"` or `'`
+around the `command`, as Windows' "Copy as path" adds (#1222, #1320). The
+`command` is one program path, not a shell line: spaces inside it, such as
+`C:\Program Files\nodejs\npx.cmd`, are kept, and `args` are saved as typed.
 
 ### `deleteMcpServer(id: string) → void`
 
