@@ -14,11 +14,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 workspace = true
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-dialog = "2"
+tauri = { version = "2.13", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `net`, `io-util`, `fs`, `time`: the loopback media server the mix player streams from (commands/media.rs, #1220).
@@ -61,7 +61,7 @@ tauri-plugin-opener = "2.5"
 app-core = { path = "../../../crates/app-core", features = ["test-support"] }
 # The tests open stores the raw way; see `Store::open`. A dev-dependency, so a plain build of this crate has no such open.
 session = { path = "../../../crates/session", features = ["raw-open"] }
-tauri = { version = "2", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
 # Timeouts in the tests that wait on a signal, so a hang fails instead of stalling.
 tokio = { version = "1", features = ["time"] }
 tempfile = "3"

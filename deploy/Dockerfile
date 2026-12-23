@@ -10,7 +10,7 @@
 # `cargo build -p web-server`, never the workspace, since a workspace build
 # unifies the desktop's features and links the OS keychain back in.
 
-ARG RUST_VERSION=1.90
+ARG RUST_VERSION=1.94
 # Debian 13: the distroless debian12 base lagged Debian's own security
 # fixes (Trivy, 23 Dec: 3 HIGH in libc6/libssl3 with fixes out; debian13: 1,
 # no fix yet). The binary needs glibc 2.35 at most.

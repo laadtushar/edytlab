@@ -935,7 +935,7 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tauri-apps/api 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * @tauri-apps/api 2.13.0 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -1117,7 +1117,7 @@ Used by:
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tauri-apps/plugin-dialog 2.8.4 - declared: MIT OR Apache-2.0 - https://github.com/tauri-apps/plugins-workspace
+  * @tauri-apps/plugin-dialog 2.9.0 - declared: MIT OR Apache-2.0 - https://github.com/tauri-apps/plugins-workspace
 --------------------------------------------------------------------------------
 
 SPDXVersion: SPDX-2.1
@@ -2082,7 +2082,7 @@ the copyright.
 
 Licences in use
 ---------------
-464 x MIT License (MIT)
+453 x MIT License (MIT)
 19 x ISC License (ISC)
 19 x Mozilla Public License 2.0 (MPL-2.0)
 19 x Unicode License v3 (Unicode-3.0)
@@ -4225,7 +4225,7 @@ Apache License 2.0 (Apache-2.0)
 
 Used by:
   * dpi 0.1.2 - declared: Apache-2.0 AND MIT - https://github.com/rust-windowing/winit
-  * tao 0.37.2 - declared: Apache-2.0 - https://github.com/tauri-apps/tao
+  * tao 0.38.0 - declared: Apache-2.0 - https://github.com/tauri-apps/tao
 
 Apache License
                            Version 2.0, January 2004
@@ -5916,7 +5916,7 @@ Used by:
   * core-foundation 0.10.1 - declared: MIT OR Apache-2.0 - https://github.com/servo/core-foundation-rs
   * core-graphics-types 0.2.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/core-foundation-rs
   * core-graphics 0.25.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/core-foundation-rs
-  * string_cache 0.9.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/string-cache
+  * string_cache 0.11.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/string-cache
 
 Copyright (c) 2012-2013 Mozilla Foundation
 
@@ -6053,7 +6053,6 @@ Used by:
   * cfg-if 1.0.4 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/cfg-if
   * rustc-demangle 0.1.28 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/rustc-demangle
   * socket2 0.6.7 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/socket2
-  * toml_datetime 0.6.3 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
 
 Copyright (c) 2014 Alex Crichton
 
@@ -6293,9 +6292,9 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * html5ever 0.39.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
-  * markup5ever 0.39.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
-  * web_atoms 0.2.4 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
+  * html5ever 0.40.1 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
+  * markup5ever 0.40.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
+  * web_atoms 0.3.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/html5ever
 
 Copyright (c) 2014 The html5ever Project Developers
 
@@ -6687,7 +6686,6 @@ MIT License (MIT)
 Used by:
   * fs4 1.1.1 - declared: MIT OR Apache-2.0 - https://github.com/al8n/fs4
   * gimli 0.32.3 - declared: MIT OR Apache-2.0 - https://github.com/gimli-rs/gimli
-  * heck 0.4.1 - declared: MIT OR Apache-2.0 - https://github.com/withoutboats/heck
   * heck 0.5.0 - declared: MIT OR Apache-2.0 - https://github.com/withoutboats/heck
   * unicode-segmentation 1.13.2 - declared: MIT OR Apache-2.0 - https://github.com/unicode-rs/unicode-segmentation
 
@@ -7023,7 +7021,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * webkit2gtk-sys 2.0.2 - declared: MIT - https://github.com/tauri-apps/webkit2gtk-rs
+  * webkit2gtk-sys 3.1.0 - declared: MIT - https://github.com/tauri-apps/webkit2gtk-rs
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
 
@@ -7050,7 +7048,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * webkit2gtk 2.0.2 - declared: MIT - https://github.com/tauri-apps/webkit2gtk-rs
+  * webkit2gtk 3.1.0 - declared: MIT - https://github.com/tauri-apps/webkit2gtk-rs
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
 Copyright (c) 2017-2021, The Gtk-rs Project Developers.
@@ -9142,7 +9140,9 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
+  * bit-set 0.11.1 - declared: Apache-2.0 OR MIT - https://github.com/contain-rs/bit-vec
   * bit-set 0.8.0 - declared: Apache-2.0 OR MIT - https://github.com/contain-rs/bit-set
+  * bit-vec 0.10.1 - declared: Apache-2.0 OR MIT - https://github.com/contain-rs/bit-vec
   * bit-vec 0.8.0 - declared: Apache-2.0 OR MIT - https://github.com/contain-rs/bit-vec
 
 Copyright (c) 2023 The Rust Project Developers
@@ -9422,8 +9422,6 @@ Used by:
   * serde_spanned 1.1.1 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
   * toml 1.1.2+spec-1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
   * toml_datetime 1.1.1+spec-1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
-  * toml_edit 0.19.15 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
-  * toml_edit 0.20.2 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
   * toml_edit 0.25.11+spec-1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
   * toml_parser 1.1.2+spec-1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
   * toml_writer 1.1.1+spec-1.1.0 - declared: MIT OR Apache-2.0 - https://github.com/toml-rs/toml
@@ -9709,34 +9707,6 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * softbuffer 0.4.8 - declared: MIT OR Apache-2.0 - https://github.com/rust-windowing/softbuffer
-
-Copyright 2022 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
---------------------------------------------------------------------------------
-
-Used by:
   * zerocopy 0.8.48 - declared: BSD-2-Clause OR Apache-2.0 OR MIT - https://github.com/google/zerocopy
 
 Copyright 2023 The Fuchsia Authors
@@ -9926,8 +9896,8 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tauri-plugin-dialog 2.8.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
-  * tauri-plugin-fs 2.7.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+  * tauri-plugin-dialog 2.9.0 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+  * tauri-plugin-fs 2.8.0 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
   * tauri-plugin-opener 2.7.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 
 MIT License
@@ -9957,12 +9927,12 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tauri-codegen 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-macros 2.7.6 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime-wry 2.12.5 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-runtime 2.12.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri-utils 2.10.4 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
-  * tauri 2.12.7 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-codegen 2.8.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-macros 2.8.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime-wry 2.14.0 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-runtime 2.13.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri-utils 2.11.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
+  * tauri 2.13.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 
 MIT License
 
@@ -10022,7 +9992,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * json-patch 4.2.0 - declared: MIT OR Apache-2.0 - https://github.com/idubrov/json-patch
+  * json-patch 5.0.0 - declared: MIT OR Apache-2.0 - https://github.com/idubrov/json-patch
 
 MIT License
 
@@ -10437,37 +10407,6 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * proc-macro-error-attr 1.0.4 - declared: MIT OR Apache-2.0 - https://gitlab.com/CreepySkeleton/proc-macro-error
-  * proc-macro-error 1.0.4 - declared: MIT OR Apache-2.0 - https://gitlab.com/CreepySkeleton/proc-macro-error
-
-MIT License
-
-Copyright (c) 2019-2020 CreepySkeleton
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
---------------------------------------------------------------------------------
-
-Used by:
   * zeroize_derive 1.4.3 - declared: Apache-2.0 OR MIT - https://github.com/RustCrypto/utils/tree/master/zeroize/derive
 
 MIT License
@@ -10498,7 +10437,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * rfd 0.17.2 - declared: MIT - https://github.com/PolyMeilex/rfd
+  * rfd 0.18.0 - declared: MIT - https://github.com/PolyMeilex/rfd
 
 MIT License
 
@@ -10618,7 +10557,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * wry 0.57.1 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/wry
+  * wry 0.58.2 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/wry
 
 MIT License
 
@@ -10775,7 +10714,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * rfd 0.17.2 - declared: MIT - https://github.com/PolyMeilex/rfd
+  * rfd 0.18.0 - declared: MIT - https://github.com/PolyMeilex/rfd
 
 MIT License
 
@@ -10805,7 +10744,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * jsonptr 0.7.1 - declared: MIT OR Apache-2.0 - https://github.com/chanced/jsonptr
+  * jsonptr 0.8.2 - declared: MIT OR Apache-2.0 - https://github.com/chanced/jsonptr
 
 MIT License
 
@@ -10864,7 +10803,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * muda 0.20.0 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/muda
+  * muda 0.22.3 - declared: Apache-2.0 OR MIT - https://github.com/tauri-apps/muda
 
 MIT License
 
@@ -10894,7 +10833,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * dom_query 0.28.0 - declared: MIT - https://github.com/niklak/dom_query
+  * dom_query 0.30.1 - declared: MIT - https://github.com/niklak/dom_query
 
 MIT License
 
@@ -11113,8 +11052,6 @@ Used by:
       (no licence file in the crate; copyright: see the repository above)
   * objc2-core-foundation 0.3.2 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: see the repository above)
-  * objc2-core-graphics 0.3.2 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
-      (no licence file in the crate; copyright: see the repository above)
   * objc2-encode 4.1.0 - declared: MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: Mads Marquart)
   * objc2-exception-helper 0.1.1 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
@@ -11122,6 +11059,8 @@ Used by:
   * objc2-foundation 0.3.2 - declared: MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: see the repository above)
   * objc2-quartz-core 0.3.2 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
+      (no licence file in the crate; copyright: see the repository above)
+  * objc2-uniform-type-identifiers 0.3.2 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: see the repository above)
   * objc2-web-kit 0.3.2 - declared: Zlib OR Apache-2.0 OR MIT - https://github.com/madsmtm/objc2
       (no licence file in the crate; copyright: see the repository above)
@@ -11399,8 +11338,8 @@ Used by:
   * atomic-waker 1.1.2 - declared: Apache-2.0 OR MIT - https://github.com/smol-rs/atomic-waker
   * blocking 1.7.0 - declared: Apache-2.0 OR MIT - https://github.com/smol-rs/blocking
   * camino 1.2.2 - declared: MIT OR Apache-2.0 - https://github.com/camino-rs/camino
-  * cargo-platform 0.1.9 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/cargo
-  * cargo_metadata 0.19.2 - declared: MIT - https://github.com/oli-obk/cargo_metadata
+  * cargo-platform 0.3.3 - declared: MIT OR Apache-2.0 - https://github.com/rust-lang/cargo
+  * cargo_metadata 0.23.1 - declared: MIT - https://github.com/oli-obk/cargo_metadata
   * concurrent-queue 2.5.0 - declared: Apache-2.0 OR MIT - https://github.com/smol-rs/concurrent-queue
   * displaydoc 0.2.5 - declared: MIT OR Apache-2.0 - https://github.com/yaahc/displaydoc
   * dtoa 1.0.11 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/dtoa
@@ -11420,8 +11359,6 @@ Used by:
   * pin-project-lite 0.2.19 - declared: Apache-2.0 OR MIT - https://github.com/taiki-e/pin-project-lite
   * piper 0.2.5 - declared: MIT OR Apache-2.0 - https://github.com/smol-rs/piper
   * polling 3.11.0 - declared: Apache-2.0 OR MIT - https://github.com/smol-rs/polling
-  * proc-macro-crate 1.3.1 - declared: MIT OR Apache-2.0 - https://github.com/bkchr/proc-macro-crate
-  * proc-macro-crate 2.0.2 - declared: MIT OR Apache-2.0 - https://github.com/bkchr/proc-macro-crate
   * proc-macro-crate 3.5.0 - declared: MIT OR Apache-2.0 - https://github.com/bkchr/proc-macro-crate
   * proc-macro2 1.0.107 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/proc-macro2
   * quote 1.0.47 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/quote
@@ -11437,13 +11374,10 @@ Used by:
   * serde_derive_internals 0.30.0 - declared: MIT OR Apache-2.0 - https://github.com/serde-rs/serde
   * serde_json 1.0.157 - declared: MIT OR Apache-2.0 - https://github.com/serde-rs/json
   * serde_repr 0.1.20 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/serde-repr
-  * servo_arc 0.4.3 - declared: MIT OR Apache-2.0 - https://github.com/servo/stylo
-  * syn 1.0.109 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/syn
+  * servo_arc 0.5.0 - declared: MIT OR Apache-2.0 - https://github.com/servo/stylo
   * syn 2.0.117 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/syn
   * syn 3.0.10 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/syn
-  * thiserror-impl 1.0.69 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/thiserror
   * thiserror-impl 2.0.21 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/thiserror
-  * thiserror 1.0.69 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/thiserror
   * thiserror 2.0.21 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/thiserror
   * typed-path 0.13.0 - declared: MIT OR Apache-2.0 - https://github.com/chipsenkbeil/typed-path
   * typeid 1.0.3 - declared: MIT OR Apache-2.0 - https://github.com/dtolnay/typeid
@@ -11547,7 +11481,6 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * winnow 0.5.40 - declared: MIT - https://github.com/winnow-rs/winnow
   * winnow 1.0.2 - declared: MIT - https://github.com/winnow-rs/winnow
 
 Permission is hereby granted, free of charge, to any person obtaining
@@ -11575,28 +11508,28 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * atk-sys 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * atk 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * cairo-rs 0.18.5 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * cairo-sys-rs 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gdk-pixbuf-sys 0.18.0 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gdk-pixbuf 0.18.5 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gdk-sys 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gdk 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gdkwayland-sys 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gdkx11-sys 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gdkx11 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gio-sys 0.18.1 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gio 0.18.4 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * glib-macros 0.18.5 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * glib-sys 0.18.1 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * glib 0.18.5 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gobject-sys 0.18.0 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * gtk-sys 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gtk3-macros 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * gtk 0.18.2 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
-  * pango-sys 0.18.0 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
-  * pango 0.18.3 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * atk-sys 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * atk 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * cairo-rs 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * cairo-sys-rs 0.22.9 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gdk-pixbuf-sys 0.22.9 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gdk-pixbuf 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gdk-sys 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gdk 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gdkwayland-sys 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gdkx11-sys 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gdkx11 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gio-sys 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gio 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * glib-macros 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * glib-sys 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * glib 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gobject-sys 0.22.9 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * gtk-sys 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gtk3-macros 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * gtk 0.19.0 - declared: MIT - https://github.com/gtk-rs/gtk3-rs
+  * pango-sys 0.22.11 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
+  * pango 0.22.9 - declared: MIT - https://github.com/gtk-rs/gtk-rs-core
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -11665,9 +11598,9 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * javascriptcore-rs-sys 1.1.1 - declared: MIT - https://github.com/tauri-apps/javascriptcore-rs
-  * soup3-sys 0.5.0 - declared: MIT - https://gitlab.gnome.org/World/Rust/soup3-rs
-  * soup3 0.5.0 - declared: MIT - https://gitlab.gnome.org/World/Rust/soup3-rs
+  * javascriptcore-rs-sys 2.1.0 - declared: MIT - https://github.com/tauri-apps/javascriptcore-rs
+  * soup3-sys 0.9.0 - declared: MIT - https://gitlab.gnome.org/World/Rust/soup3-rs
+  * soup3 0.9.0 - declared: MIT - https://gitlab.gnome.org/World/Rust/soup3-rs
 
 The MIT License (MIT)
 
@@ -11697,7 +11630,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * javascriptcore-rs 1.1.2 - declared: MIT - https://github.com/tauri-apps/javascriptcore-rs
+  * javascriptcore-rs 2.1.0 - declared: MIT - https://github.com/tauri-apps/javascriptcore-rs
 
 The MIT License (MIT)
 
@@ -11819,10 +11752,10 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * phf 0.13.1 - declared: MIT - https://github.com/rust-phf/rust-phf
-  * phf_generator 0.13.1 - declared: MIT - https://github.com/rust-phf/rust-phf
-  * phf_macros 0.13.1 - declared: MIT - https://github.com/rust-phf/rust-phf
-  * phf_shared 0.13.1 - declared: MIT - https://github.com/rust-phf/rust-phf
+  * phf 0.14.0 - declared: MIT - https://github.com/rust-phf/rust-phf
+  * phf_generator 0.14.0 - declared: MIT - https://github.com/rust-phf/rust-phf
+  * phf_macros 0.14.0 - declared: MIT - https://github.com/rust-phf/rust-phf
+  * phf_shared 0.14.0 - declared: MIT - https://github.com/rust-phf/rust-phf
 
 The MIT License (MIT)
 
@@ -13157,7 +13090,7 @@ Mozilla Public License 2.0 (MPL-2.0)
 
 Used by:
   * cssparser-macros 0.7.1 - declared: MPL-2.0 - https://github.com/servo/rust-cssparser
-  * cssparser 0.37.0 - declared: MPL-2.0 - https://github.com/servo/rust-cssparser
+  * cssparser 0.38.0 - declared: MPL-2.0 - https://github.com/servo/rust-cssparser
 
 Mozilla Public License Version 2.0
 ==================================
@@ -13540,7 +13473,7 @@ Mozilla Public License 2.0 (MPL-2.0)
 
 Used by:
   * option-ext 0.2.0 - declared: MPL-2.0 - https://github.com/soc/option-ext.git
-  * selectors 0.38.0 - declared: MPL-2.0 - https://github.com/servo/stylo
+  * selectors 0.41.0 - declared: MPL-2.0 - https://github.com/servo/stylo
 
 Mozilla Public License Version 2.0
 ==================================
@@ -14705,15 +14638,15 @@ https://github.com/laadtushar/edytlab.
       Source code:  https://crates.io/crates/cssparser-macros/0.7.1
       Download:     https://static.crates.io/crates/cssparser-macros/cssparser-macros-0.7.1.crate
       Repository:   https://github.com/servo/rust-cssparser
-  * cssparser 0.37.0
-      Source code:  https://crates.io/crates/cssparser/0.37.0
-      Download:     https://static.crates.io/crates/cssparser/cssparser-0.37.0.crate
+  * cssparser 0.38.0
+      Source code:  https://crates.io/crates/cssparser/0.38.0
+      Download:     https://static.crates.io/crates/cssparser/cssparser-0.38.0.crate
       Repository:   https://github.com/servo/rust-cssparser
   * option-ext 0.2.0
       Source code:  https://crates.io/crates/option-ext/0.2.0
       Download:     https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate
       Repository:   https://github.com/soc/option-ext.git
-  * selectors 0.38.0
-      Source code:  https://crates.io/crates/selectors/0.38.0
-      Download:     https://static.crates.io/crates/selectors/selectors-0.38.0.crate
+  * selectors 0.41.0
+      Source code:  https://crates.io/crates/selectors/0.41.0
+      Download:     https://static.crates.io/crates/selectors/selectors-0.41.0.crate
       Repository:   https://github.com/servo/stylo
