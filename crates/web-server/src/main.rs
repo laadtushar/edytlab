@@ -316,8 +316,11 @@ fn configure_ml(args: &Args) -> Result<(), String> {
         ..tools::ml_permit::ServerLimits::default()
     };
     tools::ml_permit::configure_server(limits);
-    configure_audio_budget(args)?;
+    // The ceiling only reads its flag, so a wrong one is named even on a
+    // machine whose memory cannot be read (macOS, Windows), where the budget
+    // below refuses to start without --audio-memory-mib.
     configure_track_ceiling(args)?;
+    configure_audio_budget(args)?;
     if !tools::ml_permit::stems_possible() {
         eprintln!(
             "edytlab-server: this machine has less memory than stem separation needs (4 GiB), \
