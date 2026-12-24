@@ -342,7 +342,7 @@ From the issue:
 - [ ] Go or no-go, and which option (recommended: A, then C).
 - [ ] Hosting provider and region.
 - [ ] Key model: bring your own, managed, or both.
-- [ ] Pricing and billing.
+- [x] Pricing and billing. Decided 2026-12-23 by the owner: the hosted version is free, and its AI chat runs on the user's own key.
 
 Raised by this evaluation:
 
