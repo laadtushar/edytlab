@@ -295,6 +295,11 @@ const REACHABLE: &[&str] = &[
     "tool::ducking",
     "tool::generated_audio",
     "util::range_resolver",
+    // #1388: the typed card a tool's own `Tool::view` builds from its result
+    // (`ToolView`, `SpectrumPoint`, `SpeechProblem`, `tagged`). Read for this
+    // entry: it imports only `serde`, `serde_json` and `crate::ToolResult`,
+    // opens no store, reads no file and builds no dispatcher.
+    "view",
     // ADR 0013 §9 row 9 (#1188): the heavy-job permit `transcribe`, `diarize`
     // and `separate_stems` take before their model runs. Read for this entry:
     // it imports only `std` and `tracing`, opens no store, builds no
@@ -496,6 +501,7 @@ const SHARED_FILES: &[&str] = &[
 /// `write_gate::admit` with no test noticing.
 const OUTSIDE_TOOL: &[(&str, &str, Option<&str>)] = &[
     ("util::range_resolver", "util/range_resolver.rs", None),
+    ("view", "view.rs", None),
     ("ml_permit", "ml_permit.rs", None),
     ("audio_budget", "audio_budget.rs", None),
     ("output_size", "output_size.rs", None),
