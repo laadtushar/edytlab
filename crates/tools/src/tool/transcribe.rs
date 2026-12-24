@@ -41,7 +41,7 @@
 //!
 //! Four problems are the user's to fix, and each answer starts with a marker
 //! ([`MARKER_MODEL_NOT_DOWNLOADED`] and the others), one stable code the
-//! window turns into a card (`ai::ToolView::SpeechSetup`). Each says what the
+//! window turns into a card (`crate::view::ToolView::SpeechSetup`, made by this tool's `Tool::view`). Each says what the
 //! user does and that the agent does nothing itself: an agent that is told
 //! "missing" tries things. No answer carries a local path or a loader's reason
 //! (the reason is logged): tool results go to the model provider.
@@ -584,6 +584,32 @@ struct Source {
 impl Tool for TranscribeTool {
     fn name(&self) -> &'static str {
         "transcribe"
+    }
+
+    /// The setup card, for an error the user fixes: it begins with one of
+    /// [`MARKERS`], which this module writes and only this module reads
+    /// (#384, #1388). Only the start counts: a marker quoted further in is
+    /// not this tool saying it.
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        use crate::view::SpeechProblem;
+        let ToolResult::Error(message) = result else {
+            return None;
+        };
+        [
+            (
+                MARKER_MODEL_NOT_DOWNLOADED,
+                SpeechProblem::ModelNotDownloaded,
+            ),
+            (
+                MARKER_RUNTIME_UNAVAILABLE,
+                SpeechProblem::RuntimeUnavailable,
+            ),
+            (MARKER_MODEL_DAMAGED, SpeechProblem::ModelDamaged),
+            (MARKER_MODEL_PATH_INVALID, SpeechProblem::ModelPathInvalid),
+        ]
+        .into_iter()
+        .find(|(marker, _)| message.starts_with(marker))
+        .map(|(_, problem)| crate::view::ToolView::SpeechSetup { problem })
     }
 
     fn schema(&self) -> Value {

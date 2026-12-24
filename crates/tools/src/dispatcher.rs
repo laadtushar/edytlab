@@ -124,6 +124,24 @@ pub trait Tool: Send + Sync {
         self.mutates()
     }
 
+    /// What the window draws for this call, read from the tool's own result
+    /// (#1388): a chart, a player, or a card for an error the user fixes.
+    ///
+    /// The agent loop asks the tool that ran, so only that tool decides; a
+    /// result that merely looks like another tool's (an MCP server's JSON
+    /// tagged `"type": "audition"`) draws nothing. Most tools have no view.
+    fn view(&self, _result: &ToolResult) -> Option<crate::view::ToolView> {
+        None
+    }
+
+    /// Fields of an `Ok` result that only the view needs, taken out of the
+    /// model's copy after [`Tool::view`] has read them: `plot_spectrum`'s
+    /// curve (tens of kilobytes the model cannot read) and `audition_effect`'s
+    /// path (which the model would only recite, #258).
+    fn view_only_fields(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether this tool may run without the app's store lock held (#421).
     ///
     /// A long tool (a time-stretch of a 32 s stereo track takes ten

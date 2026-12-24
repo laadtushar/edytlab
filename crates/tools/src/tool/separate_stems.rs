@@ -42,7 +42,7 @@
 //!
 //! The answers carry no local path and no loader reason (the reason is logged):
 //! tool results go to the model provider. They carry no setup marker either,
-//! because the setup card (`ai::ToolView::SpeechSetup`) speaks of the speech
+//! because the setup card (`crate::ToolView::SpeechSetup`) speaks of the speech
 //! model; the answers tell the agent to tell the user and stop instead, and
 //! name the Stem model row in Settings → Account, where only the user's click
 //! downloads the model (as `diarize` names the Speaker model row).

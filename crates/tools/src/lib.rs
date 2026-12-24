@@ -60,6 +60,7 @@ pub mod shared;
 pub mod tiers;
 pub mod tool;
 pub mod util;
+pub mod view;
 /// A file the user named is written whole or not at all.
 pub mod whole_file;
 /// The storage check before every tool that writes, inside one command, on
@@ -76,6 +77,7 @@ pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};
 pub use shared::{Dispatched, Shared, OFF_LOCK_ATTEMPTS};
 pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
+pub use view::{SpectrumPoint, SpeechProblem, ToolView};
 
 /// A track's audio as one file on the session's time axis, for callers
 /// outside this crate that need something to draw. Re-exported rather

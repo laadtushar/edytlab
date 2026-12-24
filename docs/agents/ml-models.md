@@ -106,7 +106,7 @@ The words are cached in the project's inference cache under `ContentHash::combin
 
 ### Setup markers and results
 
-Four setup problems answer with a **marker** (`MARKERS` in `transcribe.rs`, defined once): `agent_loop::extract_error_view` reads a marker at the start of a tool's error into `ToolView::SpeechSetup`, because the window is never sent a tool's error text, and `Chat.tsx` draws the card from the view, never from the assistant's words. No result or answer carries a local path (it goes to the provider); the result is a bounded listing (`RESULT_BUDGET_BYTES`, 6,000), and no speech found is an `Ok` that appends no node.
+Four setup problems answer with a **marker** (`MARKERS` in `transcribe.rs`, defined once): `transcribe`'s own `Tool::view` reads a marker at the start of its error into `ToolView::SpeechSetup` (no other tool's error can draw the card, #1388), because the window is never sent a tool's error text, and `Chat.tsx` draws the card from the view, never from the assistant's words. No result or answer carries a local path (it goes to the provider); the result is a bounded listing (`RESULT_BUDGET_BYTES`, 6,000), and no speech found is an `Ok` that appends no node.
 
 ### Tests and measurements
 

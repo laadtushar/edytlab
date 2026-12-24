@@ -34,7 +34,7 @@
 //!
 //! The answers carry no local path and no loader reason (the reason is logged):
 //! tool results go to the model provider. They carry no setup marker either,
-//! because the setup card (`ai::ToolView::SpeechSetup`) speaks of the speech
+//! because the setup card (`crate::ToolView::SpeechSetup`) speaks of the speech
 //! model; the answers name the Speaker model row in Settings → Account
 //! instead (#168 part 3).
 //!
