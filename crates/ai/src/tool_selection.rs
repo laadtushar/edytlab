@@ -1034,6 +1034,38 @@ mod tests {
     // The core
     // -----------------------------------------------------------------
 
+    /// A cue names its tool by string, so a renamed or removed tool leaves
+    /// a cue that can never fire and that nothing reports (#1388).
+    #[test]
+    fn every_cue_names_a_registered_tool() {
+        let registered = names(&all_tools());
+        for cue in CUES {
+            assert!(
+                registered.iter().any(|r| r == cue.tool),
+                "a CUES entry names {} but no such tool is registered",
+                cue.tool
+            );
+            assert!(
+                !cue.any.is_empty(),
+                "the CUES entry for {} has no words to fire on",
+                cue.tool
+            );
+        }
+    }
+
+    /// The core is always sent, so a cue for a core tool adds nothing but a
+    /// second place that names it.
+    #[test]
+    fn no_cue_points_at_a_core_tool() {
+        for cue in CUES {
+            assert!(
+                !SLIM_CORE_TOOLS.contains(&cue.tool),
+                "{} is in SLIM_CORE_TOOLS and also has a CUES entry",
+                cue.tool
+            );
+        }
+    }
+
     #[test]
     fn every_core_tool_is_registered() {
         let registered = names(&all_tools());
