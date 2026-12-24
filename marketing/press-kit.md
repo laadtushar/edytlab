@@ -112,8 +112,9 @@ Paths are relative to the repo root; URLs resolve once these files are on
 | Demo video: extend an intro for mixing (MP4, with sound) | `website/public/demos/dj-extended-club-intro.mp4` | <https://edytlab.com/demos/dj-extended-club-intro.mp4> |
 | Demo video: a three-track mini-mix (MP4, with sound) | `website/public/demos/dj-mini-mix.mp4` | <https://edytlab.com/demos/dj-mini-mix.mp4> |
 
-Screenshots of the interface are not in the repository. Take your own from the
-release build, or ask via an issue.
+Screenshots of the interface are in `docs/brand/` (the `after-*` files show the
+current look). Take your own from the release build if you need others, or ask
+via an issue.
 
 There are no brand guidelines. Use the logo as-is on a dark or light
 background, and write the name in lowercase: edytlab.

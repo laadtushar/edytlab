@@ -378,7 +378,7 @@ Commit the result. The name, description and parameter table all come from the s
 
 See [architecture.md §14](./architecture.md#14-extension-points) for the full guide. Summary:
 
-1. Implement `LlmProvider` in `crates/ai/src/provider.rs` (an OpenAI-compatible API can delegate serialization and parsing to `OpenAIProvider`, as Groq, Gemini and Ollama do)
+1. Implement `LlmProvider` in `crates/ai/src/provider.rs` (an OpenAI-compatible API can reuse the chat-completions wire, `ChatCompletionsWire` in `crates/ai/src/wire.rs`, as Groq, Gemini and Ollama do)
 2. Add to `SUPPORTED_PROVIDER_IDS` + the `provider_from_id()` factory
 3. Add an arm to `list_models_for_at()` in `crates/ai/src/models.rs`
 4. Update the `ProviderId` union in `tauri-bridge.ts` and the `PROVIDERS` list in `components/Settings.tsx`

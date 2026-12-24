@@ -20,7 +20,7 @@ import { siteConfig } from "./site";
  * `<lastmod>` only "if it's consistently and verifiably" accurate, and
  * one date on every page is not verifiable for any of them.
  */
-export const SITE_UPDATED = "2026-12-22";
+export const SITE_UPDATED = "2026-12-24";
 
 /**
  * The day each page's content last changed in substance, by path, for
@@ -70,7 +70,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/tools/recipes-and-batch": "2026-11-02",
   "/docs/tools/history-and-session": "2026-11-01",
   "/docs/tools/markers": "2026-11-15",
-  "/docs/developer-guide": "2026-12-20",
+  "/docs/developer-guide": "2026-12-24",
   "/docs/api-reference": "2026-12-22",
   "/docs/api-reference/project": "2026-12-22",
   "/docs/api-reference/session": "2026-12-22",

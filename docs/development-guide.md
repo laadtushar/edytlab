@@ -142,8 +142,8 @@ rather than corrected, because the honest instruction at the time was "wait".
 
 `WHISPER_MODEL_PATH` and `DEMUCS_MODEL_PATH` *are* read. `WHISPER_MODEL_PATH`
 is how a developer points `transcribe` at a speech model that is not the one
-the app downloaded; setting `DEMUCS_MODEL_PATH` today only changes which
-error `separate_stems` gives, until the tool is wired to the model. `WHISPER_MODEL_PATH` names the speech model's
+the app downloaded; `DEMUCS_MODEL_PATH` points `separate_stems` at a
+developer's model folder, tried before the model the user downloaded. `WHISPER_MODEL_PATH` names the speech model's
 **folder**, the one that holds `onnx/encoder_model.onnx`,
 `onnx/decoder_model_merged_int8.onnx` and `tokenizer.json` as
 `crates/ml-pipeline/models.json` pins them (it used to name a single file);

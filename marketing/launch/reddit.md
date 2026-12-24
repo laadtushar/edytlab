@@ -323,8 +323,8 @@ all three platforms. Only claim things you hit.
 > on it.
 >
 > Happy to go into any of these. The one thing I haven't solved is signing on a
-> budget: the installers are unsigned, with a README section on the macOS
-> quarantine flag. If you've done that for an open-source Tauri app, I'd like
+> budget: the installers are unsigned, and the release notes show how to clear
+> the macOS quarantine flag. If you've done that for an open-source Tauri app, I'd like
 > to hear how.
 >
 > https://github.com/laadtushar/edytlab · https://edytlab.com
