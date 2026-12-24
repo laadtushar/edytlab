@@ -116,7 +116,10 @@ website/              Next.js marketing site (this site)`}</code>
       </pre>
 
       <h2>Running tests</h2>
-      <p>The full acceptance gate, as in CI:</p>
+      <p>
+        The full acceptance gate. CI runs the same steps, with{" "}
+        <code>cargo nextest</code> in place of plain <code>cargo test</code>:
+      </p>
       <pre>
         <code>{`cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -133,8 +136,10 @@ cargo test -p tools test_normalize        # single test
 pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
       </pre>
       <blockquote>
-        <code>--test-threads=1</code> is required because some AI crate tests
-        share a model-catalogue cache that is not safe for concurrent access.
+        With plain <code>cargo test</code>, <code>--test-threads=1</code> is
+        required because some AI crate tests share a model-catalogue cache that
+        is not safe for concurrent access. CI uses <code>cargo nextest</code>,
+        which runs each test in its own process, so it does not need it.
       </blockquote>
 
       <h2>Architecture overview</h2>
@@ -313,7 +318,8 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         the website&rsquo;s tests.
       </p>
       <p>
-        On a green main push, <code>auto-release.yml</code> tags{" "}
+        On a green main push, at most once every four hours,{" "}
+        <code>auto-release.yml</code> tags{" "}
         <code>v&lt;version&gt;-dev.&lt;run&gt;</code> and dispatches{" "}
         <code>release-dev.yml</code>, which builds unsigned installers for
         macOS, Windows and Linux. Signed releases are manual dispatches that

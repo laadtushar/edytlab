@@ -538,7 +538,8 @@
   }
 }
 
-/* As in v3: Next's built-in 404 page (the site has no `not-found.tsx`)
+/* As in v3: Next's built-in 404 page (the site used it until
+   `app/not-found.tsx` came in with #1347)
    brings a <style> of its own with `body { background: #fff }`. That
    style is in no cascade layer, so in v4 it outranks every layered rule
    here, where in v3 the body's `bg-background` class won on specificity.

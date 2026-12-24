@@ -295,11 +295,11 @@ What this settles for B against C:
 
 **2. Frontend `Transport`.**
 - Introduce the interface and the Tauri implementation, then move the eight direct imports behind it.
-- *Done:* `lib/transport/` holds the interface, `tauri.ts` and `http.ts` (ADR 0013 §2's wire, chosen at build time by `VITE_EDYTLAB_TRANSPORT=http`; ADR 0013 §9 row 6); `src/__tests__/transportImports.test.ts` is the guard for both. The server `http.ts` talks to is not built yet.
+- *Done:* `lib/transport/` holds the interface, `tauri.ts` and `http.ts` (ADR 0013 §2's wire, chosen at build time by `VITE_EDYTLAB_TRANSPORT=http`; ADR 0013 §9 row 6); `src/__tests__/transportImports.test.ts` is the guard for both. The server `http.ts` talks to is `crates/web-server` (`edytlab-server`), built and in private test, not open to the public.
 - *Exit:* no `@tauri-apps` import outside the Tauri transport module, enforced by a guard in the style of `lib/no-node-globals.ts`, with the vitest and e2e gates green.
 
 **3. axum server (single tenant, dev only).**
-- Designed in [ADR 0013](adr/0013-web-server.md) (Proposed): the routes are `POST /api/cmd/:name`, an SSE stream at `/api/events` and `/api/file`, not the `/rpc/:command` and `/events` of [§4(e)](#4-recommended-architecture-a-then-c), and the process model, `Host` trait, storage, security and PR order are there.
+- Designed in [ADR 0013](adr/0013-web-server.md) (Accepted, 2026-12-20): the routes are `POST /api/cmd/:name`, an SSE stream at `/api/events` and `/api/file`, not the `/rpc/:command` and `/events` of [§4(e)](#4-recommended-architecture-a-then-c), and the process model, `Host` trait, storage, security and PR order are there.
 - `/rpc/:command`, the SSE stream and the file route over local disk, bound to localhost.
 - *Exit:* a subset of the Playwright e2e suite runs against the real server instead of `mockIPC`.
 
@@ -355,5 +355,5 @@ Raised by this evaluation:
 
 - It adds no code, and changes no behaviour.
 - It changes no privacy policy, README or site copy.
-- It does not claim that stem separation is offered in a release: the tool and the Stem model row that downloads its model are on `main` (#385), and no release has them yet. Transcription runs once the speech model is downloaded (#383, #384).
+- It makes no claim about stem separation beyond what shipped: the tool and the Stem model row that downloads its model are in releases since v0.9.4 (#385). Transcription runs once the speech model is downloaded (#383, #384).
 - It does not decide anything in [§10](#10-decisions-needed-from-the-owner).

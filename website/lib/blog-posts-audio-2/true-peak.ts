@@ -136,7 +136,7 @@ export const truePeak: BlogPost = {
     {
       type: "ul",
       items: [
-        source("ITU-R BS.1770-5, Algorithms to measure audio programme loudness and true-peak audio level (11/2023), Annex 2 and its Attachment 1 (PDF)", "https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf"),
+        source("ITU-R BS.1770-5, Algorithms to measure audio programme loudness and true-peak audio level (11/2023), Annex 2 and its Attachment 1", "https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en"),
         source("EBU R 128, Loudness normalisation and permitted maximum level of audio signals (November 2023, PDF)", "https://tech.ebu.ch/docs/r/r128.pdf"),
         source("EBU Tech 3341, Loudness metering: 'EBU Mode' metering to supplement EBU R 128 loudness normalisation (PDF; Table 1, signals 15 to 19)", "https://tech.ebu.ch/docs/tech/tech3341.pdf"),
         source("Spotify for Artists: Loudness normalization", "https://support.spotify.com/us/artists/article/loudness-normalization/"),
