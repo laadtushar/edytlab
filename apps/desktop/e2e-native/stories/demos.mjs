@@ -17,7 +17,7 @@
 // captions in and plays the waits faster than the listening.
 import { existsSync, mkdirSync, readFileSync, copyFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { assert, dismissKeychainNotice, K, sleep, waitForWaveform } from "./helpers.mjs";
+import { assert, dismissKeychainNotice, K, mixLoaded, sleep, waitForWaveform } from "./helpers.mjs";
 import { askThrough, effectsOf, lowPassed, numbers, okBadges, onboardClaude, reply, tracks, wavSeconds } from "./claude.mjs";
 import { pointAt, press, rest } from "./human.mjs";
 import { stageWindow } from "./promo.mjs";
@@ -161,10 +161,6 @@ async function togglePlay(ctx) {
   else await ctx.d.keys(" ");
 }
 
-/** What the two mix players (Timeline's `audio[data-mix-side]`) hold. */
-const mixMedia = (d) =>
-  d.exec(() => [...document.querySelectorAll("audio[data-mix-side]")].map((m) => ({ src: m.src, error: m.error?.code ?? 0 })));
-
 /** Render the preview mix, which is what plays, and wait until the player
  * holds it. Every edit drops it, and Play renders a new one when there is
  * none (#431). The demo renders with Preview anyway, because it seeks to a
@@ -173,11 +169,8 @@ const mixMedia = (d) =>
  * Play enabling is not that wait (#1119): this waits on the play button's
  * `data-mix-loaded`, as `mixLoaded` does.
  *
- * WebKitGTK sometimes hands a blob: URL's bytes to wavparse from the wrong
- * offset ("Stream is no RIFF stream", MEDIA_ERR_SRC_NOT_SUPPORTED) and the
- * mix never loads (#1138). Builds with #1141 reload it themselves; v0.10.0
- * does not, so while waiting a source that failed that way is loaded again,
- * a few times at most (8, 2 s apart), each retry noted in the report. */
+ * A mix the player's element fails on is reloaded by the app itself (#1141,
+ * since v0.10.1), so the story only waits. */
 async function freshMix(ctx) {
   const { d } = ctx;
   await press(ctx, "[data-testid='render-preview-button']");
@@ -189,22 +182,7 @@ async function freshMix(ctx) {
   // keeps Play enabled while the new one loads, and a seek in that window
   // lands on the old mix (#1119).
   if (!(await hasPlayButton(ctx))) return;
-  let retries = 0;
-  let retried = 0;
-  await d.until(
-    async () => {
-      if ((await d.attr("[data-testid='play-pause-button']", "data-mix-loaded")) === "true") return true;
-      const failed = (await mixMedia(d)).find((m) => m.src && m.error === 4);
-      if (failed && retries < 8 && Date.now() - retried > 2000) {
-        retries++;
-        retried = Date.now();
-        ctx.note(`the mix player could not read the new mix (MEDIA_ERR_SRC_NOT_SUPPORTED); loaded it again (${retries})`);
-        await d.exec((src) => document.querySelector(`audio[data-mix-side][src="${src}"]`)?.load(), failed.src);
-      }
-      return false;
-    },
-    { timeout: 60000, label: "the new mix to load" },
-  );
+  await mixLoaded(ctx, { timeout: 60000 });
 }
 
 /** Listen to `seconds` from `from`, in real time on the film. */
