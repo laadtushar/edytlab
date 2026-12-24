@@ -104,12 +104,15 @@ case "$mem_limit" in
   *) refuse "set MEM_LIMIT in $host:/srv/edytlab/app/.env as <n>g or <n>m (README, Per host)." ;;
 esac
 
-# A daily limit of 0 turns that limit off: refuse it for import time (#1286,
-# --import-minutes-per-day), editing time (--edit-minutes-per-day) and
+# A daily limit of 0 turns that limit off (the server's per_day: 0 is no
+# limit), so refuse it for every daily limit compose passes: render time
+# (#1376), the three AI tools, import time (#1286), editing time and
 # downloads (#1389: every byte of a project download or an export leaves the
-# server, and the host's free egress pays for it). Any spelling of 0 ("00" parses as 0 too), so a value is a whole number
-# from 1; unset is fine, compose's default applies.
-for var in IMPORT_MINUTES_PER_DAY EDIT_MINUTES_PER_DAY DOWNLOAD_GIB_PER_DAY SERVER_DOWNLOAD_GB_PER_DAY; do
+# server, and the host's free egress pays for it). Any spelling of 0 ("00"
+# parses as 0 too), so a value is a whole number from 1; unset is fine,
+# compose's default applies.
+for var in RENDER_MINUTES_PER_DAY STEMS_MINUTES_PER_DAY TRANSCRIBE_MINUTES_PER_DAY DIARIZE_MINUTES_PER_DAY \
+           IMPORT_MINUTES_PER_DAY EDIT_MINUTES_PER_DAY DOWNLOAD_GIB_PER_DAY SERVER_DOWNLOAD_GB_PER_DAY; do
   val=$(ssh "$host" "grep -s ^$var= /srv/edytlab/app/.env | cut -d= -f2")
   case "$val" in
     "" | [1-9] | [1-9]*[0-9]) case "$val" in *[!0-9]*) ok=no ;; *) ok=yes ;; esac ;;
@@ -271,7 +274,8 @@ esac
 # A server that does not print the render-time line is that older server.
 render_min=$(env_val RENDER_MINUTES_PER_DAY); render_min=${render_min:-20}
 case "$render_min" in
-  0) render_want='edytlab-server: render time is not limited' ;;
+  # Refused above already; kept so this check never expects an unlimited line.
+  0*) refuse "RENDER_MINUTES_PER_DAY=$render_min on $host turns the render limit off." ;;
   *[!0-9]*|'') refuse "RENDER_MINUTES_PER_DAY=$render_min on $host is not a whole number of minutes." ;;
   1) render_want='edytlab-server: each user may render for 1 minute a day (render time, not audio length)' ;;
   *) render_want="edytlab-server: each user may render for $render_min minutes a day (render time, not audio length)" ;;

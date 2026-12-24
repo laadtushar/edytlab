@@ -106,10 +106,12 @@ project by hand.
   itself as the first thing in main (on main since d304457; checked on
   96dd36e, `crates/web-server/src/main.rs`).
 
-- `--import-minutes-per-day` (#1286, on main as d085fd7) is never 0 on a
-  deployed server, because 0 turns the limit off; `deploy.sh` refuses
-  `IMPORT_MINUTES_PER_DAY=0`. It counts the minutes a user's uploads spend
-  importing (holding the one import slot), not minutes of audio. Default 30.
+- No daily limit is 0 on a deployed server, because 0 turns that limit off:
+  `deploy.sh` refuses 0 (any spelling) for render time, the three AI tools,
+  import time, editing time and both download limits.
+- `--import-minutes-per-day` (#1286, on main as d085fd7) counts the minutes
+  a user's uploads spend importing (holding the one import slot), not
+  minutes of audio. Default 30.
 - Account deletion could open to the public only after #1250 (an import kept
   writing after its client disconnected); #1250 is fixed on main (d085fd7).
 - **The edit size limits and the audio budget** are on main: PR 1324
