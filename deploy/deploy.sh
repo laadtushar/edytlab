@@ -94,9 +94,19 @@ mark=$(env_val DISK_HIGH_WATER); mark=${mark:-60}
 data_dir=$(env_val DATA_DIR); data_dir=${data_dir:-/srv/edytlab/data}
 disk_bytes=$(ssh "$host" "df -B1 --output=size '$data_dir' | tail -1" | tr -d ' ')
 case "$mark$disk_bytes" in ''|*[!0-9]*) refuse "could not read DISK_HIGH_WATER or the size of $data_dir" ;; esac
+# 100 turns the disk mark off (the server's admission check skips it at 100
+# or more); 10# reads "060" as decimal.
+[ $(( 10#$mark )) -lt 100 ] \
+  || refuse "DISK_HIGH_WATER=$mark on $host turns the disk mark off (100 or more is off). Use a mark below 100 (the default is 60)."
 over=$(( 20 * 3000000000 ))
 [ $(( disk_bytes / 100 * (100 - mark) )) -ge "$over" ] \
   || refuse "DISK_HIGH_WATER=$mark leaves $(( disk_bytes / 100 * (100 - mark) / 1000000000 )) GB above the mark on $data_dir; 20 workspaces each passing the quota once by 3 GB need $(( over / 1000000000 )) GB. Lower DISK_HIGH_WATER in .env."
+# One user's share of the audio budget while another holds any: 100 lets one
+# user take the whole budget, which is the same as no share at all.
+user_share=$(env_val AUDIO_MEMORY_USER_PERCENT); user_share=${user_share:-50}
+case "$user_share" in ''|*[!0-9]*) refuse "AUDIO_MEMORY_USER_PERCENT=$user_share on $host is not a whole number." ;; esac
+[ $(( 10#$user_share )) -ge 1 ] && [ $(( 10#$user_share )) -le 99 ] \
+  || refuse "AUDIO_MEMORY_USER_PERCENT=$user_share on $host is outside 1-99 (100 turns the per-user share off; the default is 50)."
 mem_limit=$(env_val MEM_LIMIT)
 case "$mem_limit" in
   *[gG]) mem_mib=$(( ${mem_limit%[gG]} * 1024 )) ;;
@@ -346,8 +356,8 @@ case "$head" in
   *) refuse "the server's audio budget came from somewhere other than the container's cgroup v2 limit of $mem_mib MiB: '${line#decoded audio may hold }'." ;;
 esac
 if [ -n "$share" ]; then
-  [ "$share" -ge 1 ] && [ "$share" -le 100 ] \
-    || refuse "the server logged a per-user audio share of $share%, outside 1-100."
+  [ $(( 10#$share )) -eq $(( 10#$user_share )) ] \
+    || refuse "the server logged a per-user audio share of $share%, not AUDIO_MEMORY_USER_PERCENT=$user_share."
   echo "audio budget: $budget MiB of $mem_limit; one user at most $share% while another holds any"
 else
   echo "audio budget: $budget MiB of $mem_limit"
