@@ -230,12 +230,15 @@ From PR 1327 the line also names its source (`..., from the cgroup v2
 memory limit (10240 MiB)`); where it does, `deploy.sh` requires the cgroup
 v2 limit equal to `MEM_LIMIT`, and refuses the machine's memory, a cgroup v1
 limit or `--audio-memory-mib`.
-The coming #1309 PR adds `--audio-memory-user-percent` (default 50: one
-user may hold at most that share of the budget while another user holds
-any) and ends the line with `; one user at most 50% of it while another
-user holds any`. `deploy.sh` accepts the line with or without that ending,
-nothing else after it, and a share of 1-100. The compose file does not pass
-the flag yet: add it only after that PR is on main.
+Compose passes `--audio-memory-user-percent` from
+`AUDIO_MEMORY_USER_PERCENT` (default 50: one user may hold at most that
+share of the budget while another user holds any), and the line ends with
+`; one user at most 50% of it while another user holds any`. `deploy.sh`
+accepts the line with or without that ending, nothing else after it, and,
+where the ending is there, only the share `.env` sets. It refuses a share
+outside 1-99, because 100 lets one user take the whole budget, and a
+`DISK_HIGH_WATER` of 100 or more, because the server skips the disk mark
+there.
 
 No separate `--connect-src` is needed for Supabase any more: since PR 1300
 the server adds `--supabase-url`'s origin to the CSP's `connect-src` itself.
