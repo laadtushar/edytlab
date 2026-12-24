@@ -273,91 +273,10 @@ impl LlmConfig {
 /// should reach for [`LlmConfig`] directly.
 pub type AnthropicConfig = LlmConfig;
 
-/// One point of a magnitude spectrum: frequency in hertz, magnitude in
-/// dBFS.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SpectrumPoint {
-    pub hz: f32,
-    pub db: f32,
-}
-
-/// What is wrong with the setup transcription needs: the four problems the
-/// user fixes (`tools::tool::transcribe` words each, and starts its error with
-/// the marker `agent_loop::extract_error_view` reads). The window draws a card
-/// for each, under the tool's badge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum SpeechProblem {
-    /// The speech model is not downloaded: Settings → Account → Download.
-    ModelNotDownloaded,
-    /// There is no usable ONNX Runtime library: a build from source.
-    RuntimeUnavailable,
-    /// The downloaded model will not load: Remove it and download it again.
-    ModelDamaged,
-    /// `WHISPER_MODEL_PATH` names something that is not the model.
-    ModelPathInvalid,
-}
-
-/// The presentable projection of a tool result.
-///
-/// Tool results are JSON aimed at the model. A couple of them also
-/// describe something worth *showing* — a curve to plot, audio to play
-/// — and this is that part and only that part; forwarding whole results
-/// to the UI would ship transcripts and analysis dumps to a frontend
-/// with no use for them.
-///
-/// A tool opts in by tagging its result with a `type` this enum knows.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ToolView {
-    /// `plot_spectrum` — an FFT magnitude curve, ordered by frequency.
-    Spectrum {
-        points: Vec<SpectrumPoint>,
-        #[serde(default)]
-        summary: Option<String>,
-    },
-    /// `audition_effect` — an excerpt WAV to play (#258).
-    ///
-    /// The tool renders the session as it *would* sound with an effect
-    /// added, and appends nothing. Before this variant existed the
-    /// render happened and then its absolute path was printed into the
-    /// chat transcript as JSON, so hearing the audition meant leaving
-    /// the app and opening the file in another player — which is the
-    /// whole workflow #166 set out to remove.
-    ///
-    /// The path travels here rather than in the model's copy of the
-    /// result for the same reason the spectrum's points do: a filesystem
-    /// path is something the UI can open and the model can only recite.
-    Audition {
-        /// Absolute path to the rendered excerpt.
-        path: String,
-        /// The effect being auditioned, and where.
-        kind: String,
-        /// The track, when the audition is on one. Absent for the master
-        /// bus and for a bus, which have no index; `target` says where.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        track: Option<usize>,
-        /// Where the effect was heard, in words: "track 1", "the master
-        /// bus" or `bus "Drums"`. This is what the player shows.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        target: Option<String>,
-        start_sec: f64,
-        end_sec: f64,
-        #[serde(default)]
-        summary: Option<String>,
-    },
-    /// A tool's error that is the user's to fix: the speech model or the ONNX
-    /// Runtime transcription needs (#384).
-    ///
-    /// Unlike the two above this is not a result's tagged JSON. It is made
-    /// from a failed call's error text, which begins with a marker the tool
-    /// defines once (`tools::tool::transcribe::MARKERS`); the window never sees
-    /// that text, only this variant, and switches on it.
-    SpeechSetup { problem: SpeechProblem },
-}
+// The window's typed view of a tool call, and its parts, live with the tools
+// that make them (`tools::view`, #1388); re-exported so `ai::ToolView` keeps
+// working for the app and the generated frontend types.
+pub use tools::{SpectrumPoint, SpeechProblem, ToolView};
 
 /// Events emitted to `on_event` during a [`Agent::turn`] call.
 #[derive(Debug, Clone)]

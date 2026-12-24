@@ -53,10 +53,10 @@
 //!
 //! ## Hearing it
 //!
-//! The result is tagged `type: "audition"`, which opts it into
-//! `ai::ToolView` (not linkable from here — `ai` depends on this crate,
-//! not the other way round) and puts a player under the tool badge that
-//! produced it (#258). Before that tag existed the render happened and
+//! The result is tagged `type: "audition"`, which this tool's own
+//! `Tool::view` reads back into [`crate::view::ToolView::Audition`]; that puts a
+//! player under the tool badge that produced it (#258), and only this tool
+//! can (#1388). Before that tag existed the render happened and
 //! the excerpt's absolute path was printed into the chat as JSON — the
 //! work was done and there was no way to hear it from inside the app.
 //!
@@ -123,6 +123,15 @@ pub struct AuditionEffectTool;
 impl Tool for AuditionEffectTool {
     fn name(&self) -> &'static str {
         "audition_effect"
+    }
+
+    /// The player: the excerpt this tool rendered (#258, #1388).
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        crate::view::tagged(result, "audition")
+    }
+
+    fn view_only_fields(&self) -> &'static [&'static str] {
+        &["path"]
     }
 
     fn schema(&self) -> Value {
@@ -268,7 +277,7 @@ impl Tool for AuditionEffectTool {
         };
 
         let mut out = json!({
-            // Opts this result into `ai::ToolView`, which is what
+            // Read back by this tool's `Tool::view` into a `ToolView`, which is what
             // carries the excerpt to a player in the transcript (#258).
             // Without the tag the render still happens and the path is
             // merely recited into the chat, which is where this tool
