@@ -47,9 +47,9 @@ that never reach the editor skip it.
 | Flow | Waits for |
 |---|---|
 | Plan first, `job://done` for a long turn | the stand-in model answering the plan's one-shot request (it answers none yet) |
-| Transcript view and word cuts | the transcript family in `policy::SERVED` |
-| Undo path across reloads, window state | `get_head_trail`, `save_head_trail`, `get_view_state`, `save_view_state` |
-| Settings, API keys on the web | the settings family, and the web wording for the keychain banner |
+| Transcript view and word cuts | a spec (the transcript family is in `policy::SERVED`) |
+| Undo path across reloads, window state | a spec (`get_head_trail`, `save_head_trail`, `get_view_state` and `save_view_state` are served) |
+| Settings, API keys on the web | a spec, and the web wording for the keychain banner (the settings family is served) |
 
 ## Findings that are not failures
 

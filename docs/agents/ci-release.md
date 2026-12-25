@@ -121,7 +121,7 @@ FOSSA and DeepSource keep part of their configuration in their own dashboards, r
 - The quality policy flags a dependency three or more majors behind.
 - Ignore an issue only when no change here fixes it (the latest release of what requires the old version still requires it, or it is only in `marketing/`), with that chain and the registry date in the ignore's notes; FOSSA raises a new issue when the locked version changes.
 - An upgrade this repository can make is the fix, not an ignore.
-- On 2026-12-23 (counted from the API): quality 0 active, 29 ignored; licensing 2 active (a CC-BY-SA-4.0 policy conflict and an MPL-2.0 flag, both raised 2026-12-18), 24 ignored; vulnerability 15 active (picomatch and undici advisories raised 2026-12-04 and 2026-12-14, triage in #1337), 0 ignored. Recount from the API when an issue is ignored or fixed, and correct this line.
+- On 2026-12-25 (counted from the API): quality 0 active, 29 ignored; licensing 0 active, 26 ignored; vulnerability 0 active, 2 ignored. Recount from the API when an issue is ignored or fixed, and correct this line.
 
 ### DeepSource
 

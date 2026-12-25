@@ -134,10 +134,17 @@ apps/desktop/src-tauri
 crates/mcp-server             (the `edytlab-mcp` binary; not a dependency of the desktop)
     ├── crates/tools
     ├── crates/session
+    ├── crates/skills
     └── crates/audio-engine
 
 crates/web-server             (the `edytlab-server` binary; not a dependency of the desktop, ADR 0013)
-    └── crates/app-core
+    ├── crates/app-core
+    ├── crates/ai               (without the OS keychain)
+    ├── crates/audio-decoder
+    ├── crates/audio-engine
+    ├── crates/ml-pipeline
+    ├── crates/session
+    └── crates/tools
 ```
 
 **Key principle:** `session` and `audio-engine` have no dependency on `ai` — the AI layer is a consumer, not a foundation.
@@ -1027,7 +1034,7 @@ pub struct RenderReport {
 }
 ```
 
-There is no native playback path. All playback happens in the webview — WaveSurfer and `<audio>` elements reading rendered files over the asset protocol, including the A/B crossfade — so the engine never opens an output device. The only native audio I/O in the workspace is `crates/recorder` (cpal): microphone capture, and, since [#203](https://github.com/laadtushar/edytlab/issues/203), one output stream that plays a single in-memory buffer while the microphone is recorded on the same process clock, which is how the recording latency is measured (test sweeps) and what a punch-in's monitor uses (`punch_record`: the mix as it is outside the region, the mix with the target track muted inside it, the take cut out at the measured or typed latency). It is not a player. A cpal output crate (`audio-io`) and a `play_state` entry point existed until [#388](https://github.com/laadtushar/edytlab/issues/388) removed them: nothing called them, and `play_state` pushed a whole mix into a ~250 ms ring buffer that dropped whatever did not fit.
+There is no native playback path. All playback happens in the webview — WaveSurfer and `<audio>` elements reading rendered files, including the A/B crossfade — so the engine never opens an output device. Files reach the webview over the asset protocol, except the mix player's, which streams from a loopback HTTP server on 127.0.0.1 because WebKitGTK cannot play media from a custom scheme (`apps/desktop/src-tauri/src/commands/media.rs`, #1220). The only native audio I/O in the workspace is `crates/recorder` (cpal): microphone capture, and, since [#203](https://github.com/laadtushar/edytlab/issues/203), one output stream that plays a single in-memory buffer while the microphone is recorded on the same process clock, which is how the recording latency is measured (test sweeps) and what a punch-in's monitor uses (`punch_record`: the mix as it is outside the region, the mix with the target track muted inside it, the take cut out at the measured or typed latency). It is not a player. A cpal output crate (`audio-io`) and a `play_state` entry point existed until [#388](https://github.com/laadtushar/edytlab/issues/388) removed them: nothing called them, and `play_state` pushed a whole mix into a ~250 ms ring buffer that dropped whatever did not fit.
 
 ### What the Render Processes
 

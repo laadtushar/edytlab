@@ -397,19 +397,26 @@ src/
 ```
 src/
 ├── agent_settings.rs # Provider settings, their one save and the one producer of the agent (ADR 0005)
+├── archive.rs        # A whole project as one ZIP, written as a stream (#1389)
 ├── bundled_skills.rs # Keeps the skills that ship in the app current in ~/.edytlab/skills/ (#574, #631)
 ├── chatgpt.rs     # Sign in with ChatGPT in the desktop: the session, its commands' state, keychain token store, `chatgpt://status` (#474)
+├── commands/         # The command bodies that moved out of the desktop crate, one file per family (ADR 0013)
 ├── compare.rs     # The open A/B compare and the previews it holds (#575)
 ├── crash_reports.rs # Opt-in crash reports: the Sentry client, its scrubber and transport, the panic hook (#958)
 ├── error.rs       # `CommandError`, `CmdResult`, `lock_std`, `edytlab_home`, `no_agent_error`
 ├── events.rs      # agent://… event names and payloads
+├── host.rs           # The `Host` trait: what the core needs from the program it runs in (ADR 0013 §3)
+├── lane_peaks.rs     # The lanes' outlines, kept between calls (#1207)
+├── lib.rs            # The crate root: the module list; nothing here may depend on Tauri
 ├── mcp_tool.rs    # Wraps MCP server tools as `tools::Tool`
 ├── open_project.rs # The open project: open, switch, reads, edits, renders (ADR 0006)
 ├── pre_manifest_skills.json # Hashes of the bundled skills shipped before the manifest; frozen
 ├── project.rs     # Project metadata, view state, recents, Save As's copy
 ├── punch.rs       # The punch-in's take and its monitor
 ├── reclaimer.rs   # Background cap on a project's derived audio
+├── registry.rs       # The name-to-function table of every command (ADR 0013 §2)
 ├── runtime.rs     # Where background tasks run: the host's runtime, or the crate's own
+├── secrets.rs        # `SecretStore`: every secret slot the core reads or writes (ADR 0013 §3)
 ├── settings.rs    # ~/.edytlab/settings.json: Plan first (#569) and Send crash reports (#958), kept across a restart
 ├── state.rs       # Workspace
 ├── support.rs     # `ProjectInfo`, the batch-load and render-warning shapes, the orphan sweep
@@ -446,18 +453,24 @@ src/
 ├── agent_loop.rs   # Tool-calling state machine
 ├── anthropic.rs    # Canonical message/stream types
 ├── approval.rs     # The approval gate shared by a plan and a held first edit (Plan first)
+├── chat_completions.rs  # The chat-completions wire format (OpenAI's, also spoken by Groq, Gemini and Ollama)
 ├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `crates/app-core/src/chatgpt.rs`, shipped in v0.9.0)
 ├── context_window.rs  # "The model's context is too small" error (#395)
+├── conversation.rs # Conversation history and the ordered completion of a tool step
+├── credential.rs   # What a request is authenticated with and how it is sent (#474)
+├── exchange.rs     # One step of a turn, as a port with two adapters (ADR 0007)
 ├── keychain/       # mod.rs: the store-neutral types (`Persistence`, `KeychainError`); os.rs: secrets in one OS-keychain item (`secrets`) via keyring, settings in a JSON file (ADR 0009), behind the default `os-keychain` feature, which `edytlab-server` leaves off
 ├── models.rs       # Model catalogue + 10-min TTL cache
 ├── oauth/          # Generic OAuth 2.0 / OpenID Connect client: PKCE, loopback listener, OIDC checks, token endpoint (#474)
+├── one_shot.rs     # The classifier and plan requests, per wire format (ADR 0007)
 ├── plan_gate.rs    # The plan gate: one oneshot per card, one answer, a timeout (ADR 0002)
 ├── prompt.rs       # System prompt construction
 ├── provider.rs     # LlmProvider trait + 6 implementations (Anthropic, OpenRouter, OpenAI, Groq, Gemini, Ollama; the ChatGPT one is in chatgpt/provider.rs)
 ├── responses.rs    # OpenAI Responses API codec (#474; the `chatgpt` provider uses it)
 ├── session_context.rs  # Per-turn context: head, tracks, buses, master chain, selection, markers; written within a byte budget (#573)
 ├── tool_selection.rs   # The slim tool set sent to small-context models
-└── validate.rs     # API key validation (1-token probe)
+├── validate.rs     # API key validation (1-token probe)
+└── wire.rs         # One codec per wire format (ADR 0007)
 ```
 
 ---
@@ -692,7 +705,7 @@ Defined in `apps/desktop/src-tauri/tauri.conf.json`:
 
 App version is **canonical** in `apps/desktop/src-tauri/tauri.conf.json`:
 ```json
-"version": "0.9.2"
+"version": "0.10.1"
 ```
 
 The other manifests mirror it, and `apps/desktop/src/__tests__/appVersion.test.ts` fails if any drifts. When bumping a version:
