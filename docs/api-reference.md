@@ -152,16 +152,19 @@ backed up.
 ```typescript
 interface ProjectMeta {
   name: string;          // defaults to the folder name
-  created_at?: string;   // ISO 8601
-  last_opened_at?: string;
+  created_at?: string | null;   // ISO 8601
+  last_opened_at?: string | null;
   notes?: string;
+  artist?: string;
+  album?: string;
+  year?: string;
 }
 ```
 
 A missing or corrupt `project.json` returns a folder-named default
 rather than failing: the audio and its history are not in that file.
 
-### `setProjectMeta(name: string, notes?: string) → ProjectMeta`
+### `setProjectMeta(name: string, notes?: string, artist?: string, album?: string, year?: string) → ProjectMeta`
 
 Rename the open project. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. The recents row is
 updated in step, so the list does not show the old name until the next
@@ -409,7 +412,7 @@ const { persistent, reason } = await bridge.getKeychainPersistence();
 
 This is where saves go *now*, and the app shows it once at launch. `saveProviderSettings` answers the same shape for the save it just made.
 
-### `clearApiKeyFor(provider: ProviderId) → void`
+### `clearApiKeyFor(provider: KeyProviderId) → void`
 
 Remove the API key for a specific provider. When it is the active provider the agent is torn down: the app behaves as if it had just launched with no key for it.
 
@@ -468,7 +471,7 @@ Returns every provider ID the app supports (`SUPPORTED_PROVIDER_IDS`), whether o
 
 ```typescript
 const providers = await bridge.listProviders();
-// ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama"]
+// ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama", "chatgpt"]
 ```
 
 ### `getActiveProvider() → ProviderId`
@@ -477,7 +480,7 @@ Returns the currently active provider.
 
 **Throws:** Error string (the reason alone) after a startup the system keychain could not be read in, until a save goes through. The default provider is then what was never read, not an answer: a caller that saved it would overwrite the stored choice. Pending, like `hasApiKey`, while the app's launch-time keychain reads are still going.
 
-### `setActiveProvider(provider: ProviderId | "chatgpt") → KeychainPersistence`
+### `setActiveProvider(provider: ProviderId) → KeychainPersistence`
 
 Switch the active provider: `saveProviderSettings({ provider })`. Rebuilds the agent with the new provider configuration. Resolves with where the choice was saved, as `saveProviderSettings` does.
 
@@ -491,7 +494,7 @@ await bridge.setActiveProvider("openrouter");
 
 ---
 
-### `getBaseUrlFor(provider: ProviderId) → string | null`
+### `getBaseUrlFor(provider: KeyProviderId) → string | null`
 
 The base URL this provider has been pointed at, or `null` when it is on its
 default.
@@ -509,7 +512,7 @@ while the launch-time reads are still going.
 
 ---
 
-### `defaultBaseUrlFor(provider: ProviderId) → string`
+### `defaultBaseUrlFor(provider: KeyProviderId) → string`
 
 The URL the provider ships with. Shown as the field's placeholder, so the user
 can see what "empty" means.
@@ -758,12 +761,12 @@ const warnings = await bridge.getRenderWarnings(head);
 //    effect_index: 1, kind: "reverb", reason: "not_yet_streamable" }]
 ```
 
-### `renderRange(node: NodeId, startSec: number, endSec: number, outPath: string) → { warnings: RenderWarning[] }`
+### `renderRange(nodeId: string, startSec: number, endSec: number, outPath: string) → { warnings: RenderWarning[] }`
 
 Render a time range from the session at `node` to a specific output file.
 
 **Parameters:**
-- `node` — node to render
+- `nodeId` — node to render
 - `startSec` — start of range in seconds
 - `endSec` — end of range in seconds
 - `outPath` — absolute path for the output WAV
@@ -857,7 +860,7 @@ const newHead = await bridge.acceptB(nodeBId);
 
 ## Agent Conversation
 
-### `sendMessage(text: string) → void`
+### `sendMessage(text: string, disabledTools?: string[]) → void`
 
 Send a user message to the agent. The agent turn runs asynchronously and emits events back to the frontend.
 
@@ -946,16 +949,16 @@ job.
 
 ## Selection and Markers
 
-### `setSelectionContext(range?: { start_sec: number, end_sec: number }) → void`
+### `setSelectionContext(range: { start_sec: number, end_sec: number } | null) → void`
 
-Set the current selection range for context. Pass `null` / omit to clear the selection.
+Set the current selection range for context. Pass `null` to clear the selection.
 
 The selection is injected into the next agent turn's context (the agent can reference "the selected region").
 
 ```typescript
 await bridge.setSelectionContext({ start_sec: 5.0, end_sec: 20.0 });
 // Clear selection:
-await bridge.setSelectionContext();
+await bridge.setSelectionContext(null);
 ```
 
 ### `addMarker(timeSec: number, name: string) → NodeId`
@@ -984,14 +987,22 @@ List all markers and regions for the current session.
 
 **Returns:**
 ```typescript
-interface Marker {
+interface MarkerAnnotation {
   id: string;
   name: string;
-  kind: "marker" | "region";
-  time_sec?: number;     // for kind = "marker"
-  start_sec?: number;    // for kind = "region"
-  end_sec?: number;      // for kind = "region"
+  kind: "marker";
+  time_sec: number;
 }
+
+interface RegionAnnotation {
+  id: string;
+  name: string;
+  kind: "region";
+  start_sec: number;
+  end_sec: number;
+}
+
+type Marker = MarkerAnnotation | RegionAnnotation;
 ```
 
 ---
@@ -1080,7 +1091,17 @@ interface TrackSummary {
   name: string;
   muted: boolean;
   gain_db: number;
+  pan: number;
+  soloed: boolean;
   audio_path: string | null;  // The track's audio from session 0 (null if track is empty)
+  clips: ClipSummary[];
+}
+
+interface ClipSummary {
+  start_sec: number;
+  length_sec: number;
+  source_path: string;
+  volume_envelope: EnvelopePoint[];
 }
 ```
 
@@ -1329,7 +1350,7 @@ the project's audio (it stays, try again); an action other than the two.
 
 ---
 
-### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
+### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → TimerRecordResult`
 
 Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
 is written where `stopRecording` writes it, and a finished take answers the same
@@ -1345,6 +1366,18 @@ was cancelled during the countdown.
 **Errors:** a latency measurement or a punch-in is running. While a timer is
 armed (waiting or recording), `calibrateRecordingLatency` and `punchRecord` are
 refused for the same reason.
+
+**Returns:**
+```typescript
+interface TimerRecordResult {
+  cancelled: boolean;
+  path?: string | null;    // the take, when one was recorded
+  error?: string | null;   // why a take cancelled mid-way could not be written
+  lost_sec?: number;
+  device_error?: boolean;
+  too_long?: boolean;
+}
+```
 
 Emits `tool-progress` events throughout; see `onToolProgress`.
 
@@ -1557,6 +1590,9 @@ interface PluginInstallResult {
   /** Alias of `mcp_registered`, kept for older callers. */
   mcp_keys: string[];
   mcp_registered: string[];
+  /** Ids skipped because the user already has a server by that name. */
+  mcp_skipped: string[];
+  summary: string;
 }
 ```
 
@@ -1610,8 +1646,10 @@ interface Capabilities {
 }
 
 interface CapabilityDescriptor {
+  id: string;
   name: string;
   description: string;
+  category: string;
 }
 ```
 
@@ -1980,7 +2018,7 @@ the object `chatgptStatus` answers with.
 interface SkillSummary {
   name: string;
   description: string;
-  trigger: "always" | "keywords" | "regex";
+  trigger: string;
   enabled: boolean;
   /** Set on a file the library could not read: why, with no path (#1368). */
   unreadable?: string;
@@ -2021,6 +2059,8 @@ Delete a skill file.
 interface AgentProfileSummary {
   name: string;
   description: string;
+  model: AgentProfileModel | null;
+  tool_count: number | null;
 }
 ```
 
@@ -2085,8 +2125,11 @@ await bridge.writeMemory("project", "BPM: 128\nKey: Am\nArtist: Tushar");
 ```typescript
 interface McpServerListEntry {
   id: string;
-  status: "stopped" | "running" | "error";
+  transport: "stdio" | "sse";
   enabled: boolean;
+  status: "stopped" | "running" | "error";
+  tools_count: number;
+  last_error: string | null;
 }
 ```
 
@@ -2158,7 +2201,7 @@ Emitted when the agent turn is fully complete (no more tool calls, no more text)
 
 A turn can change what a graph view draws without moving the head: `name_node` sets a label and sends no `onNodeCreated`. A client that shows the graph reads it again here as well as on a head move.
 
-### `onPlan(cb: (steps: object[]) => void) → Promise<UnlistenFn>`
+### `onPlan(cb: (steps: Record<string, unknown>[]) => void) → Promise<UnlistenFn>`
 
 Emitted when something needs approval before it runs, and the turn is suspended
 until `approvePlan()` or `rejectPlan()`. Each step is
@@ -2235,16 +2278,23 @@ Progress from a long-running tool.
 interface ToolProgress {
   kind: string;        // "batch_apply", "timer_record", "calibrate_latency", "punch_record", "selection", …
   index?: number;      // Absent on the final event
-  total: number;
+  total?: number;      // Absent on reports that are not a file count, such as `timer_record`
   file?: string;
-  succeeded: number;
-  refused: number;
+  succeeded?: number;
+  refused?: number;
   done?: boolean;
   cancelled?: boolean;
   // `select_region` reports its match on this same channel.
   start_sec?: number;
   end_sec?: number;
   matched?: string;
+  // `timer_record` and `punch_record` report their countdown.
+  recording?: boolean;
+  remaining_sec?: number;
+  phase?: "preparing" | "preroll" | "recording" | "postroll" | "applying";
+  // `calibrate_latency`: run `run` of `runs`.
+  run?: number;
+  runs?: number;
 }
 ```
 
@@ -2264,8 +2314,8 @@ Full type definitions are in `apps/desktop/src/lib/tauri-bridge.ts`.
 
 ```typescript
 type NodeId = string;
-type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama";
-// Not in ProviderId until Settings offers it; the commands that take a provider take it.
+type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama" | ChatGptProviderId;
+type KeyProviderId = Exclude<ProviderId, ChatGptProviderId>; // used with a key
 type ChatGptProviderId = "chatgpt";
 type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -2295,10 +2345,14 @@ interface SessionNode {
 }
 
 interface SessionState {
-  tracks: Track[];
+  tracks: unknown[];      // Track[] below; the bridge does not type it
+  bus_routing: unknown;
+  master_chain: unknown[];
+  tempo_map: unknown;
+  key_map: unknown | null;
+  transcript: unknown | null;
   sample_rate: number;
   length_samples: number; // in session frames (sample_rate), whatever rate each track's files are at
-  transcript: Transcript | null;
 }
 
 interface Track {
@@ -2306,13 +2360,24 @@ interface Track {
   name: string;
   clips: Clip[];
   gain_db: number;
+  pan: number;
   muted: boolean;
+  soloed: boolean;
+  effects: { kind: string; params: unknown; bypassed: boolean }[];
+  sends?: { bus_id: string; level_db: number }[];
 }
 
 interface Clip {
   source_path: string;
-  start_sec: number;
-  duration_sec: number;
+  start_in_track: number;   // source frames, as are source_offset and length
+  source_offset: number;
+  length: number;
+  content_hash: string | null;
+  time_stretch_factor?: number;
+  pitch_shift_semitones?: number;
+  beat_grid?: number[];
+  volume_envelope?: { time_samples: number; gain_db: number }[];
+  volume_envelope_frames?: "source";
 }
 
 interface GraphSummary {
@@ -2333,6 +2398,7 @@ interface ModelInfo {
   display_name: string;
   context_length: number | null;
   provider_hint: string | null;
+  reasoning_levels: string[];
 }
 
 interface ModelCatalogue {
@@ -2346,17 +2412,40 @@ interface TrackSummary {
   name: string;
   muted: boolean;
   gain_db: number;
+  pan: number;
+  soloed: boolean;
   audio_path: string | null;
+  clips: ClipSummary[];
 }
 
-interface Marker {
+interface ClipSummary {
+  start_sec: number;
+  length_sec: number;
+  source_path: string;
+  volume_envelope: EnvelopePoint[];
+}
+
+interface EnvelopePoint {
+  time_sec: number;
+  gain_db: number;
+}
+
+interface MarkerAnnotation {
   id: string;
   name: string;
-  kind: "marker" | "region";
-  time_sec?: number;
-  start_sec?: number;
-  end_sec?: number;
+  kind: "marker";
+  time_sec: number;
 }
+
+interface RegionAnnotation {
+  id: string;
+  name: string;
+  kind: "region";
+  start_sec: number;
+  end_sec: number;
+}
+
+type Marker = MarkerAnnotation | RegionAnnotation;
 
 interface SkillSummary {
   name: string;
@@ -2411,8 +2500,10 @@ interface Capabilities {
 }
 
 interface CapabilityDescriptor {
+  id: string;
   name: string;
   description: string;
+  category: string;
 }
 ```
 
