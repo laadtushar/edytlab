@@ -50,7 +50,7 @@ use serde_json::json;
 
 use crate::admission::{Admission, Standing};
 use crate::auth::{session_cookie, session_token, User};
-use crate::cmd::{error_body, refusal_status};
+use crate::cmd::{error_body, refusal_answer};
 use crate::AppState;
 
 /// How recent the email-link sign-in must be to delete the account.
@@ -77,9 +77,7 @@ pub async fn status(
         Ok(Ok(Standing::Waitlisted { position })) => {
             Json(json!({ "status": "waitlisted", "position": position })).into_response()
         }
-        Ok(Err(refusal)) => {
-            error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-        }
+        Ok(Err(refusal)) => refusal_answer(&refusal),
         Err(_) => error_body(
             StatusCode::INTERNAL_SERVER_ERROR,
             "could not read your account",

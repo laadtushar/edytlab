@@ -59,6 +59,28 @@ pub fn refusal_status(refusal: &Refusal) -> StatusCode {
     }
 }
 
+/// How long a person told the server is full is asked to wait: the room
+/// comes back as someone's request ends, and the refusal says "a minute".
+pub const FULL_RETRY_AFTER: u64 = 60;
+
+/// The answer to a workspace refusal: [`refusal_status`] with the refusal's
+/// text. A full server also sends `Retry-After` and `"full": true`, so the
+/// page can say so above the app instead of leaving each read to fail
+/// quietly (#1408).
+pub fn refusal_answer(refusal: &Refusal) -> Response {
+    let status = refusal_status(refusal);
+    if !matches!(refusal, Refusal::Full) {
+        return error_body(status, &refusal.to_string()).into_response();
+    }
+    let body = json!({ "error": refusal.to_string(), "full": true });
+    let mut res = (status, Json(body)).into_response();
+    res.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from(FULL_RETRY_AFTER),
+    );
+    res
+}
+
 /// The status a failed call answers with (§2): 404 for an unknown name, 501
 /// for one not served here, 400 for arguments the command does not take or a
 /// project name or detail it refuses, 500 for a command that ran and failed or
@@ -264,7 +286,7 @@ pub async fn invoke(
         // a waitlisted user gets the 403 every command gives them (#1194),
         // not their workspace's state.
         if let Err(refused) = state.registry.admission().admit(&user) {
-            return error_body(refusal_status(&refused), &refused.to_string()).into_response();
+            return refusal_answer(&refused);
         }
         return match state.limits.admit(&user, Ask::Light) {
             Ok(_) => (StatusCode::OK, Json(workspace_status(&state, &user))).into_response(),
@@ -306,9 +328,7 @@ pub async fn invoke(
     };
     let mut lease = match state.registry.lease(&user) {
         Ok(lease) => lease,
-        Err(refusal) => {
-            return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-        }
+        Err(refusal) => return refusal_answer(&refusal),
     };
     let mut open = app_core::open_project::project_dir(lease.workspace()).ok();
     // No project open, from a tab that has one: its workspace was evicted
@@ -318,9 +338,7 @@ pub async fn invoke(
         crate::projects::reopen_for_evicted_tab(&state, &user, &headers).await;
         lease = match state.registry.lease(&user) {
             Ok(lease) => lease,
-            Err(refusal) => {
-                return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-            }
+            Err(refusal) => return refusal_answer(&refusal),
         };
         open = app_core::open_project::project_dir(lease.workspace()).ok();
     }

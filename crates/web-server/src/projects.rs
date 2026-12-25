@@ -32,7 +32,7 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use crate::admission::DISK_FULL;
-use crate::cmd::{error_body, refusal_status};
+use crate::cmd::{error_body, refusal_answer};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{DataRoot, Refusal, Replace, WorkspaceRegistry};
 use crate::AppState;
@@ -381,7 +381,7 @@ pub async fn server_command(
     // The lease goes at once: `open` needs the workspace idle.
     if let Err(r) = state.registry.lease(user) {
         drop(slot);
-        return Some(refused(refusal_status(&r), &r.to_string()));
+        return Some(refusal_answer(&r));
     }
     let answer = match data {
         None => project_refused(&ProjectError::NoDataRoot),
@@ -427,7 +427,7 @@ async fn create_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
     // Charged to the user's quota like any other write: over it, nothing new.
     let lease = match state.registry.lease(user) {
         Ok(lease) => lease,
-        Err(r) => return refused(refusal_status(&r), &r.to_string()),
+        Err(r) => return refusal_answer(&r),
     };
     if lease.quota().is_over() {
         return refused(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA);
@@ -469,7 +469,7 @@ async fn delete_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
     let (data, owner) = (data.clone(), user.to_owned());
     let deleted = blocking(move || delete(&registry, &data, &owner, &id)).await;
     match deleted {
-        Err(r) => refused(refusal_status(&r), &r.to_string()),
+        Err(r) => refusal_answer(&r),
         Ok(Err(e)) => project_refused(&e),
         Ok(Ok(())) => {
             // The freed bytes show at once, so a user over the quota can
@@ -508,7 +508,7 @@ async fn open_command(state: &AppState, data: &DataRoot, user: &str, args: &Valu
         .await;
     let opened = open_dir(state, user, dir, Replace::AnyIdle).await;
     match opened {
-        Err(r) => refused(refusal_status(&r), &r.to_string()),
+        Err(r) => refusal_answer(&r),
         Ok(Err(OpenFailed::Foreign(n))) => refused(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!("this project names {n} audio file(s) outside its own folder, so it cannot be opened here"),
@@ -632,7 +632,7 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
     // a request checked against the old project must not run on the new one.
     let lease = match state.registry.exclusive(user).await {
         Ok(lease) => lease,
-        Err(r) => return refused(refusal_status(&r), &r.to_string()),
+        Err(r) => return refusal_answer(&r),
     };
     if lease.quota().is_over() {
         return refused(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA);

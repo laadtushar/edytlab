@@ -289,6 +289,19 @@ describe("SignInGate", () => {
     expect(screen.getByText("the app")).toBeTruthy();
   });
 
+  it("says the server is full, with a Reload (#1408)", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    gate(auth, fakeServer(), { notices });
+    token("t1");
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "serverFull", retryAfterSeconds: 60 }));
+    expect((await screen.findByTestId("server-notice")).textContent).toContain(
+      "The server is full right now: every place is in use. Reload in 60 seconds to try again.",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
   it("asks the app to leave room at the status bar's end for the Account button (#1365)", async () => {
     const { auth, token } = fakeAuth();
     gate(auth, fakeServer());

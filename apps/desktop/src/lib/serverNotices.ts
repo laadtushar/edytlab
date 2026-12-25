@@ -13,6 +13,7 @@
  * - 429 with `Retry-After`: too many requests in a short time.
  * - 429 with a `limit` field and no `Retry-After`: a daily allowance, such as
  *   render time, is used up until `resetsAt`.
+ * - 503 with `full: true`: every place on the server is in use (#1408).
  * - 507: the server's disk is nearly full, so new work is paused.
  * - 409 with `reload: true`: this tab's project is no longer the open one.
  *
@@ -24,6 +25,7 @@ export type ServerNotice =
   | { kind: "accountCheck" }
   | { kind: "rate"; message: string; retryAfterSeconds: number | null }
   | { kind: "dailyLimit"; message: string; limit: string; resetsAt: string | null }
+  | { kind: "serverFull"; retryAfterSeconds: number | null }
   | { kind: "storageFull"; message: string }
   | { kind: "reload"; message: string };
 
@@ -54,6 +56,11 @@ export function noticeFor(
         return { kind: "dailyLimit", message, limit: body.limit, resetsAt };
       }
       return { kind: "rate", message, retryAfterSeconds: null };
+    }
+    case 503: {
+      if (body?.full !== true) return null;
+      const seconds = retryAfter === null ? Number.NaN : Number.parseInt(retryAfter, 10);
+      return { kind: "serverFull", retryAfterSeconds: Number.isFinite(seconds) ? seconds : null };
     }
     case 507:
       return { kind: "storageFull", message };

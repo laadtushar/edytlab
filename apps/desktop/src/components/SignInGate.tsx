@@ -10,7 +10,7 @@
  *
  * Once in, the gate also shows, over the app:
  * - the page-wide notices the transport reports (`lib/serverNotices`): rate
- *   and daily limits, a full disk, a tab whose project moved on;
+ *   and daily limits, a full server, a full disk, a tab whose project moved on;
  * - an Account button with Sign out and Delete account (#1195). The server
  *   deletes only within 10 minutes of an emailed-link sign-in, so an older
  *   sign-in gets a fresh link first and the delete box opens again when the
@@ -557,6 +557,13 @@ function NoticeBanner({ notice, onDismiss }: { notice: BannerNotice; onDismiss: 
       message = at ? `${notice.message}. That is ${at} your time.` : notice.message;
       break;
     }
+    case "serverFull":
+      message =
+        notice.retryAfterSeconds !== null && notice.retryAfterSeconds > 0
+          ? `The server is full right now: every place is in use. Reload in ${seconds(notice.retryAfterSeconds)} to try again.`
+          : "The server is full right now: every place is in use. Reload in a minute to try again.";
+      action = { label: "Reload", onClick: () => window.location.reload() };
+      break;
     case "storageFull":
       tone = "error";
       message = notice.message;
