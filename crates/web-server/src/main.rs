@@ -530,6 +530,11 @@ async fn main() -> ExitCode {
         Ok(lock) => lock,
         Err(e) => return refuse(&e.to_string()),
     };
+    // Locks go under the data root: the per-user data folder they would use
+    // is read-only in the container, and each open warned (#1409).
+    if let Some(data) = &data {
+        session::live::set_lock_dir(data.locks_dir());
+    }
     let admission = match &data {
         Some(data) => {
             let settings = AdmissionSettings {

@@ -146,6 +146,12 @@ impl DataRoot {
         self.0.join("waitlist")
     }
 
+    /// `<root>/locks`: the projects' cross-process locks (`session::live`),
+    /// since the per-user data folder is read-only in the container (#1409).
+    pub fn locks_dir(&self) -> PathBuf {
+        self.0.join("locks")
+    }
+
     /// The folder uploads stage in, one folder per user, beside the users'
     /// folders (`<root>/staging/<id>/`).
     pub fn staging_dir(&self) -> PathBuf {

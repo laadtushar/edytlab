@@ -77,7 +77,9 @@
 //! long as any store on the folder lives and the operating system drops it
 //! when the process dies. The lock file is not in the project: it is
 //! `<volume>-<index>.lock`, named by the folder's [`FolderId`], in the user's
-//! own `edytlab/locks/` folder (under [`dirs::data_local_dir`]). A file held
+//! own `edytlab/locks/` folder (under [`dirs::data_local_dir`]), or the
+//! folder a process chose with [`set_lock_dir`] (the hosted server, whose
+//! per-user data folder is read-only, #1409). A file held
 //! open inside the project would stop Windows renaming, moving or copying the
 //! folder while it is open, and naming it by identity rather than path finds
 //! the same lock through any spelling. The cost is that the lock protects
@@ -332,10 +334,26 @@ pub(crate) enum Locking {
 /// make a folder unlockable (see `Registry::with_locker`).
 pub(crate) type Locker = fn(&Path, FolderId) -> Result<ProcessLock>;
 
+/// The folder of locks a process chose with [`set_lock_dir`], if it did.
+static LOCK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keeps this process's cross-process locks in `dir` instead of the per-user
+/// data folder. For the hosted server, whose per-user data folder is
+/// read-only in its container, so every project open warned that it could
+/// not lock (#1409). Set once, before the first project opens; a second call
+/// changes nothing and returns `false`.
+pub fn set_lock_dir(dir: PathBuf) -> bool {
+    LOCK_DIR.set(dir).is_ok()
+}
+
 /// The user's folder of locks, under the per-user local data folder: the same
 /// for the window and `edytlab-mcp` run by the same user, whatever their
-/// environment's temporary folder is.
+/// environment's temporary folder is. A process that called
+/// [`set_lock_dir`] uses its own folder instead.
 fn lock_dir() -> Option<PathBuf> {
+    if let Some(dir) = LOCK_DIR.get() {
+        return Some(dir.clone());
+    }
     dirs::data_local_dir().map(|d| d.join("edytlab").join("locks"))
 }
 
