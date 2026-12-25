@@ -19,7 +19,8 @@ export function SkillsAndProfiles() {
           prompt when the skill matches.
         </li>
         <li>
-          <strong>A file that will not read:</strong> a skill file edited by
+          <strong>A file that will not read</strong> (coming in a later
+          release): a skill file edited by
           hand that the app cannot read (no <code>---</code> front matter, a
           bad regex) is listed under &ldquo;Couldn&apos;t read&rdquo; with the
           reason. The agent does not use it until you fix the file in the

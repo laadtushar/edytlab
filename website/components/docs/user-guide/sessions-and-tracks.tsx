@@ -87,8 +87,8 @@ export function SessionsAndTracks() {
         clock button next to it records on a timer, unattended.
       </p>
       <p>
-        A take is saved into the project while you record, so it survives a
-        crash. If edytlab stops in the middle of a take (it crashes, the
+        From the next release, a take is saved into the project while you
+        record, so it survives a crash. If edytlab stops in the middle of a take (it crashes, the
         computer loses power), the next time that project opens a notice
         offers the take back, with how long it is and when it stopped:{" "}
         <strong>Add to project</strong> puts it on a new track,{" "}
