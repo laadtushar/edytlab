@@ -316,8 +316,8 @@ describe("Settings", () => {
     // Clears the provider on screen, by name. It used to call an
     // argument-less clear, which resolved the slot from the *backend's*
     // active provider — so deleting a credential depended on the UI and the
-    // backend agreeing which provider is current, and #225 §3 is open
-    // because they have two sources of truth for that.
+    // backend agreeing which provider is current, and they have two
+    // sources of truth for that (#225 §3).
     expect(clearApiKeyForMock).toHaveBeenCalledTimes(1);
     expect(clearApiKeyForMock).toHaveBeenCalledWith("anthropic");
     expect(onCleared).toHaveBeenCalledTimes(1);

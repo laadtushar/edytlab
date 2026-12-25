@@ -325,7 +325,7 @@ const demos = [
   },
   {
     // The same blend as the story above, asked for in one request
-    // (marketing/studio/videos/one-prompt-transition/brief.md). No
+    // (marketing/studio/videos/one-sentence-transition/brief.md). No
     // correction step: a second request would break the video's one
     // claim, so a take where any part is off fails instead.
     id: "8-demo-dj-one-prompt-transition",

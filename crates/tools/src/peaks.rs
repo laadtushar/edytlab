@@ -166,7 +166,7 @@ pub fn wav_length(path: &Path) -> Option<(u64, u32)> {
 /// [`lane_peaks`] for a WAV the streaming reader opens, and a refusal for
 /// anything else rather than the whole-file decode, which holds every
 /// sample of the file at once (#1245, the hosted server: its clips are WAVs
-/// it imported, and a decode there is unbounded until #1217).
+/// it imported).
 pub fn lane_peaks_wav_only(path: &Path, per_sec: u32) -> Result<LanePeaks, String> {
     wav_peaks(path, per_sec).unwrap_or_else(|| Err("only WAV audio can be drawn here".to_string()))
 }
