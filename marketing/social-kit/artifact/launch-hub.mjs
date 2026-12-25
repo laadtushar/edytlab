@@ -385,7 +385,7 @@ function hnHtml() {
   if (!titles.includes(REC)) throw new Error("recommended HN title not found");
   const first = pick(MORE, { h2: /^6\. Show HN/, label: /^First comment/ });
   const qa = tableRows(section("social-kit/more.md", /^6\. Show HN/));
-  return `<div class="dest" id="dest-hn">${h3("Show HN")}${sourceNote("social-kit/more.md", "(section 6, refreshed for v0.9.5)")}
+  return `<div class="dest" id="dest-hn">${h3("Show HN")}${sourceNote("social-kit/more.md", "(section 6, refreshed for v0.10.0)")}
 <div class="note info"><strong>Where it goes:</strong> submit ${ext("https://edytlab.com", "https://edytlab.com")} with no UTM, at <strong>12:00 UTC</strong>. Post the first comment as soon as it is up and stay for several hours. Never on the same day as a Reddit post. Do not ask anyone to upvote.</div>
 ${titles.map((t, i) => card("hn-title-" + (i === titles.indexOf(REC) ? 0 : i + 1), "Title" + (t === REC ? "" : " option"), t, { limit: 80, badge: t === REC ? "recommended" : "" })).join("")}
 ${card("hn-comment", "First comment (post it yourself, right after submitting)", first, { nolimit: true })}

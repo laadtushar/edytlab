@@ -105,7 +105,7 @@ Which step of your own prep would you hand off first?
 **Pin this comment:**
 
 ```
-The DJ walkthrough, with all three recordings: https://edytlab.com/use-cases/dj
+The DJ walkthrough, with all four recordings: https://edytlab.com/use-cases/dj
 ```
 
 **Image:** `linkedin/out/post-2-before-after.png` (1200x1200), same use, and the
