@@ -28,7 +28,7 @@ use futures_util::stream::{self, Stream, StreamExt};
 use tokio::sync::broadcast;
 
 use crate::auth::User;
-use crate::cmd::{error_body, refusal_status};
+use crate::cmd::refusal_answer;
 use crate::AppState;
 
 /// How many events the ring keeps for a reconnecting browser (§2).
@@ -280,9 +280,7 @@ pub async fn stream_events(
 ) -> Response {
     let sub = match state.registry.subscribe(&user) {
         Ok(sub) => sub,
-        Err(refusal) => {
-            return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-        }
+        Err(refusal) => return refusal_answer(&refusal),
     };
     let last_id = headers
         .get("last-event-id")

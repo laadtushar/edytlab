@@ -1664,6 +1664,29 @@ describe("page-wide notices", () => {
     ]);
   });
 
+  // Person 21 on a full server saw a normal start screen while every boot
+  // read failed (#1408): the full 503 now says so above the app, once per
+  // refusal, and only the full one does.
+  it("reports a full server, and not the other 503s", async () => {
+    let calls = 0;
+    const answers: Response[] = [
+      new Response(JSON.stringify({ error: "the server is full; try again in a minute", full: true }), {
+        status: 503,
+        headers: { "Retry-After": "60" },
+      }),
+      new Response(JSON.stringify({ error: "the editor is busy" }), { status: 503 }),
+    ];
+    const { transport, notices } = setup(() => {
+      calls += 1;
+      return answers.shift() as Response;
+    });
+    await expect(transport.invoke("list_tracks")).rejects.toBe("the server is full; try again in a minute");
+    // A wait past the 30 s a read may wait is not waited out.
+    expect(calls).toBe(1);
+    await expect(transport.invoke("x")).rejects.toBe("the editor is busy");
+    expect(notices).toEqual([{ kind: "serverFull", retryAfterSeconds: 60 }]);
+  });
+
   it("reports a full disk from an upload too", async () => {
     const { transport, notices } = setup(() => json(507, { error: "the server's storage is nearly full" }));
     const input = document.createElement("input");

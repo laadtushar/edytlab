@@ -47,7 +47,7 @@ use axum::{Extension, Json};
 use chrono::{NaiveDate, Utc};
 
 use crate::auth::User;
-use crate::cmd::{error_body, refusal_status};
+use crate::cmd::{error_body, refusal_answer};
 use crate::usage::{Meter, OverBudget};
 use crate::AppState;
 
@@ -328,9 +328,7 @@ pub async fn download(
     // Let go at once: a download holds no lease (module docs).
     let entry = match state.registry.existing(&user) {
         Ok(lease) => lease.handle(),
-        Err(refusal) => {
-            return error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-        }
+        Err(refusal) => return refusal_answer(&refusal),
     };
     let workspace = entry.workspace();
     let (Some(store), Some(dir)) = (

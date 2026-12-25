@@ -563,6 +563,43 @@ async fn a_user_the_registry_refuses_cannot_list_or_create() {
     drop(busy);
 }
 
+/// A full server says so in a way the page can act on (#1408): person 21's
+/// start screen looked normal while every read failed. Each refusal, from a
+/// server command and from a registry command alike, carries `Retry-After`
+/// and `"full": true`.
+#[tokio::test]
+async fn a_full_server_says_when_to_try_again() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let registry = WorkspaceRegistry::new(Limits::default(), Some(DataRoot::new(root.path())));
+    let state = AppState::new(Arc::new(registry));
+    let busy = state.registry.lease(EVE).expect("eve's workspace, held");
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    for name in ["list_recent_projects", "list_tracks"] {
+        let req = Request::post(format!("/api/cmd/{name}"))
+            .header(header::COOKIE, &dana)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .expect("request");
+        let res = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{name}");
+        let wait = res
+            .headers()
+            .get(header::RETRY_AFTER)
+            .map(|v| v.to_str().unwrap().to_owned());
+        assert_eq!(wait.as_deref(), Some("60"), "{name}");
+        let bytes = res.into_body().collect().await.expect("body").to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(body["full"], json!(true), "{name}");
+        assert_eq!(
+            body["error"],
+            json!("the server is full; try again in a minute"),
+            "{name}"
+        );
+    }
+    drop(busy);
+}
+
 /// ADR 0013 §7.4: the server is the only writer under a user's folder, so
 /// every folder there is private to it, after a create, an open and a Save
 /// As alike.
