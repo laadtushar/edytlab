@@ -316,6 +316,40 @@ What this settles for B against C:
 - A long-lived container platform (Fly Machines, Railway, Render, ECS or Cloudflare Containers, per the issue), quotas, metering, observability and backups.
 - *Exit:* a load test at the target concurrency, using the Phase 0 numbers.
 
+### Load test results
+
+Measured on 2026-12-25 against main `b4dd43d8` (unchanged in `crates/` up to `a890ee96`). The setup was the deploy kit run locally behind Caddy, the Supabase stand-in, and `--stand-in-model`. The scripts and how to rerun them are in [`scripts/load-test/`](../scripts/load-test/README.md) (#1197).
+
+**These figures are for x86, not Arm.** The server container was held to `cpus: 2.0` and `mem_limit: 10g` to match the planned free server's 2 OCPU and the kit's limit. It ran on an Intel x86 cloud sandbox with cgroup v1. The free server is an Arm Ampere A1, so its render and import times will differ. **The Arm figures need the real server**: rerun these phases there once it exists.
+
+Each person imported the same 4.8-minute, 9.3 MB mp3. Memory is the peak `docker stats` reading, which on cgroup v1 includes file cache, so it varies from run to run.
+
+| Phase (20 people at once unless stated) | p50 | p95 | Peak memory | Result |
+|---|---:|---:|---:|---|
+| Sign in, make a project, upload and import | 5.1 s | 8.9 s | 0.3 GiB | 20/20 |
+| Render one track | 2.0 s | 4.0 s | 0.7 GiB | 20/20 |
+| Render eight tracks | 6.6 s | 12.2 s | 0.7 GiB | 20/20 |
+| Render 32 tracks (three runs) | 25–27 s | 47–49 s | 0.8–2.0 GiB | 20/20 |
+| Render 128 tracks (three runs) | 104–123 s | 186–218 s | 0.6–0.9 GiB | 20/20 |
+
+What these show:
+
+- **Memory is not the limit at 20 people.** The highest peak was 2.0 GiB of the 10 GiB limit, and the server's audio budget (4096 MiB) was never the refusal. CPU was the limit: it sat at the 2-core cap during every burst.
+- **Renders queue rather than fail.** The process runs one render at a time (`tools::render::MAX_CONCURRENT_RENDERS` is 1), and `workspace_status` showed 19 of 20 waiting. So the last of 20 people waits for the 19 renders ahead of them. With 128-track projects that wait is over 3 minutes. Time in the queue is not charged to the daily render allowance, which counts render time.
+- **Sign-ins share one address in this test.** The server allows 20 sign-ins a minute per address, so setup includes waits on 429. That is realistic for a shared network, and pessimistic otherwise.
+
+**Moving people out and back in.** With all 20 places idle, five more people arrived. The five longest-idle workspaces were moved out, each person's event stream got `workspace://evicted`, and each one's next command reopened their project by itself (8/8 tracks back, through the `x-edytlab-project` header). Nobody was moved out while a request of theirs was running.
+
+**What person 21 sees when the server is full.** With all 20 workspaces holding a render, person 21 can sign in, but every command answers `503 {"error":"the server is full; try again in a minute"}`, including `create_project` and `open_project`. None of the 20 is moved out. In the browser, the start screen looks normal, with no notice, while the boot reads fail. The message appears only inside the New project dialog. Once renders finish and places go idle, person 21's next try opens a project (200). The screenshots are on the PR.
+
+**Found, filed, not fixed here:**
+
+- #1407: an upload the server refuses before reading its body (rate, disk mark, import time, no workspace) reaches the browser as a blank 502 through Caddy, so the reason is lost.
+- #1408: the "server is full" 503 has no `Retry-After` and no page notice, so the page neither retries nor explains.
+- #1409: every project open in the container logs a warning about the read-only lock folder, which can crowd real warnings out of journald's rate limit.
+
+**Not measured:** Arm (above); stem separation, transcription and AI chat under load (each runs through its own queue and allowance); more than one upload per person; real Supabase.
+
 **7. Compliance and launch.**
 - The hosted privacy policy and terms, data processing agreements, region pinning and retention. The site separates desktop and hosted copy ([§6](#6-privacy-and-local-first)).
 
