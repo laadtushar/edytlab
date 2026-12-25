@@ -27,7 +27,7 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::auth::User;
-use crate::cmd::{error_body, refusal_status};
+use crate::cmd::{error_body, refusal_answer};
 use crate::limits::{Ask, Exclusive};
 use crate::quota::OVER_QUOTA;
 use crate::registry::{Entry, Lease};
@@ -152,9 +152,10 @@ fn spelled_under(granted: &[PathBuf], path: &Path) -> bool {
 /// The user's live workspace, held busy, without making one: a read or an
 /// upload needs a workspace a command already opened (`registry.existing`).
 fn lease_of(state: &AppState, user: &str) -> Result<Lease, Response> {
-    state.registry.existing(user).map_err(|refusal| {
-        error_body(refusal_status(&refusal), &refusal.to_string()).into_response()
-    })
+    state
+        .registry
+        .existing(user)
+        .map_err(|refusal| refusal_answer(&refusal))
 }
 
 /// As [`lease_of`], let go at once: a read only needs the folders granted
@@ -382,11 +383,133 @@ pub async fn upload(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
+    let (parts, body) = req.into_parts();
+    let mut body = body.into_data_stream();
+    let answer = receive(&state, user.clone(), name, &parts.headers, &mut body).await;
+    // A refusal answered before the whole body arrived: the answer goes now,
+    // and the rest of the body is read and dropped beside it. A stalled
+    // sender (408) is not waited on again, and past the caps on lingers the
+    // body is dropped unread, as it was before #1407.
+    if answer.status() != StatusCode::REQUEST_TIMEOUT
+        && (answer.status().is_client_error() || answer.status().is_server_error())
+    {
+        if let Some(ticket) = Lingers::server().try_start(&user) {
+            tokio::spawn(async move {
+                linger(&mut body, REFUSED_LINGER, REFUSED_LINGER_BYTES).await;
+                drop(ticket);
+            });
+        }
+    }
+    answer
+}
+
+/// At most this many refused uploads are lingered at once on the server, and
+/// at most [`MAX_LINGERS_PER_USER`] of them one person's. A refusal from the
+/// rate limiter lingers too, so without a cap a person over their rate could
+/// keep any number of reads going (security, #1407).
+pub const MAX_LINGERS: usize = 64;
+/// See [`MAX_LINGERS`]. An honest person sends one upload at a time.
+pub const MAX_LINGERS_PER_USER: usize = 2;
+
+/// Counts the lingers running, in all and per person.
+pub struct Lingers {
+    total: usize,
+    per_user: usize,
+    held: std::sync::Mutex<(usize, std::collections::HashMap<String, usize>)>,
+}
+
+/// One running linger; gives its place back when dropped.
+pub struct LingerTicket {
+    lingers: std::sync::Arc<Lingers>,
+    user: String,
+}
+
+impl Lingers {
+    pub fn new(total: usize, per_user: usize) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            total,
+            per_user,
+            held: std::sync::Mutex::new((0, std::collections::HashMap::new())),
+        })
+    }
+
+    /// The server's one count, [`MAX_LINGERS`] and [`MAX_LINGERS_PER_USER`].
+    pub fn server() -> std::sync::Arc<Self> {
+        static SERVER: std::sync::LazyLock<std::sync::Arc<Lingers>> =
+            std::sync::LazyLock::new(|| Lingers::new(MAX_LINGERS, MAX_LINGERS_PER_USER));
+        SERVER.clone()
+    }
+
+    /// A place for one more linger of `user`'s, or `None` when the server's
+    /// or the person's count is full.
+    pub fn try_start(self: &std::sync::Arc<Self>, user: &str) -> Option<LingerTicket> {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = held.1.get(user).copied().unwrap_or(0);
+        if held.0 >= self.total || mine >= self.per_user {
+            return None;
+        }
+        held.0 += 1;
+        held.1.insert(user.to_owned(), mine + 1);
+        Some(LingerTicket {
+            lingers: self.clone(),
+            user: user.to_owned(),
+        })
+    }
+}
+
+impl Drop for LingerTicket {
+    fn drop(&mut self) {
+        let mut held = self.lingers.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.0 = held.0.saturating_sub(1);
+        if let Some(n) = held.1.get_mut(&self.user) {
+            *n -= 1;
+            if *n == 0 {
+                held.1.remove(&self.user);
+            }
+        }
+    }
+}
+
+/// How long, and how much of, a refused upload's body is read and dropped
+/// after its answer (#1407).
+pub const REFUSED_LINGER: Duration = Duration::from_secs(10);
+/// See [`REFUSED_LINGER`].
+pub const REFUSED_LINGER_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Reads and drops what is left of a refused upload's body, for at most
+/// `time` and `bytes`, before the connection goes. Closed with bytes still
+/// unread, the connection is reset, and the reset can reach the proxy in
+/// front before the answer does: the proxy then answers a blank 502 and the
+/// person never sees why the upload was refused (#1407). nginx does the same
+/// for the same reason (`lingering_close`, `lingering_time`).
+async fn linger(body: &mut axum::body::BodyDataStream, time: Duration, bytes: u64) {
+    use futures_util::StreamExt as _;
+    let mut read: u64 = 0;
+    let _ = tokio::time::timeout(time, async {
+        while read <= bytes {
+            match body.next().await {
+                Some(Ok(chunk)) => read += chunk.len() as u64,
+                _ => break,
+            }
+        }
+    })
+    .await;
+}
+
+/// The upload itself: every refusal, then the body staged and imported.
+/// `body` is read in place, so what a refusal leaves unread can be drained.
+async fn receive(
+    state: &AppState,
+    user: String,
+    name: String,
+    headers: &axum::http::HeaderMap,
+    body: &mut axum::body::BodyDataStream,
+) -> Response {
     // Charged to the user's rate, and one of the few uploads a user may have
     // in flight at once; held until the import is in.
     let user_slot = match state.limits.admit(&user, Ask::Exclusive(Exclusive::Upload)) {
         Ok(slot) => slot,
-        Err(limited) => return crate::cmd::limited_answer(&state, &user, limited),
+        Err(limited) => return crate::cmd::limited_answer(state, &user, limited),
     };
     // Past the server's disk high-water mark nothing new is written (#1194),
     // checked before a byte of the body is read.
@@ -405,7 +528,7 @@ pub async fn upload(
     // Held busy until the import is in, so the sweeper cannot evict the
     // workspace, nor a project or account delete go ahead, while the file is
     // on its way into the project.
-    let lease = match lease_of(&state, &user) {
+    let lease = match lease_of(state, &user) {
         Ok(lease) => lease,
         Err(refused) => return refused,
     };
@@ -434,8 +557,7 @@ pub async fn upload(
         )
         .into_response()
     };
-    let declared = req
-        .headers()
+    let declared = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
@@ -478,7 +600,7 @@ pub async fn upload(
             let mut file = tokio::fs::File::create(&staged)
                 .await
                 .map_err(|_| internal("could not stage the upload"))?;
-            let mut stream = req.into_body().into_data_stream();
+            let stream = &mut *body;
             let mut count: u64 = 0;
             let started = tokio::time::Instant::now();
             use futures_util::StreamExt as _;
@@ -905,7 +1027,74 @@ fn over_import_time(usage: &UsageLedger, user: &str, over: &OverBudget) -> Respo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lingers_are_capped_in_all_and_per_person() {
+        use super::Lingers;
+        let lingers = Lingers::new(3, 2);
+        let a1 = lingers.try_start("a").expect("first of a's");
+        let a2 = lingers.try_start("a").expect("second of a's");
+        assert!(
+            lingers.try_start("a").is_none(),
+            "a third of one person's is refused"
+        );
+        let b1 = lingers.try_start("b").expect("another person's");
+        assert!(
+            lingers.try_start("c").is_none(),
+            "past the server's cap nothing lingers"
+        );
+        drop(a1);
+        let c1 = lingers
+            .try_start("c")
+            .expect("a place given back is free again");
+        drop((a2, b1, c1));
+        assert!(
+            lingers.held.lock().unwrap().1.is_empty(),
+            "no person is left counted"
+        );
+        assert_eq!(lingers.held.lock().unwrap().0, 0);
+    }
+
     use super::*;
+
+    /// An endless body, counting what is read of it.
+    fn endless(read: std::sync::Arc<std::sync::atomic::AtomicU64>) -> axum::body::BodyDataStream {
+        let chunks = futures_util::stream::repeat_with(move || {
+            read.fetch_add(1024, std::sync::atomic::Ordering::SeqCst);
+            Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![0u8; 1024]))
+        });
+        Body::from_stream(chunks).into_data_stream()
+    }
+
+    /// What is read of a refused upload is capped (#1407): a sender that
+    /// never stops costs at most the byte cap.
+    #[tokio::test]
+    async fn a_refused_body_is_read_no_further_than_its_cap() {
+        let read = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mut body = endless(std::sync::Arc::clone(&read));
+        linger(&mut body, Duration::from_secs(30), 64 * 1024).await;
+        let n = read.load(std::sync::atomic::Ordering::SeqCst);
+        assert!((64 * 1024..=66 * 1024).contains(&n), "{n}");
+    }
+
+    /// ... and at most the time cap, for a sender that trickles.
+    #[tokio::test]
+    async fn a_refused_body_is_read_no_longer_than_its_time() {
+        let trickle = futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Some((
+                Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"x")),
+                (),
+            ))
+        });
+        let mut body = Body::from_stream(trickle).into_data_stream();
+        let started = std::time::Instant::now();
+        linger(&mut body, Duration::from_millis(200), u64::MAX).await;
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(200) && took < Duration::from_secs(2),
+            "{took:?}"
+        );
+    }
 
     /// Clearing staging removes a link in it, never what the link points at
     /// (#1353): staging is the server's own, but a removal must not follow.

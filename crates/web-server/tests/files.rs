@@ -951,3 +951,73 @@ async fn an_import_stops_when_the_users_import_time_runs_out() {
     assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
     assert!(files_in(&dir.path().join(".audiograph").join("derived")).is_empty());
 }
+
+/// An upload refused before its body is read still reaches the client over
+/// a real connection (#1407). Answered and closed with the body unread, the
+/// connection was reset, and the reset beat the answer to the proxy in
+/// front: Caddy answered a blank 502. The server now reads and drops the rest
+/// (within a cap) before closing, so the client reads the refusal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_upload_answer_survives_a_large_body_on_a_real_connection() {
+    use std::net::SocketAddr;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (_dir, _app, cookie, mut state) = app().await;
+    state.max_upload_bytes = 1024;
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    const BODY: usize = 8 * 1024 * 1024;
+    let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let (mut rx, mut tx) = stream.into_split();
+    let head = format!(
+        "PUT /api/uploads/x.wav HTTP/1.1\r\nhost: {addr}\r\ncookie: {cookie}\r\n\
+         origin: http://{addr}\r\ncontent-length: {BODY}\r\n\r\n"
+    );
+    // Written as a proxy does: the whole body, whatever comes back meanwhile.
+    let writer = tokio::spawn(async move {
+        tx.write_all(head.as_bytes()).await?;
+        let chunk = vec![0u8; 64 * 1024];
+        for _ in 0..BODY / chunk.len() {
+            tx.write_all(&chunk).await?;
+        }
+        tx.flush().await?;
+        // Kept open: a client that half-closes gets no answer from hyper.
+        Ok::<_, std::io::Error>(tx)
+    });
+    let mut answer = Vec::new();
+    // One whole answer: its head and as many bytes as it says it has.
+    let read = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = rx.read(&mut chunk).await?;
+            if n == 0 {
+                return Ok::<_, std::io::Error>(());
+            }
+            answer.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&answer).to_lowercase();
+            if let Some(end) = text.find("\r\n\r\n") {
+                let length = text[..end]
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if answer.len() >= end + 4 + length {
+                    return Ok(());
+                }
+            }
+        }
+    })
+    .await;
+    let wrote = writer.await.unwrap().map(drop);
+    let text = String::from_utf8_lossy(&answer);
+    assert!(read.is_ok(), "no answer in 20 s");
+    assert!(
+        text.starts_with("HTTP/1.1 413"),
+        "read {read:?}, wrote {wrote:?}, got {text:?}"
+    );
+    assert!(text.contains("an upload is at most"), "{text}");
+    assert!(wrote.is_ok(), "the body could not be sent whole: {wrote:?}");
+}
