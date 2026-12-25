@@ -141,7 +141,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "setProjectMeta(name, notes?, artist?, album?, year?)",
             returns: "ProjectMeta",
-            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. From the next release; v0.10.1 refuses only an empty name.",
+            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. notes, artist, album and year set its tags; one left out keeps its value. Name limits from the next release; v0.10.1 refuses only an empty name.",
           },
           {
             name: "getViewState()",
@@ -419,12 +419,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "startRecording()",
             returns: "string",
-            desc: "Begin capturing from the default input device. The take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take. Rejects while a latency measurement or a punch-in is running, because the take would hear it. Streaming into the open project comes in the next release.",
+            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it. From the next release the take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take.",
           },
           {
             name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned. Writing into the project comes in the next release: in v0.10.1 it is stopRecording(outputPath), which writes the WAV to outputPath and does not add the take to the session.",
+            desc: "Stop capture and write the take. In v0.10.1 it is stopRecording(outputPath), which writes the WAV to outputPath and does not add the take to the session. From the next release it takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
             name: "interruptedTakes()",
@@ -439,7 +439,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout. Coming in the next release: in v0.10.1 it is timerRecord(outputPath, schedule) and writes the take to outputPath.",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. In v0.10.1 it is timerRecord(outputPath, schedule) and writes the take to outputPath. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
         ],
       },

@@ -166,7 +166,7 @@ rather than failing: the audio and its history are not in that file.
 
 ### `setProjectMeta(name: string, notes?: string, artist?: string, album?: string, year?: string) → ProjectMeta`
 
-Rename the open project. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. The recents row is
+Rename the open project and set its tags. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. `notes`, `artist`, `album` and `year` are saved with the name in the project's metadata, and one left out keeps its value: artist and album are trimmed and at most 200 characters, year at most 16, and notes at most 10,000 with line breaks and tabs allowed. A value outside these is refused and nothing is written. The recents row is
 updated in step, so the list does not show the old name until the next
 open.
 
