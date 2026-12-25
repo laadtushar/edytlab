@@ -340,13 +340,13 @@ What these show:
 
 **Moving people out and back in.** With all 20 places idle, five more people arrived. The five longest-idle workspaces were moved out, each person's event stream got `workspace://evicted`, and each one's next command reopened their project by itself (8/8 tracks back, through the `x-edytlab-project` header). Nobody was moved out while a request of theirs was running.
 
-**What person 21 sees when the server is full.** With all 20 workspaces holding a render, person 21 can sign in, but every command answers `503 {"error":"the server is full; try again in a minute"}`, including `create_project` and `open_project`. None of the 20 is moved out. In the browser, the start screen looks normal, with no notice, while the boot reads fail. The message appears only inside the New project dialog. Once renders finish and places go idle, person 21's next try opens a project (200). The screenshots are on the PR.
+**What person 21 sees when the server is full.** With all 20 workspaces holding a render, person 21 can sign in, but every command answers `503 {"error":"the server is full; try again in a minute"}`, including `create_project` and `open_project`. None of the 20 is moved out. Once renders finish and places go idle, person 21's next try opens a project (200). The screenshots are on PR 1410. At the time, the start screen looked normal while the boot reads failed, and the message appeared only inside the New project dialog. Since #1408, the refusal carries `Retry-After: 60` and `"full": true`, and the page says the server is full above the app, with a Reload button.
 
-**Found, filed, not fixed here:**
+**Found by this test, and since fixed:**
 
-- #1407: an upload the server refuses before reading its body (rate, disk mark, import time, no workspace) reaches the browser as a blank 502 through Caddy, so the reason is lost.
-- #1408: the "server is full" 503 has no `Retry-After` and no page notice, so the page neither retries nor explains.
-- #1409: every project open in the container logs a warning about the read-only lock folder, which can crowd real warnings out of journald's rate limit.
+- #1407: an upload the server refused before reading its body (rate, disk mark, import time, no workspace) reached the browser as a blank 502 through Caddy. The server now answers at once and reads and drops the rest of the body, up to 64 MiB or 10 s (`files::REFUSED_LINGER`), so the answer gets through.
+- #1408: the "server is full" 503 had no `Retry-After` and no page notice (above).
+- #1409: every project open in the container logged a warning about the read-only lock folder. The server now keeps its locks under the data root, in `locks/`.
 
 **Not measured:** Arm (above); stem separation, transcription and AI chat under load (each runs through its own queue and allowance); more than one upload per person; real Supabase.
 
