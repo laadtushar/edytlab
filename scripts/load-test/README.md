@@ -8,7 +8,7 @@ The test needs no accounts and deploys nothing. Sign-in goes through the Supabas
 
 - The kit running locally at `https://localhost` (Caddy in front of `edytlab-server`), started with the [stand-in model](../../crates/web-server/src/stand_in_model.rs) and pointed at the stand-in for sign-in. To match the planned free server, give the server service `cpus: 2.0` and keep `MEM_LIMIT=10g`. Set `MAX_ACCOUNTS` high enough for every run since the data folder was last emptied: each run signs in 21 to 26 new people.
 - The Supabase stand-in, `apps/desktop/e2e/server/supabase-standin.mjs`, on `http://127.0.0.1:5390`, with port and secret as arguments. Its copy must allow the `https://localhost` origin.
-- Node 22 or newer, and `docker` on the PATH (the scripts sample `docker stats` for the server container).
+- Node 22 or newer, and Docker (the scripts sample `docker stats` for the server container; set `DOCKER` if it is not `/usr/bin/docker`).
 - An audio file to import. The recorded runs used a 4.8-minute, 9.3 MB public-domain mp3.
 
 Caddy's local certificate comes from its internal CA, so set `NODE_TLS_REJECT_UNAUTHORIZED=0`. Do this **only for this local run**, never against a real host.

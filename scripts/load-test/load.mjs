@@ -48,7 +48,7 @@ export async function upload(u, file, name) {
 export function events(u) {
   const done = new Map(), waiters = new Map(), seen = [];
   const ctl = new AbortController();
-  (async () => {
+  void (async () => {
     try {
       const r = await fetch(SITE + "/api/events", { headers: { cookie: u.cookie, accept: "text/event-stream" }, signal: ctl.signal });
       u.eventsStatus = r.status;

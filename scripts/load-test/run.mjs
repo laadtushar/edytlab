@@ -11,10 +11,26 @@ const CONTAINER = process.env.CONTAINER ?? "edytlab-server";
 mkdirSync(OUT, { recursive: true });
 const log = (o) => { const l = JSON.stringify({ at: new Date().toISOString(), ...o }); console.log(l); appendFileSync(`${OUT}/load.jsonl`, l + "\n"); };
 // Container memory and CPU, sampled each second while a phase runs.
+const DOCKER = process.env.DOCKER ?? "/usr/bin/docker";
 function sampler(phase) {
-  const s = []; let on = true;
-  (async () => { while (on) { try { const t = execFileSync("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", CONTAINER], { encoding: "utf8" }).trim(); const [mem, cpu] = t.split("|"); s.push({ mem: mem.split(" / ")[0], cpu }); } catch {} await new Promise((r) => setTimeout(r, 1000)); } })();
-  return () => { on = false; const mib = s.map((x) => { const m = /([\d.]+)(GiB|MiB)/.exec(x.mem); return m ? Number(m[1]) * (m[2] === "GiB" ? 1024 : 1) : 0; }); const cpu = s.map((x) => parseFloat(x.cpu)); return { phase, samples: s.length, peakMiB: Math.round(Math.max(0, ...mib)), peakCpuPct: Math.max(0, ...cpu) }; };
+  const s = [];
+  const take = () => {
+    try {
+      const t = execFileSync(DOCKER, ["stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", CONTAINER], { encoding: "utf8" }).trim();
+      const [mem, cpu] = t.split("|");
+      s.push({ mem: mem.split(" / ")[0], cpu });
+    } catch {
+      // A missed sample only lowers the count.
+    }
+  };
+  take();
+  const timer = setInterval(take, 1000);
+  return () => {
+    clearInterval(timer);
+    const mib = s.map((x) => { const m = /^(\d+(?:\.\d+)?)(GiB|MiB)$/.exec(x.mem.trim()); return m ? Number(m[1]) * (m[2] === "GiB" ? 1024 : 1) : 0; });
+    const cpu = s.map((x) => Number.parseFloat(x.cpu));
+    return { phase, samples: s.length, peakMiB: Math.round(Math.max(0, ...mib)), peakCpuPct: Math.max(0, ...cpu) };
+  };
 }
 const stats = (xs) => { const a = [...xs].sort((p, q) => p - q); const q = (f) => a[Math.min(a.length - 1, Math.floor(f * a.length))]; return { n: a.length, p50: q(0.5), p95: q(0.95), max: a[a.length - 1] }; };
 const count = (rs) => rs.reduce((m, r) => ((m[r.status] = (m[r.status] ?? 0) + 1), m), {});
