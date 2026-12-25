@@ -350,7 +350,7 @@ Answers to have ready:
 | What does it cost? | The app is free. A hosted provider charges per token on your own key, Ollama is free, and with a ChatGPT Plus or Pro plan (a preview, v0.9.0 and later) the usage comes out of the plan instead. Don't quote a per-edit price; I never measured one. |
 | Is the audio really never uploaded? | There is no server of mine in the loop. What leaves your machine is the chat to the provider you chose, plus the request Settings makes to that provider for its model list (your key or sign-in, no prompt or audio). You can watch it with your OS network tools. |
 | Why Tauri and not Electron? | The back end is Rust, so the UI process and the DSP crates share one workspace. I haven't measured size or speed against Electron, so I won't claim either. |
-| Is there a web version? | No. A browser version is something I'm weighing in #389, and it's undecided. |
+| Is there a web version? | Not yet. A browser version is on the roadmap, and it will be free too. |
 | 115 tools is a lot for a model. | It is. For Ollama the app sends a core set of about 15 plus the ones your message names, and lists the rest by name (#395, #479). Hosted providers get all of them, partly because Anthropic's prompt cache needs a fixed list. Agent profiles and a capabilities blacklist can narrow the list, and plan first keeps you in the loop. |
 
 ---
