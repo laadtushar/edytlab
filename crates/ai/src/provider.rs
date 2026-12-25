@@ -592,7 +592,7 @@ impl LlmProvider for OpenRouterProvider {
     }
     fn apply_auth(&self, req: reqwest::RequestBuilder, api_key: &str) -> reqwest::RequestBuilder {
         req.header("authorization", format!("Bearer {api_key}"))
-            .header("HTTP-Referer", "https://edytlab.app")
+            .header("HTTP-Referer", "https://edytlab.com")
             .header("X-Title", "edytlab")
     }
 }

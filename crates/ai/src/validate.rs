@@ -954,7 +954,7 @@ mod tests {
                 .headers
                 .get("HTTP-Referer")
                 .and_then(|v| v.to_str().ok()),
-            Some("https://edytlab.app")
+            Some("https://edytlab.com")
         );
         assert_eq!(
             received[0]
