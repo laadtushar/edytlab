@@ -94,7 +94,7 @@ const events: ApiEvent[] = [
 ];
 
 const keyTypes = `type NodeId = string;
-type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama";
+type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama" | "chatgpt";
 
 interface ProjectInfo  { path: string; head: NodeId | null }
 interface SessionNode  { id: NodeId; parent: NodeId | null; created_at: string; label: string | null; reasoning: string | null; state: SessionState }
@@ -139,7 +139,7 @@ export const apiAreas: ApiArea[] = [
             desc: "The open project's name, when it was created, and its notes. A missing or corrupt project.json returns a folder-named default rather than failing — the audio and its history are not in that file.",
           },
           {
-            name: "setProjectMeta(name, notes?)",
+            name: "setProjectMeta(name, notes?, artist?, album?, year?)",
             returns: "ProjectMeta",
             desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. From the next release; v0.10.1 refuses only an empty name.",
           },
@@ -275,9 +275,9 @@ export const apiAreas: ApiArea[] = [
         title: "Selection and Markers",
         items: [
           {
-            name: "setSelectionContext(range?)",
+            name: "setSelectionContext(range | null)",
             returns: "void",
-            desc: "Set or clear the selection range. Injected as agent context on next turn.",
+            desc: "Set or clear the selection; the agent's next turn sees it.",
           },
           {
             name: "addMarker(timeSec, name)",
@@ -541,7 +541,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listProviders()",
             returns: 'ProviderId[]',
-            desc: 'Returns ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama"].',
+            desc: 'Returns ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama", "chatgpt"].',
           },
           {
             name: "getActiveProvider()",
@@ -635,7 +635,7 @@ export const apiAreas: ApiArea[] = [
         title: "Agent",
         items: [
           {
-            name: "sendMessage(text)",
+            name: "sendMessage(text, disabledTools?)",
             returns: "void",
             desc: "Send a user message. Agent runs async; emits events during processing. A failure on the ChatGPT plan rejects with text that starts [plan-usage code=usage_limit] (or not_eligible, plan_disabled, session_ended, unavailable, unsupported_request, refused), then the sentence to show; when the session ended the message is kept for chatgptTakePendingMessage.",
           },
