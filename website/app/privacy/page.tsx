@@ -93,7 +93,7 @@ export default function PrivacyPage() {
         ChatGPT&rdquo; below). Beyond that, the app connects only where you tell
         it to: a plugin you install from a URL is downloaded from that URL, an
         MCP server you add is contacted at the address you gave it, and the speech, speaker and stem models are each downloaded from
-        Hugging Face when you click their Download (below). If you turn on Send crash reports in Settings, an error report goes to <code>sentry.io</code> when the app crashes or hits an unexpected error (see &ldquo;Crash reports&rdquo; below); it is off by default. Your OS network tools show every request. The desktop app&apos;s mix
+        Hugging Face when you click their Download (below). If you turn on Send crash reports in Settings, an error report goes to <code>sentry.io</code> when the app crashes or hits an unexpected error (see &ldquo;Crash reports&rdquo; below); it is off by default. Your OS network tools show every request. From the next release, the desktop app&apos;s mix
         player streams the rendered mix to its own window over a loopback
         connection on 127.0.0.1 that only this computer can reach, with a
         per-run token; nothing leaves the machine.
