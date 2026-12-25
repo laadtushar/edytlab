@@ -3,11 +3,11 @@
  *
  * Lists every capability the agent can currently invoke. The
  * `tools` section is populated from the Rust dispatcher via
- * `listCapabilities` (Tauri command). `skills`, `agents`, and
- * `mcp_servers` are placeholders in the schema today; the menu still
- * renders the group with a "coming soon" hint so the surface is
- * obvious to the user and stable for the implementation that lands
- * later.
+ * `listCapabilities` (Tauri command), and so are `skills` (the skill
+ * library) and `mcp_servers` (the running MCP servers' tools).
+ * `agents` is always empty for now; the menu still renders that group
+ * with a "coming soon" hint so the surface is obvious to the user and
+ * stable for the implementation that lands later.
  *
  * Toggling a tool off removes it from the schema list sent to the model
  * *and* refuses it at dispatch (#238). The second half is what makes

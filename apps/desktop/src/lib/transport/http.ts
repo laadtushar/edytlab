@@ -30,7 +30,7 @@
  *   while it refuses (#1363). The same read
  *   asked again while the first is on its way shares its answer.
  *
- * The server side of this is ADR 0013 §9 rows 3 to 5, not built yet. Where
+ * The server side of this is ADR 0013 §9 rows 3 to 5 (`crates/web-server`). Where
  * the ADR leaves a shape open, this file picks one and the server must
  * match it: `job://done` carries `{job, result}` or `{job, error}`, an
  * upload answers `{path}`, and the project id is whatever `open_project`

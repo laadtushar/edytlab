@@ -1,6 +1,6 @@
 //! Which tools a launch mode serves (ADR 0010, section 1). `edytlab-mcp`
-//! re-exports this module as `mcp_server::tier`; the web server will serve
-//! `FULL` plus `transcribe` from it (ADR 0013 §7).
+//! re-exports this module as `mcp_server::tier`; the web server serves
+//! `web()`, `FULL` plus `transcribe`, from it (ADR 0013 §7).
 //!
 //! The tiers are lists pinned by name, as `READ_ONLY` and `OFF_LOCK` are in
 //! `crates/tools/tests`. A tool is in no tier until someone classifies it, so

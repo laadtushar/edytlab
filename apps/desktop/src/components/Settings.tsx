@@ -912,8 +912,7 @@ export function Settings({
    *
    * It is still the wrong call. It makes deleting a secret depend on
    * the UI and the backend agreeing about which provider is current,
-   * and #225 §3 is open precisely because they have two sources of
-   * truth for that. The one path where they diverge is real: if
+   * and they have two sources of truth for that (#225 §3). The one path where they diverge is real: if
    * `setActiveProvider` rejects, `provider` has already advanced to
    * the new selection while the backend still holds the old one, and
    * Clear then removes a key the user is not looking at.
