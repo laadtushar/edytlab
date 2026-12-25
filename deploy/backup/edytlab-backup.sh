@@ -69,11 +69,13 @@ r cat config >/dev/null 2>&1 || r init
 # snapshot taken mid-write can catch a half-written file. The store's own
 # writes replace whole files by rename (crates/session/src/store.rs), so a
 # snapshot sees the old or the new file, not a torn one [Likely; recheck once
-# #1197 settles the backup design]. Previews and auditions are rebuildable.
+# #1197 settles the backup design]. Previews and auditions are rebuildable,
+# and locks/ holds only the server's empty lock files (#1409).
 excl=(--exclude "$DATA_DIR/**/.audiograph/previews"
       --exclude "$DATA_DIR/**/.audiograph/auditions"
       --exclude "$DATA_DIR/u/*/uploads"
-      --exclude "$DATA_DIR/staging")
+      --exclude "$DATA_DIR/staging"
+      --exclude "$DATA_DIR/locks")
 
 # Thinning first, so it frees room before tonight's size check. Every
 # snapshot taken more than 29 days ago (by the clock, not relative to the
