@@ -48,7 +48,7 @@ enabled = true
 
   [analyzers.meta]
   # rust-toolchain.toml pins the toolchain CI builds with.
-  msrv = "1.90.0"
+  msrv = "1.94.0"
 
 [[analyzers]]
 name = "javascript"

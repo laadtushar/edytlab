@@ -29,7 +29,7 @@ description: "Dev setup for macOS, Windows and Linux, daily workflow, testing, d
 
 | Tool | Version | Install |
 |------|---------|---------|
-| Rust | 1.90 (auto via `rust-toolchain.toml`) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| Rust | 1.94 (auto via `rust-toolchain.toml`) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
 | Node.js | 22.22.2+ (CI uses 24) | [nodejs.org](https://nodejs.org) or `nvm install 24` |
 | pnpm | 10.34+ | `npm install -g pnpm` |
 | Git | Any recent | |
