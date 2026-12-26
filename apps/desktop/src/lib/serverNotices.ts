@@ -14,6 +14,10 @@
  * - 429 with a `limit` field and no `Retry-After`: a daily allowance, such as
  *   render time, is used up until `resetsAt`.
  * - 503 with `full: true`: every place on the server is in use (#1408).
+ *   Any command the server answers afterwards had a place, so the transport
+ *   then calls `answered()`, the channel tells the gate `room`, and the
+ *   full notice goes (it is the one notice whose
+ *   cause passes in seconds: a place frees as soon as a request ends).
  * - 507: the server's disk is nearly full, so new work is paused.
  * - 409 with `reload: true`: this tab's project is no longer the open one.
  *
@@ -26,6 +30,8 @@ export type ServerNotice =
   | { kind: "rate"; message: string; retryAfterSeconds: number | null }
   | { kind: "dailyLimit"; message: string; limit: string; resetsAt: string | null }
   | { kind: "serverFull"; retryAfterSeconds: number | null }
+  /** A command was answered, so the server had a place for it: ends `serverFull`. */
+  | { kind: "room" }
   | { kind: "storageFull"; message: string }
   | { kind: "reload"; message: string };
 
@@ -81,6 +87,8 @@ export interface NoticeChannel {
   report(notice: ServerNotice): void;
   /** Calls `listener` with each notice from now on; returns a function that stops. */
   subscribe(listener: (notice: ServerNotice) => void): () => void;
+  /** A command was answered, so the server had a place: ends a full notice. */
+  answered(): void;
   /** The person closed the notice above the app. */
   dismissed(): void;
   /**
@@ -94,8 +102,11 @@ export function createNoticeChannel(): NoticeChannel {
   const listeners = new Set<(notice: ServerNotice) => void>();
   /** The daily-limit refusal the notice above the app says now, if any. */
   let dailyShown: string | null = null;
+  /** Whether the notice above the app says the server is full. */
+  let fullShown = false;
   return {
     report(notice) {
+      if (notice.kind !== "accountCheck") fullShown = notice.kind === "serverFull";
       // The gate shows one notice at a time: any other banner replaces a
       // daily-limit one, and a session that ended replaces the whole app.
       if (notice.kind === "dailyLimit") dailyShown = notice.message;
@@ -106,8 +117,15 @@ export function createNoticeChannel(): NoticeChannel {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    answered() {
+      // Only the answer that ends a full notice reaches the gate.
+      if (!fullShown) return;
+      fullShown = false;
+      for (const listener of [...listeners]) listener({ kind: "room" });
+    },
     dismissed() {
       dailyShown = null;
+      fullShown = false;
     },
     saysAlready(failure) {
       return dailyShown !== null && String(failure) === dailyShown;

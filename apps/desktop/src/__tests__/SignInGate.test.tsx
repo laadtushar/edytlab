@@ -302,6 +302,23 @@ describe("SignInGate", () => {
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
   });
 
+  it("takes the full notice down once a command is answered, and leaves other notices up", async () => {
+    const { auth, token } = fakeAuth();
+    const notices = createNoticeChannel();
+    gate(auth, fakeServer(), { notices });
+    token("t1");
+    await screen.findByText("the app");
+    act(() => notices.report({ kind: "serverFull", retryAfterSeconds: 60 }));
+    await screen.findByTestId("server-notice");
+    act(() => notices.answered());
+    await waitFor(() => expect(screen.queryByTestId("server-notice")).toBeNull());
+    // Any other notice stays until the person closes it.
+    act(() => notices.report({ kind: "storageFull", message: "the server's storage is nearly full" }));
+    await screen.findByTestId("server-notice");
+    act(() => notices.answered());
+    expect(screen.getByTestId("server-notice").textContent).toContain("storage is nearly full");
+  });
+
   it("asks the app to leave room at the status bar's end for the Account button (#1365)", async () => {
     const { auth, token } = fakeAuth();
     gate(auth, fakeServer());

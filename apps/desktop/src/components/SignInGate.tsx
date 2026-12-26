@@ -52,7 +52,7 @@ type Phase =
   | { kind: "failed"; message: string };
 
 /** Notices the gate shows as a banner; the others change the phase instead. */
-type BannerNotice = Exclude<ServerNotice, { kind: "signedOut" } | { kind: "accountCheck" }>;
+type BannerNotice = Exclude<ServerNotice, { kind: "signedOut" } | { kind: "accountCheck" } | { kind: "room" }>;
 
 /**
  * Where a delete waiting on a fresh sign-in is remembered: `{email, at}`, the
@@ -320,6 +320,8 @@ export function SignInGate({
         void recoverOrAsk(isLive);
       } else if (notice.kind === "accountCheck") {
         void checkAccount(isLive);
+      } else if (notice.kind === "room") {
+        setBanner((shown) => (shown?.kind === "serverFull" ? null : shown));
       } else {
         setBanner(notice);
       }
