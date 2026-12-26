@@ -4,6 +4,7 @@
 // Windows; takes are read from the project's audio store on disk, and a punch's placement from
 // its node files (analyze.py punchcheck), since nothing here can call the app's commands.
 // Throwaway: lives only on the test branch.
+// v0.12.0 candidate run: section 0 adds the release checks (window, open panel, spectrogram from the media server, mix player).
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync, readdirSync, statSync, existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
