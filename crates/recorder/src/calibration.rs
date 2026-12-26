@@ -34,7 +34,19 @@ use crate::RecorderError;
 pub const SWEEP_COUNT: usize = 5;
 /// When each starts on the monitor, in seconds. The gaps (0.45, 0.50,
 /// 0.55, 0.60) are all different.
-pub const SWEEP_STARTS_SEC: [f64; SWEEP_COUNT] = [0.30, 0.75, 1.25, 1.80, 2.40];
+///
+/// The first waits two seconds for the devices to settle (#1415). A
+/// freshly opened stream pair's round trip can step once in its first
+/// second or so and then hold: on a Windows loopback (WASAPI through a
+/// virtual cable, 38 opens) it stepped about 10.7 ms between 0.30 and
+/// 0.75 s in 1 open in 5, twice between 0.75 and 1.25 s, never later, and
+/// held to 0.001 ms over 60 sweeps across 43 s of one open. A sweep
+/// before the step disagrees with the sweeps after it, and the run is
+/// refused for a delay that a take, which runs long after its first
+/// second, never sees. This does not help a device whose delay settles
+/// somewhere different on every open: that still shows as runs that
+/// disagree, and is refused.
+pub const SWEEP_STARTS_SEC: [f64; SWEEP_COUNT] = [2.00, 2.45, 2.95, 3.50, 4.10];
 /// The widest disagreement between sweeps that still counts as steady.
 pub const MAX_SPREAD_MS: f64 = 1.0;
 /// The longest round trip a calibration looks for. Bluetooth output is

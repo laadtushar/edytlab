@@ -5,7 +5,7 @@
  * Nothing plays until Measure is pressed. Opening Settings only asks which
  * devices are the defaults and what is kept for them
  * (`get_recording_latency`, which plays and records nothing). The
- * measurement (`calibrate_recording_latency`) takes about ten seconds and
+ * measurement (`calibrate_recording_latency`) takes about fifteen seconds and
  * makes noise, which is why the setup line is on screen before the button
  * is pressed, not after a refusal.
  *
