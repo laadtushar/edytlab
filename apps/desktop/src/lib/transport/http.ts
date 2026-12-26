@@ -50,6 +50,8 @@ export interface HttpTransportEnv {
   base?: string;
   /** Told of failures that concern the whole page (`lib/serverNotices`). */
   onNotice?: (notice: ServerNotice) => void;
+  /** Told each time a command is answered: the server had a place for it (#1408). */
+  onAnswered?: () => void;
   /** Waits `ms` before a refused read is sent again; tests answer at once. */
   sleep?: (ms: number) => Promise<void>;
   /** A number in [0, 1) for the spread of those waits; `Math.random` by default. */
@@ -940,6 +942,9 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       response = await send();
     }
     if (!response.ok) throw await rejectionOf(response);
+    // Answered, so the server had a place for it: a "server is full" notice
+    // is out of date now (#1408).
+    env.onAnswered?.();
     if (parked) {
       parked = false;
       ensureSource();
@@ -1291,6 +1296,7 @@ function browser(): HttpTransport {
     EventSource: globalThis.EventSource,
     document: globalThis.document,
     onNotice: (notice) => serverNotices.report(notice),
+    onAnswered: () => serverNotices.answered(),
   });
   return shared;
 }

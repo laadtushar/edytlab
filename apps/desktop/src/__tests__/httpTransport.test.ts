@@ -78,6 +78,8 @@ function setup(
 ) {
   FakeEventSource.instances = [];
   const notices: ServerNotice[] = [];
+  /** How many commands were answered (`onAnswered`). */
+  const answered = { count: 0 };
   const calls: Call[] = [];
   const fetch = vi.fn((url: string | URL | Request, init?: RequestInit) => {
     const call = { url: String(url), init: init ?? {} };
@@ -93,6 +95,9 @@ function setup(
     EventSource: FakeEventSource as unknown as typeof EventSource,
     document,
     onNotice: (n) => notices.push(n),
+    onAnswered: () => {
+      answered.count += 1;
+    },
     sleep: (ms) => {
       sleeps.push(ms);
       clock += ms;
@@ -102,7 +107,7 @@ function setup(
     now: () => clock,
   });
   const stream = () => FakeEventSource.instances[FakeEventSource.instances.length - 1];
-  return { transport, calls, stream, notices, sleeps };
+  return { transport, calls, stream, notices, sleeps, answered };
 }
 
 const header = (call: Call, name: string) => (call.init.headers as Record<string, string>)[name];
@@ -1685,6 +1690,21 @@ describe("page-wide notices", () => {
     expect(calls).toBe(1);
     await expect(transport.invoke("x")).rejects.toBe("the editor is busy");
     expect(notices).toEqual([{ kind: "serverFull", retryAfterSeconds: 60 }]);
+  });
+
+  it("says when a command is answered, so a full notice can end, and not when it is refused", async () => {
+    const answers: Response[] = [
+      new Response(JSON.stringify({ error: "the server is full; try again in a minute", full: true }), {
+        status: 503,
+        headers: { "Retry-After": "60" },
+      }),
+      json(200, { tracks: 1 }),
+    ];
+    const { transport, answered } = setup(() => answers.shift() as Response);
+    await expect(transport.invoke("list_tracks")).rejects.toBe("the server is full; try again in a minute");
+    expect(answered.count).toBe(0);
+    await expect(transport.invoke("list_tracks")).resolves.toEqual({ tracks: 1 });
+    expect(answered.count).toBe(1);
   });
 
   it("reports a full disk from an upload too", async () => {
