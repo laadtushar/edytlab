@@ -71,7 +71,9 @@ async function measure(label) {
   }
   micPromptNoted = true;
   if (!has("^Cancel$", "AXButton")) click("^Measure( again)?$", "AXButton");
-  await until(() => has("^Cancel$", "AXButton"), { timeout: 10000, label: "measure to start" });
+  // A refusal can come back before the accessibility tree ever shows Cancel (a dropout ends the test at once): read the result either way.
+  const started = await until(() => has("^Cancel$", "AXButton"), { timeout: 10000, label: "measure to start" }).then(() => true, () => false);
+  if (!started) note(`${label}: Cancel never seen; reading the result line`);
   const r = await until(() => {
     if (has("^Cancel", "AXButton")) return false;
     const t = texts();
