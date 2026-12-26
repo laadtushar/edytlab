@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.11.0",
+    date: "2026-12",
+    summary: "Get back a recording a crash cut off, and play and draw long projects without running out of memory.",
+    bullets: [
+      "New: if edytlab or your computer stops while you record, reopening the project offers the take back, to add to the project or discard. Takes stream to disk as you record and are saved inside the open project, never the app's working folder.",
+      "Faster: long mixes play and seek without loading into memory, long multitrack projects draw, History refreshes faster on big projects, WAV files read about 35 times faster and Opus files import in about a second.",
+      "Fixed: a recent project on an unplugged drive stays in Recent, marked as not found; installing a plugin no longer freezes the window; snapped cuts land on zero crossings; a click on the timeline while the mix loads is kept; track, bus and project names are capped at 120 characters, and label and marker names at one line of 200; with reduce motion on, a dialog reopened right after closing no longer vanishes; an MCP server command typed with spaces around it now starts. An edit whose result would run past 24 hours is refused before it starts. On Linux the .deb and AppImage now need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).",
+    ],
+  },
+  {
     version: "v0.10.1",
     date: "2026-12",
     summary: "Open Apple Lossless files on Linux, and Play always plays the mix you just made.",
@@ -44,16 +54,6 @@ const entries: Entry[] = [
       "New: edytlab-mcp serves edytlab's tools to Claude Desktop, Claude Code or any other MCP client, for one project at a time: read mode only looks, edit mode changes the project, and full mode also exports. It ships in every installer and as a standalone archive, reports progress and can be cancelled, and offers your skills as prompts. While it edits a project, an edytlab window cannot open the same project, and the other way round.",
       "New: Apple Lossless (ALAC) M4A files import on every platform, Linux included.",
       "Fixed: when the model refuses a step, edytlab now says so instead of showing an empty reply, and runs none of that step's tool calls. M4A files with a long edit list decode correctly on Windows, and stem separation gives back its memory on macOS. The track and capabilities menus ease in.",
-    ],
-  },
-  {
-    version: "v0.9.5",
-    date: "2026-12",
-    summary: "Crossfades, declip and span repair, marker-driven edits, and chapter files.",
-    bullets: [
-      "New: crossfade joins two clips with an editable fade; declip repairs clipped peaks and repair_span rebuilds a short damaged span; paulstretch stretches audio far past what time_stretch allows, for ambient textures; edit_at_markers cuts, deletes, silences, splits or joins between named markers. time_stretch takes end_factor and pitch_shift takes end_semitones, to ramp a tempo or pitch over a range. Three mastering skills for live, genre and lo-fi targets. 115 tools.",
-      "New: export_labels writes chapter files from your markers (Podlove chapters JSON or a CUE sheet). export_multiple with regions: true writes one WAV per region marker. eq takes graphic, ten gains at the octave centres from 31.5 Hz to 16 kHz. Settings → Account has a Send crash reports switch, off by default; nothing is sent until you turn it on.",
-      "Changed: every dialog and overlay shares one focus and Escape behaviour, with focus kept inside and restored on close. Fixed: the punch-in monitor no longer holds both renders in memory, and an exact zero at the first sample counts as a zero crossing; stem separation gives back its memory on Linux.",
     ],
   },
 ];
