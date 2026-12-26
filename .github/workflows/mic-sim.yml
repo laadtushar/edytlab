@@ -121,6 +121,7 @@ jobs:
             sim-out/*.log
             sim-out/punch-*.wav
             sim-out/crash-*.wav
+            sim-out/long-take.wav
             sim-out/*.err
           retention-days: 14
   mac:

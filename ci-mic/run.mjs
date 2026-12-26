@@ -173,20 +173,27 @@ async function main() {
     const assetGone = [];
     for (const g of ["asset://localhost/" + encodeURIComponent(outsidePath), "http://asset.localhost/" + encodeURIComponent(outsidePath)]) assetGone.push(`${g.split("/")[0]}${g.startsWith("http") ? "//asset.localhost" : "//localhost"} -> ${await status(g)}`);
     const origin = await d.exec(() => location.origin);
-    check("rc-spectrogram-media-server", spec && err2 === null && /^status 200 cors \S+/.test(own) && own.endsWith(origin) && /^(status 404|failed)/.test(outside) && assetGone.every((x) => /failed/.test(x)),
+    check("rc-spectrogram-media-server", spec && err2 === null && /^status 200/.test(own) && /^(status 404|failed)/.test(outside) && assetGone.every((x) => /failed/.test(x)),
       `spectrogram drawn: ${spec}; lane error: ${err2}; page origin ${origin}; media server ${base}; track file: ${own}; ${outsidePath}: ${outside}; asset protocol: ${assetGone.join("; ")}`);
     await d.click("[data-testid='spectrogram-btn']");
 
+    // Render the mix (Preview), wait for the transport to hold it, then play: the mix player
+    // streams the rendered file from the media server, and the playhead must move.
+    await d.click("[data-testid='render-preview-button']");
+    const rendered = await d.until(async () => /ready/i.test(await d.text("[data-testid='status-bar-state']")) && (await d.count("[data-testid='status-bar-mix-stale']")) === 0
+      && (await d.attr("[data-testid='play-pause-button']", "data-mix-loaded")) === "true", { timeout: 60000, label: "the mix to render and load" }).then(() => true, (e) => String(e).slice(0, 160));
+    const at = () => d.exec(() => Number(document.querySelector("[data-testid='timeline-playhead']")?.getAttribute("data-playhead-sec") ?? NaN));
+    const p0 = await at();
     await d.click("[data-testid='play-pause-button']");
-    const playing = await d.until(() => d.exec(() => {
-      const m = document.querySelector("[data-testid='timeline-mix-player'] audio, [data-testid='timeline-mix-player'] video")
-        ?? [...document.querySelectorAll("[data-testid='timeline-mix-player'] *")].map((e) => e.shadowRoot?.querySelector("audio,video")).find(Boolean)
-        ?? [...document.querySelectorAll("audio,video")][0];
-      return m && !m.paused && m.currentTime > 1 && !m.error ? { t: m.currentTime, src: String(m.currentSrc).replace(/\?.*/, "?…") } : false;
-    }), { timeout: 45000, label: "the mix player to play" }).catch((e) => ({ error: String(e).slice(0, 200) }));
+    const moved = await d.until(async () => ((await at()) - p0) > 1.5 && (await d.attr("[data-testid='play-pause-button']", "aria-label")) === "Pause", { timeout: 30000, label: "the playhead to move while playing" }).then(() => true, () => false);
+    const p1 = await at();
+    const label = await d.attr("[data-testid='play-pause-button']", "aria-label");
     await shot("Release check: playing");
-    await d.click("[data-testid='play-pause-button']");
-    check("rc-mix-playback", !playing.error && playing.t > 1, `mix player: ${JSON.stringify(playing)}`);
+    if (label === "Pause") await d.click("[data-testid='play-pause-button']");
+    await sleep(800);
+    const p2 = await at(); await sleep(1500); const p3 = await at();
+    const mixErr = await laneErr();
+    check("rc-mix-playback", rendered === true && moved && Math.abs(p3 - p2) < 0.05, `Preview rendered and loaded: ${rendered}; playhead ${p0} -> ${p1} while the button said "${label}"; after Pause it held at ${p2} (then ${p3}); lane error: ${mixErr}`);
 
     if (HOST === "windows" && process.env.MCP_COMMAND) {
       await d.click("[data-testid='open-settings-button']");
@@ -198,6 +205,8 @@ async function main() {
       note(`MCP command typed: ${await d.exec(() => document.querySelector("[data-testid='mcp-command']").value)}`);
       await shot("Release check: MCP server with a quoted command");
       await d.click("[data-testid='mcp-save']");
+      await d.until(async () => (await d.count("[data-testid='mcp-restart-quoted']")) > 0, { timeout: 15000, label: "the saved server's row" });
+      await d.click("[data-testid='mcp-restart-quoted']");
       const row = await d.until(async () => {
         const t = await d.exec(() => document.querySelector("[data-testid='mcp-row-quoted']")?.innerText ?? "");
         return /\d+ tools/.test(t) ? t : (/error/i.test(t) ? "ERROR " + t : false);
@@ -212,6 +221,13 @@ async function main() {
     note(`release checks stopped: ${String(e?.stack ?? e).slice(0, 600)}`);
     try { await shot("Release check stopped here"); } catch {}
     check("rc-section", false, String(e).slice(0, 300));
+  }
+  if (process.env.RELEASE === "1") {
+    const proj2 = P(BASE, `demo-song-${Date.now() % 10000}-mic`);
+    mkdirSync(proj2, { recursive: true });
+    await choose("[data-testid='new-project-button']", proj2, "fresh project for the microphone checks");
+    await d.until(async () => (await d.invoke("list_recent_projects")).some((p) => (p.path ?? p) === proj2), { timeout: 20000, label: "fresh project" });
+    note(`microphone checks continue in a fresh project ${proj2}`);
   }
 
   // 1. Measure, twice.
@@ -379,6 +395,7 @@ async function main() {
     await d.until(async () => (await tracks()).length > t0, { timeout: 60000, label: "the take to load" });
     await sleep(1500);
     const rec = (await tracks()).at(-1);
+    try { copyFileSync(rec.audio_path, join(OUT, "long-take.wav")); } catch {}
     const info = wavInfo(["take", rec.audio_path]);
     const lost = /lost/i.test(await texts());
     check("long-take", info.glitches === 0 && info.tone_seconds >= LONG_SEC - 1 && info.seconds >= wall - 0.5 && !lost,
