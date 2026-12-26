@@ -1439,7 +1439,7 @@ not measured; the rest are kept.
 
 Measure the round trip of the default speakers and microphone, and keep it for
 that pair. Plays five test sweeps through the speakers three times and finds
-them in the microphone; takes about ten seconds and makes noise, so ask first.
+them in the microphone; takes about fifteen seconds and makes noise, so ask first.
 
 **Returns:** `{ cancelled: true }` when `cancelRecordingLatency()` ended it, or
 

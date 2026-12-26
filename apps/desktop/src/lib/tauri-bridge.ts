@@ -1229,7 +1229,7 @@ export const getRecordingLatency = (): Promise<RecordingLatency> =>
 
 /**
  * Measure the round trip of the default speakers and microphone with test
- * sweeps, and keep it for that pair (#203). Takes about ten seconds and
+ * sweeps, and keep it for that pair (#203). Takes about fifteen seconds and
  * makes noise. Rejects, with a reason to act on, when the sweeps are not
  * all heard or do not agree to within a millisecond, or when the default
  * devices cannot be named; resolves `{ cancelled: true }` when
