@@ -1,0 +1,205 @@
+# THROWAWAY: v0.12.0 candidate check of the v0.11.0-dev.984 build (main 9429fab8) on Windows and Mac,
+# the v0.11.0 microphone rig plus the release checks (RELEASE=1) on GitHub-hosted Windows and macOS. Lives only on
+# this push branch; never merged. VB-CABLE (donationware) is downloaded at run
+# time for this test only and is not committed or redistributed.
+name: mic-sim
+on:
+  push:
+    branches: [vulcan/project-thread-iqthu3]
+    paths: [".github/workflows/mic-sim.yml", "ci-mic/**"]
+permissions:
+  contents: read
+concurrency:
+  group: mic-sim
+  cancel-in-progress: false
+env:
+  # [build v0.11.0] in the commit message runs the public v0.11.0 instead, to tell a regression from an old bug.
+  BUILD_TAG: ${{ contains(github.event.head_commit.message, '[build v0.11.0]') && 'v0.11.0' || 'v0.11.0-dev.984' }}
+jobs:
+  windows:
+    if: ${{ !contains(github.event.head_commit.message, '[mac-only]') && !contains(github.event.head_commit.message, '[probe]') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}\sim-out
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Fixtures (made-up test audio)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet numpy scipy
+          New-Item -ItemType Directory -Force "$env:OUT\fixtures" | Out-Null
+          python ci-mic/analyze.py fixtures "$env:OUT\fixtures"
+      - name: Reference VB-CABLE helper (LABSN/sound-ci-helpers, pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: LABSN/sound-ci-helpers
+          ref: 19599c3a177e6420c061a473b5aa63d1bc73c925
+          path: sound-ci-helpers
+      - name: Virtual audio cable (VB-CABLE, one-off)
+        shell: pwsh
+        run: |
+          # Downloads VBCABLE_Driver_Pack46 from vb-audio.com, installs it with the helper's devcon, sets the mic consent key.
+          & sound-ci-helpers/windows/setup_sound.ps1
+          Install-Module AudioDeviceCmdlets -Force -Scope CurrentUser
+          Get-AudioDevice -List | Format-Table Index, Type, Default, Name -AutoSize | Out-String -Width 200
+          $play = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' -and $_.Name -like '*VB-Audio Virtual Cable*' -and $_.Name -notlike '*16 Ch*' } | Select-Object -First 1
+          $rec  = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Recording' -and $_.Name -like '*VB-Audio Virtual Cable*' } | Select-Object -First 1
+          if (-not $play -or -not $rec) { throw "VB-CABLE endpoints not found" }
+          Set-AudioDevice -ID $play.ID | Out-Null; Set-AudioDevice -ID $rec.ID | Out-Null
+          "default playback: $((Get-AudioDevice -Playback).Name); default recording: $((Get-AudioDevice -Recording).Name)"
+      - name: Microphone consent (pre-granted for this test, stated in the results)
+        shell: pwsh
+        run: |
+          foreach ($k in 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
+                         'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged',
+                         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone') {
+            New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name Value -Value Allow }
+      - name: Install the build's MSI
+        shell: pwsh
+        run: |
+          gh release download $env:BUILD_TAG -R $env:GITHUB_REPOSITORY -p '*.msi' -D "$env:RUNNER_TEMP\msi"
+          $msi = Get-ChildItem "$env:RUNNER_TEMP\msi\*.msi" | Select-Object -First 1
+          "MSI: $($msi.Name) sha256 $((Get-FileHash $msi).Hash)"
+          $p = Start-Process msiexec -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$env:OUT\msi.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode)" }
+          $exe = Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',"$env:LOCALAPPDATA\Programs" -Recurse -Filter edytlab-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "edytlab-desktop.exe not found" }
+          "APP=$($exe.FullName)" | Out-File -Append $env:GITHUB_ENV
+          "installed: $($exe.FullName) $($exe.VersionInfo.ProductVersion)"
+      - name: WebDriver (tauri-driver + matching msedgedriver)
+        shell: pwsh
+        run: |
+          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          "WebView2 $v"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile "$env:RUNNER_TEMP\ed.zip"
+          Expand-Archive "$env:RUNNER_TEMP\ed.zip" -DestinationPath "$env:RUNNER_TEMP\ed" -Force
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable install tauri-driver --locked
+      - name: An MCP server whose command needs quote marks (#1320)
+        shell: pwsh
+        run: |
+          # A test MCP server (MIT, pinned) started by a node.exe copied into a folder with spaces,
+          # so the command is pasted as Windows "Copy as path" gives it: with quote marks around it.
+          $dir = 'C:\Program Files\edytlab mcp test'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item (Get-Command node).Source "$dir\node.exe"
+          New-Item -ItemType Directory -Force C:\edytlab-mcp | Out-Null
+          npm install --prefix C:\edytlab-mcp --no-audit --no-fund @modelcontextprotocol/server-everything@2.4.1 | Out-Null
+          $js = 'C:\edytlab-mcp\node_modules\@modelcontextprotocol\server-everything\dist\index.js'
+          if (-not (Test-Path $js)) { throw "server-everything not installed" }
+          "MCP_COMMAND=`"$dir\node.exe`"" | Out-File -Append $env:GITHUB_ENV
+          "MCP_SCRIPT=$js" | Out-File -Append $env:GITHUB_ENV
+      - name: Run the simulated-microphone checks
+        shell: pwsh
+        run: |
+          # Minimise the runner's own console so it doesn't cover the app in screenshots.
+          Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*GitHub*' } | ForEach-Object { [U.W]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
+          # De-elevate (gsudo, MIT) as the Tauri maintainers advise in tauri-apps/wry#1782.
+          choco install gsudo -y --no-progress | Out-Null
+          $gs = (Get-ChildItem 'C:\Program Files\gsudo','C:\ProgramData\chocolatey\lib\gsudo' -Recurse -Filter gsudo.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "gsudo: $gs"
+          New-Item -ItemType Directory -Force C:\edytlab-test | Out-Null
+          @{ Out = "$env:OUT"; Driver = "$env:RUNNER_TEMP\ed\msedgedriver.exe"; App = "$env:APP"; Fixtures = "$env:OUT\fixtures"; McpCommand = "$env:MCP_COMMAND"; McpScript = "$env:MCP_SCRIPT"; BuildTag = "$env:BUILD_TAG" } | ConvertTo-Json | Set-Content C:\edytlab-params.json
+          foreach ($d in "$env:GITHUB_WORKSPACE", 'C:\edytlab-test', "$env:RUNNER_TEMP") { icacls $d /grant "Everyone:(OI)(CI)F" /T /Q | Out-Null }
+          & $gs --integrity Medium pwsh -NoProfile -File "$env:GITHUB_WORKSPACE\ci-mic\win\run-medium.ps1" -ParamsFile C:\edytlab-params.json
+          if ($LASTEXITCODE -ne 0) { throw "checks exit $LASTEXITCODE" }
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mic-sim-windows
+          path: |
+            sim-out/*.png
+            sim-out/*.json
+            sim-out/*.log
+            sim-out/punch-*.wav
+            sim-out/crash-*.wav
+            sim-out/*.err
+          retention-days: 14
+  mac:
+    # Mac runners are scarce: runs only when the commit message asks with [mac] or [mac-only].
+    if: ${{ contains(github.event.head_commit.message, '[mac') }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      OUT: ${{ github.workspace }}/sim-out
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine facts
+        run: |
+          mkdir -p "$OUT"
+          sw_vers; uname -m; csrutil status || true; whoami
+      - name: Virtual audio device (BlackHole 2ch, GPL-3) as default in and out
+        run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx cliclick sox
+          sudo killall coreaudiod || true; sleep 5
+          SwitchAudioSource -a -t output; SwitchAudioSource -a -t input
+          SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -t input -s "BlackHole 2ch"
+          echo "output: $(SwitchAudioSource -c -t output); input: $(SwitchAudioSource -c -t input)"
+      - name: Install the build's app from its dmg
+        run: |
+          gh release download "$BUILD_TAG" -R "$GITHUB_REPOSITORY" -p '*.dmg' -D "$RUNNER_TEMP/dmg"
+          DMG=$(ls "$RUNNER_TEMP"/dmg/*.dmg | head -1); shasum -a 256 "$DMG"
+          MNT=$(hdiutil attach -nobrowse "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          APPSRC=$(ls -d "$MNT"/*.app | head -1); cp -R "$APPSRC" /Applications/
+          APP=/Applications/$(basename "$APPSRC"); echo "APP=$APP" >> "$GITHUB_ENV"
+          defaults read "$APP/Contents/Info" CFBundleIdentifier; defaults read "$APP/Contents/Info" CFBundleShortVersionString
+          hdiutil detach "$MNT" || true
+      - name: Permissions granted in advance (stated in the results)
+        run: |
+          # Microphone for the app, as actions/runner-images#9330 shows (user TCC.db).
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access VALUES ('kTCCServiceMicrophone','app.edytlab.desktop',0,2,4,1,NULL,NULL,0,'UNUSED',NULL,0,1687786159,NULL,NULL,'UNUSED',1687786159);"
+          # The dmg is not Developer ID signed, so TCC may know the app by its executable's path
+          # rather than its bundle id: grant that too, and show what the user TCC.db holds.
+          EXE="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info" CFBundleExecutable)"
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access VALUES ('kTCCServiceMicrophone','$EXE',1,2,4,1,NULL,NULL,0,'UNUSED',NULL,0,1687786159,NULL,NULL,'UNUSED',1687786159);"
+          # The dmg's bundle is not signed at all (only its executable is linker-signed), so tccd can
+          # never match a stored grant to it ("code object is not signed at all") and asks every time,
+          # and macOS ignores scripted clicks on that prompt. Re-sign the bundle ad hoc here, on this
+          # throwaway machine only: only the embedded signature is replaced; code and resources stay the same.
+          codesign --force --deep --sign - --identifier app.edytlab.desktop "$APP"
+          codesign -v "$APP" && echo "bundle now signed ad hoc"
+          # Ad-hoc signed: TCC may key it on the code-signing identifier, so grant that too.
+          ID="$(codesign -dv "$APP" 2>&1 | sed -n 's/^Identifier=//p')"
+          [ -n "$ID" ] && sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access VALUES ('kTCCServiceMicrophone','$ID',0,2,4,1,NULL,NULL,0,'UNUSED',NULL,0,1687786159,NULL,NULL,'UNUSED',1687786159);"
+          # tccd ignores a row with no code requirement for an ad-hoc app and asks again (and its
+          # prompt refuses synthetic clicks), so store the app's designated requirement on each row.
+          # Store the re-signed bundle's designated requirement (tccd checks it on every request)
+          codesign -d -r- "$APP" 2>&1 | sed -n 's/^#* *designated => //p' > "$RUNNER_TEMP/dr.txt"; cat "$RUNNER_TEMP/dr.txt"
+          codesign -v -R "$RUNNER_TEMP/dr.txt" "$APP" && echo "app satisfies the requirement" || echo "app does NOT satisfy the requirement"
+          csreq -r "$RUNNER_TEMP/dr.txt" -b "$RUNNER_TEMP/dr.bin"
+          REQ="$(xxd -p "$RUNNER_TEMP/dr.bin" | tr -d '\n')"
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "UPDATE access SET csreq=X'$REQ' WHERE service='kTCCServiceMicrophone' AND client IN ('app.edytlab.desktop','$EXE','$ID');"
+          echo "--- user TCC microphone rows:"; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client,client_type,auth_value FROM access WHERE service='kTCCServiceMicrophone';"
+          codesign -dv "$APP" 2>&1 | head -5 || true
+          echo "--- system TCC Accessibility rows before:"
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client,auth_value FROM access WHERE service='kTCCServiceAccessibility';" || true
+          for c in /usr/bin/osascript /bin/bash /bin/zsh "$(command -v node)" "$(command -v cliclick || echo /opt/homebrew/bin/cliclick)"; do
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access VALUES ('kTCCServiceAccessibility','$c',1,2,4,1,NULL,NULL,0,'UNUSED',NULL,0,1687786159,NULL,NULL,'UNUSED',1687786159);" || true
+          done
+      - name: Run the checks through the accessibility tree
+        run: |
+          python3 -m pip install --quiet --break-system-packages numpy scipy || python3 -m pip install --quiet numpy scipy
+          node ci-mic/mac/run-mac.mjs
+      - name: Save what TCC decided about the microphone
+        if: always()
+        run: |
+          mkdir -p sim-out
+          log show --last 20m --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS[c] "Microphone"' > sim-out/tcc-log.txt 2>&1 || true
+          grep -i -E "edytlab|csreq|requirement|policy|AUTHREQ|prompt" sim-out/tcc-log.txt | tail -60 || true
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mic-sim-mac
+          path: sim-out/
+          retention-days: 14
