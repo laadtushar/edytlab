@@ -139,6 +139,13 @@ async function main() {
     shot("Release check stopped here");
     check("rc-section", false, String(e).slice(0, 300));
   }
+  // The microphone checks continue in a fresh project, so nothing from these checks plays into a take.
+  proj = join(BASE, `demo-song-${Date.now() % 10000}-mic`);
+  mkdirSync(proj, { recursive: true });
+  click("^NEW PROJECT", "AXButton");
+  note("  " + ax("open", proj));
+  await until(() => existsSync(join(proj, ".audiograph")), { timeout: 20000, label: "fresh project folder" });
+  note(`microphone checks continue in a fresh project ${proj}`);
 
   // 1. Measure, twice; if it refuses, type a latency in (the app's own manual entry) for the punch.
   click("^Open settings$", "AXButton");
