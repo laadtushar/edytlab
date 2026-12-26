@@ -791,9 +791,12 @@ export. The first call starts a loopback HTTP server on `127.0.0.1`, on a port
 the OS picks, and every call answers `http://127.0.0.1:<port>/<token>` (the
 token is 244 random bits, made at start). The mix player streams
 `<base>/file?p=<percent-encoded path>` with byte ranges, so the window never
-holds the whole mix (#1220). It serves only files the asset protocol scope
-allows, `GET` and `HEAD` only, only for a `Host` of `127.0.0.1:<port>`, and
-sends no CORS headers. It is the desktop's own transport: the hosted web server
+holds the whole mix (#1220), and a spectrogram lane fetches its file whole to
+decode it. It is the window's only way to read a file (#1370). It serves only
+files the app's read scope (`host::read_scope`) allows, `GET` and `HEAD` only,
+only for a `Host` of `127.0.0.1:<port>`, and sends CORS headers only to the
+app's own page (`Origin` `tauri://localhost` or `http(s)://tauri.localhost`).
+It is the desktop's own transport: the hosted web server
 does not serve it (`not_moved!` in `crates/app-core/src/registry.rs`).
 
 **Errors:** rejects when the server cannot be started.

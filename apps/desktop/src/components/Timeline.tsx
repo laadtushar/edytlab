@@ -754,38 +754,44 @@ function isAbort(err: unknown): boolean {
         ws.un("error", fail);
       };
     }
-    try {
-      if (usePeaks) {
-        getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end)
-          .then((w) => {
-            if (!current) return;
-            fromPeaksRef.current = true;
-            // With peaks and a duration WaveSurfer neither fetches nor
-            // decodes; the element keeps `preload="none"` (#1138). The
-            // reply is laid into the whole outline's length, so the bars
-            // land on their seconds; outside it the lane is flat until
-            // the view gets there and asks.
-            //
-            // No address: the element is given no source at all (#1339).
-            // A lane never plays, and WebKitGTK cannot play the file's
-            // `asset://` address (tauri-apps/tauri#3725), so handing it
-            // one ended every lane on MEDIA_ERR_SRC_NOT_SUPPORTED, and
-            // WaveSurfer passed that on as the lane's load error.
-            return ws.load("", placeWindow(w), w.duration_sec);
-          })
-          .catch(fail);
-      } else {
-        fromPeaksRef.current = false;
-        // WaveSurfer waits for the element's `loadedmetadata` before it
-        // decodes, unless it is given a duration, and an element that never
-        // loads never sends one. This figure only releases that wait: the
-        // lane's duration is read from the decoded audio.
-        // Fetched into a blob, so the element plays a `blob:` source,
-        // which every webview can play.
-        ws.load(transport.fileUrl(audioPath), undefined, LANE_DURATION_HINT).catch(fail);
-      }
-    } catch (err) {
-      fail(err);
+    if (usePeaks) {
+      // Started inside a promise, so a call that throws before it returns
+      // one reaches `fail` as a rejection does.
+      Promise.resolve()
+        .then(() => getLanePeaks(peaksTrack, peaksSpan.perSec, peaksSpan.start, peaksSpan.end))
+        .then((w) => {
+          if (!current) return;
+          fromPeaksRef.current = true;
+          // With peaks and a duration WaveSurfer neither fetches nor
+          // decodes; the element keeps `preload="none"` (#1138). The
+          // reply is laid into the whole outline's length, so the bars
+          // land on their seconds; outside it the lane is flat until
+          // the view gets there and asks.
+          //
+          // No address: the element is given no source at all (#1339).
+          // A lane never plays, and WebKitGTK cannot play the file's
+          // `asset://` address (tauri-apps/tauri#3725), so handing it
+          // one ended every lane on MEDIA_ERR_SRC_NOT_SUPPORTED, and
+          // WaveSurfer passed that on as the lane's load error.
+          return ws.load("", placeWindow(w), w.duration_sec);
+        })
+        .catch(fail);
+    } else {
+      fromPeaksRef.current = false;
+      // WaveSurfer waits for the element's `loadedmetadata` before it
+      // decodes, unless it is given a duration, and an element that never
+      // loads never sends one. This figure only releases that wait: the
+      // lane's duration is read from the decoded audio.
+      // Fetched into a blob, so the element plays a `blob:` source,
+      // which every webview can play. Fetched from the media server, the
+      // window's only way to read a file (#1370).
+      Promise.resolve()
+        .then(() => transport.mediaUrl(audioPath))
+        .then((url) => {
+          if (!current) return;
+          return ws.load(url, undefined, LANE_DURATION_HINT);
+        })
+        .catch(fail);
     }
     return () => {
       current = false;

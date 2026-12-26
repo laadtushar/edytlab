@@ -20,21 +20,26 @@
 //!   listener. It starts on the first [`media_server_url`] call, not at launch.
 //! - Every URL starts with a token of 244 random bits made at start, so a
 //!   page or a local process that does not have it gets a 404.
-//! - It serves a file only when the asset protocol's scope allows it: exactly
-//!   what the window can already read through `asset:`, and nothing more. The
-//!   path is canonicalised first and must be a regular file.
+//! - It serves a file only when the app's read scope (`host::read_scope`)
+//!   allows it: the projects, track sources and compare renders the app
+//!   granted, and nothing more. The path is canonicalised first and must be
+//!   a regular file. Since #1370 it is the window's only way to read a file.
 //! - The `Host` header must name `127.0.0.1:<port>`, which turns away a page
 //!   that rebinds its own name to the loopback address.
 //! - `GET` and `HEAD` only, one byte range at most (several are answered
 //!   with the whole file, as RFC 9110 allows), no body, the head capped at
 //!   8 KiB and 10 seconds, at most 16 connections at once, `Connection: close`.
-//! - No CORS headers, so no other page can read the bytes with `fetch`.
+//! - CORS only for the app's own page (#1370): a request whose `Origin` is
+//!   one of [`APP_ORIGINS`] gets that origin back in
+//!   `Access-Control-Allow-Origin`, so the spectrogram lane can `fetch` the
+//!   file to decode it. Any other origin gets no CORS header, so no other
+//!   page can read the bytes with `fetch`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OnceCell, Semaphore};
@@ -55,7 +60,18 @@ const CHUNK: usize = 64 * 1024;
 /// replies it holds about 26 MB, whatever the mix's length.
 const MAX_RANGE: u64 = 1024 * 1024;
 
-/// Which files may be served: the asset scope's answer for a canonical path.
+/// The origins the app's own page loads from: `tauri://localhost` on macOS
+/// and Linux, `http(s)://tauri.localhost` on Windows, and the dev server in a
+/// debug build (`build.devUrl` in `tauri.conf.json`).
+const APP_ORIGINS: &[&str] = &[
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    #[cfg(debug_assertions)]
+    "http://localhost:1420",
+];
+
+/// Which files may be served: the read scope's answer for a canonical path.
 pub type Allowed = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
 /// A running media server. Dropping it does not stop the listener; it lives
@@ -126,6 +142,8 @@ struct Request {
     head_only: bool,
     path: PathBuf,
     range: Option<String>,
+    /// The `Origin` header, when it names the app's own page.
+    app_origin: Option<String>,
 }
 
 async fn answer_request(mut stream: TcpStream, ctx: &Ctx) {
@@ -170,6 +188,7 @@ fn parse_request(head: &[u8], host: &str, prefix: &str) -> Result<Request, u16> 
     };
     let mut hosts = 0;
     let mut range = None;
+    let mut app_origin = None;
     for line in lines {
         let (name, value) = line.split_once(':').ok_or(400u16)?;
         if name.is_empty()
@@ -187,6 +206,7 @@ fn parse_request(head: &[u8], host: &str, prefix: &str) -> Result<Request, u16> 
                 }
             }
             "range" => range = Some(value.to_owned()),
+            "origin" if APP_ORIGINS.contains(&value) => app_origin = Some(value.to_owned()),
             "content-length" if value != "0" => return Err(400),
             "transfer-encoding" => return Err(400),
             _ => {}
@@ -206,6 +226,7 @@ fn parse_request(head: &[u8], host: &str, prefix: &str) -> Result<Request, u16> 
         head_only,
         path: PathBuf::from(path.as_ref()),
         range,
+        app_origin,
     })
 }
 
@@ -296,6 +317,11 @@ async fn send_file(stream: &mut TcpStream, path: &Path, request: &Request) -> st
     if code == 206 {
         head.push_str(&format!("Content-Range: bytes {start}-{end}/{size}\r\n"));
     }
+    if let Some(origin) = &request.app_origin {
+        head.push_str(&format!(
+            "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"
+        ));
+    }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes()).await?;
     if request.head_only || length == 0 {
@@ -342,7 +368,7 @@ static SERVER: OnceCell<MediaServer> = OnceCell::const_new();
 pub async fn media_server_url<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
     let server = SERVER
         .get_or_try_init(|| async {
-            let scope = app.asset_protocol_scope();
+            let scope = crate::host::read_scope(&app);
             let allowed: Allowed = Arc::new(move |p: &Path| scope.is_allowed(p));
             MediaServer::bind(allowed).await
         })
@@ -383,6 +409,39 @@ mod tests {
         assert_eq!(r.path, PathBuf::from("/tmp/a b.wav"));
         assert_eq!(r.range.as_deref(), Some("bytes=10-"));
         assert!(!r.head_only);
+    }
+
+    #[test]
+    fn only_the_app_page_origin_is_kept() {
+        let (host, prefix) = ctx_host();
+        let origin = |line: &str| {
+            parse_request(
+                &req(&format!(
+                    "GET /tok/file?p=%2Fa.wav HTTP/1.1\r\nHost: 127.0.0.1:5000{line}"
+                )),
+                host,
+                prefix,
+            )
+            .unwrap()
+            .app_origin
+        };
+        assert_eq!(
+            origin("\r\nOrigin: tauri://localhost").as_deref(),
+            Some("tauri://localhost")
+        );
+        assert_eq!(
+            origin("\r\nOrigin: http://tauri.localhost").as_deref(),
+            Some("http://tauri.localhost")
+        );
+        for other in [
+            "\r\nOrigin: https://evil.example",
+            "\r\nOrigin: null",
+            "\r\nOrigin: tauri://localhost.evil.example",
+            "\r\nOrigin: http://tauri.localhost:8080",
+            "",
+        ] {
+            assert_eq!(origin(other), None, "{other:?}");
+        }
     }
 
     #[test]
@@ -516,6 +575,35 @@ mod tests {
             "no CORS: {got}"
         );
         assert!(got.ends_with("\r\n\r\n2345"), "{got}");
+
+        // The app's own page may read the whole file, to decode a lane
+        // (#1370); any other page gets the bytes it cannot read.
+        let got = roundtrip(
+            addr,
+            format!(
+                "GET {token_path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: tauri://localhost\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(got.starts_with("HTTP/1.1 200 "), "{got}");
+        assert!(
+            got.contains("Access-Control-Allow-Origin: tauri://localhost\r\n"),
+            "{got}"
+        );
+        assert!(got.contains("Vary: Origin\r\n"), "{got}");
+        assert!(got.ends_with("\r\n\r\n0123456789"), "{got}");
+        let got = roundtrip(
+            addr,
+            format!(
+                "GET {token_path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(got.starts_with("HTTP/1.1 200 "), "{got}");
+        assert!(
+            !got.to_ascii_lowercase().contains("access-control"),
+            "no CORS for another page: {got}"
+        );
 
         let got = roundtrip(
             addr,

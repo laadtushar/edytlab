@@ -37,11 +37,6 @@ const { instances, loads } = vi.hoisted(() => {
   return { instances, loads };
 });
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 vi.mock("wavesurfer.js", async () => {
   const { eventedPlayer } = await import("./wavesurferStub");
   return { default: { create: () => eventedPlayer(instances, (url) => loads.answer(url)) } };
@@ -50,6 +45,7 @@ vi.mock("wavesurfer.js", async () => {
 import { Timeline, type TimelineHandle } from "../components/Timeline";
 import { StatusBar } from "../App";
 import { mixIsCurrent } from "../lib/mixState";
+import { mediaFileUrl } from "./mediaBase";
 
 const TRACKS = [{ index: 0, name: "voice", audioPath: "/tmp/voice.wav", muted: false }];
 
@@ -58,7 +54,7 @@ type RenderPreview = (node: string) => Promise<string>;
 const previewOf = (node: string) => `/tmp/preview-${node}.wav`;
 /** A render that answers when the test says (see `held`). */
 const renderedBy = (answer: { promise: Promise<string> }) => vi.fn<RenderPreview>(() => answer.promise);
-const holding = (path: string) => instances.find((i) => i.url === `asset://${path}`);
+const holding = (path: string) => instances.find((i) => i.url === mediaFileUrl(path));
 const playButton = () => screen.getByTestId("play-pause-button");
 
 interface Controls {

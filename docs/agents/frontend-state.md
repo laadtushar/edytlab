@@ -92,7 +92,7 @@ A new lane control that shows its value ahead of its commit passes `hold` to `ed
 
 ### Media errors
 
-**No media element gets an `asset:` address** (#1339): WebKitGTK cannot play a custom URI scheme (tauri-apps/tauri#3725), so on Linux the element ends on MEDIA_ERR_SRC_NOT_SUPPORTED. A lane drawn from the backend's peaks loads with `ws.load("", peaks, duration)` and its element has no source at all (a lane never plays); the decode fallback (spectrogram on) passes `fileUrl`, which WaveSurfer fetches into a `blob:`; anything that plays (the mix players, `AuditionPlayer`) streams from `await transport.mediaUrl(path)` (which falls back to `asset:` only when the media server cannot start; the mix player then shows its media error). Pinned by `Timeline.laneMedia.test.tsx`, `auditionPlayback.test.tsx` and `e2e/lane-media-source.spec.ts`; only the native suite shows the error itself.
+**No media element gets an `asset:` address** (#1339): WebKitGTK cannot play a custom URI scheme (tauri-apps/tauri#3725), so on Linux the element ends on MEDIA_ERR_SRC_NOT_SUPPORTED. A lane drawn from the backend's peaks loads with `ws.load("", peaks, duration)` and its element has no source at all (a lane never plays); the decode fallback (spectrogram on) loads `await transport.mediaUrl(path)`, which WaveSurfer fetches into a `blob:` (the media server answers CORS for the app's own page only); anything that plays (the mix players, `AuditionPlayer`) streams from `await transport.mediaUrl(path)`. Since #1370 the media server is the window's only way to read a file: the asset protocol is not compiled in, `transport.fileUrl` is gone, and `mediaUrl` rejects when the server cannot start (the caller shows the error) instead of falling back. Pinned by `Timeline.laneMedia.test.tsx`, `auditionPlayback.test.tsx` and `e2e/lane-media-source.spec.ts`; only the native suite shows the error itself.
 
 **A mix player listens for its element's `error`** (#1138). WaveSurfer's `load()` awaits `loadedmetadata`, so a media error never settles it: with no listener the load said nothing and Play stayed disabled.
 
@@ -103,7 +103,7 @@ A new lane control that shows its value ahead of its commit passes `hold` to `ed
 
 ### Streaming
 
-**The mix players stream** (#1220): load with `to.load(await transport.mediaUrl(path), MIX_PEAKS)`, so WaveSurfer never fetches or decodes the mix. Always load the mix from `transport.mediaUrl`, never through `fileUrl`: on WebKitGTK `asset:` cannot stream, and a blob of a long mix costs gigabytes. A file that is gone (#607) shows up as the media element's error, and the player asks for the mix again after its retries.
+**The mix players stream** (#1220): load with `to.load(await transport.mediaUrl(path), MIX_PEAKS)`, so WaveSurfer never fetches or decodes the mix. Always load the mix from `transport.mediaUrl`, never fetched whole: a blob of a long mix costs gigabytes. A file that is gone (#607) shows up as the media element's error, and the player asks for the mix again after its retries.
 
 ### The preview cache hold
 

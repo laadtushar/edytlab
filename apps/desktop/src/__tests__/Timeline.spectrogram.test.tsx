@@ -26,11 +26,6 @@ const { created, spectrogramCreate, destroy } = vi.hoisted(() => ({
   destroy: vi.fn(),
 }));
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (p: string) => `asset://${p}`,
-}));
-
 vi.mock("wavesurfer.js", () => ({
   default: {
     create: vi.fn(() => {

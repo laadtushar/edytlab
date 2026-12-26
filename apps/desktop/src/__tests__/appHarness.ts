@@ -21,6 +21,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { held, type Held } from "./held";
 
+import { MEDIA_BASE } from "./mediaBase";
+
 export type Args = Record<string, unknown>;
 
 /** A node id; the status bar shows the first seven characters. */
@@ -73,6 +75,9 @@ export function startupAnswer(cmd: string): unknown {
  */
 export function appAnswer(cmd: string): unknown {
   switch (cmd) {
+    // The window reads files only through the media server (#1370).
+    case "media_server_url":
+      return MEDIA_BASE;
     case "list_markers":
       return [];
     case "get_transcript":
