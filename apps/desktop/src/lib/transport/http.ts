@@ -467,6 +467,14 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
   const sourceListeners = new Map<string, (e: MessageEvent) => void>();
 
   const pendingJobs = new Map<string, (o: Outcome) => void>();
+  /** Each command send's number, in the order they leave the page. */
+  let sends = 0;
+  /**
+   * The latest send the server refused 503 (full or busy): an answer to a send
+   * made before it says nothing about room now, since that command may have
+   * been holding the place that made the server full (#1408).
+   */
+  let lastRefusedSend = -1;
 
   /** The error string to reject with; tells `onNotice` when the failure concerns the page. */
   async function rejectionOf(response: Response): Promise<string> {
@@ -907,7 +915,9 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
     // asked under, never one the page moved to while it waited.
     const sendHeaders = headers({ "Content-Type": "application/json" });
     const ticket = pageTicket();
+    let sent = -1;
     const send = async (): Promise<Response> => {
+      sent = sends++;
       try {
         return await env.fetch(`${base}/api/cmd/${encodeURIComponent(command)}`, {
           method: "POST",
@@ -941,10 +951,13 @@ export function createHttpTransport(env: HttpTransportEnv): HttpTransport {
       if (!ticket.current()) throw droppedWork(DROPPED_READ);
       response = await send();
     }
-    if (!response.ok) throw await rejectionOf(response);
+    if (!response.ok) {
+      if (response.status === 503) lastRefusedSend = Math.max(lastRefusedSend, sent);
+      throw await rejectionOf(response);
+    }
     // Answered, so the server had a place for it: a "server is full" notice
-    // is out of date now (#1408).
-    env.onAnswered?.();
+    // is out of date now (#1408), unless this was sent before the refusal.
+    if (sent > lastRefusedSend) env.onAnswered?.();
     if (parked) {
       parked = false;
       ensureSource();

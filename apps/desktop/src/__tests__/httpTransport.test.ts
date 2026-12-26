@@ -1707,6 +1707,31 @@ describe("page-wide notices", () => {
     expect(answered.count).toBe(1);
   });
 
+  it("does not count an answer to a command sent before the server said it was full", async () => {
+    let answerEarly: (r: Response) => void = () => {};
+    const early = new Promise<Response>((resolve) => {
+      answerEarly = resolve;
+    });
+    const reads: Response[] = [
+      new Response(JSON.stringify({ error: "the server is full; try again in a minute", full: true }), {
+        status: 503,
+        headers: { "Retry-After": "60" },
+      }),
+      json(200, null),
+    ];
+    const { transport, answered, calls } = setup((call) =>
+      call.url.endsWith("/set_track_gain") ? early : (reads.shift() as Response),
+    );
+    const first = transport.invoke("set_track_gain", { track: 0, gainDb: -1 });
+    await vi.waitFor(() => expect(calls.length).toBe(1));
+    await expect(transport.invoke("list_tracks")).rejects.toBe("the server is full; try again in a minute");
+    answerEarly(json(200, null));
+    await first;
+    expect(answered.count).toBe(0);
+    await transport.invoke("list_tracks");
+    expect(answered.count).toBe(1);
+  });
+
   it("reports a full disk from an upload too", async () => {
     const { transport, notices } = setup(() => json(507, { error: "the server's storage is nearly full" }));
     const input = document.createElement("input");
