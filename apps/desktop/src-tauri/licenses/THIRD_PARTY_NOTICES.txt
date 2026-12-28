@@ -880,7 +880,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @supabase/auth-js 2.120.1 - declared: MIT - https://github.com/supabase/supabase-js
+  * @supabase/auth-js 2.121.0 - declared: MIT - https://github.com/supabase/supabase-js
 --------------------------------------------------------------------------------
 
 MIT License
@@ -907,8 +907,8 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 Used by:
-  * @tanstack/query-core 5.108.7 - declared: MIT - https://github.com/TanStack/query
-  * @tanstack/react-query 5.108.7 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/query-core 5.108.9 - declared: MIT - https://github.com/TanStack/query
+  * @tanstack/react-query 5.108.9 - declared: MIT - https://github.com/TanStack/query
 --------------------------------------------------------------------------------
 
 MIT License
