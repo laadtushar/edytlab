@@ -1,7 +1,8 @@
 use crate::schema::anthropic_tool;
 use crate::tool::time_edit::{apply, Rates, Scope, TimeEdit};
 use crate::tool::util::{
-    append_state, args_and_head, check_track_index, set_session_length, track_clip_rate,
+    append_state, args_and_head, check_track_index, set_session_length, timeline_end,
+    track_clip_rate,
 };
 use crate::{Tool, ToolContext, ToolResult};
 use serde::Deserialize;
@@ -76,6 +77,19 @@ impl Tool for TimeShiftTool {
             Ok(r) => r,
             Err(msg) => return Ok(ToolResult::Error(msg)),
         };
+        if !args.offset_sec.is_finite() {
+            return Ok(ToolResult::Error(format!(
+                "offset_sec must be a finite number of seconds; got {}",
+                args.offset_sec
+            )));
+        }
+        // The track's end moves with it, and the next edit lays the track
+        // out to that end: checked in seconds before the frame sum, which
+        // could otherwise overflow.
+        let end_sec = timeline_end(&state.tracks[args.track].clips) as f64 / sr;
+        if let Err(msg) = crate::output_size::check_end(end_sec + args.offset_sec) {
+            return Ok(ToolResult::Error(msg));
+        }
         let requested = (args.offset_sec * sr) as i64;
         let track = &mut state.tracks[args.track];
 

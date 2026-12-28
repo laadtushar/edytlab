@@ -26,7 +26,7 @@
 #![cfg(not(target_os = "windows"))]
 
 use edytlab_desktop_lib::commands;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::{json, Value};
 use session::{Bus, EffectInstance, NodeId};
 
@@ -130,7 +130,7 @@ impl Project {
         };
 
         let (app, webview) = mock_window!(
-            AppState::new();
+            Workspace::new();
             commands::open_project,
             commands::render_preview,
             commands::prepare_compare,

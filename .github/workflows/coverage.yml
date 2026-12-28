@@ -38,10 +38,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Superseded PR runs are cancelled; a run on main is left to finish so the
-# commit keeps its report.
+# Superseded PR runs are cancelled. A run on main that has started is left
+# to finish so its commit keeps its report; main runs share one group, so a
+# run still pending is replaced by a newer push, as in ci.yml.
 concurrency:
-  group: coverage-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: coverage-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -59,7 +60,7 @@ env:
 jobs:
   rust:
     name: coverage (rust)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     # An instrumented build of the whole workspace is slower than ci.yml's
     # Linux leg, and its cache is separate.
     timeout-minutes: 60
@@ -100,7 +101,38 @@ jobs:
           tool: cargo-llvm-cov@0.9.1,cargo-nextest@0.9.146
 
       - name: cargo llvm-cov nextest
-        run: cargo llvm-cov nextest --workspace --profile ci --lcov --output-path coverage-rust.lcov
+        run: cargo llvm-cov nextest --workspace --profile ci --no-report
+
+      # WORKAROUND for #1417. Now and then one test process leaves a truncated
+      # .profraw ("file header is corrupt"), and llvm-profdata's merge then
+      # fails the whole report after every test has passed. The process that
+      # writes it has not been found. Drop each profile llvm-profdata cannot
+      # read, saying which one, how big, and when it was written (match the
+      # time against the test log above to find the test), and fail if more
+      # than three are bad, which would be a real fault, not this one. Remove
+      # this step once #1417 finds the test.
+      - name: Drop unreadable profiles (workaround, #1417)
+        run: |
+          shopt -s nullglob
+          profdata="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
+          total=0
+          bad=0
+          for f in target/llvm-cov-target/*.profraw; do
+            total=$((total + 1))
+            if ! "$profdata" show "$f" >/dev/null 2>&1; then
+              echo "::warning::dropped unreadable profile $(basename "$f"): $(stat -c '%s bytes, written %y' "$f") (#1417)"
+              rm -f "$f"
+              bad=$((bad + 1))
+            fi
+          done
+          echo "${total} profiles, ${bad} unreadable and dropped"
+          if [ "$total" -eq 0 ] || [ "$bad" -gt 3 ]; then
+            echo "::error::${bad} of ${total} profiles are unreadable"
+            exit 1
+          fi
+
+      - name: cargo llvm-cov report
+        run: cargo llvm-cov report --lcov --output-path coverage-rust.lcov
 
       # llvm-cov writes absolute source paths. Make them relative to the
       # repository, as the frontend report is, so each one names a file in the
@@ -127,7 +159,7 @@ jobs:
 
   frontend:
     name: coverage (frontend)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -171,7 +203,7 @@ jobs:
       && (github.event_name != 'pull_request'
           || (github.event.pull_request.head.repo.full_name == github.repository
               && github.actor != 'dependabot[bot]')) }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read

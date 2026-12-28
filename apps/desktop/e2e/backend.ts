@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import type { RenderWarning, TrackSummary } from "../src/lib/tauri-bridge";
 
 import { fixturePath, fixtureSeconds } from "./audio-fixtures";
+import { MEDIA_ROUTE } from "./routes";
 
 /**
  * One command's answer: its result, the string it fails with, or — for
@@ -477,7 +478,7 @@ export function punchCommands(
 function providerCommands(): Backend {
   return {
     // `active_provider_answer(state.keychain_read_error(), ..)`: with a
-    // clean startup, `AppState::new` starts on `ai::ANTHROPIC_ID`. After a
+    // clean startup, `Workspace::new` starts on `ai::ANTHROPIC_ID`. After a
     // startup the keychain refused it rejects with the reason instead.
     get_active_provider: ok("anthropic"),
     // `active_model_answer(models_unread_reason(..), model_for(..))`: with
@@ -509,6 +510,11 @@ function providerCommands(): Backend {
       state: "missing",
       searched: ["/usr/lib/edytlab/libonnxruntime.so", "/usr/bin/libonnxruntime.so"],
     }),
+    // `media_server_url` (`commands/media.rs`): the loopback media server's
+    // `http://127.0.0.1:<port>/<token>`, started on the first call. The
+    // harness's stand-in is a path on its own origin that the fixture server
+    // answers the same way (`e2e/vite.config.ts`).
+    media_server_url: ok(MEDIA_ROUTE),
     // `third_party_notices` (`commands/diagnostics.rs`): the text of
     // `licenses/THIRD_PARTY_NOTICES.txt` from the resource directory, asked
     // for only when Show is pressed in the "Open source licences" row. The
@@ -605,7 +611,7 @@ function providerCommands(): Backend {
 function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
   return {
     ...providerCommands(),
-    // `AppState::plan_first` starts from `~/.edytlab/settings.json`, and a
+    // `Workspace::plan_first` starts from `~/.edytlab/settings.json`, and a
     // fresh install has none: off (#569).
     get_plan_first: ok(false),
     // `report_webview_error` (`commands/diagnostics.rs`) answers `Ok(())` whatever it is
@@ -618,7 +624,7 @@ function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
     get_sync_lock: ok(false),
     // Without a key, the app opens Settings as onboarding — which is
     // what calls `providerCommands`. In the app it first waits for
-    // startup's keychain reads (`AppState::startup_reads_settled`), which
+    // startup's keychain reads (`Workspace::startup_reads_settled`), which
     // run off the setup thread; a test of that wait answers `deferred`.
     has_api_key: ok(hasKey),
     // `ai::keychain::persistence()`: `Durable` on macOS and Windows, and
@@ -646,6 +652,11 @@ function bootCommands({ hasKey }: { hasKey: boolean }): Backend {
     save_head_trail: ok(null),
     list_recent_projects: ok([]),
     list_templates: ok(bundledTemplates()),
+    // Asked at every launch and every project open (#1240).
+    // `interrupted_takes` (`commands/recording.rs`) lists the open project's
+    // `clipboard/.take-*.wav.part` files that hold audio and went unwritten
+    // for ten seconds; a fresh project has no `clipboard/` folder, so `[]`.
+    interrupted_takes: ok([]),
   };
 }
 
@@ -762,7 +773,7 @@ export function savingSettingsSessionOnly(): Backend {
  *   A first launch installs the bundled skills, but the editor is a
  *   fixed `h-[28rem]` whatever its list holds, so the dialog is no
  *   different for it.
- * - `get_active_agent_profile`: `AppState::active_agent_profile`, `None`
+ * - `get_active_agent_profile`: `Workspace::active_agent_profile`, `None`
  *   until one is chosen.
  */
 export function settingsTabs(): Backend {
@@ -794,9 +805,84 @@ export function readyToLoad(): Backend {
  * refusing markers with `NoSession` is not one the app can ever talk
  * to, and a test written against it proves nothing.
  */
+/**
+ * `get_lane_peaks`' answer for a WAV on disk (`tools::lane_peaks`, #1207):
+ * the largest magnitude in each bucket for the first two channels, and the
+ * length in seconds. 16-bit PCM and 32-bit float, which are all the
+ * fixtures hold.
+ *
+ * Read at a fixed `PEAKS_PER_SEC` whatever the lane asks for: the answer
+ * here is keyed by track alone, and a lane stretches whatever buckets it
+ * gets across the duration, so the drawing covers the same seconds.
+ */
+const PEAKS_PER_SEC = 200;
+export function lanePeaksOf(path: string): {
+  duration_sec: number;
+  total_buckets: number;
+  start_bucket: number;
+  peaks: number[][];
+} {
+  const b = readFileSync(path);
+  let pos = 12;
+  let channels = 1;
+  let rate = 44_100;
+  let bits = 16;
+  let format = 1;
+  let data: Buffer | null = null;
+  while (pos + 8 <= b.length) {
+    const id = b.toString("ascii", pos, pos + 4);
+    const size = b.readUInt32LE(pos + 4);
+    if (id === "fmt ") {
+      format = b.readUInt16LE(pos + 8);
+      channels = b.readUInt16LE(pos + 10);
+      rate = b.readUInt32LE(pos + 12);
+      bits = b.readUInt16LE(pos + 22);
+    } else if (id === "data") {
+      data = b.subarray(pos + 8, pos + 8 + size);
+      break;
+    }
+    pos += 8 + size + (size % 2);
+  }
+  if (!data) throw new Error(`no data chunk in ${path}`);
+  const bytes = bits / 8;
+  const frames = Math.floor(data.length / (bytes * channels));
+  const drawn = Math.min(Math.max(channels, 1), 2);
+  const buckets = Math.ceil((frames * PEAKS_PER_SEC) / rate);
+  const peaks = Array.from({ length: drawn }, () => new Array<number>(buckets).fill(0));
+  for (let f = 0; f < frames; f++) {
+    const bucket = Math.floor((f * PEAKS_PER_SEC) / rate);
+    for (let c = 0; c < drawn; c++) {
+      const at = (f * channels + c) * bytes;
+      const v = Math.abs(
+        format === 3 ? data.readFloatLE(at) : data.readInt16LE(at) / 32_768,
+      );
+      if (v > peaks[c][bucket]) peaks[c][bucket] = v;
+    }
+  }
+  // Whatever window the lane asks for, the whole outline: the fixtures are
+  // seconds long, far under a reply's cap of 200,000 buckets (#1245).
+  return { duration_sec: frames / rate, total_buckets: buckets, start_bucket: 0, peaks };
+}
+
+/**
+ * `get_lane_peaks` for each listed track, by its index: the outline of the
+ * file `list_tracks` hands its lane, or the refusal for a track with none
+ * (`CommandError::MissingAudio`).
+ */
+export function lanePeaksFor(tracks: TrackSummary[]): Answer {
+  const answers: Record<string, SimpleAnswer> = {};
+  tracks.forEach((t, i) => {
+    answers[String(i)] = t.audio_path
+      ? ok(lanePeaksOf(t.audio_path))
+      : reject(`track ${i} has no audio to draw`);
+  });
+  return byArg("track", answers);
+}
+
 export function sessionWith(tracks: TrackSummary[]): Backend {
   return {
     list_tracks: ok(tracks),
+    get_lane_peaks: lanePeaksFor(tracks),
     list_markers: ok([]),
     get_transcript: ok(NO_TRANSCRIPT),
     // `save_view_state` returns `CmdResult<()>`, which serialises as
@@ -834,7 +920,7 @@ export function leftOut(
  * An A/B compare of two nodes, as the backend answers it.
  *
  * `prepare_compare` renders each side into the project's preview cache
- * (`<project>/.audiograph/previews/<node>.wav`) and returns those paths,
+ * (`<project>/.audiograph/previews/<node>.r<generation>.wav`) and returns those paths,
  * what each side's render leaves out (`render_warnings`), and
  * `compare_id`: `CompareHolds::begin`'s count, which starts at 1 with each
  * launch. The window's own paths here are fixtures, since this backend
@@ -971,7 +1057,7 @@ export function emptyTrack(name: string, id: string): TrackSummary {
  * What the app calls once the user has selected something.
  *
  * `set_selection_context` stores the range for the agent's next turn and
- * returns `Ok(())`, session or not: it touches only `AppState`. The app
+ * returns `Ok(())`, session or not: it touches only `Workspace`. The app
  * pushes it 250 ms after every selection change.
  */
 export function selecting(): Backend {

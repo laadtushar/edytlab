@@ -3,12 +3,50 @@
  * that imports `@tauri-apps/*`.
  */
 
-import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 
 import type { Transport } from "./index";
+
+/**
+ * The loopback media server's base URL, asked for once per run: the server
+ * starts on the first `media_server_url` call and keeps its port and token
+ * until the app exits. A failed start is forgotten, so the next mix load
+ * asks again.
+ */
+let mediaBase: Promise<string> | null = null;
+function mediaServerBase(): Promise<string> {
+  mediaBase ??= invoke<unknown>("media_server_url").then((base) => {
+    if (typeof base !== "string") throw new Error("media_server_url gave no URL");
+    return base;
+  });
+  mediaBase.catch(() => {
+    mediaBase = null;
+  });
+  return mediaBase;
+}
+
+/** `<base>/file?p=<path>`, the media server's URL for one file. */
+export function mediaServerUrl(base: string, path: string): string {
+  return `${base}/file?p=${encodeURIComponent(path)}`;
+}
+
+/**
+ * The URL the window reads `path` from: the loopback media server's (#1220),
+ * its only way to read a file since the asset protocol was dropped (#1370).
+ * When the server cannot start (no port to bind, say) this rejects, and the
+ * player or lane that asked shows the error; the next ask tries again.
+ */
+export async function tauriMediaUrl(path: string): Promise<string> {
+  return mediaServerUrl(await mediaServerBase(), path);
+}
+
+/** Forget the server's base, for tests that start it more than once. */
+export function forgetMediaServerForTests(): void {
+  mediaBase = null;
+}
 
 export const tauriTransport: Transport = {
   invoke: <T>(command: string, args?: Record<string, unknown>) =>
@@ -17,9 +55,11 @@ export const tauriTransport: Transport = {
   listen: <T>(event: string, handler: (e: { payload: T }) => void) =>
     listen<T>(event, (e) => handler({ payload: e.payload })),
 
-  fileUrl: (path) => convertFileSrc(path),
+  mediaUrl: tauriMediaUrl,
 
   isNative: () => isTauri(),
+
+  originalNames: () => undefined,
 
   openDialog: (options) => open(options),
 
@@ -42,4 +82,7 @@ export const tauriTransport: Transport = {
       handler(paths);
     });
   },
+
+  // The file is already where the person chose to save it.
+  reveal: () => Promise.resolve(),
 };

@@ -33,7 +33,7 @@ export default function DeveloperGuidePage() {
         <tbody>
           <tr>
             <td>Rust</td>
-            <td>1.90 (auto-installed)</td>
+            <td>1.94 (auto-installed)</td>
             <td>Pinned via <code>rust-toolchain.toml</code></td>
           </tr>
           <tr>
@@ -110,12 +110,16 @@ crates/
   agent_profiles/     Per-session model + tool profiles
   mcp/                MCP client: server lifecycle
   mcp-server/         edytlab-mcp: the tools over stdio MCP for one project
+  web-server/         edytlab-server: app commands over HTTP (hosted version, in progress)
 docs/                 Comprehensive technical documentation
 website/              Next.js marketing site (this site)`}</code>
       </pre>
 
       <h2>Running tests</h2>
-      <p>The full acceptance gate, as in CI:</p>
+      <p>
+        The full acceptance gate. CI runs the same steps, with{" "}
+        <code>cargo nextest</code> in place of plain <code>cargo test</code>:
+      </p>
       <pre>
         <code>{`cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -132,8 +136,10 @@ cargo test -p tools test_normalize        # single test
 pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
       </pre>
       <blockquote>
-        <code>--test-threads=1</code> is required because some AI crate tests
-        share a model-catalogue cache that is not safe for concurrent access.
+        With plain <code>cargo test</code>, <code>--test-threads=1</code> is
+        required because some AI crate tests share a model-catalogue cache that
+        is not safe for concurrent access. CI uses <code>cargo nextest</code>,
+        which runs each test in its own process, so it does not need it.
       </blockquote>
 
       <h2>Architecture overview</h2>
@@ -144,7 +150,7 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         </li>
         <li>
           <strong>Rust application layer</strong> — about 110 Tauri commands in{" "}
-          <code>commands/</code>. Manages <code>AppState</code>: Store,
+          <code>commands/</code>. Manages <code>Workspace</code>: Store,
           Dispatcher, Agent, Clipboard.
         </li>
         <li>
@@ -179,12 +185,12 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
         <li>
           <code>--mode read|edit|full</code> picks the tools served (edit is
           the default). The lists are pinned by name in{" "}
-          <code>src/tier.rs</code>, and a tool is in no tier until it is
+          <code>crates/tools/src/tiers.rs</code>, and a tool is in no tier until it is
           classified there.
         </li>
         <li>
           A tool with a path argument needs an entry in{" "}
-          <code>src/paths.rs</code>: reads resolve under the project or an{" "}
+          <code>crates/tools/src/confine.rs</code>: reads resolve under the project or an{" "}
           <code>--import-dir</code>, writes under <code>exports/</code> or an{" "}
           <code>--export-dir</code>. A test fails until it has one.
         </li>
@@ -308,11 +314,12 @@ pnpm --filter @edytlab/desktop test:watch # vitest watch mode`}</code>
       <p>
         <code>ci.yml</code> runs on every push to main and every PR: fmt →
         clippy → cargo test → frontend tests → frontend build, on macOS 15,
-        Windows latest and Ubuntu 22.04, plus a Playwright job (Chromium) and
+        Windows latest and Ubuntu 24.04, plus a Playwright job (Chromium) and
         the website&rsquo;s tests.
       </p>
       <p>
-        On a green main push, <code>auto-release.yml</code> tags{" "}
+        On a green main push, at most once every four hours,{" "}
+        <code>auto-release.yml</code> tags{" "}
         <code>v&lt;version&gt;-dev.&lt;run&gt;</code> and dispatches{" "}
         <code>release-dev.yml</code>, which builds unsigned installers for
         macOS, Windows and Linux. Signed releases are manual dispatches that

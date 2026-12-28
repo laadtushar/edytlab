@@ -173,14 +173,13 @@ fn find_index(state: &SessionState, id: AnnotationId, text: &str) -> Result<usiz
         })
 }
 
-fn check_name(name: &str) -> Result<(), String> {
-    let len = name.chars().count();
-    if len > MAX_NAME_CHARS {
-        return Err(format!(
-            "a marker name is at most {MAX_NAME_CHARS} characters; this one has {len}"
-        ));
-    }
-    Ok(())
+/// The rule every label name is held to, by the marker tools, `label`,
+/// `import_labels` and the window's commands: one line of at most
+/// [`MAX_NAME_CHARS`] characters (#1280). The check itself is the one
+/// track names use ([`crate::names::checked_line`]), with labels' own,
+/// longer cap.
+pub fn check_name(name: &str) -> Result<(), String> {
+    crate::names::checked_line("a label name", name, MAX_NAME_CHARS).map(|_| ())
 }
 
 /// Up to [`NAMES_SHOWN`] names, each cut to [`ECHO_CHARS`], quoted, and how

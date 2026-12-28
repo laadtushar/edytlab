@@ -29,7 +29,7 @@ import {
   trackFor,
 } from "./backend";
 import { expect, test, type App } from "./fixtures";
-import { FILE_ROUTE } from "./routes";
+import { MEDIA_ROUTE } from "./routes";
 
 const TONE = fixturePath("tone3s");
 const TONE_B = fixturePath("tone3sB");
@@ -260,7 +260,7 @@ test.describe("Play after Preview, while the new mix is still loading", () => {
     // An edit lands; its mix is another file, whose load is held in flight.
     let releaseLoad!: () => void;
     const loadHeld = new Promise<void>((r) => (releaseLoad = r));
-    await page.route(`**${FILE_ROUTE}${encodeURIComponent(TONE_B)}*`, async (route) => {
+    await page.route(`**${MEDIA_ROUTE}/file?p=${encodeURIComponent(TONE_B)}*`, async (route) => {
       await loadHeld;
       await route.continue();
     });

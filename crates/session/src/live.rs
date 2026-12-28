@@ -1,7 +1,7 @@
 //! Which project folders have a live [`Store`], by the folder itself (#501,
 //! #534, #566).
 //!
-//! A project's [`Store`] is not owned by one place. The window's `AppState`
+//! A project's [`Store`] is not owned by one place. The window's `Workspace`
 //! holds it, the agent holds the one it was built with for the length of a
 //! turn, and a command or a tool can hold a clone for as long as it runs.
 //! Two `Store`s on one folder are two writers, each with its own in-memory
@@ -65,7 +65,7 @@
 //! while it lives either, however the two are timed.
 //!
 //! Only this module makes a [`LiveStore`], so a type that asks for one
-//! (`AppState`'s open project) cannot be given a store that did not come
+//! (`Workspace`'s open project) cannot be given a store that did not come
 //! through the registry.
 //!
 //! ## One writer across processes
@@ -77,7 +77,9 @@
 //! long as any store on the folder lives and the operating system drops it
 //! when the process dies. The lock file is not in the project: it is
 //! `<volume>-<index>.lock`, named by the folder's [`FolderId`], in the user's
-//! own `edytlab/locks/` folder (under [`dirs::data_local_dir`]). A file held
+//! own `edytlab/locks/` folder (under [`dirs::data_local_dir`]), or the
+//! folder a process chose with [`set_lock_dir`] (the hosted server, whose
+//! per-user data folder is read-only, #1409). A file held
 //! open inside the project would stop Windows renaming, moving or copying the
 //! folder while it is open, and naming it by identity rather than path finds
 //! the same lock through any spelling. The cost is that the lock protects
@@ -100,7 +102,7 @@
 //! is taken for a lookup or an insertion and dropped before the caller does
 //! anything else. The identity is worked out (it touches the disk) before it
 //! is taken, a store is built after it is dropped, and no store,
-//! dispatcher or `AppState` lock is taken under it. The only thing asked of
+//! dispatcher or `Workspace` lock is taken under it. The only thing asked of
 //! a store under it is [`Mutex::is_poisoned`], which does not lock, and no
 //! store is *dropped* under it either: what a lookup upgrades is kept in a
 //! `Keep` that outlives the guard, because letting go of a store's last
@@ -332,10 +334,26 @@ pub(crate) enum Locking {
 /// make a folder unlockable (see `Registry::with_locker`).
 pub(crate) type Locker = fn(&Path, FolderId) -> Result<ProcessLock>;
 
+/// The folder of locks a process chose with [`set_lock_dir`], if it did.
+static LOCK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keeps this process's cross-process locks in `dir` instead of the per-user
+/// data folder. For the hosted server, whose per-user data folder is
+/// read-only in its container, so every project open warned that it could
+/// not lock (#1409). Set once, before the first project opens; a second call
+/// changes nothing and returns `false`.
+pub fn set_lock_dir(dir: PathBuf) -> bool {
+    LOCK_DIR.set(dir).is_ok()
+}
+
 /// The user's folder of locks, under the per-user local data folder: the same
 /// for the window and `edytlab-mcp` run by the same user, whatever their
-/// environment's temporary folder is.
+/// environment's temporary folder is. A process that called
+/// [`set_lock_dir`] uses its own folder instead.
 fn lock_dir() -> Option<PathBuf> {
+    if let Some(dir) = LOCK_DIR.get() {
+        return Some(dir.clone());
+    }
     dirs::data_local_dir().map(|d| d.join("edytlab").join("locks"))
 }
 
@@ -601,7 +619,7 @@ impl Opened {
 /// The shared handle of a project's store, as the registry made it.
 ///
 /// This is the only way to get one: the field is private to this module, so
-/// a type that holds a `LiveStore` (`AppState`'s open project) holds a store
+/// a type that holds a `LiveStore` (`Workspace`'s open project) holds a store
 /// the registry knows about, and a second one for the same folder cannot be
 /// built around it. It is `Arc<Mutex<Store>>` underneath: [`Deref`] gives the
 /// `Mutex`, and [`LiveStore::handle`] the `Arc`, for what takes one (the

@@ -37,7 +37,7 @@ pub use shift::{pitch_ramp_output_position, pitch_shift, pitch_shift_ramp};
 pub use stretch::{
     ramp_output_position, time_stretch, time_stretch_ramp, MAX_RAMP_FACTOR, MIN_RAMP_FACTOR,
 };
-pub use warp::warp_to_grid;
+pub use warp::{warp_output_frames, warp_to_grid};
 
 mod formant;
 /// Paulstretch, Paul Nasca's extreme time stretch (see the module docs).

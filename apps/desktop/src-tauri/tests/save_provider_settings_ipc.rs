@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use app_core::secrets::{SecretError, SecretStore};
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::INVOKE_KEY;
 use tauri::webview::InvokeRequest;
@@ -144,8 +144,8 @@ impl SecretStore for FakeKeychain {
 
 /// A state whose secrets are in `keychain`, with nothing else set up: the
 /// seam `lib.rs::run` hands the OS keychain through.
-fn state_over(keychain: &Arc<FakeKeychain>) -> AppState {
-    AppState::with_secrets(keychain.clone())
+fn state_over(keychain: &Arc<FakeKeychain>) -> Workspace {
+    Workspace::with_secrets(keychain.clone())
 }
 
 #[test]

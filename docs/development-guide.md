@@ -29,7 +29,7 @@ description: "Dev setup for macOS, Windows and Linux, daily workflow, testing, d
 
 | Tool | Version | Install |
 |------|---------|---------|
-| Rust | 1.90 (auto via `rust-toolchain.toml`) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| Rust | 1.94 (auto via `rust-toolchain.toml`) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
 | Node.js | 22.22.2+ (CI uses 24) | [nodejs.org](https://nodejs.org) or `nvm install 24` |
 | pnpm | 10.34+ | `npm install -g pnpm` |
 | Git | Any recent | |
@@ -69,7 +69,7 @@ sudo apt-get install -y \
   patchelf
 ```
 
-`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2` for that.
+`libdbus-1-dev` and `pkg-config` are for the keychain: on Linux `crates/ai` reaches the Secret Service over D-Bus (#394). It is the list every Linux build in CI installs, through `scripts/ci/install-linux-build-deps.sh` — note `libayatana-appindicator3-dev`, not the older `libappindicator3-dev`. `patchelf` is only needed to bundle an AppImage; the release build also adds `libfuse2t64` (Ubuntu 24.04's name for `libfuse2`) for that.
 
 ### ML Model Files (Whisper/Demucs)
 
@@ -142,8 +142,8 @@ rather than corrected, because the honest instruction at the time was "wait".
 
 `WHISPER_MODEL_PATH` and `DEMUCS_MODEL_PATH` *are* read. `WHISPER_MODEL_PATH`
 is how a developer points `transcribe` at a speech model that is not the one
-the app downloaded; setting `DEMUCS_MODEL_PATH` today only changes which
-error `separate_stems` gives, until the tool is wired to the model. `WHISPER_MODEL_PATH` names the speech model's
+the app downloaded; `DEMUCS_MODEL_PATH` points `separate_stems` at a
+developer's model folder, tried before the model the user downloaded. `WHISPER_MODEL_PATH` names the speech model's
 **folder**, the one that holds `onnx/encoder_model.onnx`,
 `onnx/decoder_model_merged_int8.onnx` and `tokenizer.json` as
 `crates/ml-pipeline/models.json` pins them (it used to name a single file);
@@ -322,10 +322,10 @@ Allowed prefixes: `feat`, `fix`, `ci`, `chore`, `docs`, `test`, `refactor`.
 
 1. Add the function to the file in `apps/desktop/src-tauri/src/commands/` for its concern (`project.rs`, `tracks.rs`, `agent.rs`, ...), or a new file there, and re-export it from `commands/mod.rs` with a `pub use` line (`lib.rs` registers it as `commands::name`)
 2. Add the `#[tauri::command]` attribute. If the command takes a lock a running tool can hold, it must not run on the main thread: make it an `async fn` (#421), and do the waiting inside `blocking(&state, |state| ..)` so it happens on Tokio's blocking pool and not on one of the async runtime's few workers (#498). `src-tauri/tests/main_thread_commands.rs` fails a synchronous command when its body, or the body of a function or method it calls (matched by name), does either of these:
-   - names the `dispatcher` or `clipboard` field of `AppState`, however the lock is then taken: `state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`, `let d = &state.dispatcher`
+   - names the `dispatcher` or `clipboard` field of `Workspace`, however the lock is then taken: `state.dispatcher.lock()`, `lock_std(&state.dispatcher, ..)`, `let d = &state.dispatcher`
    - reaches the session store with `store_handle()` or `lock_std(&store, ..)`
 
-   So a command that calls `run_track_tool`, `AppState::all_tool_names` or `apply_blacklist` fails too. The scan reads the `.rs` files directly in `src-tauri/src/`. It does not see a call through a closure or a trait object, `AppState` taken apart by a pattern (`let AppState { dispatcher, .. } = ..`), or a function in another crate that locks for itself.
+   So a command that calls `run_track_tool`, `Workspace::all_tool_names` or `apply_blacklist` fails too. The scan reads the `.rs` files directly in `src-tauri/src/`. It does not see a call through a closure or a trait object, `Workspace` taken apart by a pattern (`let Workspace { dispatcher, .. } = ..`), or a function in another crate that locks for itself.
 
    The same test fails an `async` command that does either of those outside a `blocking(..)` or `spawn_blocking(..)` call: a `std` lock blocks the thread, so a command left waiting in its task holds a worker until the lock is free, and enough of them leave none to run any async command. The agent rebuild (`rebuild_agent` and the two it is made of) is exempt from that scan, because it takes no lock a tool holds, only clones the handles; but `rebuild_agent` waits on the agent's own `tokio` mutex, which `send_message` holds for a whole turn. A command that is in the session's line (see below) must therefore not call it: use `rebuild_agent_soon`, as `open_project` does, which rebuilds at once if no turn is running and otherwise leaves the rebuild to run when the turn ends. `tests/blocking_commands.rs` shows both effects: the runtime with one worker, and `open_project` answering while a turn holds the agent.
 
@@ -397,28 +397,35 @@ src/
 ```
 src/
 ├── agent_settings.rs # Provider settings, their one save and the one producer of the agent (ADR 0005)
+├── archive.rs        # A whole project as one ZIP, written as a stream (#1389)
 ├── bundled_skills.rs # Keeps the skills that ship in the app current in ~/.edytlab/skills/ (#574, #631)
 ├── chatgpt.rs     # Sign in with ChatGPT in the desktop: the session, its commands' state, keychain token store, `chatgpt://status` (#474)
+├── commands/         # The command bodies that moved out of the desktop crate, one file per family (ADR 0013)
 ├── compare.rs     # The open A/B compare and the previews it holds (#575)
 ├── crash_reports.rs # Opt-in crash reports: the Sentry client, its scrubber and transport, the panic hook (#958)
 ├── error.rs       # `CommandError`, `CmdResult`, `lock_std`, `edytlab_home`, `no_agent_error`
 ├── events.rs      # agent://… event names and payloads
+├── host.rs           # The `Host` trait: what the core needs from the program it runs in (ADR 0013 §3)
+├── lane_peaks.rs     # The lanes' outlines, kept between calls (#1207)
+├── lib.rs            # The crate root: the module list; nothing here may depend on Tauri
 ├── mcp_tool.rs    # Wraps MCP server tools as `tools::Tool`
 ├── open_project.rs # The open project: open, switch, reads, edits, renders (ADR 0006)
 ├── pre_manifest_skills.json # Hashes of the bundled skills shipped before the manifest; frozen
 ├── project.rs     # Project metadata, view state, recents, Save As's copy
 ├── punch.rs       # The punch-in's take and its monitor
 ├── reclaimer.rs   # Background cap on a project's derived audio
+├── registry.rs       # The name-to-function table of every command (ADR 0013 §2)
 ├── runtime.rs     # Where background tasks run: the host's runtime, or the crate's own
+├── secrets.rs        # `SecretStore`: every secret slot the core reads or writes (ADR 0013 §3)
 ├── settings.rs    # ~/.edytlab/settings.json: Plan first (#569) and Send crash reports (#958), kept across a restart
-├── state.rs       # AppState
+├── state.rs       # Workspace
 ├── support.rs     # `ProjectInfo`, the batch-load and render-warning shapes, the orphan sweep
 └── window_mix.rs  # The mix the window plays and the preview-cache entry it holds (#607)
 ```
 
-`AppState` (defined in `state.rs`; abridged — read the struct for the directory fields):
+`Workspace` (defined in `state.rs`; abridged — read the struct for the directory fields):
 ```rust
-pub struct AppState {
+pub struct Workspace {
     pub agent:                    Arc<tokio::sync::Mutex<Option<Agent>>>,
     pub dispatcher:               Arc<Mutex<ToolDispatcher>>,
     pub store:                    Arc<Mutex<Option<LiveStore>>>, // only `session`'s registry makes a LiveStore (#566)
@@ -446,18 +453,24 @@ src/
 ├── agent_loop.rs   # Tool-calling state machine
 ├── anthropic.rs    # Canonical message/stream types
 ├── approval.rs     # The approval gate shared by a plan and a held first edit (Plan first)
+├── chat_completions.rs  # The chat-completions wire format (OpenAI's, also spoken by Groq, Gemini and Ollama)
 ├── chatgpt/        # Sign in with ChatGPT: protocol rules, registration store, session (#474; the desktop calls it from `crates/app-core/src/chatgpt.rs`, shipped in v0.9.0)
 ├── context_window.rs  # "The model's context is too small" error (#395)
-├── keychain.rs     # Secrets: one OS-keychain item (`secrets`) via keyring; settings: a JSON file (ADR 0009)
+├── conversation.rs # Conversation history and the ordered completion of a tool step
+├── credential.rs   # What a request is authenticated with and how it is sent (#474)
+├── exchange.rs     # One step of a turn, as a port with two adapters (ADR 0007)
+├── keychain/       # mod.rs: the store-neutral types (`Persistence`, `KeychainError`); os.rs: secrets in one OS-keychain item (`secrets`) via keyring, settings in a JSON file (ADR 0009), behind the default `os-keychain` feature, which `edytlab-server` leaves off
 ├── models.rs       # Model catalogue + 10-min TTL cache
 ├── oauth/          # Generic OAuth 2.0 / OpenID Connect client: PKCE, loopback listener, OIDC checks, token endpoint (#474)
+├── one_shot.rs     # The classifier and plan requests, per wire format (ADR 0007)
 ├── plan_gate.rs    # The plan gate: one oneshot per card, one answer, a timeout (ADR 0002)
 ├── prompt.rs       # System prompt construction
 ├── provider.rs     # LlmProvider trait + 6 implementations (Anthropic, OpenRouter, OpenAI, Groq, Gemini, Ollama; the ChatGPT one is in chatgpt/provider.rs)
 ├── responses.rs    # OpenAI Responses API codec (#474; the `chatgpt` provider uses it)
 ├── session_context.rs  # Per-turn context: head, tracks, buses, master chain, selection, markers; written within a byte budget (#573)
 ├── tool_selection.rs   # The slim tool set sent to small-context models
-└── validate.rs     # API key validation (1-token probe)
+├── validate.rs     # API key validation (1-token probe)
+└── wire.rs         # One codec per wire format (ADR 0007)
 ```
 
 ---
@@ -631,7 +644,7 @@ if (showShortcuts) return;  // Don't handle shortcuts when overlay is open
 
 ### Unsigned Dev Builds (automated)
 
-Dev builds are created automatically by `auto-release.yml` on every push to `main` that passes CI. No manual steps needed. The workflow:
+Dev builds are created automatically by `auto-release.yml` when a push to `main` passes CI, at most one every 4 hours (`DEV_BUILD_MIN_HOURS`): a green main run inside that window tags nothing, and the first green one after it builds the newest commit. No manual steps needed. The workflow:
 
 1. CI passes on `main`
 2. `auto-release.yml` triggers, tags `v<version>-dev.<ci_run_number>`
@@ -642,6 +655,9 @@ Dev builds are created automatically by `auto-release.yml` on every push to `mai
    the prerelease is public without a manual step. It is marked `prerelease`
    with `make_latest=false`, so it never becomes the Latest release. A draft
    is what a *failed* matrix leaves behind.
+7. A newer auto dev build cancels an older one still running, and the
+   cancelled run deletes its own draft. Only auto-release's dispatches cancel
+   each other; a real release or a manual dispatch is never cancelled.
 
 To try the release build on a branch without releasing anything, dispatch
 `release-dev.yml` on that branch with `dry_run: true` (the `tag` input is
@@ -689,7 +705,7 @@ Defined in `apps/desktop/src-tauri/tauri.conf.json`:
 
 App version is **canonical** in `apps/desktop/src-tauri/tauri.conf.json`:
 ```json
-"version": "0.9.2"
+"version": "0.10.1"
 ```
 
 The other manifests mirror it, and `apps/desktop/src/__tests__/appVersion.test.ts` fails if any drifts. When bumping a version:
@@ -740,9 +756,9 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 **Trigger:** Push to `main` + all PRs.
 
-**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg and the other jobs always run in full, because several Rust tests read the site and the docs.
+**`changes` job:** decides whether the macOS and Windows `build` legs have work. On a PR whose changed files are all under `website/`, `marketing/` or `docs/`, or are root-level `*.md`, `docs.json` or `.mintignore`, those two legs skip their steps (the check still reports Success). The Linux leg always runs in full, because several Rust tests read the site and the docs. `frontend (test)` and `e2e (chromium)` skip their steps the same way on a PR that touches only `marketing/`, `docs/` (except `docs/api-reference.md`, which a frontend test reads), root-level `*.md`, `docs.json` or `.mintignore`; the other jobs always run.
 
-**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 22.04 (x86_64).
+**`build` job — matrix:** macOS 15 (arm64) · Windows latest (x86_64) · Ubuntu 24.04 (x86_64).
 
 1. Install platform build deps (Linux only: GTK, WebKit, AppIndicator, libssl, libasound2)
 2. Windows only: pick the fixed volume with the most free space, set up a Dev Drive (ReFS) mounted at `<workspace>/target` with its VHDX there (`samypr100/setup-dev-drive`), and print every volume (a later step prints them again after the tests)
@@ -756,17 +772,17 @@ How each obligation FOSSA lists for the licences in the dependency graph is met:
 
 The job sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` (no debug info; fewer bytes to link and to cache). To run the suite as CI does on your machine: `cargo install cargo-nextest --locked`, then `cargo nextest run --workspace --profile ci` and `cargo test --workspace --doc`.
 
-**`frontend (test)` job** (Ubuntu only): `pnpm install --frozen-lockfile`, `pnpm --filter @edytlab/desktop test`, `test:slow-scheduler`, then `pnpm --filter @edytlab/desktop build` (`tsc -b` + `vite build`).
+**`frontend (test)` job** (Ubuntu only): `pnpm install --frozen-lockfile`, `pnpm --filter @edytlab/desktop test`, `test:slow-scheduler`, then `pnpm --filter @edytlab/desktop build` (`tsc -b` + `vite build`), then the script tests no other job runs: `node --test` over `apps/desktop/e2e-native/*.test.mjs` and the Python unittest files `scripts/test_installer_ml_runtime.py` and `scripts/word-timing-eval/test_prepare.py` (#1211).
 
 **`e2e (chromium)` job** (Ubuntu only): installs Chromium for Playwright, then `typecheck:e2e` and `test:e2e` against a production build of the frontend.
 
-**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`. It does not run `pnpm build`; run that locally for a change to `website/`.
+**`website (test)` job:** in `website/`, `pnpm install --frozen-lockfile --ignore-workspace`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (`eslint .`) and `pnpm build` (`next build`).
 
-**Important:** CI concurrency is set to cancel in-flight PR runs but **never cancel main runs** — `auto-release.yml` waits on the `workflow_run` completion event. A main run is in a concurrency group of its own (the run id): with a shared group GitHub cancels a *pending* run when a newer one queues, even with `cancel-in-progress: false`.
+**Important:** CI concurrency cancels in-flight PR runs but **never a main run that has started** — `auto-release.yml` waits on the `workflow_run` completion event. Main runs share one group with `cancel-in-progress: false`, so one runs and one waits, and GitHub cancels a *pending* run when a newer push queues: a burst of merges runs CI on the commit already running and the newest one, and the commits in between (each tested as a PR) get no main run. `coverage.yml` does the same.
 
 ### Workflow: `audit.yml` (Audit)
 
-`cargo audit` scans `Cargo.lock` against the RustSec advisory database: weekly (Monday 06:23 UTC), on `workflow_dispatch`, and on PRs that change `Cargo.lock` or a `Cargo.toml`. A vulnerability fails it; an unmaintained, unsound or yanked crate only warns. There is no `ignore` list: clear a red run by bumping the crate (`cargo update -p <crate> --precise <version>`). The `cargo-audit` version is pinned in the workflow's `CARGO_AUDIT_VERSION`.
+`cargo audit` scans `Cargo.lock` against the RustSec advisory database: weekly (Monday 06:23 UTC), on `workflow_dispatch`, and on PRs that change `Cargo.lock` or a `Cargo.toml`. A vulnerability fails it; an unmaintained, unsound or yanked crate only warns. There is no `ignore` list: clear a red run by bumping the crate (`cargo update -p <crate> --precise <version>`). The `cargo-audit` version is pinned in the workflow's `CARGO_AUDIT_VERSION`. A second job, `pnpm audit`, runs on the weekly and dispatched runs only (never on a PR): `pnpm audit --prod --audit-level high` on the root workspace's lockfile and on `website/`'s, failing on a high or critical advisory in a production dependency (#1214).
 
 It is a workflow of its own, not a `ci.yml` job, and it does not run on push: `auto-release.yml` waits only on the run named "CI", so an advisory published on a quiet day can never turn that run red and skip a dev release. Do not make it a required check, since a PR its path filter skips would wait on it forever.
 
@@ -816,7 +832,7 @@ and checks that the tests it names exist and are ignored. No secrets are needed.
 
 ### Workflow: `auto-release.yml`
 
-Fires when `ci.yml` completes successfully on `main`. Tags and dispatches `release-dev.yml`.
+Fires when `ci.yml` completes successfully on `main`. Tags and dispatches `release-dev.yml`, unless an auto dev build that is still running or succeeded started in the last `DEV_BUILD_MIN_HOURS` (4).
 
 ### Workflow: `release-signed.yml`
 
@@ -903,7 +919,7 @@ The real-keychain tests in `crates/ai/tests/keychain_secret_service.rs` are `#[i
 dbus-run-session -- sh -c 'echo -n dev | XDG_DATA_HOME="$(mktemp -d)" gnome-keyring-daemon --unlock --components=secrets; cargo test -p ai --test keychain_secret_service -- --ignored'
 ```
 
-What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain.rs` and `keychain_layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
+What CI does pin, with no Secret Service: the store logic and the migration against fake slots that count every call (`crates/ai/src/keychain/os.rs` and `keychain/layout_tests.rs`), and `the_linux_default_store_is_the_secret_service_not_the_kernel_keyring`, which fails if the `keyring` features in `crates/ai/Cargo.toml` stop selecting the Secret Service.
 
 ### `cannot find crate for X`
 

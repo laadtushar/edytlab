@@ -70,6 +70,12 @@ export function usePresence(open: boolean): Presence {
   const [mounted, setMounted] = useState(open);
   const [leaving, setLeaving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Mirrors of the two states, for the effect and the animationend
+  // handler to read without an updater. A state updater must be pure:
+  // React may call it again (StrictMode does, every time), so it is no
+  // place to arm a timer.
+  const mountedRef = useRef(open);
+  const leavingRef = useRef(false);
 
   const clear = () => {
     if (timer.current !== null) {
@@ -78,11 +84,21 @@ export function usePresence(open: boolean): Presence {
     }
   };
 
+  const finishLeave = () => {
+    clear();
+    leavingRef.current = false;
+    mountedRef.current = false;
+    setLeaving(false);
+    setMounted(false);
+  };
+
   useEffect(() => {
     if (open) {
       // Re-opening during a leave has to cancel it, or the pending
       // timer unmounts the thing the user just reopened.
       clear();
+      leavingRef.current = false;
+      mountedRef.current = true;
       setMounted(true);
       setLeaving(false);
       return;
@@ -90,17 +106,11 @@ export function usePresence(open: boolean): Presence {
     // Closing something that was never open is not a leave — it must
     // not mount anything, or "closed" becomes "present but
     // transparent", which still traps clicks and still takes focus.
-    setMounted((wasMounted) => {
-      if (!wasMounted) return false;
-      setLeaving(true);
-      clear();
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        setLeaving(false);
-        setMounted(false);
-      }, LEAVE_MS + LEAVE_GRACE_MS);
-      return true;
-    });
+    if (!mountedRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
+    clear();
+    timer.current = setTimeout(finishLeave, LEAVE_MS + LEAVE_GRACE_MS);
   }, [open]);
 
   // Unmounting mid-leave must not leave a timer holding a setState.
@@ -112,9 +122,14 @@ export function usePresence(open: boolean): Presence {
     // progress bar — would unmount the overlay around it.
     if (e.target !== e.currentTarget) return;
     if (!e.animationName.endsWith("-out")) return;
-    clear();
-    setLeaving(false);
-    setMounted(false);
+    // And only while a leave is running (#1306). An exit animation that
+    // finished just before a reopen still delivers its animationend on
+    // the next frame, after the reopen has rendered. Under reduced
+    // motion (0.01ms) that is every quick Cancel-then-Open, and acting
+    // on it unmounted the overlay while `open` stayed true, leaving its
+    // opener dead until a reload.
+    if (!leavingRef.current) return;
+    finishLeave();
   }, []);
 
   return { mounted, leaving, onAnimationEnd };

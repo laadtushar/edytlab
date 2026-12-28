@@ -52,8 +52,18 @@ on:
 permissions:
   contents: read
 
-# Don't cancel in-flight runs — every successful main CI run deserves
-# its own dev release. (Concurrency is keyed loosely so a stuck run
+# At most one auto dev build every DEV_BUILD_MIN_HOURS. A dev build takes
+# about 79 job-minutes, 36 of them on macOS, of the account's 20 concurrent
+# job slots (5 macOS); one after every merge (31 on 21 Dec 2026) was a fifth
+# of all runner time. A green main run inside the window tags nothing; the
+# first green main run after it builds the newest commit, so a commit merged
+# inside the window waits for the next merge after the window to get a
+# build. A person can always dispatch release-dev.yml by hand.
+env:
+  DEV_BUILD_MIN_HOURS: 4
+
+# Runs queue one after another so two of them cannot both see an empty
+# window and both build. (Concurrency is keyed loosely so a stuck run
 # doesn't permanently block subsequent ones.)
 concurrency:
   group: auto-release-${{ github.ref }}
@@ -74,7 +84,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Counts auto-release's own dispatches (github-actions[bot]) that are
+      # still running or succeeded. A failed or cancelled one does not hold
+      # the window, so the next green main run tries again.
+      - name: Is a dev build due?
+        id: due
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since=$(date -u -d "-${DEV_BUILD_MIN_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh api \
+            "repos/${REPO}/actions/workflows/release-dev.yml/runs?event=workflow_dispatch&actor=github-actions%5Bbot%5D&created=%3E%3D${since}&per_page=100" \
+            --jq '[.workflow_runs[] | select(.status != "completed" or .conclusion == "success")] | length')
+          if [ "$recent" -gt 0 ]; then
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "An auto dev build started after ${since}; skipping this one."
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout the commit CI passed on
+        if: steps.due.outputs.due == 'true'
         uses: actions/checkout@v7
         with:
           # Pin to the exact SHA CI ran against — protects against
@@ -84,6 +116,7 @@ jobs:
           fetch-depth: 0
 
       - name: Resolve next dev tag
+        if: steps.due.outputs.due == 'true'
         id: tag
         run: |
           set -euo pipefail
@@ -100,11 +133,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Configure git identity
+        if: steps.due.outputs.due == 'true'
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Create and push tag
+        if: steps.due.outputs.due == 'true'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -119,6 +154,7 @@ jobs:
           fi
 
       - name: Dispatch release-dev.yml at the new tag
+        if: steps.due.outputs.due == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.tag }}
@@ -136,10 +172,19 @@ jobs:
 
       - name: Summary
         env:
+          DUE: ${{ steps.due.outputs.due }}
           TAG: ${{ steps.tag.outputs.tag }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           ACTIONS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/release-dev.yml
         run: |
+          if [ "$DUE" != "true" ]; then
+            {
+              echo "### Auto-release"
+              echo ""
+              echo "Skipped: an auto dev build started in the last ${DEV_BUILD_MIN_HOURS} hours."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           {
             echo "### Auto-release"
             echo ""

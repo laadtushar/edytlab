@@ -20,7 +20,7 @@ import { siteConfig } from "./site";
  * `<lastmod>` only "if it's consistently and verifiably" accurate, and
  * one date on every page is not verifiable for any of them.
  */
-export const SITE_UPDATED = "2026-12-21";
+export const SITE_UPDATED = "2026-12-28";
 
 /**
  * The day each page's content last changed in substance, by path, for
@@ -47,7 +47,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs": "2026-11-15",
   "/docs/getting-started": "2026-12-21",
   "/docs/user-guide": "2026-11-02",
-  "/docs/user-guide/sessions-and-tracks": "2026-12-21",
+  "/docs/user-guide/sessions-and-tracks": "2026-12-26",
   "/docs/user-guide/effects-and-templates": "2026-12-18",
   "/docs/user-guide/chat": "2026-10-26",
   "/docs/user-guide/playback-and-compare": "2026-12-18",
@@ -56,7 +56,7 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/user-guide/skills-and-profiles": "2026-12-18",
   "/docs/user-guide/providers": "2026-11-02",
   "/docs/user-guide/chatgpt-plan": "2026-10-26",
-  "/docs/tools": "2026-11-15",
+  "/docs/tools": "2026-12-26",
   "/docs/tools/files-and-tracks": "2026-12-21",
   "/docs/tools/region-editing": "2026-11-15",
   "/docs/tools/volume-and-dynamics": "2026-11-02",
@@ -70,12 +70,13 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/docs/tools/recipes-and-batch": "2026-11-02",
   "/docs/tools/history-and-session": "2026-11-01",
   "/docs/tools/markers": "2026-11-15",
-  "/docs/developer-guide": "2026-12-20",
-  "/docs/api-reference": "2026-12-18",
-  "/docs/api-reference/project": "2026-10-26",
-  "/docs/api-reference/session": "2026-10-26",
-  "/docs/api-reference/tracks": "2026-10-27",
-  "/docs/api-reference/recording": "2026-10-27",
+  "/docs/developer-guide": "2026-12-24",
+  "/docs/api-reference": "2026-12-22",
+  "/docs/api-reference/project": "2026-12-26",
+  "/docs/api-reference/session": "2026-12-26",
+  "/docs/api-reference/tracks": "2026-12-26",
+  "/docs/api-reference/recording": "2026-12-26",
+  "/docs/api-reference/punch-in": "2026-12-22",
   "/docs/api-reference/keys-and-providers": "2026-12-04",
   "/docs/api-reference/chatgpt-plan": "2026-10-26",
   "/docs/api-reference/agent": "2026-10-26",
@@ -87,9 +88,9 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/about": "2026-11-02",
   "/alternatives/audacity": "2026-12-21",
   "/alternatives/adobe-audition": "2026-12-21",
-  "/compare": "2026-11-02",
+  "/compare": "2026-12-21",
   "/videos": "2026-12-21",
-  "/videos/launch-video": "2026-12-20",
+  "/videos/launch-video": "2026-12-21",
   "/videos/dj-beatmatched-transition": "2026-12-21",
   "/videos/dj-extended-club-intro": "2026-12-21",
   "/videos/dj-mini-mix": "2026-12-21",
@@ -99,9 +100,10 @@ export const PAGE_UPDATED: Readonly<Record<string, string>> = {
   "/videos/reel-beatmatched-transition": "2026-12-21",
   "/videos/reel-extended-club-intro": "2026-12-21",
   "/videos/reel-mini-mix": "2026-12-21",
-  "/changelog": "2026-12-20",
-  "/press": "2026-11-15",
-  "/privacy": "2026-12-18",
+  "/videos/apple-lossless-on-linux": "2026-12-21",
+  "/changelog": "2026-12-28",
+  "/press": "2026-12-21",
+  "/privacy": "2026-12-26",
   "/terms": "2026-11-02",
 };
 

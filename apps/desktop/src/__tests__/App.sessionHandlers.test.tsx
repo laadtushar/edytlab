@@ -17,6 +17,7 @@ vi.mock("wavesurfer.js", async () => (await import("./wavesurferMock")).wavesurf
 
 import { type Args, appAnswer, bootIpc, node, quiet, settle, voiceTrack } from "./appHarness";
 import App from "../App";
+import { held } from "./held";
 
 const A = node(1);
 const headLabel = (id: string): string => `head ${id.slice(0, 7)}`;
@@ -188,6 +189,175 @@ describe("Save As", () => {
   });
 });
 
+describe("Save As waits for its own view write (#1336)", () => {
+  it("sends save_project_as only once the view it flushed is written", async () => {
+    backend.answers.set("plugin:dialog|open", () => "/tmp/copy");
+    backend.answers.set("save_project_as", () => ({
+      files: 1,
+      bytes: 1,
+      skipped_cache_files: 0,
+    }));
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await start();
+    const write = held<null>();
+    const before = backend.count("save_view_state");
+    backend.answers.set("save_view_state", () => write.promise);
+
+    fireEvent.click(screen.getByTestId("save-as-button"));
+
+    // The web server copies a project only with no request in flight: a
+    // view write still on its way made Save As refuse.
+    await waitFor(() => expect(backend.count("save_view_state")).toBe(before + 1));
+    await settle();
+    expect(backend.count("save_project_as")).toBe(0);
+    await write.resolve(null);
+    await waitFor(() => expect(backend.count("save_project_as")).toBe(1));
+    const order = backend.sent.map((s) => s.cmd);
+    expect(order.lastIndexOf("save_view_state")).toBeLessThan(order.indexOf("save_project_as"));
+  });
+});
+
+describe("opening another project writes the view it leaves first (#1336)", () => {
+  it("sends open_project only once the view of the project being left is written", async () => {
+    backend.answers.set("plugin:dialog|open", () => "/tmp/other");
+    backend.answers.set("open_project", () => ({ path: "/tmp/other", head: A }));
+    await start();
+    const write = held<null>();
+    const before = backend.count("save_view_state");
+    backend.answers.set("save_view_state", () => write.promise);
+
+    fireEvent.click(screen.getByTestId("open-project-button"));
+
+    // Fired during the open, a debounced write would land in the project
+    // being opened; on the web, one still in flight made the open refuse.
+    await waitFor(() => expect(backend.count("save_view_state")).toBe(before + 1));
+    await settle();
+    expect(backend.count("open_project")).toBe(0);
+    await write.resolve(null);
+    await waitFor(() => expect(backend.count("open_project")).toBe(1));
+  });
+});
+
+describe("where a take is written (#1201)", () => {
+  it("names no file for the take and loads the one the backend wrote", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => ({ path: take, sample_rate: 48000, channels: 1 }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    await waitFor(() => expect(backend.count("batch_load")).toBe(1));
+    // A bare name from the window landed in the process's working directory.
+    expect(backend.sent.find((s) => s.cmd === "stop_recording")?.args ?? {}).toEqual({});
+    // The file is named by its bytes; the track is named for a person.
+    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({
+      paths: [take],
+      names: ["Recording 1"],
+    });
+  });
+
+  it("names no file for a scheduled take either", async () => {
+    backend.answers.set("timer_record", () => ({ cancelled: true }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("timer-record-btn"));
+    fireEvent.change(screen.getByTestId("timer-duration-sec"), { target: { value: "5" } });
+    fireEvent.click(screen.getByTestId("timer-record-arm"));
+
+    await waitFor(() => expect(backend.count("timer_record")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "timer_record")?.args).toEqual({
+      startAfterSec: null,
+      durationSec: 5,
+    });
+  });
+});
+
+describe("a take a crash cut off (#1240)", () => {
+  const cut = {
+    file: ".take-abc.wav.part",
+    duration_sec: 12,
+    sample_rate: 48000,
+    channels: 1,
+    stopped_at_ms: Date.UTC(2026, 11, 22, 7, 40),
+  };
+
+  it("is offered as the project opens, and added as a recording", async () => {
+    const path = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => ({ path }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    expect(offer).toHaveTextContent("12s");
+    fireEvent.click(within(offer).getByRole("button", { name: "Add to project" }));
+
+    await waitFor(() => expect(backend.count("batch_load")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "resolve_interrupted_take")?.args).toEqual({
+      file: cut.file,
+      action: "add",
+    });
+    expect(backend.sent.find((s) => s.cmd === "batch_load")?.args).toEqual({
+      paths: [path],
+      names: ["Recording 1"],
+    });
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+  });
+
+  it("is deleted only once the person confirms the discard", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => ({ discarded: true }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(backend.count("resolve_interrupted_take")).toBe(0);
+    expect(screen.getByTestId("interrupted-take")).toBeInTheDocument();
+
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(backend.count("resolve_interrupted_take")).toBe(1));
+    expect(backend.sent.find((s) => s.cmd === "resolve_interrupted_take")?.args).toEqual({
+      file: cut.file,
+      action: "discard",
+    });
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+    confirm.mockRestore();
+  });
+
+  it("is left on disk when the offer is put off", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(
+      within(offer).getByRole("button", { name: "Decide next time the project opens" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("interrupted-take")).toBeNull());
+    expect(backend.count("resolve_interrupted_take")).toBe(0);
+  });
+
+  it("stays offered, and says why, when it could not be put in place", async () => {
+    backend.answers.set("interrupted_takes", () => [cut]);
+    backend.answers.set("resolve_interrupted_take", () => {
+      throw "disk full";
+    });
+    await start();
+
+    const offer = await screen.findByTestId("interrupted-take");
+    fireEvent.click(within(offer).getByRole("button", { name: "Add to project" }));
+    expect(await banner()).toHaveTextContent("disk full");
+    expect(screen.getByTestId("interrupted-take")).toBeInTheDocument();
+    expect(backend.count("batch_load")).toBe(0);
+  });
+});
+
 describe("a take that could not be kept", () => {
   it("says so when the recording could not be saved", async () => {
     backend.answers.set("start_recording", () => "recording");
@@ -202,6 +372,27 @@ describe("a take that could not be kept", () => {
 
     expect(await banner()).toHaveTextContent("could not be saved");
     expect(backend.count("batch_load")).toBe(0);
+  });
+
+  it("adds a take with a gap in it, and says how much is missing (#1203)", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => ({
+      path: take,
+      sample_rate: 48000,
+      channels: 1,
+      lost_sec: 1.5,
+      device_error: false,
+    }));
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    expect(await banner()).toHaveTextContent("1.5 s");
+    expect(backend.count("batch_load")).toBe(1);
   });
 
   it("says so when a scheduled take failed", async () => {

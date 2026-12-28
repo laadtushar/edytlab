@@ -32,8 +32,12 @@
 //! ([`crate::ToolDispatcher::set_progress`]), and the dispatcher runs each
 //! tool inside [`scoped`]. Inside a scope, [`report`], [`begin`],
 //! [`cancelled`] and [`request_cancel`] act on the scope's `Progress`;
-//! outside any scope they act on the process-wide sink and flag, exactly
-//! as before. The tools do not change, which is the reason for doing it
+//! outside any scope they act on the process's `Progress`, whose sink is
+//! the one [`set_sink`] registers, exactly as before. A program with one
+//! workspace (the desktop) makes that workspace's `Progress` the process's
+//! with [`set_process_progress`], so a job that reports from outside a
+//! tool call (the desktop's timed recording) and the cancel command reach
+//! the same sink and flag as its tools. The tools do not change, which is the reason for doing it
 //! this way rather than with a field on `ToolContext`
 //! (`docs/saas-evaluation.md` §4(b)).
 //!
@@ -52,23 +56,52 @@ use serde_json::Value;
 
 type Sink = Box<dyn Fn(Value) + Send + Sync>;
 
-static SINK: OnceLock<Sink> = OnceLock::new();
-static CANCELLED: AtomicBool = AtomicBool::new(false);
+/// What the free functions act on outside any [`scoped`] call.
+static PROCESS: OnceLock<Arc<Progress>> = OnceLock::new();
+
+fn process() -> &'static Arc<Progress> {
+    PROCESS.get_or_init(Progress::unwired)
+}
+
+/// Make `progress` the process's: what [`report`], [`begin`], [`cancelled`]
+/// and [`request_cancel`] act on outside any scope. First call wins, and
+/// only before anything used the process's `Progress`; otherwise `false`.
+///
+/// For a program with one workspace, at startup, before any job runs.
+pub fn set_process_progress(progress: Arc<Progress>) -> bool {
+    PROCESS.set(progress).is_ok()
+}
 
 /// One workspace's progress: where its tools' events go and whether its
 /// user asked them to stop. See the module doc.
 pub struct Progress {
-    sink: Sink,
+    sink: OnceLock<Sink>,
     cancelled: AtomicBool,
 }
 
 impl Progress {
     /// A workspace's own sink, with no cancel pending.
     pub fn new(sink: impl Fn(Value) + Send + Sync + 'static) -> Arc<Self> {
+        let progress = Self::unwired();
+        progress.set_sink(sink);
+        progress
+    }
+
+    /// A `Progress` with no sink yet, whose reports go nowhere until
+    /// [`Progress::set_sink`]: for a workspace made before the place its
+    /// events go exists (the desktop's window is built after its state).
+    pub fn unwired() -> Arc<Self> {
         Arc::new(Self {
-            sink: Box::new(sink),
+            sink: OnceLock::new(),
             cancelled: AtomicBool::new(false),
         })
+    }
+
+    /// Where this workspace's events go. First call wins; later ones are
+    /// ignored and report `false`, as [`set_sink`] does, so a sink cannot be
+    /// swapped mid-run.
+    pub fn set_sink(&self, sink: impl Fn(Value) + Send + Sync + 'static) -> bool {
+        self.sink.set(Box::new(sink)).is_ok()
     }
 
     /// Ask this workspace's running tool to stop at its next checkpoint.
@@ -89,7 +122,9 @@ impl Progress {
     }
 
     fn report(&self, event: Value) {
-        (self.sink)(event);
+        if let Some(sink) = self.sink.get() {
+            sink(event);
+        }
     }
 }
 
@@ -105,9 +140,12 @@ thread_local! {
     static CURRENT: RefCell<Option<Arc<Progress>>> = const { RefCell::new(None) };
 }
 
-/// The scope's `Progress` on this thread, if a dispatcher set one.
-fn current() -> Option<Arc<Progress>> {
-    CURRENT.with(|c| c.borrow().clone())
+/// The scope's `Progress` on this thread if a dispatcher set one, else the
+/// process's.
+fn current() -> Arc<Progress> {
+    CURRENT
+        .with(|c| c.borrow().clone())
+        .unwrap_or_else(|| Arc::clone(process()))
 }
 
 /// Run `f` with `progress` as where this thread's progress and cancel go.
@@ -135,16 +173,12 @@ pub fn scoped<R>(progress: &Arc<Progress>, f: impl FnOnce() -> R) -> R {
 /// mid-run would let one window's cancel button silence another's
 /// progress.
 pub fn set_sink(sink: impl Fn(Value) + Send + Sync + 'static) -> bool {
-    SINK.set(Box::new(sink)).is_ok()
+    process().set_sink(sink)
 }
 
 /// Emit a progress event. A no-op when nothing is listening.
 pub fn report(event: Value) {
-    if let Some(progress) = current() {
-        progress.report(event);
-    } else if let Some(sink) = SINK.get() {
-        sink(event);
-    }
+    current().report(event);
 }
 
 /// Start a cancellable run, clearing any stale request.
@@ -153,10 +187,7 @@ pub fn report(event: Value) {
 /// arrives after the run it was meant for would otherwise kill the
 /// *next* one, which is a genuinely alarming thing for a batch to do.
 pub fn begin() {
-    match current() {
-        Some(progress) => progress.begin(),
-        None => CANCELLED.store(false, Ordering::SeqCst),
-    }
+    current().begin();
 }
 
 /// Ask the running tool to stop at its next checkpoint.
@@ -164,18 +195,12 @@ pub fn begin() {
 /// Inside a scope this is the scope's flag; a cancel command, which runs
 /// outside any scope, calls [`Progress::request_cancel`] on its workspace.
 pub fn request_cancel() {
-    match current() {
-        Some(progress) => progress.request_cancel(),
-        None => CANCELLED.store(true, Ordering::SeqCst),
-    }
+    current().request_cancel();
 }
 
 /// Whether a stop has been asked for.
 pub fn cancelled() -> bool {
-    match current() {
-        Some(progress) => progress.cancelled(),
-        None => CANCELLED.load(Ordering::SeqCst),
-    }
+    current().cancelled()
 }
 
 #[cfg(test)]
@@ -230,7 +255,7 @@ mod tests {
         );
         assert_eq!(*b_seen.lock().unwrap(), [serde_json::json!("b1")]);
         assert!(b.cancelled() && !a.cancelled());
-        assert!(current().is_none(), "no scope is left behind");
+        assert!(no_scope(), "no scope is left behind");
     }
 
     /// A panic inside a scope does not leave the scope current.
@@ -241,6 +266,26 @@ mod tests {
             scoped(&a, || panic!("tool failed"))
         }));
         assert!(caught.is_err());
-        assert!(current().is_none());
+        assert!(no_scope());
+    }
+
+    /// A `Progress` made before its sink drops reports until one is set,
+    /// and keeps the first sink it is given.
+    #[test]
+    fn an_unwired_progress_reports_nowhere_until_its_first_sink() {
+        use std::sync::Mutex;
+
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let p = Progress::unwired();
+        scoped(&p, || report(serde_json::json!("lost")));
+        let into = Arc::clone(&seen);
+        assert!(p.set_sink(move |e| into.lock().unwrap().push(e)));
+        assert!(!p.set_sink(|_| panic!("a second sink replaced the first")));
+        scoped(&p, || report(serde_json::json!("kept")));
+        assert_eq!(*seen.lock().unwrap(), [serde_json::json!("kept")]);
+    }
+
+    fn no_scope() -> bool {
+        CURRENT.with(|c| c.borrow().is_none())
     }
 }

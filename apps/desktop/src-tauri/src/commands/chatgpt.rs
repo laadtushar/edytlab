@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -76,7 +76,7 @@ fn open_chatgpt_usage_with(open: impl FnOnce(&str) -> Result<(), String>) -> Cmd
 /// Where the ChatGPT sign-in stands. Reads nothing from the keychain and
 /// makes no request.
 #[tauri::command]
-pub async fn chatgpt_status(state: State<'_, AppState>) -> CmdResult<ChatGptStatusDto> {
+pub async fn chatgpt_status(state: State<'_, Workspace>) -> CmdResult<ChatGptStatusDto> {
     // The restore at launch is part of the startup reads.
     state.agent_settings.startup_reads_settled().await;
     Ok(state.chatgpt.status())
@@ -92,14 +92,14 @@ pub async fn chatgpt_status(state: State<'_, AppState>) -> CmdResult<ChatGptStat
 /// those reject with a sentence, and the status is `signed_out` or as it was.
 #[tauri::command]
 pub async fn chatgpt_sign_in(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     intent: ChatGptSignInIntent,
 ) -> CmdResult<ChatGptStatusDto> {
     chatgpt_sign_in_with(&state, intent, open_system_browser).await
 }
 
 async fn chatgpt_sign_in_with(
-    state: &AppState,
+    state: &Workspace,
     intent: ChatGptSignInIntent,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> CmdResult<ChatGptStatusDto> {
@@ -115,7 +115,7 @@ async fn chatgpt_sign_in_with(
 /// the browser. `chatgpt_sign_in` then answers with the status as it stands.
 /// A sign-in already exchanging its code finishes.
 #[tauri::command]
-pub async fn chatgpt_cancel_sign_in(state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn chatgpt_cancel_sign_in(state: State<'_, Workspace>) -> CmdResult<()> {
     state.chatgpt.cancel_sign_in();
     Ok(())
 }
@@ -127,7 +127,7 @@ pub async fn chatgpt_cancel_sign_in(state: State<'_, AppState>) -> CmdResult<()>
 /// anything. An agent running on the plan is dropped: there is nothing to
 /// run it on.
 #[tauri::command]
-pub async fn chatgpt_sign_out(state: State<'_, AppState>) -> CmdResult<ChatGptEndDto> {
+pub async fn chatgpt_sign_out(state: State<'_, Workspace>) -> CmdResult<ChatGptEndDto> {
     state.agent_settings.startup_reads_settled().await;
     let end = state.chatgpt.sign_out().await?;
     drop_chatgpt_agent(&state);
@@ -140,7 +140,7 @@ pub async fn chatgpt_sign_out(state: State<'_, AppState>) -> CmdResult<ChatGptEn
 /// ChatGPT's settings and can be disconnected there, which `notice` says.
 /// Refused while a sign-in is in progress.
 #[tauri::command]
-pub async fn chatgpt_forget_registration(state: State<'_, AppState>) -> CmdResult<ChatGptEndDto> {
+pub async fn chatgpt_forget_registration(state: State<'_, Workspace>) -> CmdResult<ChatGptEndDto> {
     state.agent_settings.startup_reads_settled().await;
     let end = state.chatgpt.forget_registration().await?;
     drop_chatgpt_agent(&state);
@@ -148,7 +148,7 @@ pub async fn chatgpt_forget_registration(state: State<'_, AppState>) -> CmdResul
 }
 
 /// The agent that ran on the plan has no session to run on any more.
-fn drop_chatgpt_agent(state: &AppState) {
+fn drop_chatgpt_agent(state: &Workspace) {
     crate::agent_settings::chatgpt_session_ended(state);
 }
 
@@ -162,14 +162,14 @@ fn drop_chatgpt_agent(state: &AppState) {
 /// start over, or this call.
 #[tauri::command]
 pub async fn chatgpt_take_pending_message(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
 ) -> CmdResult<Option<PendingMessageDto>> {
     Ok(state.chatgpt.take_pending().map(PendingMessageDto::from))
 }
 
 /// Startup: reads the saved ChatGPT sign-in's refresh token, if there is one,
 /// with the other keychain reads and not after a refusal.
-pub fn restore_chatgpt_at_startup(state: &AppState) {
+pub fn restore_chatgpt_at_startup(state: &Workspace) {
     tauri::async_runtime::block_on(state.chatgpt.restore());
 }
 

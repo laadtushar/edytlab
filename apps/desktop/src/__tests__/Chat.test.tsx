@@ -84,7 +84,8 @@ vi.mock("../lib/tauri-bridge", () => ({
   onPlanRejected: vi.fn(() => Promise.resolve(() => undefined)),
 }));
 
-import { Chat } from "../components/Chat";
+import { CUT_OFF_NOTE, Chat, wireTime } from "../components/Chat";
+import { RELOADED_FOR_RESTART_AT, TURN_IN_FLIGHT, setTabPerson } from "../lib/restartRecovery";
 import { MODEL_STORAGE_KEY_PREFIX } from "../lib/model-storage";
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -360,6 +361,7 @@ describe("Chat", () => {
       cbs.toolCallEnd[0]("tool-2", true, {
         type: "spectrum",
         points: [{ hz: 440, db: -6 }],
+        summary: null,
       });
     });
 
@@ -618,6 +620,134 @@ describe("Chat", () => {
  * names the model and offers the provider's default as one explicit click:
  * nothing is switched without it.
  */
+/**
+ * A turn a server restart cut off (#1377). The send is remembered in the
+ * tab's sessionStorage; the page reloads once the server is back, and the
+ * message comes back to the box with a note, never sent again by itself.
+ */
+describe("Chat, after a server restart cut a turn off", () => {
+  beforeEach(() => {
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue(undefined);
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    setTabPerson("person-ana");
+  });
+
+  const PROJECT = "projects/tone";
+  const turn = (record: object) =>
+    window.sessionStorage.setItem(
+      TURN_IN_FLIGHT,
+      JSON.stringify({ person: "person-ana", project: PROJECT, ...record }),
+    );
+
+  it("puts the message back in the box with a note, and sends nothing", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.getByTestId("chat-cut-off")).toHaveTextContent(CUT_OFF_NOTE);
+    expect(screen.getByLabelText("Message")).toHaveValue("fade the intro");
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("waits for the project to reopen, and gives it back only there and only to its sender", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    const { rerender } = render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    // Taken as the page loads: nothing is left for a later reload.
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    rerender(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.getByLabelText("Message")).toHaveValue("fade the intro");
+  });
+
+  it("gives nothing back in another project, or to another person", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    const { unmount } = render(<Chat project="projects/other" />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    unmount();
+
+    turn({ text: "fade the intro", at: 1_000 });
+    setTabPerson("person-ben");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+  });
+
+  it("gives nothing back after a reload that was not for a restart", async () => {
+    turn({ text: "fade the intro", at: 9_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    render(<Chat project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("remembers what was typed while the turn runs, forgets it when it ends, and drops the note on the next send", async () => {
+    turn({ text: "fade the intro", at: 1_000 });
+    window.sessionStorage.setItem(RELOADED_FOR_RESTART_AT, "5000");
+    let finish: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(new Promise<void>((r) => (finish = r)));
+    const user = userEvent.setup();
+    render(<Chat selection={{ start: 0, end: 1 }} project={PROJECT} />);
+    await act(async () => {
+      await flush();
+    });
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    // The wire text carries the selection; the box gets back what was typed.
+    expect(sendMessageMock.mock.calls[0][0]).toMatch(/^\[apply to .*\] fade the intro$/);
+    expect(JSON.parse(window.sessionStorage.getItem(TURN_IN_FLIGHT) ?? "{}")).toMatchObject({
+      text: "fade the intro",
+      person: "person-ana",
+      project: PROJECT,
+    });
+    expect(screen.queryByTestId("chat-cut-off")).toBeNull();
+    await act(async () => {
+      finish();
+      await flush();
+    });
+    expect(window.sessionStorage.getItem(TURN_IN_FLIGHT)).toBeNull();
+  });
+
+  it("keeps a failed send, so a restart that follows can still give it back", async () => {
+    sendMessageMock.mockRejectedValue("Failed to fetch");
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    await user.type(screen.getByLabelText("Message"), "louder");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await act(async () => {
+      await flush();
+    });
+    const kept = JSON.parse(window.sessionStorage.getItem(TURN_IN_FLIGHT) ?? "{}");
+    expect(kept.text).toBe("louder");
+    expect(typeof kept.failedAt).toBe("number");
+  });
+});
+
 describe("Chat, when the chosen model is gone", () => {
   beforeEach(() => {
     sendMessageMock.mockReset().mockResolvedValue(undefined);
@@ -766,5 +896,45 @@ describe("Chat retry (#736)", () => {
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
     expect(sendMessageMock.mock.calls[1][0]).toBe("Hello, are you there?");
     expect(screen.getAllByText("Hello, are you there?")).toHaveLength(1);
+  });
+
+  // #1204: the selection reached the cut tools rounded to 10 ms, which
+  // undid the snap, and the snap toggle never reached them at all.
+  describe("what a message tells the assistant about the timeline", () => {
+    const send = async (props: Parameters<typeof Chat>[0]) => {
+      const user = userEvent.setup();
+      render(<Chat {...props} />);
+      await act(async () => {
+        await flush();
+      });
+      await user.type(screen.getByLabelText("Message"), "cut this");
+      await user.click(screen.getByRole("button", { name: /send/i }));
+      return sendMessageMock.mock.calls[0][0] as string;
+    };
+
+    it("sends the selection to the millisecond", async () => {
+      expect(await send({ selection: { start: 1.2344, end: 63.5006 } })).toBe(
+        "[apply to 0:01.234-1:03.501] cut this",
+      );
+    });
+
+    it("asks for snapped cuts while the snap toggle is on, with or without a selection", async () => {
+      expect(await send({ selection: { start: 1, end: 2 }, snapToZero: true })).toBe(
+        "[apply to 0:01.000-0:02.000] [snap cuts to zero crossings] cut this",
+      );
+      sendMessageMock.mockClear();
+      document.body.innerHTML = "";
+      expect(await send({ snapToZero: true })).toBe("[snap cuts to zero crossings] cut this");
+    });
+
+    it("says nothing about snapping while the toggle is off", async () => {
+      expect(await send({ selection: { start: 1, end: 2 } })).not.toContain("snap");
+    });
+  });
+
+  it("rounds a wire time to the millisecond before splitting off the minutes", () => {
+    expect(wireTime(59.9996)).toBe("1:00.000");
+    expect(wireTime(0)).toBe("0:00.000");
+    expect(wireTime(3599.0005)).toBe("59:59.001");
   });
 });

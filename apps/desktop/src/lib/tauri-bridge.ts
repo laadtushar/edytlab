@@ -3,11 +3,11 @@
  * by the Rust backend in `apps/desktop/src-tauri/src/commands/` and
  * `events.rs`.
  *
- * Field names and shapes are HAND-ALIGNED with the Rust types. The
- * Rust integration test in `tests/commands_mock.rs` pins the
- * serialised JSON shape of `ProjectInfo`; if you change the Rust struct
- * without updating this file, that test (or the snapshot tests in
- * `commands/`) will fail.
+ * The shapes listed in `./generated/commandTypes` are generated from the
+ * Rust types (`crates/app-core/tests/ts_bindings.rs` fails when the file
+ * is stale), so a Rust change to one shows up here as a type error. The
+ * other shapes in this file are still HAND-ALIGNED with the Rust types:
+ * moving one means deriving `ts_rs::TS` on its Rust type (#1388).
  *
  * Phase 1 keeps the surface minimal — the chat panel (M12) and the
  * settings panel (M13) consume this module directly without any
@@ -23,15 +23,76 @@ const listen = transport.listen;
 type UnlistenFn = Unlisten;
 
 import type { SavedTrail } from "./headTrail";
+import type { TimerRecordResult } from "./recording";
+import type { InterruptedTake } from "./interruptedTakes";
+
+// The shapes the commands send and take, generated from the Rust types
+// (crates/app-core/tests/ts_bindings.rs, #1388).
+export type {
+  TranscriptWord,
+  TranscriptSource,
+  Transcript,
+  ProjectMeta,
+  ProjectInfo,
+  ViewState,
+  RecentProject,
+  CopyReport,
+  TemplateInfo,
+  BatchLoadResult,
+  EnvelopePoint,
+  ClipSummary,
+  TrackSummary,
+  LaneWindow,
+  GraphNode,
+  GraphSummary,
+  RenderWarningScope,
+  RenderWarning,
+  ModelInfo,
+  ModelCatalogue,
+  ProbeReport,
+  SpectrumPoint,
+  SpeechProblem,
+  ToolView,
+  SkillSummary,
+  SkillContent,
+  CapabilityDescriptor,
+  Capabilities,
+  AgentProfileModel,
+  AgentProfileSummary,
+  AgentProfileContent,
+  McpServerStatus,
+  McpServerEntry,
+  McpServerListEntry,
+  CrashReportsStatus,
+  WebviewErrorReport,
+} from "./generated/commandTypes";
+import type {
+  Transcript,
+  ProjectMeta,
+  ViewState,
+  RecentProject,
+  TemplateInfo,
+  TrackSummary,
+  LaneWindow,
+  GraphSummary,
+  RenderWarning,
+  ModelCatalogue,
+  ProbeReport,
+  ToolView,
+  SkillSummary,
+  SkillContent,
+  Capabilities,
+  AgentProfileSummary,
+  AgentProfileContent,
+  McpServerEntry,
+  McpServerListEntry,
+  CrashReportsStatus,
+  WebviewErrorReport,
+} from "./generated/commandTypes";
 
 export type { SavedTrail };
 
 export type NodeId = string;
-
-export interface ProjectInfo {
-  path: string;
-  head: NodeId | null;
-}
 
 export interface SessionNode {
   id: NodeId;
@@ -72,38 +133,12 @@ export type ProviderId =
  */
 export type KeyProviderId = Exclude<ProviderId, ChatGptProviderId>;
 
-export interface ModelInfo {
-  id: string;
-  display_name: string;
-  context_length: number | null;
-  provider_hint: string | null;
-  /**
-   * The reasoning levels the model accepts (`low`, `medium`, `high`, ...),
-   * for the ChatGPT plan, whose catalogue lists them per model. Empty for
-   * every other provider and for a model that lists none, which is also the
-   * model for which the backend sends no effort.
-   */
-  reasoning_levels: string[];
-}
-
 /**
  * The ChatGPT plan's provider id (#474). Settings offers it as a card, not a
  * key field, and it is what `get_active_provider` answers once a person has
  * made the plan active. A test holds Settings' list to the registry.
  */
 export type ChatGptProviderId = "chatgpt";
-
-/**
- * A provider's models and which list they are: `ModelCatalogueDto` in
- * `commands/settings.rs`. `source` is "live" for a list the provider answered with, and
- * "fallback" for edytlab's built-in one (Anthropic with no key, or when its
- * list could not be fetched), with `notice` saying why.
- */
-export interface ModelCatalogue {
-  models: ModelInfo[];
-  source: "live" | "fallback";
-  notice: string | null;
-}
 
 /**
  * `apiKey` is the key typed into the form, if any; without one the backend
@@ -404,17 +439,6 @@ export const mlRuntimeStatus = (): Promise<MlRuntimeStatus> =>
 export const thirdPartyNotices = (): Promise<string> =>
   invoke<string>("third_party_notices");
 
-/**
- * Settings → Account → Send crash reports (#958). `enabled` is the person's
- * choice, off on a fresh install; `available` says whether this build can
- * send at all (it was built with a reporting address). With either false,
- * nothing is sent.
- */
-export interface CrashReportsStatus {
-  enabled: boolean;
-  available: boolean;
-}
-
 /** Whether Send crash reports is on, and whether this build can send. */
 export const getCrashReports = (): Promise<CrashReportsStatus> =>
   invoke<CrashReportsStatus>("get_crash_reports");
@@ -426,15 +450,6 @@ export const getCrashReports = (): Promise<CrashReportsStatus> =>
  */
 export const setCrashReports = (enabled: boolean): Promise<CrashReportsStatus> =>
   invoke<CrashReportsStatus>("set_crash_reports", { enabled });
-
-/** An uncaught webview error, as `lib/crashReports.ts` forwards it. */
-export interface WebviewErrorReport {
-  /** `"error"` (`window.onerror`) or `"unhandledrejection"`. */
-  kind: "error" | "unhandledrejection";
-  name: string;
-  message: string;
-  stack: string | null;
-}
 
 /**
  * Hand an uncaught webview error to the backend's crash reporter. It is sent
@@ -521,24 +536,6 @@ export const testApiKey = (key: string): Promise<void> =>
   invoke<void>("test_api_key", { key });
 
 /**
- * What a TEST press found out. A rejection still throws — this is the
- * success side, and it has two halves: `toolsOk` false means the
- * endpoint answered but the model ignored the tool it was offered, so
- * every edit would fail. `detail` is what it said instead.
- */
-export interface ProbeReport {
-  model: string;
-  toolsOk: boolean;
-  detail: string | null;
-  /**
-   * The provider has no such model: it was retired, renamed or never
-   * existed. `toolsOk` is false then and `detail` is null, because the model
-   * was never asked about tools.
-   */
-  modelUnavailable: boolean;
-}
-
-/**
  * `baseUrl` and `model` are the values currently typed into Settings,
  * not the saved ones — testing an endpoint before saving it is the
  * point of the button.
@@ -612,25 +609,8 @@ export const writeMemory = (
 // skills
 // -----------------------------------------------------------------------------
 
-export interface SkillSummary {
-  name: string;
-  description: string;
-  trigger: string;
-  enabled: boolean;
-}
-
 export const listSkills = (): Promise<SkillSummary[]> =>
   invoke<SkillSummary[]>("list_skills");
-
-export interface SkillContent {
-  name: string;
-  description: string;
-  trigger: "always" | "keywords" | "regex";
-  keywords: string[];
-  pattern: string;
-  enabled: boolean;
-  body: string;
-}
 
 export const readSkill = (name: string): Promise<SkillContent> =>
   invoke<SkillContent>("read_skill", { name });
@@ -646,26 +626,6 @@ export const deleteSkill = (name: string): Promise<void> =>
 // -----------------------------------------------------------------------------
 // agent profiles
 // -----------------------------------------------------------------------------
-
-export interface AgentProfileModel {
-  provider: string;
-  id: string;
-}
-
-export interface AgentProfileSummary {
-  name: string;
-  description: string;
-  model: AgentProfileModel | null;
-  tool_count: number | null;
-}
-
-export interface AgentProfileContent {
-  name: string;
-  description: string;
-  model: AgentProfileModel | null;
-  tools: string[] | null;
-  body: string;
-}
 
 export const listAgentProfiles = (): Promise<AgentProfileSummary[]> =>
   invoke<AgentProfileSummary[]>("list_agent_profiles");
@@ -692,27 +652,6 @@ export const setActiveAgentProfile = (name: string | null): Promise<void> =>
 // -----------------------------------------------------------------------------
 
 export type McpTransport = "stdio" | "sse";
-export type McpServerStatus = "stopped" | "running" | "error";
-
-export interface McpServerEntry {
-  id: string;
-  transport: McpTransport;
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  url: string;
-  headers: Record<string, string>;
-  enabled: boolean;
-}
-
-export interface McpServerListEntry {
-  id: string;
-  transport: McpTransport;
-  enabled: boolean;
-  status: McpServerStatus;
-  tools_count: number;
-  last_error: string | null;
-}
 
 export const listMcpServers = (): Promise<McpServerListEntry[]> =>
   invoke<McpServerListEntry[]>("list_mcp_servers");
@@ -738,47 +677,11 @@ export const restartMcpServer = (id: string): Promise<void> =>
 export const getNode = (id: NodeId): Promise<SessionNode> =>
   invoke<SessionNode>("get_node", { id });
 
-export interface GraphNode {
-  id: NodeId;
-  parent: NodeId | null;
-  label: string | null;
-  tool: string | null;
-  created_at: string;
-}
-
-export interface GraphSummary {
-  nodes: GraphNode[];
-  head: NodeId | null;
-}
-
 export const getGraph = (): Promise<GraphSummary> =>
   invoke<GraphSummary>("get_graph");
 
 export const renderPreview = (node: NodeId): Promise<string> =>
   invoke<string>("render_preview", { node });
-
-/**
- * Where a stored effect sits (`RenderWarningScope`, `commands/render.rs`). A
- * track's `index` is the one the agent's tools take, counted from 0.
- */
-export type RenderWarningScope =
-  | { type: "track"; index: number; name: string }
-  | { type: "bus"; name: string }
-  | { type: "master" };
-
-/**
- * A switched-on effect in a stored chain that a render leaves out
- * (`RenderWarning`, `commands/render.rs`; #532). `not_yet_streamable` is an effect
- * this build knows but cannot run in a chain yet; `unknown` is a kind it
- * has never heard of. `effect_index` counts the stored chain, bypassed
- * entries included.
- */
-export interface RenderWarning {
-  scope: RenderWarningScope;
-  effect_index: number;
-  kind: string;
-  reason: "not_yet_streamable" | "unknown";
-}
 
 /**
  * What a render of `node` leaves out, answered from the node's stored
@@ -853,61 +756,6 @@ export const onToolCall = (
   listen<{ name: string; id: string }>("agent://tool-call", (e) =>
     cb(e.payload.name, e.payload.id),
   );
-
-export interface SpectrumPoint {
-  hz: number;
-  db: number;
-}
-
-/**
- * What is wrong with the setup transcription needs — mirrors
- * `ai::SpeechProblem`. The card switches on this, never on the tool's words.
- */
-export type SpeechProblem =
-  | "model_not_downloaded"
-  | "runtime_unavailable"
-  | "model_damaged"
-  | "model_path_invalid";
-
-/**
- * The presentable projection of a tool result — mirrors `ai::ToolView`.
- * Tagged on `type`, so adding a kind here means adding a variant there.
- */
-export type ToolView =
-  | {
-      /**
-       * A failed `transcribe` whose problem is the user's to fix (#384). It
-       * comes from the tool's error, not from a result, and the window is
-       * never sent that error's text: it draws a card from this.
-       */
-      type: "speech_setup";
-      problem: SpeechProblem;
-    }
-  | {
-      type: "spectrum";
-      points: SpectrumPoint[];
-      summary?: string | null;
-    }
-  | {
-      /**
-       * `audition_effect` — an excerpt WAV to play (#258).
-       *
-       * `path` is an absolute path on disk; it needs `convertFileSrc`
-       * before an `<audio>` element can load it.
-       */
-      type: "audition";
-      path: string;
-      kind: string;
-      /** The track, when the audition is on one; absent for the master
-       * bus and for a bus, which have no index. */
-      track?: number;
-      /** Where it was heard, in words: "track 1", "the master bus" or
-       * `bus "Drums"`. What the player shows. */
-      target?: string;
-      start_sec: number;
-      end_sec: number;
-      summary?: string | null;
-    };
 
 /**
  * `notRun` is true for a call that was announced but never dispatched:
@@ -1044,35 +892,6 @@ export const setSelectionContext = (
 
 // ---- Transcript IPC (#157) ----
 
-export interface TranscriptWord {
-  text: string;
-  start_sec: number;
-  end_sec: number;
-  confidence: number;
-}
-
-/**
- * What a transcript's words were made from (#384). Their times are seconds of
- * that audio, so the Transcript tab cuts a track by them only if the transcript
- * is of that track:
- *
- * - `track`: a track of the session; `track` is its index at the head.
- * - `file`: a file that is not in the session; the times are the file's.
- * - `gone`: the track it was made from has been removed.
- * - `unknown`: it does not say (written before it was recorded), and also what
- *   there is when there is no transcript.
- */
-export type TranscriptSource =
-  | { kind: "track"; track: number }
-  | { kind: "file" }
-  | { kind: "gone" }
-  | { kind: "unknown" };
-
-export interface Transcript {
-  words: TranscriptWord[];
-  source: TranscriptSource;
-}
-
 /**
  * The transcript at the current head, and where it came from.
  *
@@ -1156,11 +975,9 @@ export const onToolProgress = (
  * stops it — during the countdown as well as during the take.
  */
 export const timerRecord = (
-  outputPath: string,
   schedule: { startAfterSec?: number; durationSec?: number },
-): Promise<{ path?: string; cancelled: boolean }> =>
+): Promise<TimerRecordResult> =>
   invoke("timer_record", {
-    outputPath,
     startAfterSec: schedule.startAfterSec ?? null,
     durationSec: schedule.durationSec ?? null,
   });
@@ -1176,40 +993,21 @@ export const onMarkerChanged = (cb: () => void): Promise<UnlistenFn> =>
 // Tracks
 // -----------------------------------------------------------------------------
 
-/** One automation point, measured from the clip's own start. */
-export interface EnvelopePoint {
-  time_sec: number;
-  gain_db: number;
-}
-
-export interface ClipSummary {
-  start_sec: number;
-  length_sec: number;
-  source_path: string;
-  volume_envelope: EnvelopePoint[];
-}
-
-export interface TrackSummary {
-  id: string;
-  name: string;
-  muted: boolean;
-  gain_db: number;
-  /** -1 hard left, 0 centre, 1 hard right. */
-  pan: number;
-  soloed: boolean;
-  /**
-   * The track's audio on the session's time axis, starting at session
-   * zero: second *t* of this file is second *t* of the session (#348).
-   * The clip's own source when one clip is its whole source at zero, a
-   * flattened WAV otherwise. `null` when the track has no clips, or its
-   * clips could not be flattened.
-   */
-  audio_path: string | null;
-  clips: ClipSummary[];
-}
-
 export const listTracks = (): Promise<TrackSummary[]> =>
   invoke<TrackSummary[]>("list_tracks");
+
+/**
+ * The outline of track `track`'s lane, `perSec` buckets a second over
+ * `startSec..endSec`, read from the file the lane draws by the backend
+ * (#1207). A reply holds at most 200,000 buckets a channel (#1245).
+ */
+export const getLanePeaks = (
+  track: number,
+  perSec: number,
+  startSec: number,
+  endSec: number,
+): Promise<LaneWindow> =>
+  invoke<LaneWindow>("get_lane_peaks", { track, perSec, startSec, endSec });
 
 /**
  * What a command fails with when the project has no history yet —
@@ -1243,41 +1041,6 @@ export const getSyncLock = (): Promise<boolean> =>
  * returns the new head, so they undo like anything else — which is why
  * `removeTrack` does not need a confirmation down here.
  */
-/**
- * A project is a thing with a name, not only a folder path (#156).
- */
-export interface ProjectMeta {
-  name: string;
-  created_at?: string | null;
-  last_opened_at?: string | null;
-  notes?: string;
-  /**
-   * Tag defaults for exports (#225 §5). `render_final` fills whatever
-   * a call did not ask for from these, so they only have to be
-   * answered once per project rather than once per export.
-   *
-   * No `title`: the project's `name` is the title, and a second field
-   * holding the same thing is a pair that can disagree.
-   */
-  artist?: string;
-  album?: string;
-  year?: string;
-}
-
-/** Where the user was, so reopening resumes instead of restarting. */
-export interface ViewState {
-  head?: string | null;
-  zoom_px_per_sec?: number | null;
-  /** `[start, end]` in session seconds. */
-  selection?: [number, number] | null;
-  playhead_sec?: number | null;
-}
-
-export interface RecentProject {
-  path: string;
-  name: string;
-  last_opened_at?: string | null;
-}
 
 export const getProjectMeta = (): Promise<ProjectMeta> =>
   invoke<ProjectMeta>("get_project_meta");
@@ -1330,17 +1093,17 @@ export const getHeadTrail = (): Promise<SavedTrail> =>
 export const saveHeadTrail = (trail: SavedTrail): Promise<void> =>
   invoke<void>("save_head_trail", { trail });
 
-/** Most recent first; folders that have gone are pruned on read. */
+/** Most recent first; a folder that cannot be reached comes back flagged `missing` (#1205). */
 export const listRecentProjects = (): Promise<RecentProject[]> =>
   invoke<RecentProject[]>("list_recent_projects");
 
-/** What a Save As actually moved. */
-export interface CopyReport {
-  files: number;
-  bytes: number;
-  /** Cached previews and auditions deliberately left behind; they re-derive. */
-  skipped_cache_files: number;
-}
+/**
+ * Make a new, empty project on the hosted server and return its id (as
+ * `path`) and name (ADR 0013 §4, #1187). The browser build's picker calls
+ * it; the desktop picks a folder instead and has no such command.
+ */
+export const createProject = (name: string): Promise<RecentProject> =>
+  invoke<RecentProject>("create_project", { name });
 
 export const forgetRecentProject = (path: string): Promise<RecentProject[]> =>
   invoke<RecentProject[]>("forget_recent_project", { path });
@@ -1353,27 +1116,6 @@ export const forgetRecentProject = (path: string): Promise<RecentProject[]> =>
 // Capabilities
 // -----------------------------------------------------------------------------
 
-export interface CapabilityDescriptor {
-  /**
-   * The identifier the backend matches a disabled entry against.
-   *
-   * Differs from `name` for MCP tools: `name` is the readable
-   * `<server>::<tool>`, `id` is the dispatcher's `<server>__<tool>`.
-   * Persisting the wrong one is why the menu's checkboxes did nothing.
-   */
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-}
-
-export interface Capabilities {
-  tools: CapabilityDescriptor[];
-  skills: CapabilityDescriptor[];
-  agents: CapabilityDescriptor[];
-  mcp_servers: CapabilityDescriptor[];
-}
-
 export const listCapabilities = (): Promise<Capabilities> =>
   invoke<Capabilities>("list_capabilities");
 
@@ -1381,23 +1123,9 @@ export const listCapabilities = (): Promise<Capabilities> =>
 // Batch import (Task 7)
 // -----------------------------------------------------------------------------
 
-export interface BatchLoadResult {
-  /** Files that became tracks. */
-  tracks_loaded: number;
-  /** The session head after the last file; `null` with no session yet. */
-  last_node_id: string | null;
-  /** Files the `load` tool refused, with its reason. The rest still load. */
-  failures: { path: string; error: string }[];
-}
-
 // -----------------------------------------------------------------------------
 // Templates (Task 8)
 // -----------------------------------------------------------------------------
-
-export interface TemplateInfo {
-  name: string;
-  description: string;
-}
 
 export const listTemplates = (): Promise<TemplateInfo[]> =>
   invoke<TemplateInfo[]>("list_templates");
@@ -1410,13 +1138,44 @@ export interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds of the take that could not be written in time (#1203); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take. */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds; the rest was not recorded. */
+  too_long: boolean;
 }
 
 export const startRecording = (): Promise<string> =>
   invoke<string>("start_recording");
 
-export const stopRecording = (outputPath: string): Promise<RecordingResult> =>
-  invoke<RecordingResult>("stop_recording", { outputPath });
+/**
+ * Stop the take and write it into the open project (#1201). The backend
+ * chooses where; `path` is absolute, ready for `batchLoad`.
+ */
+export const stopRecording = (): Promise<RecordingResult> =>
+  invoke<RecordingResult>("stop_recording");
+
+/**
+ * The takes a crash cut off in the open project, oldest first (#1240).
+ * Empty with no project open.
+ */
+export const interruptedTakes = (): Promise<InterruptedTake[]> =>
+  invoke<InterruptedTake[]>("interrupted_takes");
+
+/**
+ * What the person chose for an interrupted take: `"add"` puts it in place in
+ * the project and answers its `path`, ready for `batchLoad`; `"discard"`
+ * deletes it.
+ */
+export function resolveInterruptedTake(file: string, action: "add"): Promise<{ path: string }>;
+export function resolveInterruptedTake(file: string, action: "discard"): Promise<{ discarded: true }>;
+export function resolveInterruptedTake(
+  file: string,
+  action: "add" | "discard",
+): Promise<{ path: string } | { discarded: true }> {
+  return invoke("resolve_interrupted_take", { file, action });
+}
 
 // -----------------------------------------------------------------------------
 // Recording latency (#203)
@@ -1470,7 +1229,7 @@ export const getRecordingLatency = (): Promise<RecordingLatency> =>
 
 /**
  * Measure the round trip of the default speakers and microphone with test
- * sweeps, and keep it for that pair (#203). Takes about ten seconds and
+ * sweeps, and keep it for that pair (#203). Takes about fifteen seconds and
  * makes noise. Rejects, with a reason to act on, when the sweeps are not
  * all heard or do not agree to within a millisecond, or when the default
  * devices cannot be named; resolves `{ cancelled: true }` when

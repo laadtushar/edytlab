@@ -41,13 +41,14 @@ pub(crate) fn api_error(status: u16, body: String) -> Error {
     match overflow(status, &body) {
         Some((needed, available)) => {
             // The person is shown an explanation, not the server's body
-            // (see `Error::ContextTooSmall`), so this is where the body
-            // is kept for whoever has to find out what the server said.
+            // (see `Error::ContextTooSmall`), which keeps the body in
+            // `message`. The log has the numbers only: a provider's body can
+            // echo the request, and the hosted server's log holds none of a
+            // user's words (#1361).
             tracing::warn!(
                 status,
                 needed = ?needed,
                 available = ?available,
-                body = %body,
                 "the model's context window is too small for the request"
             );
             Error::ContextTooSmall {

@@ -246,7 +246,7 @@ impl Tool for MeasureTool {
                 start_frame: render_start,
                 end_frame: args.end_sec.map_or(i64::MAX as u64, to_frame),
             });
-        let report = match audio_engine::render_state_to_wav(&state, &rendered, range) {
+        let report = match crate::render::render_to_wav(&state, &rendered, range) {
             Ok(r) => r,
             Err(audio_engine::Error::InvalidRange) => {
                 return Ok(ToolResult::Error(format!(

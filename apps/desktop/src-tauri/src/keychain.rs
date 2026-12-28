@@ -1,7 +1,7 @@
 //! The desktop's secret store: the OS keychain and the settings file beside
 //! it, through `ai::keychain` (ADR 0009; ADR 0013 §3).
 //!
-//! The core takes it as a [`SecretStore`] (`AppState::with_secrets` in
+//! The core takes it as a [`SecretStore`] (`Workspace::with_secrets` in
 //! `lib.rs::run`) and calls no `ai::keychain` function itself, so the
 //! process-wide settings folder and cache that module keeps are the
 //! desktop's alone. `keyring::Error` becomes the core's [`SecretError`] here,

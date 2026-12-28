@@ -94,7 +94,7 @@ const events: ApiEvent[] = [
 ];
 
 const keyTypes = `type NodeId = string;
-type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama";
+type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama" | "chatgpt";
 
 interface ProjectInfo  { path: string; head: NodeId | null }
 interface SessionNode  { id: NodeId; parent: NodeId | null; created_at: string; label: string | null; reasoning: string | null; state: SessionState }
@@ -139,9 +139,9 @@ export const apiAreas: ApiArea[] = [
             desc: "The open project's name, when it was created, and its notes. A missing or corrupt project.json returns a folder-named default rather than failing — the audio and its history are not in that file.",
           },
           {
-            name: "setProjectMeta(name, notes?)",
+            name: "setProjectMeta(name, notes?, artist?, album?, year?)",
             returns: "ProjectMeta",
-            desc: "Rename the open project. An empty name is refused, and the recents row is updated in step.",
+            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. notes, artist, album and year set its tags; one left out keeps its value.",
           },
           {
             name: "getViewState()",
@@ -166,7 +166,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listRecentProjects()",
             returns: "RecentProject[]",
-            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. Folders that have gone are pruned on read and the pruning is written back.",
+            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. A folder that cannot be reached is kept and flagged missing, so a drive plugged back in finds its projects again.",
           },
           {
             name: "forgetRecentProject(path)",
@@ -249,6 +249,11 @@ export const apiAreas: ApiArea[] = [
             desc: "Render a time range to a specific output file. warnings is what the file was written without (getRenderWarnings' list for the node), [] when nothing was left out. Rejects, writing nothing, when outPath is audio the project reads (a recording it plays from, in any step of its history): choose another path.",
           },
           {
+            name: "mediaServerUrl()",
+            returns: "string (URL)",
+            desc: "Desktop only (transport.mediaUrl): the loopback server's base URL on 127.0.0.1, the only file reader.",
+          },
+          {
             name: "prepareCompare(a, b)",
             returns: "{ a_path, b_path, a_warnings, b_warnings, compare_id }",
             desc: "Pre-render two nodes for A/B comparison, with what each side's render leaves out. Each side is the preview cache's entry for its node (the file renderPreview returns for it), rendered only if it is not there already, and nothing is written outside the project. Both are kept from the cache's eviction, and outside its cap, until endCompare(compare_id) or the next compare, so two sides too long to fit in the cache together can still be compared. A side bigger than the cap on its own is an error.",
@@ -270,19 +275,19 @@ export const apiAreas: ApiArea[] = [
         title: "Selection and Markers",
         items: [
           {
-            name: "setSelectionContext(range?)",
+            name: "setSelectionContext(range | null)",
             returns: "void",
-            desc: "Set or clear the selection range. Injected as agent context on next turn.",
+            desc: "Set or clear the selection; the agent's next turn sees it.",
           },
           {
             name: "addMarker(timeSec, name)",
             returns: "NodeId",
-            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers().",
+            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers(). A name is one line of at most 200 characters.",
           },
           {
             name: "updateMarker(id, patch)",
             returns: "NodeId",
-            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, and end <= start.",
+            desc: "Rename and/or move a label in one call. patch is { name?, time?, start?, end? }: time moves a point marker there, and a region starts there and keeps its length; start and end set a region's bounds outright and are sent together, never with time. A change that changes nothing appends no node and returns the head unchanged. Refuses a time below 0 or not finite, a start without an end, end <= start, and a name addMarker refuses.",
           },
           {
             name: "removeMarker(id)",
@@ -324,9 +329,9 @@ export const apiAreas: ApiArea[] = [
         title: "Tracks",
         items: [
           {
-            name: "batchLoad(paths)",
+            name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length, or a name over 120 characters or with a control character, is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
@@ -334,9 +339,14 @@ export const apiAreas: ApiArea[] = [
             desc: "List all tracks in the current session head. A project with no history yet rejects with NoSession, which is not a fault: the app (isNoSession) reads it as an empty list.",
           },
           {
+            name: "getLanePeaks(track, perSec, startSec, endSec)",
+            returns: "LaneWindow",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. A reply covers startSec to endSec, at most 200,000 buckets a channel, and says where it starts and how many buckets the whole outline has; a lane asks for the whole file when it fits and otherwise for the seconds around its view. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec, window or track, and MissingAudio for a track with no readable audio; an error never names the file's path.",
+          },
+          {
             name: "renameTrack(track, name)",
             returns: "NodeId",
-            desc: "Rename a track. Returns the new head.",
+            desc: "Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, with no control characters; anything else rejects with InvalidTrackControl and writes no node.",
           },
           {
             name: "removeTrack(track)",
@@ -400,7 +410,7 @@ export const apiAreas: ApiArea[] = [
   {
     slug: "recording",
     title: "Recording",
-    summary: "Record from the microphone, on a timer, and punch in over a region; the latency that places a take.",
+    summary: "Record from the microphone, by hand or on a timer, and get back a take a crash cut off.",
     sections: [
       {
         kind: "commands",
@@ -409,18 +419,41 @@ export const apiAreas: ApiArea[] = [
           {
             name: "startRecording()",
             returns: "string",
-            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it.",
+            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it. The take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take.",
           },
           {
-            name: "stopRecording(outputPath)",
+            name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take to a WAV file at outputPath. Resolves with { path, sample_rate, channels }. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take. It takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
-            name: "timerRecord(outputPath, schedule)",
-            returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early, and path may then be absent. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+            name: "interruptedTakes()",
+            returns: "InterruptedTake[]",
+            desc: "The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded or finished now, is left out.",
           },
+          {
+            name: "resolveInterruptedTake(file, action)",
+            returns: "{ path } | { discarded }",
+            desc: "What the person chose for an interrupted take, file being a name interruptedTakes gave. \"add\" puts it in place in the project, as stopRecording puts a finished take, and resolves with its absolute path for batchLoad([path]); \"discard\" deletes it. Rejects for the take being recorded now, a name that is not an interrupted take of the open project, a file that cannot be read or put in place (it stays and is offered again), and a discard while an edit or a copy holds the project's audio.",
+          },
+          {
+            name: "timerRecord(schedule)",
+            returns: "{ path?, cancelled }",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "punch-in",
+    title: "Punch-in and Latency",
+    summary: "Punch in over a region of a track, and the recording latency that places the take.",
+    sections: [
+      {
+        kind: "commands",
+        title: "Punch-in and Latency",
+        items: [
           {
             name: "getRecordingLatency()",
             returns: "RecordingLatency",
@@ -429,7 +462,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "calibrateRecordingLatency()",
             returns: "CalibrationResult",
-            desc: "Measure the round trip of the default speakers and microphone with test sweeps, and keep it for that pair. Takes about ten seconds and makes noise. Rejects, with a reason to act on, when not every sweep is heard, the measurements disagree by more than 1 ms, audio was lost during the run, the speakers never started, the default devices cannot be named, or a recording, a punch-in, an armed timer or another measurement is running; resolves { cancelled: true } when cancelRecordingLatency() stopped it. Emits tool-progress events with kind calibrate_latency.",
+            desc: "Measure the round trip of the default speakers and microphone with test sweeps, and keep it for that pair. Takes about fifteen seconds and makes noise. Rejects, with a reason to act on, when not every sweep is heard, the measurements disagree by more than 1 ms, audio was lost during the run, the speakers never started, the default devices cannot be named, or a recording, a punch-in, an armed timer or another measurement is running; resolves { cancelled: true } when cancelRecordingLatency() stopped it. Emits tool-progress events with kind calibrate_latency.",
           },
           {
             name: "cancelRecordingLatency()",
@@ -508,7 +541,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listProviders()",
             returns: 'ProviderId[]',
-            desc: 'Returns ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama"].',
+            desc: 'Returns ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama", "chatgpt"].',
           },
           {
             name: "getActiveProvider()",
@@ -602,7 +635,7 @@ export const apiAreas: ApiArea[] = [
         title: "Agent",
         items: [
           {
-            name: "sendMessage(text)",
+            name: "sendMessage(text, disabledTools?)",
             returns: "void",
             desc: "Send a user message. Agent runs async; emits events during processing. A failure on the ChatGPT plan rejects with text that starts [plan-usage code=usage_limit] (or not_eligible, plan_disabled, session_ended, unavailable, unsupported_request, refused), then the sentence to show; when the session ended the message is kept for chatgptTakePendingMessage.",
           },
@@ -683,7 +716,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listSkills()",
             returns: "SkillSummary[]",
-            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up.",
+            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up. A file that does not parse follows as a row with the reason in `unreadable`.",
           },
           {
             name: "readSkill(name)",
@@ -740,7 +773,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "upsertMcpServer(id, entry)",
             returns: "void",
-            desc: "Register or update a server. A server installed by a plugin always arrives disabled.",
+            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url, and quote marks around the command, are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed.",
           },
           {
             name: "deleteMcpServer(id)",

@@ -59,6 +59,12 @@ impl Tool for ImportLabelsTool {
                 "No valid labels found. Expected format: 'start_sec TAB end_sec TAB name' per line.".into(),
             ));
         }
+        // Every name is checked before anything is added (#1280).
+        for (i, (_, _, name)) in parsed.iter().enumerate() {
+            if let Err(e) = crate::tool::markers::check_name(name) {
+                return Ok(ToolResult::Error(format!("label {}: {e}", i + 1)));
+            }
+        }
         let mut state = match load_head_state(ctx) {
             Ok(s) => s,
             Err(e) => return Ok(ToolResult::Error(e)),

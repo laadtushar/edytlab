@@ -12,7 +12,7 @@
  * the loss, not once per load.
  *
  * The real `App` runs with only the IPC boundary and the player replaced.
- * The player answers a load by the file's state, as the asset protocol does
+ * The player answers a load by the file's state, as the media server does
  * (404 for a file that is not there), and the backend's `render_preview`
  * puts the file back or not, as a test says. The real thing, in Chromium,
  * is `e2e/mix-evicted.spec.ts`.
@@ -23,7 +23,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { files } = vi.hoisted(() => {
-  // What the asset protocol would answer for each url: nothing listed is a file.
+  // What the media server would answer for each url: nothing listed is a file.
   const files = {
     /** Urls whose file is gone, with the status the protocol answers. */
     gone: new Map<string, number>(),
@@ -32,11 +32,6 @@ const { files } = vi.hoisted(() => {
   };
   return { files };
 });
-
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://localhost/${path}`,
-}));
 
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, laneMembers } = await import("./wavesurferStub");
@@ -65,11 +60,12 @@ vi.mock("wavesurfer.js", async () => {
 
 import { type Args, appAnswer, bootIpc, quiet, voiceTrack } from "./appHarness";
 import App from "../App";
+import { mediaFileUrl } from "./mediaBase";
 
 const HEAD = (1).toString(16).padStart(64, "0");
 /** Named after the node, as the real one is. */
 const MIX = `/proj/.audiograph/previews/${HEAD}.wav`;
-const MIX_URL = `asset://localhost/${MIX}`;
+const MIX_URL = mediaFileUrl(MIX);
 
 class Backend {
   /** What a render does to the file: put it back, or leave it as it is. */

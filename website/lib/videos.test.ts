@@ -41,6 +41,16 @@ const SITE = fileURLToPath(new URL("../", import.meta.url));
 const REPO = join(SITE, "..");
 const VIDEOS_DIR = join(SITE, "public/videos");
 
+/**
+ * The marketing media is not in git (#939): `marketing/media.json` lists each
+ * file's size and SHA-256, and the file itself is an asset of the
+ * `media-archive` release. So a source is checked against its entry there.
+ */
+const MEDIA = JSON.parse(readFileSync(join(REPO, "marketing/media.json"), "utf8")) as {
+  files: { path: string; size: number; sha256: string }[];
+};
+const mediaEntry = (path: string) => MEDIA.files.find((f) => f.path === path);
+
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 const isNonEmptyFile = (path: string) => existsSync(path) && statSync(path).isFile() && statSync(path).size > 0;
 const onDisk = (publicPath: string) => join(SITE, "public", publicPath);
@@ -54,7 +64,7 @@ function listedFiles(): string[] {
 }
 
 describe("the list", () => {
-  it("has the launch video first, then the reels", () => {
+  it("has the launch video first, then the reels, then the clips", () => {
     expect(videos.map((v) => v.slug)).toEqual([
       "launch-video",
       "reel-highlights",
@@ -62,8 +72,9 @@ describe("the list", () => {
       "reel-beatmatched-transition",
       "reel-extended-club-intro",
       "reel-mini-mix",
+      "apple-lossless-on-linux",
     ]);
-    expect(videos.map((v) => v.kind)).toEqual(["launch", ...Array(5).fill("reel")]);
+    expect(videos.map((v) => v.kind)).toEqual(["launch", ...Array(5).fill("reel"), "clip"]);
   });
 
   it("uses each slug once, in kebab-case", () => {
@@ -103,7 +114,7 @@ describe("the list", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("names a vertical reel 9:16 and the launch video 16:9", () => {
+  it("names a vertical reel 9:16 and the launch video and a clip 16:9", () => {
     for (const v of videos) {
       const ratio = v.width / v.height;
       expect(ratio, v.slug).toBeCloseTo(v.kind === "reel" ? 9 / 16 : 16 / 9, 3);
@@ -140,27 +151,30 @@ describe("public/videos", () => {
 });
 
 describe("the copies match their sources under marketing/", () => {
-  it.each(videos.map((v) => [v.slug, v] as const))("%s names a plain file that exists", (_slug, v) => {
-    expect(v.source).toMatch(/^marketing\/(?:reels\/reel-[a-z-]+|launch-video\/out\/launch-[a-z]+)\.mp4$/);
+  it.each(videos.map((v) => [v.slug, v] as const))("%s names a plain file that is archived", (_slug, v) => {
+    expect(v.source).toMatch(
+      /^marketing\/(?:reels\/reel-[a-z-]+|launch-video\/out\/launch-[a-z]+|studio\/out\/([a-z-]+)\/\1-16x9)\.mp4$/,
+    );
     expect(v.source).not.toMatch(/narrated|picture-only|\/audio\/|\/sfx\/|archive|narration|1x1/i);
-    expect(isNonEmptyFile(join(REPO, v.source)), `${v.source} is gone: was it re-cut and moved?`).toBe(true);
+    expect(mediaEntry(v.source), `${v.source} is not in marketing/media.json: was it re-cut and moved?`).toBeDefined();
   });
 
   it.each(videos.map((v) => [v.slug, v] as const))("%s is byte-identical to its source", (slug, v) => {
-    // A re-cut in marketing/ has to be copied here too (CLAUDE.md).
+    // A re-cut in marketing/ has to be copied here too (CLAUDE.md), and listed
+    // with `scripts/marketing-media.py update`.
     expect(sha256(onDisk(videoSrc(slug))), `public${videoSrc(slug)} differs from ${v.source}: copy the re-cut`).toBe(
-      sha256(join(REPO, v.source)),
+      mediaEntry(v.source)?.sha256,
     );
   });
 
   it("has captions that are the source's own, converted to WebVTT", () => {
-    // The 16:9 launch video; the vertical reels show their words burned in
-    // and have a cue file or an .srt for their moments instead.
+    // The 16:9 launch video and clips; the vertical reels show their words
+    // burned in and have a cue file or an .srt for their moments instead.
     const withCaptions = videos.filter((v) => v.captionsSource);
-    expect(withCaptions.map((v) => v.slug)).toEqual(["launch-video"]);
+    expect(withCaptions.map((v) => v.slug)).toEqual(["launch-video", "apple-lossless-on-linux"]);
     for (const v of withCaptions) {
       const source = v.captionsSource as string;
-      expect(source).toMatch(/^marketing\/launch-video\/out\/launch-[a-z]+\.srt$/);
+      expect(source).toMatch(/^marketing\/(?:launch-video\/out\/launch-[a-z]+|studio\/out\/([a-z-]+)\/\1-16x9)\.srt$/);
       expect(source.replace(/\.srt$/, ".mp4"), "the captions are of another cut").toBe(v.source);
       expect(readFileSync(onDisk(videoCaptionsSrc(v.slug)), "utf8")).toBe(srtToVtt(readFileSync(join(REPO, source), "utf8")));
     }
@@ -310,6 +324,7 @@ describe("the three full demos have pages of their own", () => {
       "dj-extended-club-intro",
       "dj-mini-mix",
       "dj-one-prompt-transition",
+      "apple-lossless-on-linux",
       "reel-highlights",
       "reel-teaser",
       "reel-beatmatched-transition",

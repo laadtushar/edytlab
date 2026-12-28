@@ -2,13 +2,16 @@
 //!
 //! There is no native playback. The app plays audio in the webview — WaveSurfer and `<audio>` elements reading rendered files over the asset protocol — so this crate opens no output device and links no audio backend (#388; `tests/no_native_output.rs` holds that).
 
+pub mod admission;
 pub mod aiff;
 pub mod effect_chain;
 pub mod encode;
 pub mod graph;
 pub mod metadata;
+pub mod meter;
 pub mod mixer;
 pub mod ogg_opus;
+pub mod open_sources;
 pub mod render;
 
 pub use aiff::write_aiff;
@@ -49,6 +52,31 @@ pub enum Error {
     Encode(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+    /// The [`meter::RenderMeter`] in scope refused the render; the text is
+    /// its sentence.
+    #[error("{0}")]
+    OverBudget(String),
+    /// The server's audio budget had no room for the render's buffers
+    /// ([`admission`]); never on the desktop.
+    #[error("the server is short of memory for audio right now; try again in a minute")]
+    NoRoom,
+    /// The render needs more memory than the server's whole audio budget,
+    /// so no wait makes room for it ([`admission`], #1309).
+    #[error(
+        "this needs more memory for audio than this server has in all, so it cannot be done \
+         here; try a shorter track or a lower sample rate"
+    )]
+    TooLarge,
+    /// More clips play at once from audio files that can only be read from
+    /// their start than one render may hold open
+    /// ([`open_sources::refuse_unseekable_past_budget`]); never on the
+    /// desktop.
+    #[error(
+        "more than {max} clips play at once from audio files that can only be read from \
+         their start; {}",
+        open_sources::IMPORT_AGAIN
+    )]
+    TooManySources { max: usize },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -90,18 +118,29 @@ pub enum RenderOutcome {
 
 /// Render `state` to a 16-bit PCM WAV at `out`. Always uses the source
 /// sample rate and channel count.
+///
+/// Under a [`meter`] the render is charged the time it works and stopped
+/// with [`Error::OverBudget`] once it has run through what was left when
+/// it started; the file at `out` is then partial, and the caller must
+/// publish it only on `Ok`.
 pub fn render_state_to_wav(
     state: &SessionState,
     out: &Path,
     range: Option<TimeRange>,
 ) -> Result<RenderReport> {
-    render::render(state, out, range)
+    let timed = meter::Timed::start().map_err(Error::OverBudget)?;
+    match render::render_controlled(state, out, range, &|| timed.over())? {
+        RenderOutcome::Complete(report) => Ok(report),
+        // The meter is the only thing that stops this render.
+        RenderOutcome::Cancelled => Err(Error::OverBudget(timed.stopped())),
+    }
 }
 
 /// Render a range to 16-bit PCM WAV, checking `cancel` before setup,
 /// before each existing prefix-discard and output block, and after the
 /// final block. Blocks contain at most one second of project frames;
-/// setup and an in-progress block are not interrupted.
+/// setup is not interrupted, and a block is checked within only every 16
+/// tracks, so a project with fewer finishes the block in progress.
 ///
 /// A pre-cancelled call leaves `out` untouched. Later cancellation may
 /// leave a partial WAV at `out`; the caller owns its cleanup and must
@@ -109,11 +148,28 @@ pub fn render_state_to_wav(
 /// that always returns false preserves the legacy range render's bytes
 /// and report. Whole renders retain their existing byte-copy fast path
 /// through [`render_state_to_wav`].
+///
+/// Under a [`meter`], a render that runs through the time left when it
+/// started is stopped the same way and fails with [`Error::OverBudget`],
+/// not [`RenderOutcome::Cancelled`]: a user's cancel shows nothing, a
+/// stopped render shows why.
 pub fn render_state_range_to_wav_cancellable(
     state: &SessionState,
     out: &Path,
     range: TimeRange,
     cancel: &dyn Fn() -> bool,
 ) -> Result<RenderOutcome> {
-    render::render_range_cancellable(state, out, range, cancel)
+    let timed = meter::Timed::start().map_err(Error::OverBudget)?;
+    let stopped = std::cell::Cell::new(false);
+    let outcome = render::render_controlled(state, out, Some(range), &|| {
+        if cancel() {
+            return true;
+        }
+        stopped.set(timed.over());
+        stopped.get()
+    })?;
+    match outcome {
+        RenderOutcome::Cancelled if stopped.get() => Err(Error::OverBudget(timed.stopped())),
+        outcome => Ok(outcome),
+    }
 }

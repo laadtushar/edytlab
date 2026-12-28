@@ -33,15 +33,15 @@ Project-level instructions for Claude Code sessions in this repository. These pe
 
 ## Green
 
-A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success; that counts. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it.
+A PR or a main commit is **green** when every required check on its head commit succeeded: `build (linux-x86_64)`, `build (macos-arm64)`, `build (windows-x86_64)`, `frontend (test)`, `e2e (chromium)` and `website (test)` (all from `ci.yml`). On a PR that touches only docs, site or marketing files the macOS and Windows legs skip their steps and report Success, and so do `frontend (test)` and `e2e (chromium)` when it touches only docs or marketing files; that counts. So does a `build (macos-arm64)` leg GitHub gave no machine on three attempts on one head commit (a run and two re-runs, each "not acquired by Runner", no step run; Tushar, 22 Dec 2026). A leg that got a machine and then failed, timed out or was cancelled still blocks, and a new push restarts the count. Merge such PRs one at a time and let main's macOS run, which catches a Mac-only break, finish between them. The separate workflows (`Audit`, `Notices`, `Docs`, `ML`, `Coverage`) are not part of green, but a red `Notices`, `Docs` or `Coverage` run caused by your PR is yours to fix (`docs/agents/ci-release.md`). The bots below are advisory: they never block green. `scripts/ci-green.sh <sha>` computes it (not the macOS allowance: link those three jobs by hand).
 
 ## Advisory bots
 
 | Bot | What it is | Its status |
 |---|---|---|
 | SonarCloud | Static analysis with a new-code quality gate | Its new-code duplication counts edited lines inside the boilerplate every tool shares, so a tool PR can fail it while adding no real duplication |
-| DeepSource | Static analysis (Rust, JavaScript, Python, shell, secrets) and coverage | Per-finding. It analyses with the config stored in its dashboard, not `.deepsource.toml`: change both together (the DeepSource connector's `save_repository_config` writes the stored one). Dashboard settings, ignore rules and false positives: "Scanner dashboards" in `docs/agents/ci-release.md` |
-| FOSSA | Licence, vulnerability and outdated-dependency scan | Per-issue. Each issue no change in this repository can fix is ignored in FOSSA with its reason, so a red status names something new or fixable; its GitHub import also scans `marketing/` and does not read `.fossa.yml`. Current counts and how to read and ignore: "Scanner dashboards" in `docs/agents/ci-release.md` |
+| DeepSource | Static analysis (Rust, JavaScript, Python, shell, secrets) and coverage | Per-finding. Its config lives in its dashboard as well as `.deepsource.toml`: "Scanner dashboards" in `docs/agents/ci-release.md` |
+| FOSSA | Licence, vulnerability and outdated-dependency scan | Per-issue; an issue no change here can fix is ignored in FOSSA with its reason: "Scanner dashboards" in `docs/agents/ci-release.md` |
 | Gitar, CodeRabbit (and Gemini) | AI reviewers | Per-comment |
 
 - **Verify a bot finding against the code before acting.** Fix one that holds; decline one that does not.
@@ -50,21 +50,13 @@ A PR or a main commit is **green** when every required check on its head commit 
 
 ## Release day
 
-Do these in order; each step is done only when its criterion holds.
-
-1. **Release PR merges first.** The `claude/chore/release-<version>` PR bumps every manifest and `Cargo.lock`, adds the changelog entry in `website/app/changelog/page.tsx`, and moves the version's rows in the "Shipped in" table (`docs/agents/ci-release.md`). Done when it is squash-merged green.
-2. **Hold other pushes while it waits on CI.** macOS runners are scarce, and every push to a PR queues another macOS leg ahead of it. Done when the release PR has merged.
-3. **Main is green.** Done when the `CI` run on the merge commit succeeded.
-4. **Dispatch the release.** `gh workflow run release-dev.yml --ref main -f tag=vX.Y.Z -f channel=release -f notes='…'`. Done when that run succeeded.
-5. **Verify it.** `gh api repos/laadtushar/edytlab/releases/latest` names `vX.Y.Z`, `prerelease` is false, and it carries 9 assets; the release list has no new draft (a failed leg leaves one; this session cannot delete a release, so list it on #366 for the owner). Done when all hold.
-6. **Merge the site and marketing PRs that describe the release** (they describe the released app, so they wait for it). Done when merged and the live site shows the version (`website/lib/releases.ts` reads GitHub, cached up to an hour).
-7. **Then tool PRs, one at a time.** Merge main into the next, re-run `cargo test -p ai --test request_size -- --nocapture` and update its ratchets, recompute the tool counts (Staleness sweep), wait for green, merge. Done when the queue is empty.
+Follow the seven ordered steps in "Release day" in `docs/agents/ci-release.md`, each done only when its criterion holds: the release PR merges first, other pushes and merges hold until main's CI run on its merge commit has started, and the site, marketing and tool PRs wait for the published release.
 
 ## Repo map
 
 - Tauri 2 desktop app under `apps/desktop/`. Frontend in `apps/desktop/src/`, Rust backend in `apps/desktop/src-tauri/`.
 - Architecture decisions are recorded in `docs/adr/` (one record per decision; read the record for an area before reshaping it, and supersede a record with a new one rather than editing it); domain terms are defined in `GLOSSARY.md`.
-- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), others.
+- Workspace crates under `crates/`: `ai` (LLM providers and agent loop), `app-core` (app state and command logic, no Tauri), `tools` (the agent's audio editing tools — `docs/tools-reference.md` is generated from them), `audio-engine` (render), `audio-time` (vocoder), `session` (node graph), `mcp-server` (`edytlab-mcp`, tools over stdio MCP, ADR 0010), `web-server` (`edytlab-server`, the command registry over HTTP for the hosted version, ADR 0013), others.
 - App version is canonical in `apps/desktop/src-tauri/tauri.conf.json` — the `package.json` files and Cargo's `[workspace.package] version` mirror it, and `appVersion.test.ts` fails if they drift.
 
 ## Area guides
@@ -79,7 +71,7 @@ Each guide in `docs/agents/` holds one area's design notes and rules. Read it be
 - Touching which files import (decoders, M4A, Opus) → `docs/agents/formats.md`
 - Touching how project audio is named, written or deleted, a writer's destination, clip frames, envelopes or what a render reports → `docs/agents/audio-store.md`
 - Touching playback, recording, latency calibration or punch-in → `docs/agents/recording.md`
-- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer or dialogs → `docs/agents/frontend-state.md`
+- Touching undo/redo, the head trail, lane controls, the window's mix, WaveSurfer, dialogs or the browser sign-in's bot check → `docs/agents/frontend-state.md`
 - Adding or documenting a Tauri command, taking a lock, the plan gate, opening a store, thinking-block replay or bundled skills → `docs/agents/tauri-conventions.md`
 - Adding or changing an agent tool → `docs/agents/agent-tools.md`
 - Touching a workflow, a release, a dependency's notices, the ML workflow, the Mintlify docs, or whether a feature has shipped → `docs/agents/ci-release.md`
@@ -96,7 +88,7 @@ Before merging anything:
 - `pnpm --filter @edytlab/desktop test:slow-scheduler` passes — the same suite with React's scheduler 40 ms late (#349). A failure here that `test` does not show is a test asserting on async React state without waiting for it: wait on the state under test, or hold the backend's answer with `src/__tests__/held.ts`.
 - `pnpm --filter @edytlab/desktop typecheck` clean — `tsc -b` over three programs: the app (no Node types, because it runs in a webview — #336), its tests (Node types, because vitest runs them in Node) and `vite.config.ts`. **Not** bare `tsc --noEmit`: the root `tsconfig.json` is a solution file with no inputs of its own, so that checks nothing and exits 0.
 - `pnpm --filter @edytlab/desktop typecheck:e2e` clean
-- Website changes: `pnpm test`, `pnpm typecheck` and `pnpm build` inside `website/` (`docs/agents/website.md`).
+- Website changes: `pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm build` inside `website/` (`docs/agents/website.md`).
 - `pnpm --filter @edytlab/desktop test:e2e` passes — for anything that changes what mounts, draws, scrolls or decodes. jsdom cannot see those; `apps/desktop/e2e/` runs the real frontend in Chromium with only the IPC boundary replaced. Its fake backend answers from the Rust source (`e2e/backend.ts`), so a new command the app calls needs an answer there, taken from the command's own body.
 
 ## Staleness sweep
@@ -120,4 +112,4 @@ Facts in this repo are copied by hand into many files, and most copies have no t
 - A UI change: the site's user guide section that describes it, the `apps/desktop/e2e-native` stories that drive it (grep them for `"class"`, colours and `data-` attributes: a restyle breaks a story that reads a class name, which CI cannot see because the native suite is not in it), and any screenshot or recording that shows it: `docs/brand/`, the demo videos under `website/public/demos/`, `marketing/reels/`, `marketing/launch-video/`, and the LinkedIn screenshots and renders in `marketing/social-kit/linkedin/` (`shots/` and `out/`; `node render.mjs --shots` retakes and re-renders them).
 - A new site page, a site page's content changed, a demo re-recorded, or a reel or the launch video re-cut: "Site pages" and "Videos" in `docs/agents/website.md`.
 
-**When a release ships:** Release day above, then update version mentions in `marketing/`.
+**When a release ships:** Release day (`docs/agents/ci-release.md`), then update version mentions in `marketing/`.

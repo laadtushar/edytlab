@@ -243,7 +243,8 @@ fn delimited(text: &str, open_at: usize, open: char, close: char) -> (usize, usi
 /// another module) and start a transfer without a click. So the name may
 /// appear in exactly two kinds of place: its own `fn` in `commands/ml.rs`, and
 /// in `lib.rs`, the `use crate::commands::{..}` list and the
-/// `generate_handler![..]` list that registers it. Anywhere else, in any
+/// `generate_handler![..]` list that registers it; and once in `app-core`'s
+/// registry, as a `not_moved!` entry with no body. Anywhere else, in any
 /// crate or app, is a path to a download that no click asked for.
 #[test]
 fn the_download_command_is_defined_and_registered_and_never_called() {
@@ -288,6 +289,22 @@ fn the_download_command_is_defined_and_registered_and_never_called() {
                         "{path} calls `{COMMAND}`"
                     );
                 }
+            }
+            // The hosted server's table of every command (ADR 0013 §9 row 1)
+            // lists the name once, as an entry with no body, which a server
+            // answers as not served. Owner-approved, 2026-12-21.
+            "crates/app-core/src/registry.rs" => {
+                assert_eq!(
+                    hits.len(),
+                    1,
+                    "{path} must mention `{COMMAND}` once, as its `not_moved!` entry"
+                );
+                assert!(
+                    text[..hits[0]].ends_with("not_moved!(")
+                        && text[hits[0] + COMMAND.len()..].starts_with("),"),
+                    "{path} mentions `{COMMAND}` somewhere that is not its `not_moved!` \
+                     entry: the registry may list it, never call it or give it a body"
+                );
             }
             _ => assert!(
                 hits.is_empty(),

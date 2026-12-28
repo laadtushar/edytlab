@@ -36,7 +36,8 @@ mod registry;
 mod transport;
 
 pub use config::{
-    load_config, save_config, McpConfig, McpError, McpServerConfig, McpTransport, Result, SecretRef,
+    load_config, program_path, save_config, McpConfig, McpError, McpServerConfig, McpTransport,
+    Result, SecretRef,
 };
 pub use http::HttpClient;
 pub use registry::{

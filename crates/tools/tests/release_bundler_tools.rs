@@ -168,15 +168,15 @@ fn tuple_literals(script: &str, name: &str) -> Vec<String> {
 
 /// Each tool's name, URL, algorithm and digest together, so swapping two
 /// digests, or pointing a name at another tool's URL, fails. The URLs and
-/// hashes are the constants of tauri-bundler 2.10.6: `windows/msi/mod.rs`
-/// (WIX_URL, WIX_SHA256), `windows/nsis/mod.rs` (NSIS_URL, NSIS_SHA1,
-/// NSIS_TAURI_UTILS_URL, NSIS_TAURI_UTILS_SHA1; the bundler writes the SHA-1s
-/// in capitals) and `linux/appimage/linuxdeploy.rs` (the URLs; AppRun and
+/// hashes are the constants of tauri-bundler 2.11.1: `windows/msi/mod.rs`
+/// (WIX_URL, WIX_SHA256), `windows/nsis/mod.rs` (NSIS_URL, NSIS_SHA1, and the
+/// `url` and `sha256` of the nsis_tauri_utils entry of NSIS_PLUGINS; the
+/// bundler writes its digests in capitals) and `linux/appimage/linuxdeploy.rs` (the URLs; AppRun and
 /// linuxdeploy are pinned here, the bundler checks neither).
 #[test]
 fn each_tool_is_pinned_to_its_own_url_and_digest() {
     let script = repo_file(SCRIPT);
-    assert_eq!(script_constant(&script, "TAURI_BUNDLER_VERSION"), "2.10.6");
+    assert_eq!(script_constant(&script, "TAURI_BUNDLER_VERSION"), "2.11.1");
     let gh = "https://github.com/";
     let tauri = format!("{gh}tauri-apps/binary-releases/releases/download/");
     let expected: [(&str, Vec<String>); 6] = [
@@ -229,13 +229,13 @@ fn each_tool_is_pinned_to_its_own_url_and_digest() {
         (
             "NSIS_TAURI_UTILS",
             vec![
-                "nsis_tauri_utils.dll".into(),
+                "nsis_tauri_utils-0.6.1.zip".into(),
                 format!(
                     "{gh}tauri-apps/nsis-tauri-utils/releases/download/\
-                     nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll"
+                     nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip"
                 ),
-                "sha1".into(),
-                "75197FEE3C6A814FE035788D1C34EAD39349B860".to_lowercase(),
+                "sha256".into(),
+                "83AEDE92017AC290A7F2BD606B01950CAB2C0E88093D5F2DC9D2AE83BD94DB96".to_lowercase(),
             ],
         ),
     ];
@@ -395,33 +395,57 @@ with tempfile.TemporaryDirectory() as d:
     }
 }
 
-/// The NSIS folder and its plugin are installed independently: a folder
-/// without the plugin still gets it.
+/// Each tool goes into the folder tauri-bundler 2.11.1 names for it, and the
+/// NSIS plugin is installed whether or not an NSIS folder is already there.
 #[test]
-fn the_nsis_plugin_is_installed_into_an_existing_folder() {
+fn each_tool_lands_in_the_bundlers_folder_for_it() {
     let code = format!(
         "{PY_STUBS}{}",
         r#"
 import zipfile
 with tempfile.TemporaryDirectory() as d:
     tools = os.path.join(d, "tools")
-    os.makedirs(os.path.join(tools, "NSIS"))
-    dll = os.path.join(d, "u.dll")
-    open(dll, "wb").write(b"dll")
-    zp = os.path.join(d, "n.zip")
-    zipfile.ZipFile(zp, "w").close()
-    m.verified = lambda cache, entry, sleep=None: dll if entry is m.NSIS_TAURI_UTILS else zp
+    os.makedirs(os.path.join(tools, "NSIS-3.13"))
+    exe = os.path.join(d, "tool")
+    open(exe, "wb").write(b"tool")
+    plain = os.path.join(d, "plain.zip")
+    zipfile.ZipFile(plain, "w").close()
+    plugin = os.path.join(d, "plugin.zip")
+    with zipfile.ZipFile(plugin, "w") as z:
+        z.writestr("Plugins/x86-unicode/nsis_tauri_utils.dll", b"dll")
+    m.verified = lambda cache, entry, sleep=None: (
+        plugin if entry is m.NSIS_TAURI_UTILS else plain if entry in (m.WIX, m.NSIS) else exe
+    )
+    m.download = lambda url, dest, sleep=None: open(dest, "wb").write(b"p") and None
     m.windows(d, tools)
-    target = os.path.join(tools, "NSIS", "Plugins", "x86-unicode", "additional", "nsis_tauri_utils.dll")
-    print("plugin:", os.path.isfile(target))
-    print("nsis kept:", sorted(os.listdir(os.path.join(tools, "NSIS"))) == ["Plugins"])
+    m.linux(d, tools)
+    for rel in [
+        "WixTools-3.14.1",
+        "NSIS-plugins/nsis_tauri_utils-0.6.1/Plugins/x86-unicode/nsis_tauri_utils.dll",
+        "AppRun-x86_64",
+        "linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage",
+        "linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage",
+    ]:
+        print(rel, os.path.exists(os.path.join(tools, rel)))
+    print("nsis kept:", sorted(os.listdir(os.path.join(tools, "NSIS-3.13"))) == [])
 "#
     );
     let Some(out) = run_python(&code) else {
         return;
     };
-    assert!(out.lines().any(|l| l == "plugin: True"), "{out}");
-    assert!(out.lines().any(|l| l == "nsis kept: True"), "{out}");
+    for line in [
+        "WixTools-3.14.1 True",
+        "NSIS-plugins/nsis_tauri_utils-0.6.1/Plugins/x86-unicode/nsis_tauri_utils.dll True",
+        "AppRun-x86_64 True",
+        "linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage True",
+        "linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage True",
+        "nsis kept: True",
+    ] {
+        assert!(
+            out.lines().any(|l| l == line),
+            "missing {line:?} in:\n{out}"
+        );
+    }
 }
 
 /// The job whose steps hold tauri-action: from `  build:` to the next job.

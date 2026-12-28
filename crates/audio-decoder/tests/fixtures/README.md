@@ -114,3 +114,43 @@ two rows, `tests/pinned_output.rs`, which also pins every file's exact samples):
 Measured: the mono Vorbis decodes to 22,080 frames (30 more than encoded,
 0.7 ms) and the stereo one to 24,256 (256 more, 5.3 ms); the tolerance is
 60 ms. The frequency of each channel is found to within 2 Hz.
+
+## Valid bits narrower than the container (tests/stream_reader.rs)
+
+Two WAVs whose `WAVE_FORMAT_EXTENSIBLE` header says fewer valid bits than
+the container holds, with the samples where the format puts them: at the top
+of each container, the bits below zero. Each comes with the same audio in a
+container its valid bits fill (`*_ref.wav`). The samples of the narrow files
+were placed by ffmpeg and by SoX, which put audio of a lower bit depth into a
+wider container that way; neither writes the narrower valid-bits figure, so it
+is set afterwards with the Python below, which changes those two bytes and
+nothing else.
+
+ffmpeg 6.1.1 (as above), and SoX 14.4.2 (Ubuntu 24.04 package `sox`), from
+this directory. `-D` turns off SoX's dither, which is random, so the files are
+the same on every run.
+
+```sh
+# 24-bit stereo 48 kHz, then the same samples in 32-bit containers (ffmpeg)
+ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.5*sin(2*PI*880*t):s=48000:d=0.1:c=stereo" -c:a pcm_s24le -map_metadata -1 -fflags +bitexact -flags:a +bitexact wav_24_in_32_ffmpeg_ref.wav
+ffmpeg -y -i wav_24_in_32_ffmpeg_ref.wav -c:a pcm_s32le -map_metadata -1 -fflags +bitexact -flags:a +bitexact wav_24_in_32_ffmpeg.wav
+
+# 16-bit stereo 44.1 kHz, then the same samples in 24-bit containers (SoX)
+sox -D -n -r 44100 -b 16 wav_16_in_24_sox_ref.wav synth 0.1 sine 440 sine 880 channels 2 vol 0.5
+sox -D wav_16_in_24_sox_ref.wav -b 24 wav_16_in_24_sox.wav
+
+# Set wValidBitsPerSample (offset 26 into the fmt chunk) to 24 and to 16
+python3 - <<'PY'
+import struct
+for name, valid in [("wav_24_in_32_ffmpeg.wav", 24), ("wav_16_in_24_sox.wav", 16)]:
+    b = bytearray(open(name, "rb").read())
+    i = b.index(b"fmt ")
+    assert struct.unpack("<H", b[i + 8:i + 10])[0] == 0xFFFE
+    b[i + 26:i + 28] = struct.pack("<H", valid)
+    open(name, "wb").write(b)
+PY
+```
+
+libsndfile 1.2.2 reads each narrow file as exactly its `*_ref.wav`. SoX 14.4.2
+refuses them ("WAVE file fmt with padded samples is not supported yet"), and
+ffmpeg 6.1.1 opens the 24-in-32 one as `pcm_f24le`, so neither is a check.

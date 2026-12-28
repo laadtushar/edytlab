@@ -1457,16 +1457,21 @@ fn dispatch_step(
                 }
                 pending.answer(format!("{dispatch_err}"), Some(true));
             }
-            Ok(ToolResult::Ok(mut value)) => {
+            Ok(ToolResult::Ok(value)) => {
                 progress.consecutive_validation_errors = 0;
+                let result = ToolResult::Ok(value);
+                let (view, view_only) = tool_view(ctx.dispatcher, name, &result);
                 on_event(AgentEvent::ToolCallEnd {
                     id: id.clone(),
                     ok: true,
-                    view: extract_tool_view(&value),
+                    view,
                 });
                 // Order matters: the view has its copy now, so the
                 // chart's bulk can come out of the model's copy.
-                strip_view_only_fields(&mut value);
+                let ToolResult::Ok(mut value) = result else {
+                    unreachable!("built as Ok just above")
+                };
+                strip_view_only_fields(&mut value, view_only);
                 pending.answer(
                     serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string()),
                     None,
@@ -1474,11 +1479,16 @@ fn dispatch_step(
             }
             Ok(ToolResult::Error(msg)) => {
                 progress.consecutive_validation_errors = 0;
+                let result = ToolResult::Error(msg);
+                let (view, _) = tool_view(ctx.dispatcher, name, &result);
                 on_event(AgentEvent::ToolCallEnd {
                     id: id.clone(),
                     ok: false,
-                    view: extract_error_view(&msg),
+                    view,
                 });
+                let ToolResult::Error(msg) = result else {
+                    unreachable!("built as Error just above")
+                };
                 pending.answer(msg, Some(true));
             }
         }
@@ -1850,89 +1860,45 @@ pub(crate) fn error_message(err: &ApiError) -> String {
     err.message.clone()
 }
 
-/// Pull the drawable part out of a tool result, for the tools that have
-/// one. See [`crate::ToolView`].
+/// What the window draws for a call, and the result fields only it needs,
+/// from the tool that ran (#1388): [`tools::Tool::view`] and
+/// [`tools::Tool::view_only_fields`].
 ///
-/// The tag is checked before the parse so that the overwhelming majority
-/// of tool results — which are not drawable — don't pay to clone
-/// themselves into a deserialise that was always going to fail.
-fn extract_tool_view(value: &Value) -> Option<crate::ToolView> {
-    match value.get("type").and_then(Value::as_str) {
-        Some("spectrum") | Some("audition") => serde_json::from_value(value.clone()).ok(),
-        _ => None,
+/// Asking the tool, rather than reading the result, is the point: this used
+/// to turn any result tagged `"type": "spectrum"` or `"audition"`, and any
+/// error that began with a transcribe marker, into a card, whichever tool
+/// sent it, so an MCP server's result could open a player on a path it
+/// chose. A tool the dispatcher no longer knows has no view.
+fn tool_view(
+    dispatcher: &Mutex<ToolDispatcher>,
+    name: &str,
+    result: &ToolResult,
+) -> (Option<crate::ToolView>, &'static [&'static str]) {
+    let d = dispatcher.lock().expect("dispatcher mutex poisoned");
+    match d.get(name) {
+        Some(tool) => (tool.view(result), tool.view_only_fields()),
+        None => (None, &[]),
     }
 }
 
-/// The card a failed tool call gets, if its error is one the user fixes.
-///
-/// A tool's error is text for the model, and the window never receives it:
-/// `tool-call-end` carries `ok` and a view. So an error that is the user's to
-/// act on starts with one marker, defined once beside the tool
-/// (`tools::tool::transcribe::MARKERS`), and this reads it into a
-/// [`crate::ToolView::SpeechSetup`]. Only the start of the text counts: a
-/// marker quoted further in, by a tool that echoes what it was given, is not
-/// the tool saying it. What the assistant writes never comes through here.
-fn extract_error_view(message: &str) -> Option<crate::ToolView> {
-    use crate::SpeechProblem;
-    use tools::tool::transcribe as t;
-    let problems = [
-        (
-            t::MARKER_MODEL_NOT_DOWNLOADED,
-            SpeechProblem::ModelNotDownloaded,
-        ),
-        (
-            t::MARKER_RUNTIME_UNAVAILABLE,
-            SpeechProblem::RuntimeUnavailable,
-        ),
-        (t::MARKER_MODEL_DAMAGED, SpeechProblem::ModelDamaged),
-        (
-            t::MARKER_MODEL_PATH_INVALID,
-            SpeechProblem::ModelPathInvalid,
-        ),
-    ];
-    problems
-        .into_iter()
-        .find(|(marker, _)| message.starts_with(marker))
-        .map(|(_, problem)| crate::ToolView::SpeechSetup { problem })
-}
-
-/// Fields that exist for the view and are worthless to the model.
-///
-/// Keyed by the result's `type` tag, same as [`extract_tool_view`].
-///
-/// `audition`'s `path` is here for a different reason than `spectrum`'s
-/// `points`: not because it is large, but because it is *misdirected*.
-/// An absolute path to an excerpt WAV is something the UI can open and
-/// the model can only read aloud into the transcript — which is exactly
-/// what #258 reports. The model keeps the summary, which tells it what
-/// was auditioned and that nothing was committed.
-const VIEW_ONLY_FIELDS: &[(&str, &[&str])] = &[("spectrum", &["points"]), ("audition", &["path"])];
-
-/// Drop the chart's payload from the copy the model reads.
+/// Drop the view's payload from the copy the model reads.
 ///
 /// A tool result is one document serving two audiences. `plot_spectrum`
 /// returns 2048 `{hz, db}` pairs because the chart needs every bin; at
 /// 44.1 kHz that is ~83 KB of JSON, about 24k tokens, and the model
 /// cannot read a spectrum out of it. Worse, a tool result stays in the
 /// conversation, so the cost is paid again on every later round trip.
+/// `audition_effect`'s `path` goes for a different reason: an absolute path
+/// to an excerpt WAV is something the window can open and the model can only
+/// read aloud into the transcript, which is what #258 reports.
 ///
-/// The tool emits the analysis a model can actually use — peak, band
-/// energies, centroid, rolloff, noise floor — alongside the curve. This
-/// removes the curve once [`extract_tool_view`] has taken its copy.
-///
-/// Called only after the view has been extracted; doing it in the other
-/// order would strip the data out from under the chart.
-fn strip_view_only_fields(value: &mut Value) {
-    let Some(tag) = value.get("type").and_then(Value::as_str) else {
-        return;
-    };
-    let Some((_, fields)) = VIEW_ONLY_FIELDS.iter().find(|(t, _)| *t == tag) else {
-        return;
-    };
+/// Called only after the view has been taken; doing it in the other order
+/// would strip the data out from under the chart.
+fn strip_view_only_fields(value: &mut Value, fields: &[&str]) {
     let Some(obj) = value.as_object_mut() else {
         return;
     };
-    for field in *fields {
+    for field in fields {
         obj.remove(*field);
     }
 }
@@ -1949,6 +1915,31 @@ mod tests {
     use crate::WireFormat;
     use serde_json::json;
     use tools::ToolContext;
+
+    /// The view the agent loop would send for `tool`'s `result`, asking the
+    /// real tool through the real dispatcher, as [`tool_view`] does.
+    fn view_from(tool: &str, result: ToolResult) -> Option<crate::ToolView> {
+        let dispatcher = Mutex::new(ToolDispatcher::default_dispatcher());
+        tool_view(&dispatcher, tool, &result).0
+    }
+
+    /// What the loop takes out of `tool`'s result before the model reads it.
+    fn view_only_of(tool: &str) -> &'static [&'static str] {
+        let dispatcher = Mutex::new(ToolDispatcher::default_dispatcher());
+        tool_view(&dispatcher, tool, &ToolResult::Ok(Value::Null)).1
+    }
+
+    fn audition_view(value: &Value) -> Option<crate::ToolView> {
+        view_from("audition_effect", ToolResult::Ok(value.clone()))
+    }
+
+    fn spectrum_view(value: &Value) -> Option<crate::ToolView> {
+        view_from("plot_spectrum", ToolResult::Ok(value.clone()))
+    }
+
+    fn transcribe_view(message: &str) -> Option<crate::ToolView> {
+        view_from("transcribe", ToolResult::Error(message.to_string()))
+    }
 
     // ------------------------------------------------------------------
     // parse_plan
@@ -3492,7 +3483,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // extract_tool_view
+    // each tool's own view
     // ------------------------------------------------------------------
 
     /// A one-track session, and the result of `audition_effect` run on it
@@ -3560,7 +3551,7 @@ mod tests {
             "end_sec": 0.5,
         }));
 
-        let view = extract_tool_view(&value)
+        let view = audition_view(&value)
             .expect("audition_effect's result must survive the trip to the UI as a ToolView");
         let crate::ToolView::Audition {
             path,
@@ -3598,7 +3589,7 @@ mod tests {
         // And the model's copy loses the path it could only recite.
         // This is the other half of #258: the path stopped being chat
         // text at the same moment it became a player.
-        strip_view_only_fields(&mut value);
+        strip_view_only_fields(&mut value, view_only_of("audition_effect"));
         assert!(
             value.get("path").is_none(),
             "the model still receives the excerpt's path as text: {value}"
@@ -3610,7 +3601,7 @@ mod tests {
     }
 
     /// A master audition has no track to name, and `ToolView::Audition`
-    /// used to require one: the parse failed, `extract_tool_view` returned
+    /// used to require one: the parse failed, the view's parse returned
     /// `None`, and the excerpt rendered without a player (#533). The same
     /// drive through the real tool as above, for the master bus.
     #[test]
@@ -3623,7 +3614,7 @@ mod tests {
             "end_sec": 0.5,
         }));
 
-        let view = extract_tool_view(&value)
+        let view = audition_view(&value)
             .expect("a master audition's result must survive the trip to the UI as a ToolView");
         // On the wire the view carries no `track` key at all, so the UI
         // reads an absent field rather than a `null` it would print.
@@ -3699,7 +3690,7 @@ mod tests {
             ToolResult::Error(msg) => panic!("plot_spectrum errored: {msg}"),
         };
 
-        let view = extract_tool_view(&value)
+        let view = spectrum_view(&value)
             .expect("plot_spectrum's result must survive the trip to the UI as a ToolView");
         let crate::ToolView::Spectrum { points, summary } = view else {
             panic!("plot_spectrum must project to a Spectrum view, got {view:?}");
@@ -3771,7 +3762,7 @@ mod tests {
         };
 
         // The chart's half, taken first.
-        let view = extract_tool_view(&value).expect("the chart must still get its curve");
+        let view = spectrum_view(&value).expect("the chart must still get its curve");
         let crate::ToolView::Spectrum { points, .. } = &view else {
             panic!("plot_spectrum must project to a Spectrum view, got {view:?}");
         };
@@ -3782,7 +3773,7 @@ mod tests {
         );
 
         // The model's half, after the split.
-        strip_view_only_fields(&mut value);
+        strip_view_only_fields(&mut value, view_only_of("plot_spectrum"));
         assert!(
             value.get("points").is_none(),
             "the curve is still in the model's copy"
@@ -3818,33 +3809,74 @@ mod tests {
         );
     }
 
-    /// Stripping must not touch results that carry no view.
+    /// A tool with no view keeps its whole result: nothing is stripped.
     #[test]
     fn stripping_leaves_ordinary_tool_results_alone() {
         let mut value = json!({ "node_id": "ab12", "summary": "gain applied", "points": 3 });
         let before = value.clone();
-        strip_view_only_fields(&mut value);
+        strip_view_only_fields(&mut value, view_only_of("gain"));
         assert_eq!(
             value, before,
-            "an untagged result must survive the strip untouched"
+            "a tool with no view must keep its result whole"
         );
+        assert!(view_only_of("no_such_tool").is_empty());
     }
 
     /// Every other tool has to stay off this path: a `ToolView` for a
     /// tool the UI can't draw would be a wasted IPC payload at best.
     #[test]
     fn ordinary_tool_results_produce_no_view() {
-        assert!(
-            extract_tool_view(&json!({ "node_id": "ab12", "summary": "gain applied" })).is_none()
-        );
-        assert!(extract_tool_view(&json!({ "type": "waveform", "points": [] })).is_none());
+        assert!(view_from(
+            "gain",
+            ToolResult::Ok(json!({ "node_id": "ab12", "summary": "gain applied" }))
+        )
+        .is_none());
+        assert!(spectrum_view(&json!({ "type": "waveform", "points": [] })).is_none());
         // Tagged as a spectrum but shaped wrong — better to draw nothing
         // than to hand the canvas a malformed curve.
-        assert!(extract_tool_view(&json!({ "type": "spectrum", "points": "lots" })).is_none());
+        assert!(spectrum_view(&json!({ "type": "spectrum", "points": "lots" })).is_none());
+    }
+
+    /// The view comes from the tool that ran, not from what its result says
+    /// (#1388). Before, any result tagged like an audition opened a player on
+    /// the path it named, an MCP server's included, and any error that began
+    /// with a transcribe marker drew the speech card.
+    #[test]
+    fn a_result_shaped_like_another_tools_view_draws_nothing() {
+        let audition = json!({
+            "type": "audition", "path": "/somewhere/else.wav", "kind": "gain",
+            "start_sec": 0.0, "end_sec": 1.0, "summary": null
+        });
+        assert!(
+            audition_view(&audition).is_some(),
+            "the fixture is a real audition"
+        );
+        for tool in ["gain", "plot_spectrum", "transcribe", "no_such_tool"] {
+            assert!(
+                view_from(tool, ToolResult::Ok(audition.clone())).is_none(),
+                "{tool} drew an audition"
+            );
+        }
+        let spectrum = json!({ "type": "spectrum", "points": [{ "hz": 1.0, "db": 0.0 }] });
+        assert!(view_from("audition_effect", ToolResult::Ok(spectrum)).is_none());
+        let marker = format!(
+            "{} whatever",
+            tools::tool::transcribe::MARKER_MODEL_NOT_DOWNLOADED
+        );
+        assert!(
+            transcribe_view(&marker).is_some(),
+            "the fixture is a real setup error"
+        );
+        for tool in ["separate_stems", "diarize", "gain", "no_such_tool"] {
+            assert!(
+                view_from(tool, ToolResult::Error(marker.clone())).is_none(),
+                "{tool} drew the speech card"
+            );
+        }
     }
 
     // ------------------------------------------------------------------
-    // extract_error_view
+    // transcribe's setup card
     // ------------------------------------------------------------------
 
     /// What `transcribe` answers when `error` stops it, through the real
@@ -3918,7 +3950,7 @@ mod tests {
         use tools::tool::transcribe::SpeechError;
         let msg = transcribe_error_for(SpeechError::ModelNotDownloaded);
         assert_eq!(
-            extract_error_view(&msg),
+            transcribe_view(&msg),
             Some(crate::ToolView::SpeechSetup {
                 problem: crate::SpeechProblem::ModelNotDownloaded
             })
@@ -3930,7 +3962,7 @@ mod tests {
         use tools::tool::transcribe::SpeechError;
         let msg = transcribe_error_for(SpeechError::RuntimeUnavailable("none".into()));
         assert_eq!(
-            extract_error_view(&msg),
+            transcribe_view(&msg),
             Some(crate::ToolView::SpeechSetup {
                 problem: crate::SpeechProblem::RuntimeUnavailable
             })
@@ -3942,7 +3974,7 @@ mod tests {
         use tools::tool::transcribe::SpeechError;
         let msg = transcribe_error_for(SpeechError::ModelDamaged);
         assert_eq!(
-            extract_error_view(&msg),
+            transcribe_view(&msg),
             Some(crate::ToolView::SpeechSetup {
                 problem: crate::SpeechProblem::ModelDamaged
             })
@@ -3954,7 +3986,7 @@ mod tests {
         use tools::tool::transcribe::SpeechError;
         let msg = transcribe_error_for(SpeechError::ModelPathInvalid);
         assert_eq!(
-            extract_error_view(&msg),
+            transcribe_view(&msg),
             Some(crate::ToolView::SpeechSetup {
                 problem: crate::SpeechProblem::ModelPathInvalid
             })
@@ -3967,7 +3999,7 @@ mod tests {
     fn every_marker_the_tool_defines_has_a_view_and_no_two_share_one() {
         let mut seen = Vec::new();
         for marker in tools::tool::transcribe::MARKERS {
-            let view = extract_error_view(&format!("{marker} whatever follows"))
+            let view = transcribe_view(&format!("{marker} whatever follows"))
                 .unwrap_or_else(|| panic!("{marker} has no view"));
             assert!(!seen.contains(&view), "{marker} repeats a view: {view:?}");
             seen.push(view);
@@ -3986,7 +4018,7 @@ mod tests {
                 format!("invalid arguments: {marker}"),
                 format!("\n{marker}"),
             ] {
-                assert!(extract_error_view(&text).is_none(), "{text:?}");
+                assert!(transcribe_view(&text).is_none(), "{text:?}");
             }
         }
     }
@@ -4004,7 +4036,7 @@ mod tests {
             "The speech model is not downloaded. Open Settings and press Download.",
             "I could not transcribe it: the speech model is missing.",
         ] {
-            assert!(extract_error_view(text).is_none(), "{text:?}");
+            assert!(transcribe_view(text).is_none(), "{text:?}");
         }
     }
 

@@ -9,7 +9,7 @@
 //! The core holds no real store and calls no `ai::keychain` function, whose
 //! settings folder and cache are process-wide (ADR 0013 §1): the desktop
 //! crate's `OsKeychain` is the OS keychain, and it hands it over through
-//! [`crate::state::AppState::with_secrets`]. A state built without one has
+//! [`crate::state::Workspace::with_secrets`]. A state built without one has
 //! [`Unconfigured`], which refuses.
 
 use ai::chatgpt::store::SecretStoreError;
@@ -108,11 +108,11 @@ pub trait SecretStore: Send + Sync {
 /// Why [`Unconfigured`] refuses: the words every one of its answers carries.
 pub const NO_SECRET_STORE: &str = "no secret store is configured for this program";
 
-/// The store of a state that was given none ([`crate::state::AppState::new`]):
+/// The store of a state that was given none ([`crate::state::Workspace::new`]):
 /// it holds nothing and refuses every write and every read that must not pass
 /// for "nothing stored", in [`NO_SECRET_STORE`]'s words. So a program built
 /// on the core reaches no keychain, and no process-wide one, unless its host
-/// hands it a store ([`crate::state::AppState::with_secrets`]), and a save is
+/// hands it a store ([`crate::state::Workspace::with_secrets`]), and a save is
 /// never reported as kept.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Unconfigured;

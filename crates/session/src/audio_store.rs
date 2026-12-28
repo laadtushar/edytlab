@@ -93,6 +93,62 @@ pub fn generated_dir(project_dir: &Path) -> PathBuf {
     project_dir.join(GENERATED_DIR)
 }
 
+/// Whether `path` names a file directly inside one of `project_dir`'s three
+/// store folders (`.audiograph/derived/`, `.audiograph/clipboard/`,
+/// `generated/`) by plain components, and is not a symlink.
+///
+/// On the web no clip may name anything else (ADR 0013 §4 point 1): the
+/// project open refuses a project with such a clip, and a command that reads
+/// a clip's source checks it again before reading (#1245), since a later
+/// edit could record a path the open never saw. A link counts as outside, as
+/// it could point anywhere; a missing file does not (replays rebuild it).
+pub fn in_store(project_dir: &Path, path: &Path) -> bool {
+    let plain = path.components().all(|c| {
+        matches!(
+            c,
+            std::path::Component::Normal(_)
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    });
+    let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    let allowed = [
+        derived_dir(project_dir),
+        clipboard_dir(project_dir),
+        generated_dir(project_dir),
+    ];
+    plain
+        && !link
+        && path
+            .parent()
+            .is_some_and(|parent| allowed.iter().any(|a| a == parent))
+}
+
+/// The file `path` would be in this project's store: the same name in the
+/// folder of the same kind (`generated/`, or `derived/` or `clipboard/` under
+/// a store folder), worked out from the spelling alone. The other folder is
+/// never read, so the answer says nothing about what is there. `None` when
+/// `path` is not in such a folder.
+pub fn counterpart_in(project_dir: &Path, path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    let folder = path.parent()?;
+    let kind = folder.file_name()?;
+    let under_store = folder
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|d| d == crate::STORE_DIR);
+    let dir = if kind == GENERATED_DIR {
+        generated_dir(project_dir)
+    } else if kind == DERIVED_DIR && under_store {
+        derived_dir(project_dir)
+    } else if kind == CLIPBOARD_DIR && under_store {
+        clipboard_dir(project_dir)
+    } else {
+        return None;
+    };
+    Some(dir.join(name))
+}
+
 /// One of the folders whose files are named by their content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioFolder {
@@ -197,6 +253,16 @@ pub fn legacy_stem(hash: &[u8; 32]) -> String {
     blake3::Hash::from_bytes(*hash).to_hex().to_string()
 }
 
+/// Which reading of source files a render uses. Bump it when what a render
+/// reads from an unchanged source changes, so the caches of rendered audio
+/// stop answering with the old reading: lane copies ([`AudioName::of_lane`]),
+/// and previews and auditions (`tools::PreviewCache`), whose names carry it.
+///
+/// 2: valid bits narrower than their container are read from its top, as
+/// the WAV format places them; 24 valid bits in 4-byte samples used to
+/// render as noise (#1379).
+pub const RENDER_GENERATION: u32 = 2;
+
 /// A name in the project's audio store, made only here, from what it names
 /// (#719 stage 2). [`AudioStore::put_with`] and [`AudioStore::put_verified`]
 /// take one, so no writer can put a file under a name it made up: the rate
@@ -220,17 +286,25 @@ impl AudioName {
     /// whose WAV header holds the rate and channel count the samples alone
     /// would not. Private: only [`AudioStore::put_named_by_content`] names a
     /// file this way, from the file it has just written, so no writer can
-    /// hand it bytes that leave the layout out.
-    fn of_file_bytes(bytes: &[u8]) -> Self {
-        Self(blake3::hash(bytes).to_hex().to_string())
+    /// hand it bytes that leave the layout out. Read in pieces: a recorded
+    /// take can be gigabytes (#1201), and reading it whole to name it would
+    /// hold a second copy of it in memory.
+    fn of_file(path: &Path) -> io::Result<Self> {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(std::fs::File::open(path)?)?;
+        Ok(Self(hasher.finalize().to_hex().to_string()))
     }
 
     /// The name of a lane copy: the audio a track's clips lay out on the
     /// timeline, keyed by the clips (`track-<hash>`), not their samples, so a
     /// listing finds it without decoding anything. No node names these
     /// files; they are a cache the timeline draws.
+    ///
+    /// The key also names [`RENDER_GENERATION`], so a copy laid out with an
+    /// older reading of its sources is not found again.
     pub fn of_lane(clips: &[Clip]) -> Self {
         let mut hasher = blake3::Hasher::new();
+        hasher.update(&RENDER_GENERATION.to_le_bytes());
         for c in clips {
             hasher.update(c.source_path.to_string_lossy().as_bytes());
             hasher.update(&c.start_in_track.to_le_bytes());
@@ -254,8 +328,14 @@ impl AudioName {
         &self.0
     }
 
+    /// [`of_file`](Self::of_file) of bytes in memory, for the tests.
+    #[cfg(test)]
+    fn of_file_bytes(bytes: &[u8]) -> Self {
+        Self(blake3::hash(bytes).to_hex().to_string())
+    }
+
     /// The 32 bytes of a name that is one hash ([`of_samples`](Self::of_samples),
-    /// [`of_file_bytes`](Self::of_file_bytes)), for a clip's `content_hash`;
+    /// [`of_file`](Self::of_file)), for a clip's `content_hash`;
     /// `None` for a lane copy's, which is not one hash.
     pub fn digest(&self) -> Option<[u8; 32]> {
         blake3::Hash::from_hex(&self.0).ok().map(|h| *h.as_bytes())
@@ -361,7 +441,11 @@ impl AudioStore {
     /// holds what `name` names, and is otherwise replaced, whole, by what
     /// `fill` writes (a temporary file renamed over it).
     ///
-    /// Only the clipboard can be checked this way: a blob is float and reads
+    /// An import of an upload into `derived/` checks only that a render can
+    /// seek in the file under the name (`tools::tool::load`), so a copy an
+    /// earlier version made of a file it cannot seek in is replaced.
+    ///
+    /// Only the clipboard can be checked against its name: a blob is float and reads
     /// back to exactly the samples its name hashes, while a `derived/` file
     /// is 16-bit PCM and its name is never recomputed from it (#620). Blobs
     /// written as 16-bit before #377 are still on disk; a replay pastes what
@@ -390,7 +474,7 @@ impl AudioStore {
     }
 
     /// Put a file whose name is known only once it is written, named by its
-    /// bytes, header included ([`AudioName::of_file_bytes`]): a mixed-down
+    /// bytes, header included ([`AudioName::of_file`]): a mixed-down
     /// track, whose WAV header holds the rate and channel count. `fill`
     /// writes a temporary file in `folder`; it is read, named and renamed
     /// into place, unless a file is already under that name, which is kept
@@ -401,20 +485,127 @@ impl AudioStore {
         folder: AudioFolder,
         fill: impl FnOnce(&Path) -> Result<(), String>,
     ) -> Result<(AudioName, PathBuf), String> {
-        let tmp = self.temp_in(folder)?;
-        fill(&tmp)?;
-        let bytes =
-            std::fs::read(&tmp).map_err(|e| format!("could not read what was written: {e}"))?;
-        let name = AudioName::of_file_bytes(&bytes);
-        let path = self.path(folder, name.as_str());
-        if path.is_file() {
-            return Ok((name, path));
+        let staged = self.stage_named_by_content(folder)?;
+        fill(staged.path())?;
+        staged.commit()
+    }
+
+    /// [`put_named_by_content`](Self::put_named_by_content) for a writer that
+    /// fills its file over a long time and cannot hand the store a closure (a
+    /// recording, which streams its take into the file while it runs, #1203,
+    /// stages with [`stage_take`](Self::stage_take)).
+    /// The answer holds a staging file in `folder` (`.cas-*.wav.part`); write
+    /// it at [`StagedPut::path`], then [`StagedPut::commit`] names it by its
+    /// bytes and renames it into place. Dropped uncommitted, the staging file
+    /// is removed.
+    ///
+    /// A staging file younger than [`STALE_PUT_AGE`] is never swept, by its
+    /// modification time, so a writer that holds one for longer than that
+    /// keeps it young by writing to it (a recording flushes every second or
+    /// so).
+    pub fn stage_named_by_content(&self, folder: AudioFolder) -> Result<StagedPut, String> {
+        Ok(StagedPut {
+            store: self.clone(),
+            folder,
+            tmp: self.temp_in(folder)?,
+        })
+    }
+
+    /// [`stage_named_by_content`](Self::stage_named_by_content) for a
+    /// recording's take (#1240): its staging file in `clipboard/` has its own
+    /// prefix (`.take-*.wav.part`), so the sweep that removes a killed
+    /// writer's day-old staging files never takes it, and one a crash leaves
+    /// behind is found again ([`interrupted_takes`](Self::interrupted_takes))
+    /// and offered back to the person instead.
+    pub fn stage_take(&self) -> Result<StagedPut, String> {
+        let folder = AudioFolder::Clipboard;
+        Ok(StagedPut {
+            store: self.clone(),
+            folder,
+            tmp: self.temp_in_as(folder, TAKE_STAGING_PREFIX)?,
+        })
+    }
+
+    /// The takes a recording left in `clipboard/` when the app stopped
+    /// mid-take (a crash, a kill, a power cut) and that hold audio, oldest
+    /// first (#1240). A staging file written in the last
+    /// [`QUIET_TAKE_AGE`] at `now` is left out: a recording flushes its take
+    /// about every second, so it may be one being recorded now. The caller
+    /// leaves out the take it is recording itself.
+    ///
+    /// Each one's length is read from the file's size, not its header: the
+    /// header is rewritten only once a second, so a take cut short holds up
+    /// to a second more than its header says.
+    pub fn interrupted_takes(&self, now: SystemTime) -> Vec<InterruptedTake> {
+        let Ok(files) = self.files(AudioFolder::Clipboard) else {
+            return Vec::new();
+        };
+        let mut takes: Vec<InterruptedTake> = files
+            .into_iter()
+            .filter(|f| is_take_staging(f.name()))
+            .filter(|f| quiet(f, now))
+            .filter_map(|f| {
+                let shape = match TakeShape::read(f.path()) {
+                    Ok(shape) => shape,
+                    Err(e) => {
+                        // Kept, and never swept with audio in it, but not
+                        // offered: its header cannot be read.
+                        tracing::warn!(file = %f.path().display(), error = %e,
+                            "an interrupted recording could not be read");
+                        return None;
+                    }
+                };
+                let frames = shape.frames();
+                (frames > 0).then(|| InterruptedTake {
+                    file: f.name().to_string_lossy().into_owned(),
+                    modified: f.modified(),
+                    sample_rate: shape.sample_rate,
+                    channels: shape.channels,
+                    frames,
+                })
+            })
+            .collect();
+        takes.sort_by(|a, b| a.modified.cmp(&b.modified).then(a.file.cmp(&b.file)));
+        takes
+    }
+
+    /// Put the interrupted take `file` (a name [`interrupted_takes`] gave)
+    /// in place, as a finished recording is put: its header made to say how
+    /// much audio the file holds (whole frames; a frame cut short at the end
+    /// is dropped), then named by its bytes and renamed into place in
+    /// `clipboard/`. Answers the name and the path.
+    ///
+    /// If a step fails the staging file stays where it is, so it is offered
+    /// again. `file` must be the name of a take's staging file directly in
+    /// `clipboard/`; anything else is refused.
+    ///
+    /// [`interrupted_takes`]: Self::interrupted_takes
+    pub fn recover_take(&self, file: &str) -> Result<(AudioName, PathBuf), String> {
+        let found = self.take_staging_file(file)?;
+        if !quiet(&found, SystemTime::now()) {
+            return Err(format!("{file:?} is still being written"));
         }
-        match tmp.persist(&path) {
-            Ok(()) => Ok((name, path)),
-            Err(_) if path.is_file() => Ok((name, path)),
-            Err(e) => Err(format!("could not put the file in place: {}", e.error)),
+        TakeShape::repair(found.path())
+            .map_err(|e| format!("could not read the interrupted recording: {e}"))?;
+        let staged = StagedPut {
+            store: self.clone(),
+            folder: AudioFolder::Clipboard,
+            tmp: tempfile::TempPath::try_from_path(found.path())
+                .map_err(|e| format!("could not take up the interrupted recording: {e}"))?,
+        };
+        staged.commit_or_keep().map_err(|(e, _)| e)
+    }
+
+    /// The take's staging file named `file`, directly in `clipboard/`.
+    fn take_staging_file(&self, file: &str) -> Result<OwnedFile, String> {
+        if !is_take_staging(OsStr::new(file)) || file.contains(['/', '\\']) {
+            return Err(format!("{file:?} is not an interrupted recording"));
         }
+        self.files(AudioFolder::Clipboard)
+            .map_err(|e| format!("could not read the project's recordings: {e}"))?
+            .into_iter()
+            .find(|f| f.name() == OsStr::new(file))
+            .ok_or_else(|| format!("no interrupted recording {file:?} in this project"))
     }
 
     /// The file at `path`, if it is one the store may delete: a regular file
@@ -547,15 +738,73 @@ impl AudioStore {
     /// A temporary file in `folder` (`.cas-*.wav.part`), making the folder if
     /// it is not there yet, removed on drop unless it is persisted.
     fn temp_in(&self, folder: AudioFolder) -> Result<tempfile::TempPath, String> {
+        self.temp_in_as(folder, PUT_STAGING_PREFIX)
+    }
+
+    /// [`temp_in`](Self::temp_in), its name starting with `prefix`.
+    fn temp_in_as(&self, folder: AudioFolder, prefix: &str) -> Result<tempfile::TempPath, String> {
         let dir = folder.dir(&self.project_dir);
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
         Ok(tempfile::Builder::new()
-            .prefix(PUT_STAGING_PREFIX)
+            .prefix(prefix)
             .suffix(STAGING_SUFFIX)
             .tempfile_in(&dir)
             .map_err(|e| format!("failed to create a file in {}: {e}", dir.display()))?
             .into_temp_path())
+    }
+}
+
+/// A file being written into a store folder, to be named by its bytes once it
+/// is whole ([`AudioStore::stage_named_by_content`]).
+#[derive(Debug)]
+pub struct StagedPut {
+    store: AudioStore,
+    folder: AudioFolder,
+    tmp: tempfile::TempPath,
+}
+
+impl StagedPut {
+    /// Where to write the file: a staging file in the folder, which exists
+    /// (empty) from the start.
+    pub fn path(&self) -> &Path {
+        &self.tmp
+    }
+
+    /// Name the file by its bytes ([`AudioName::of_file`]) and rename it into
+    /// place, unless a file is already under that name, which is kept (the
+    /// name is the content's). Answers the name and the path. Nothing is left
+    /// under any name if a step fails.
+    pub fn commit(self) -> Result<(AudioName, PathBuf), String> {
+        self.commit_or_keep().map_err(|(e, _)| e)
+    }
+
+    /// [`commit`](Self::commit) for a file that cannot be made again (a
+    /// recording): if a step fails, the staging file is kept where it is,
+    /// under its staging name, and answered with the error, instead of being
+    /// removed. A take's ([`AudioStore::stage_take`]) is then offered back
+    /// when the project next opens; any other is removed by the orphan sweep
+    /// once it is [`STALE_PUT_AGE`] old.
+    pub fn commit_or_keep(self) -> Result<(AudioName, PathBuf), (String, Option<PathBuf>)> {
+        let name = match AudioName::of_file(&self.tmp) {
+            Ok(name) => name,
+            Err(e) => {
+                let kept = self.tmp.keep().ok();
+                return Err((format!("could not read what was written: {e}"), kept));
+            }
+        };
+        let path = self.store.path(self.folder, name.as_str());
+        if path.is_file() {
+            return Ok((name, path));
+        }
+        match self.tmp.persist(&path) {
+            Ok(()) => Ok((name, path)),
+            Err(_) if path.is_file() => Ok((name, path)),
+            Err(e) => {
+                let why = format!("could not put the file in place: {}", e.error);
+                Err((why, e.path.keep().ok()))
+            }
+        }
     }
 }
 
@@ -733,10 +982,235 @@ const PUT_STAGING_PREFIX: &str = ".cas-";
 /// it counts as left behind ([`AudioDeleter::remove_stale_put_leftovers`]): a
 /// day. A writer there may hold no handle on the project (a punch-in stores its
 /// take with `store_clipboard_blob` while holding none), so the staged check
-/// cannot tell a file being written from a leftover; age can, since no write
-/// there lasts more than a few minutes (a punch-in's region is at most 300 s,
-/// with at most 30 s each side).
+/// cannot tell a file being written from a leftover; age can, since a writer
+/// there either finishes in minutes (a punch-in's region is at most 300 s, with
+/// at most 30 s each side) or keeps its file's modification time fresh (a
+/// recording flushes its take about every second, #1203).
 pub const STALE_PUT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How a recording names its take's staging file in `clipboard/`
+/// ([`AudioStore::stage_take`]): `.take-*.wav.part`. Its own prefix, so no
+/// sweep that removes a put's leftovers by age takes one with audio in it: a
+/// take cannot be recorded again, so one a crash leaves is offered back
+/// ([`AudioStore::interrupted_takes`]) and goes only when the person says
+/// ([`AudioDeleter::discard_take`]), or once it is a day old if it holds no
+/// audio at all.
+const TAKE_STAGING_PREFIX: &str = ".take-";
+
+/// How long a take's staging file must have gone unwritten before it counts
+/// as interrupted ([`AudioStore::interrupted_takes`]): a recording rewrites
+/// its take about every second (#1203), so ten seconds of quiet is a take no
+/// recorder is writing.
+pub const QUIET_TAKE_AGE: Duration = Duration::from_secs(10);
+
+/// Whether the take's staging file `file` has gone unwritten for
+/// [`QUIET_TAKE_AGE`] at `now`, or is dated after `now` (a clock set back: no
+/// recorder is writing it now).
+fn quiet(file: &OwnedFile, now: SystemTime) -> bool {
+    !matches!(now.duration_since(file.modified()), Ok(age) if age < QUIET_TAKE_AGE)
+}
+
+/// Whether `name` is a take's staging file ([`TAKE_STAGING_PREFIX`]). Save
+/// As leaves these behind: a take in progress, or one a crash left, belongs
+/// to the project it was recorded in, where it is offered back.
+pub fn is_take_staging(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with(TAKE_STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
+}
+
+/// Whether `name` is any staging file the audio store makes: a put's
+/// (`.cas-`), a copy's (`.repair-`) or a take's (`.take-`), each ending in
+/// `.wav.part`. None of them is audio a node names yet, so a project
+/// archive leaves them all out (`app_core::archive`).
+pub fn is_staging_file(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.ends_with(STAGING_SUFFIX)
+        && [PUT_STAGING_PREFIX, COPY_STAGING_PREFIX, TAKE_STAGING_PREFIX]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
+/// A take a recording left behind when the app stopped mid-take
+/// ([`AudioStore::interrupted_takes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterruptedTake {
+    /// Its staging file's name in `clipboard/`, which
+    /// [`AudioStore::recover_take`] and [`AudioDeleter::discard_take`] take.
+    pub file: String,
+    /// When it was last written: about when the recording stopped.
+    pub modified: SystemTime,
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// How many whole frames the file holds.
+    pub frames: u64,
+}
+
+impl InterruptedTake {
+    /// How long it is, in seconds.
+    pub fn duration_sec(&self) -> f64 {
+        self.frames as f64 / f64::from(self.sample_rate.max(1))
+    }
+}
+
+/// Where a take's samples are in its WAV file, read from the header's
+/// chunks, and how much audio the file holds by its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TakeShape {
+    sample_rate: u32,
+    channels: u16,
+    /// Bytes per frame.
+    block_align: u16,
+    /// Where the `data` chunk's samples start.
+    data_start: u64,
+    /// The file's size.
+    len: u64,
+}
+
+impl TakeShape {
+    /// The shape of the WAV file at `path`: its `fmt ` chunk, then the start
+    /// of its `data` chunk, walking the chunks between.
+    fn read(path: &Path) -> io::Result<Self> {
+        use std::io::{Read, Seek, SeekFrom};
+        let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_string());
+        let mut f = std::fs::File::open(path)?;
+        let len = f.metadata()?.len();
+        let mut riff = [0u8; 12];
+        f.read_exact(&mut riff)?;
+        if &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
+            return Err(bad("not a WAV file"));
+        }
+        let mut fmt: Option<(u16, u32, u16)> = None;
+        let mut at: u64 = 12;
+        loop {
+            let mut head = [0u8; 8];
+            f.seek(SeekFrom::Start(at))?;
+            f.read_exact(&mut head)?;
+            let size = u64::from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]));
+            let body = at + 8;
+            match &head[0..4] {
+                b"fmt " => {
+                    let mut b = [0u8; 16];
+                    f.read_exact(&mut b)?;
+                    let channels = u16::from_le_bytes([b[2], b[3]]);
+                    let sample_rate = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+                    let block_align = u16::from_le_bytes([b[12], b[13]]);
+                    // The last before the samples, as hound and the
+                    // buffered decoder take it.
+                    fmt = Some((channels, sample_rate, block_align));
+                }
+                b"data" => {
+                    let (channels, sample_rate, block_align) =
+                        fmt.ok_or_else(|| bad("no format before the samples"))?;
+                    if channels == 0 || sample_rate == 0 || block_align == 0 {
+                        return Err(bad("a format with no frames"));
+                    }
+                    return Ok(Self {
+                        sample_rate,
+                        channels,
+                        block_align,
+                        data_start: body,
+                        len,
+                    });
+                }
+                _ => {}
+            }
+            // A chunk's body is padded to an even length.
+            at = body + size + (size & 1);
+            if at >= len {
+                return Err(bad("no samples"));
+            }
+        }
+    }
+
+    /// The bytes of samples the file holds, whole frames only, within what a
+    /// WAV header can count.
+    fn data_bytes(&self) -> u64 {
+        let held = self.len.saturating_sub(self.data_start);
+        let max = u64::from(u32::MAX) - self.data_start;
+        let held = held.min(max);
+        held - held % u64::from(self.block_align)
+    }
+
+    /// The whole frames the file holds.
+    fn frames(&self) -> u64 {
+        self.data_bytes() / u64::from(self.block_align)
+    }
+
+    /// Make the header of the take at `path` say how much audio it holds:
+    /// the RIFF and `data` sizes written from the file's size, and a frame
+    /// cut short at the end dropped. What was written before the header's
+    /// last rewrite is not touched.
+    fn repair(path: &Path) -> io::Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let shape = Self::read(path)?;
+        let data = shape.data_bytes();
+        if data == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "no audio in it"));
+        }
+        // Only a frame cut short may go, never audio past what a header can
+        // count (a recording stops well short of that, #1203).
+        if shape.len - (shape.data_start + data) >= u64::from(shape.block_align) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "more audio than a WAV header can count",
+            ));
+        }
+        let end = shape.data_start + data;
+        let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
+        f.set_len(end)?;
+        let riff = u32::try_from(end - 8).map_err(io::Error::other)?;
+        let data = u32::try_from(data).map_err(io::Error::other)?;
+        f.seek(SeekFrom::Start(4))?;
+        f.write_all(&riff.to_le_bytes())?;
+        f.seek(SeekFrom::Start(shape.data_start - 4))?;
+        f.write_all(&data.to_le_bytes())?;
+        f.sync_all()
+    }
+}
+
+/// Copy the WAV at `from`, whose `data` chunk says it holds more than the
+/// file does (a copy cut short, a recording a crash stopped), to `to` with a
+/// header that counts what it holds: its chunks up to the samples as they
+/// are, then the whole frames the file holds, a frame cut short at the end
+/// dropped, and the RIFF and `data` sizes written to match (with the pad
+/// byte an odd-sized chunk takes). The samples keep their format and depth,
+/// and the copy is never bigger than `from` plus that pad byte.
+///
+/// The same repair a recovered take gets ([`AudioStore::recover_take`]),
+/// made on a copy. A file whose `data` chunk fits in it is refused: what
+/// follows its samples is other chunks, not audio.
+pub fn copy_cut_short_wav(from: &Path, to: &Path) -> io::Result<u64> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_string());
+    let shape = TakeShape::read(from)?;
+    let mut src = std::fs::File::open(from)?;
+    let mut said = [0u8; 4];
+    src.seek(SeekFrom::Start(shape.data_start - 4))?;
+    src.read_exact(&mut said)?;
+    if shape.data_start + u64::from(u32::from_le_bytes(said)) <= shape.len {
+        return Err(bad("its samples are all there"));
+    }
+    let data = shape.data_bytes();
+    if data == 0 {
+        return Err(bad("no audio in it"));
+    }
+    let pad = data & 1;
+    let riff = u32::try_from(shape.data_start + data + pad - 8).map_err(io::Error::other)?;
+    let size = u32::try_from(data).map_err(io::Error::other)?;
+    src.seek(SeekFrom::Start(0))?;
+    let mut out = io::BufWriter::new(std::fs::File::create(to)?);
+    io::copy(&mut (&mut src).take(shape.data_start + data), &mut out)?;
+    if pad == 1 {
+        out.write_all(&[0])?;
+    }
+    let mut out = out.into_inner().map_err(|e| e.into_error())?;
+    out.seek(SeekFrom::Start(4))?;
+    out.write_all(&riff.to_le_bytes())?;
+    out.seek(SeekFrom::Start(shape.data_start - 4))?;
+    out.write_all(&size.to_le_bytes())?;
+    out.sync_all()?;
+    Ok(shape.data_start + data + pad)
+}
 
 /// Put what `fill` writes at `to`, by way of a staging file beside it
 /// (`.repair-*.wav.part`) synced and renamed over `to` once whole. Nothing is
@@ -998,6 +1472,14 @@ impl AudioDeleter<'_> {
             now.duration_since(file.modified())
                 .is_ok_and(|age| age >= STALE_PUT_AGE)
         };
+        // A take's staging file goes by age only when it holds no audio (the
+        // app stopped before the first samples reached the disk): one with
+        // audio is offered back, and goes only when the person says (#1240).
+        let empty_take = |file: &OwnedFile| {
+            is_take_staging(file.name())
+                && (file.bytes() == 0
+                    || TakeShape::read(file.path()).is_ok_and(|shape| shape.frames() == 0))
+        };
         let mut removed = 0;
         for folder in [AudioFolder::Clipboard, AudioFolder::Generated] {
             let Ok(files) = self.audio.files(folder) else {
@@ -1005,16 +1487,29 @@ impl AudioDeleter<'_> {
             };
             for file in files {
                 let name = file.name().to_string_lossy();
-                if name.starts_with(PUT_STAGING_PREFIX)
-                    && name.ends_with(STAGING_SUFFIX)
+                let put = name.starts_with(PUT_STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX);
+                if (put || empty_take(&file))
                     && stale(&file)
-                    && self.remove_if(&file, stale)
+                    && self.remove_if(&file, |now| stale(now) && (put || empty_take(now)))
                 {
                     removed += 1;
                 }
             }
         }
         removed
+    }
+
+    /// Delete the interrupted take `file` (a name
+    /// [`AudioStore::interrupted_takes`] gave) because the person chose to
+    /// discard it (#1240). Whether it was deleted: not while a handle on the
+    /// project is staged, not for a name that is not a take's staging file
+    /// directly in `clipboard/`, and not for one written in the last
+    /// [`QUIET_TAKE_AGE`] (read again at the delete).
+    pub fn discard_take(&self, file: &str) -> bool {
+        let still_quiet = |f: &OwnedFile| quiet(f, SystemTime::now());
+        self.audio
+            .take_staging_file(file)
+            .is_ok_and(|found| still_quiet(&found) && self.remove_if(&found, still_quiet))
     }
 }
 
@@ -1196,8 +1691,9 @@ mod tests {
             AudioName::of_file_bytes(bytes).as_str(),
             blake3::hash(bytes).to_hex().as_str()
         );
-        // A lane copy: `track-` and the blake3 of the clip descriptors, as
-        // `tools::util::flattened_track_path` named it before stage 2.
+        // A lane copy: `track-` and the blake3 of the render generation and
+        // the clip descriptors. No node names a lane copy, so a new
+        // generation only makes the lanes draw again (#1379).
         let clip = Clip {
             source_path: PathBuf::from("take.wav"),
             start_in_track: 10,
@@ -1211,6 +1707,7 @@ mod tests {
             volume_envelope_frames: EnvelopeFrames::default(),
         };
         let mut hasher = blake3::Hasher::new();
+        hasher.update(&RENDER_GENERATION.to_le_bytes());
         hasher.update(b"take.wav");
         hasher.update(&10u64.to_le_bytes());
         hasher.update(&20u64.to_le_bytes());
@@ -1290,6 +1787,21 @@ mod tests {
         );
     }
 
+    /// The name read in pieces is the name of the whole: a file larger than
+    /// one read, so the pieces join (#1201: a take is not read whole).
+    #[test]
+    fn a_file_named_in_pieces_has_the_name_of_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.wav");
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+
+        assert_eq!(
+            AudioName::of_file(&path).unwrap(),
+            AudioName::of_file_bytes(&bytes)
+        );
+    }
+
     #[test]
     fn put_named_by_content_names_the_file_after_it_is_written() {
         let dir = tempfile::tempdir().unwrap();
@@ -1312,6 +1824,384 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(names.len(), 1, "no .part left behind: {names:?}");
+    }
+
+    /// A staged put is written over time at its path, then named by its
+    /// bytes; one dropped uncommitted leaves nothing behind (#1203).
+    #[test]
+    fn a_staged_put_is_named_when_committed_and_gone_when_dropped() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let staged = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        assert!(
+            staged.path().is_file(),
+            "the staging file exists from the start"
+        );
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(staged.path())
+            .unwrap();
+        f.write_all(b"take ").unwrap();
+        f.write_all(b"one").unwrap();
+        drop(f);
+        let (name, path) = staged.commit().unwrap();
+        assert_eq!(name, AudioName::of_file_bytes(b"take one"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"take one");
+
+        let dropped = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        std::fs::write(dropped.path(), b"cut short").unwrap();
+        drop(dropped);
+        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "only the committed take: {names:?}");
+    }
+
+    /// A staged recording that cannot be put in place is kept, not removed,
+    /// and the error says where (#1203): a take cannot be recorded again.
+    #[test]
+    fn a_staged_put_that_cannot_be_placed_is_kept_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let staged = store
+            .stage_named_by_content(AudioFolder::Clipboard)
+            .unwrap();
+        std::fs::write(staged.path(), b"one take").unwrap();
+        // A folder (not empty) where the file would go: the rename fails.
+        let name = AudioName::of_file_bytes(b"one take");
+        let blocked = store
+            .path_of(AudioFolder::Clipboard, &name)
+            .as_path()
+            .to_path_buf();
+        std::fs::create_dir_all(blocked.join("x")).unwrap();
+
+        let (why, kept) = staged.commit_or_keep().unwrap_err();
+
+        assert!(why.contains("could not put the file in place"), "{why}");
+        let kept = kept.expect("the staging file is kept");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"one take");
+    }
+
+    // ---- Takes a crash interrupted (#1240) ----
+
+    /// A float WAV as a recording writes it (hound, #1203), `frames` long
+    /// at 48 kHz in `channels`, its samples counting up from 0.
+    fn take_wav(path: &Path, frames: u32, channels: u16) {
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..frames * u32::from(channels) {
+            w.write_sample(i as f32).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
+    /// Make the take at `path` look cut short by a crash: its header says
+    /// only `said` frames (the last checkpoint), and `stray` bytes of a frame
+    /// that was never finished follow the samples.
+    fn cut_short(path: &Path, said: u32, stray: usize) {
+        use std::io::{Seek, SeekFrom, Write};
+        let shape = TakeShape::read(path).unwrap();
+        let data = said * u32::from(shape.block_align);
+        let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.seek(SeekFrom::Start(shape.data_start - 4)).unwrap();
+        f.write_all(&data.to_le_bytes()).unwrap();
+        f.seek(SeekFrom::End(0)).unwrap();
+        f.write_all(&vec![7u8; stray]).unwrap();
+    }
+
+    /// A take's staging file, as a crash leaves it: written, never committed
+    /// nor removed.
+    fn crashed_take(store: &AudioStore) -> PathBuf {
+        let staged = store.stage_take().unwrap();
+        let path = staged.path().to_path_buf();
+        std::mem::forget(staged);
+        path
+    }
+
+    /// A take a crash cut short is offered with everything the file holds,
+    /// not only what its last header said, and is put in place whole: named
+    /// by its bytes in `clipboard/`, reading back every frame, its staging
+    /// file gone (#1240).
+    #[test]
+    fn a_crashed_take_is_offered_and_recovered_with_all_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let path = crashed_take(&store);
+        take_wav(&path, 7_200, 1);
+        cut_short(&path, 4_800, 3);
+        let now = SystemTime::now();
+        aged(path.clone(), now, Duration::from_secs(60));
+
+        let takes = store.interrupted_takes(now);
+        assert_eq!(takes.len(), 1, "{takes:?}");
+        let take = &takes[0];
+        assert_eq!(take.file, path.file_name().unwrap().to_string_lossy());
+        assert_eq!(
+            (take.sample_rate, take.channels, take.frames),
+            (48_000, 1, 7_200)
+        );
+        assert!((take.duration_sec() - 0.15).abs() < 1e-9);
+
+        let (name, put) = store.recover_take(&take.file).unwrap();
+        assert!(!path.exists(), "the staging file is renamed into place");
+        assert_eq!(put, store.path(AudioFolder::Clipboard, name.as_str()));
+        assert_eq!(name, AudioName::of_file(&put).unwrap());
+        let mut r = hound::WavReader::open(&put).unwrap();
+        assert_eq!(r.duration(), 7_200);
+        let samples: Vec<f32> = r.samples::<f32>().map(Result::unwrap).collect();
+        assert_eq!(samples.last(), Some(&7_199.0));
+        assert!(store.interrupted_takes(now).is_empty());
+    }
+
+    /// The length counts whole frames of every channel.
+    #[test]
+    fn a_stereo_take_counts_whole_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let path = crashed_take(&store);
+        take_wav(&path, 1_000, 2);
+        cut_short(&path, 10, 7);
+        let now = SystemTime::now();
+        aged(path, now, Duration::from_secs(60));
+        let takes = store.interrupted_takes(now);
+        assert_eq!((takes[0].channels, takes[0].frames), (2, 1_000));
+        let (_, put) = store.recover_take(&takes[0].file).unwrap();
+        assert_eq!(hound::WavReader::open(&put).unwrap().duration(), 1_000);
+    }
+
+    /// A take written in the last ten seconds may be one being recorded (by
+    /// another window on the project), so it is not offered until it has
+    /// gone quiet. One dated after `now` (a clock set back) is not being
+    /// written now, and is offered.
+    #[test]
+    fn a_take_written_moments_ago_is_not_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let path = crashed_take(&store);
+        take_wav(&path, 480, 1);
+        let now = SystemTime::now();
+        aged(path.clone(), now, Duration::from_secs(3));
+        assert!(store.interrupted_takes(now).is_empty());
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let why = store.recover_take(&name).unwrap_err();
+        assert!(why.contains("still being written"), "{why}");
+        assert!(path.is_file());
+        aged(path.clone(), now, QUIET_TAKE_AGE);
+        assert_eq!(store.interrupted_takes(now).len(), 1);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(now + HOUR)
+            .unwrap();
+        assert_eq!(store.interrupted_takes(now).len(), 1);
+    }
+
+    /// A take holding more than a WAV header can count is refused, not cut
+    /// down to what the header can say (a recording stops well short of it).
+    #[test]
+    fn a_take_past_what_a_header_counts_is_not_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let path = crashed_take(&store);
+        take_wav(&path, 48, 1);
+        let big = u64::from(u32::MAX) + 4_096;
+        // Sparse: no disk is spent on it.
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(big)
+            .unwrap();
+        aged(path.clone(), SystemTime::now(), Duration::from_secs(60));
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(store.recover_take(&name).is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), big);
+    }
+
+    /// Only a take's staging file with audio in it is offered: not another
+    /// writer's staging file, not a finished file, not a take with no frames
+    /// or that is not a WAV file.
+    #[test]
+    fn only_a_take_with_audio_is_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let clip = clipboard_dir(dir.path());
+        let now = SystemTime::now();
+        let old = Duration::from_secs(60);
+        take_wav(&clip.join(".cas-put.wav.part"), 480, 1);
+        take_wav(&clip.join("named.wav"), 480, 1);
+        take_wav(&clip.join(".take-empty.wav.part"), 0, 1);
+        file_at(&clip, ".take-noise.wav.part", b"not a wav file at all");
+        file_at(&clip, ".take-nothing.wav.part", b"");
+        take_wav(&clip.join(".take-good.wav.part"), 480, 1);
+        for e in std::fs::read_dir(&clip).unwrap() {
+            aged(e.unwrap().path(), now, old);
+        }
+        let offered: Vec<String> = store
+            .interrupted_takes(now)
+            .into_iter()
+            .map(|t| t.file)
+            .collect();
+        assert_eq!(offered, [".take-good.wav.part"]);
+    }
+
+    /// A counted copy is made only of a WAV cut short of what its header
+    /// says: one whose samples are all there is refused, since what follows
+    /// them is other chunks, not audio.
+    #[test]
+    fn a_counted_copy_refuses_a_whole_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&whole, spec).unwrap();
+        for n in 0..100 {
+            w.write_sample(n as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let to = dir.path().join("copy.wav");
+        let refused = copy_cut_short_wav(&whole, &to).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
+
+        let bytes = std::fs::read(&whole).unwrap();
+        let short = dir.path().join("short.wav");
+        std::fs::write(&short, &bytes[..bytes.len() - 3]).unwrap();
+        let written = copy_cut_short_wav(&short, &to).unwrap();
+        let copy = std::fs::read(&to).unwrap();
+        assert_eq!(copy.len() as u64, written);
+        // 98 whole samples, then the header's sizes say so.
+        assert_eq!(copy.len(), bytes.len() - 4);
+        assert_eq!(&copy[44..], &bytes[44..bytes.len() - 4]);
+        let read = hound::WavReader::open(&to).unwrap();
+        assert_eq!(read.len(), 98);
+    }
+
+    /// Recovering or discarding takes only the name of a take's staging file
+    /// directly in `clipboard/`.
+    #[test]
+    fn recover_and_discard_take_only_a_takes_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let audio = store.audio_store();
+        let clip = clipboard_dir(dir.path());
+        take_wav(&clip.join(".cas-put.wav.part"), 480, 1);
+        take_wav(&derived_dir(dir.path()).join(".take-d.wav.part"), 480, 1);
+        for bad in [
+            ".cas-put.wav.part",
+            "../derived/.take-d.wav.part",
+            ".take-../../x.wav.part",
+            ".take-missing.wav.part",
+            "named.wav",
+        ] {
+            assert!(audio.recover_take(bad).is_err(), "{bad}");
+            assert!(!store.audio_deleter().unwrap().discard_take(bad), "{bad}");
+        }
+        assert!(clip.join(".cas-put.wav.part").is_file());
+        assert!(derived_dir(dir.path()).join(".take-d.wav.part").is_file());
+    }
+
+    /// Discarding deletes that take and nothing else.
+    #[test]
+    fn a_discarded_take_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let audio = store.audio_store();
+        let one = crashed_take(&audio);
+        let two = crashed_take(&audio);
+        take_wav(&one, 480, 1);
+        take_wav(&two, 480, 1);
+        let name = one.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            !store.audio_deleter().unwrap().discard_take(&name),
+            "not while it may still be written"
+        );
+        let now = SystemTime::now();
+        aged(one.clone(), now, Duration::from_secs(60));
+        aged(two.clone(), now, Duration::from_secs(60));
+        assert!(store.audio_deleter().unwrap().discard_take(&name));
+        assert!(!one.exists());
+        assert!(two.is_file());
+    }
+
+    /// No sweep takes a take with audio in it, however old: only the person
+    /// does. A day-old take with no audio (the app stopped before any reached
+    /// the disk) goes with the other leftovers; a fresh one stays.
+    #[test]
+    fn the_sweep_leaves_a_take_with_audio_however_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let clip = clipboard_dir(dir.path());
+        let now = SystemTime::now();
+        take_wav(&clip.join(".take-audio.wav.part"), 480, 1);
+        aged(clip.join(".take-audio.wav.part"), now, 400 * 24 * HOUR);
+        aged(file_at(&clip, ".take-zero.wav.part", b""), now, 25 * HOUR);
+        take_wav(&clip.join(".take-header.wav.part"), 0, 1);
+        aged(clip.join(".take-header.wav.part"), now, 25 * HOUR);
+        file_at(&clip, ".take-fresh.wav.part", b"");
+        aged(
+            file_at(&clip, ".take-noise.wav.part", b"not a wav"),
+            now,
+            25 * HOUR,
+        );
+
+        assert_eq!(
+            store
+                .audio_deleter()
+                .unwrap()
+                .remove_stale_put_leftovers(now),
+            2
+        );
+        for kept in [
+            ".take-audio.wav.part",
+            ".take-fresh.wav.part",
+            ".take-noise.wav.part",
+        ] {
+            assert!(clip.join(kept).is_file(), "{kept}");
+        }
+        for gone in [".take-zero.wav.part", ".take-header.wav.part"] {
+            assert!(!clip.join(gone).exists(), "{gone}");
+        }
+    }
+
+    /// A recording stages under the take prefix in `clipboard/`, and a
+    /// committed take is named by its bytes like any put.
+    #[test]
+    fn a_take_stages_under_its_own_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AudioStore::new(dir.path());
+        let staged = store.stage_take().unwrap();
+        let name = staged
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            name.starts_with(".take-") && name.ends_with(".wav.part"),
+            "{name}"
+        );
+        assert_eq!(staged.path().parent().unwrap(), clipboard_dir(dir.path()));
+        take_wav(staged.path(), 48, 1);
+        let (name, path) = staged.commit().unwrap();
+        assert_eq!(name, AudioName::of_file(&path).unwrap());
     }
 
     // ---- What the store may delete (stage 3a) ----

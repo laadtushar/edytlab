@@ -18,6 +18,16 @@ import {
 } from "../lib/keychainNotice";
 
 describe("keychainNotice", () => {
+  it("in the browser, blames the server and does not say to unlock a keyring or restart", () => {
+    const n = keychainNotice("not served", null, "web");
+    expect(n?.kind).toBe("read-error");
+    expect(n?.message).toContain("check the server for your saved API key");
+    expect(n?.message).toContain("Reload the page");
+    expect(n?.message).toContain("(not served)");
+    expect(n?.message).not.toMatch(/keyring|keychain|restart/i);
+    expect(keychainNotice(null, null, "web")).toBeNull();
+  });
+
   it("says nothing when the keychain reads and persists", () => {
     expect(keychainNotice(null, null)).toBeNull();
     expect(keychainNotice(null, { persistent: true, reason: null })).toBeNull();
@@ -54,6 +64,15 @@ describe("keychainNotice", () => {
     const n = keychainNotice(null, { persistent: false, reason: null });
     expect(n?.kind).toBe("session-only");
     expect(n?.message.endsWith("until you restart your computer.")).toBe(true);
+  });
+
+  it("on the web, says the server could not keep it, with no keychain or Secret Service (#1283)", () => {
+    const n = keychainNotice(null, { persistent: false, reason: "X" }, "web");
+    expect(n?.kind).toBe("session-only");
+    expect(n?.message).toContain("server");
+    expect(n?.message).not.toMatch(/keychain|Secret Service/i);
+    expect(n?.message).toContain("(X)");
+    expect(savedNotice([{ persistent: false, reason: "X" }], "web")).toEqual(n);
   });
 
   it("puts a read error ahead of the persistence warning", () => {

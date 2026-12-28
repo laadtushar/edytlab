@@ -192,3 +192,54 @@ fn uncancelled_errors_keep_their_existing_variants() {
         Err(Error::NoTrack)
     ));
 }
+
+/// A block of a project with many tracks is checked within, every 16
+/// tracks (#1376): the costliest project the server allows spends seconds
+/// on one block, and a render the meter stops must end near the moment
+/// its time runs out. A block stopped partway writes no frames.
+#[test]
+fn a_block_of_many_tracks_is_checked_within_and_writes_nothing_when_stopped() {
+    let dir = TempDir::new().unwrap();
+    let frames = PROJECT_RATE as usize;
+    let source = write_wav_i16(dir.path(), "many.wav", PROJECT_RATE, 1, frames, |n| {
+        pcm_trunc(sine_at(n, 330.0, 0.1, PROJECT_RATE))
+    });
+    let tracks = (0..40)
+        .map(|n| {
+            let mut t = plain_track(
+                &format!("t{n}"),
+                vec![unity_clip(&source, 0, 0, frames as u64)],
+            );
+            t.effects = vec![effect("gain", serde_json::json!({"gain_db": -30.0}))];
+            t
+        })
+        .collect();
+    let state = session_of(tracks, PROJECT_RATE, frames as u64);
+    let out = dir.path().join("out.wav");
+    let span = range(0, frames as u64);
+
+    let checks = Cell::new(0);
+    let done = render_state_range_to_wav_cancellable(&state, &out, span, &|| {
+        checks.set(checks.get() + 1);
+        false
+    })
+    .unwrap();
+    assert!(matches!(done, RenderOutcome::Complete(_)));
+    // Before setup, before the file is made, before the one block, within
+    // it before tracks 16 and 32, and after it.
+    assert_eq!(checks.get(), 6);
+
+    let seen = Cell::new(0);
+    let stopped = render_state_range_to_wav_cancellable(&state, &out, span, &|| {
+        seen.set(seen.get() + 1);
+        // The first check within the block.
+        seen.get() >= 4
+    })
+    .unwrap();
+    assert!(matches!(stopped, RenderOutcome::Cancelled));
+    assert_eq!(
+        WavReader::open(&out).map(|r| r.len()).unwrap_or(0),
+        0,
+        "no frames of the half-mixed block"
+    );
+}

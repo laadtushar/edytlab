@@ -193,7 +193,7 @@ impl From<&ml_pipeline::ModelStatus> for MlModelStatusDto {
 
 /// The model downloads, held in Tauri's managed state (`lib.rs` manages
 /// one at launch). It holds no store, dispatcher or agent lock and
-/// is not part of [`AppState`]: a download must not be able to wait for, or
+/// is not part of [`Workspace`]: a download must not be able to wait for, or
 /// make anything wait for, the session.
 pub struct MlModels {
     downloads: Option<ml_pipeline::ModelDownloads>,

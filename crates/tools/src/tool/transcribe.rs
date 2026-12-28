@@ -41,7 +41,7 @@
 //!
 //! Four problems are the user's to fix, and each answer starts with a marker
 //! ([`MARKER_MODEL_NOT_DOWNLOADED`] and the others), one stable code the
-//! window turns into a card (`ai::ToolView::SpeechSetup`). Each says what the
+//! window turns into a card (`crate::view::ToolView::SpeechSetup`, made by this tool's `Tool::view`). Each says what the
 //! user does and that the agent does nothing itself: an agent that is told
 //! "missing" tries things. No answer carries a local path or a loader's reason
 //! (the reason is logged): tool results go to the model provider.
@@ -63,6 +63,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use session::{Transcript, TranscriptSource, TranscriptWord};
 
+use crate::ml_permit::{models_are_the_operators, MlJob, MlPermit, Refusal};
 use crate::tool::util::{
     append_state, check_track_index, flattened_track_wav, lane_audio_path, load_head_state,
     parse_args,
@@ -109,6 +110,8 @@ pub enum SpeechError {
     UnknownLanguage(String),
     /// The user pressed Cancel.
     Cancelled,
+    /// The server did not start the run (`crate::ml_permit`).
+    Refused(Refusal),
     /// Anything else the model run reported.
     Failed(String),
 }
@@ -273,10 +276,27 @@ pub struct WhisperSpeech;
 /// old model stay in `ml_pipeline`'s registry; #658.)
 static LOADED: Mutex<Option<(String, Arc<ml_whisper::WhisperModel>)>> = Mutex::new(None);
 
+/// The key the loaded speech model is held under.
+fn key_of(model: &ModelRef) -> String {
+    format!("{}|{}", model.folder.display(), model.fingerprint)
+}
+
+/// The bytes the speech model holds in memory if [`LOADED`] holds `model`,
+/// else 0 (see `LoadedSlot::resident_bytes`).
+fn resident_bytes(model: &ModelRef) -> u64 {
+    let slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some((held, _)) if *held == key_of(model) => {
+            super::local_model::folder_bytes(&model.folder)
+        }
+        _ => 0,
+    }
+}
+
 impl WhisperSpeech {
     fn load(model: &ModelRef) -> Result<Arc<ml_whisper::WhisperModel>, SpeechError> {
         use ml_whisper::WhisperError as W;
-        let key = format!("{}|{}", model.folder.display(), model.fingerprint);
+        let key = key_of(model);
         let mut slot = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((held, loaded)) = slot.as_ref() {
             if *held == key {
@@ -376,9 +396,30 @@ fn model_megabytes() -> u64 {
 }
 
 /// The answer for a transcription that could not be made: the text of the
-/// `ToolResult::Error`. A setup problem starts with its marker.
+/// `ToolResult::Error`. A setup problem starts with its marker, on the
+/// desktop: on a server there is no setup card and nothing for the user to
+/// set up, so the answer has none.
 pub fn answer(error: &SpeechError) -> String {
+    answer_for(error, models_are_the_operators())
+}
+
+/// [`answer`], where `operators` says the model is the server's to provide
+/// rather than the user's to download.
+pub fn answer_for(error: &SpeechError, operators: bool) -> String {
     match error {
+        SpeechError::ModelNotDownloaded
+        | SpeechError::RuntimeUnavailable(_)
+        | SpeechError::ModelDamaged
+        | SpeechError::ModelPathInvalid
+            if operators =>
+        {
+            crate::tool::local_model::operator_answer(
+                MlJob::Transcribe.what(),
+                MlJob::Transcribe.tool(),
+                error,
+            )
+        }
+        SpeechError::Refused(refusal) => refusal.answer(MlJob::Transcribe),
         SpeechError::ModelNotDownloaded => format!(
             "{MARKER_MODEL_NOT_DOWNLOADED} The speech model is not on this computer. Tell the \
              user to open Settings → Account and press Download beside the speech model (about \
@@ -494,6 +535,23 @@ impl Strip {
             "file": self.file,
         }));
     }
+
+    /// Say that the run waits for its turn on a server, behind `ahead` jobs.
+    fn waiting(&self, ahead: usize) {
+        self.started.set(true);
+        self.total.set(1);
+        crate::progress::report(json!({
+            "kind": "transcribe",
+            "index": 0,
+            "total": 1,
+            "queued": ahead,
+            "file": format!(
+                "{} (waiting for {ahead} other job{} to finish)",
+                self.file,
+                if ahead == 1 { "" } else { "s" }
+            ),
+        }));
+    }
 }
 
 impl Drop for Strip {
@@ -526,6 +584,32 @@ struct Source {
 impl Tool for TranscribeTool {
     fn name(&self) -> &'static str {
         "transcribe"
+    }
+
+    /// The setup card, for an error the user fixes: it begins with one of
+    /// [`MARKERS`], which this module writes and only this module reads
+    /// (#384, #1388). Only the start counts: a marker quoted further in is
+    /// not this tool saying it.
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        use crate::view::SpeechProblem;
+        let ToolResult::Error(message) = result else {
+            return None;
+        };
+        [
+            (
+                MARKER_MODEL_NOT_DOWNLOADED,
+                SpeechProblem::ModelNotDownloaded,
+            ),
+            (
+                MARKER_RUNTIME_UNAVAILABLE,
+                SpeechProblem::RuntimeUnavailable,
+            ),
+            (MARKER_MODEL_DAMAGED, SpeechProblem::ModelDamaged),
+            (MARKER_MODEL_PATH_INVALID, SpeechProblem::ModelPathInvalid),
+        ]
+        .into_iter()
+        .find(|(marker, _)| message.starts_with(marker))
+        .map(|(_, problem)| crate::view::ToolView::SpeechSetup { problem })
     }
 
     fn schema(&self) -> Value {
@@ -648,9 +732,12 @@ impl Tool for TranscribeTool {
         };
 
         // 3. The audio.
-        let decoded = match audio_decoder::decode_file(&source.path) {
-            Ok(d) => d,
-            Err(e) => return Ok(ToolResult::Error(format!("decode failed: {e}"))),
+        // On a server, no more than the longest audio it takes is decoded.
+        // `_held` keeps the audio's memory on the server's budget until the end.
+        let (decoded, _held) = match super::local_model::decode_for(MlJob::Transcribe, &source.path)
+        {
+            Ok((d, _, held)) => (d, held),
+            Err(answer) => return Ok(ToolResult::Error(answer)),
         };
         let audio = Audio {
             samples: &decoded.samples,
@@ -683,15 +770,40 @@ impl Tool for TranscribeTool {
             // this one.
             crate::progress::begin();
             let strip = Strip::new(source.label.clone());
+            // On a server, wait for a turn; on the desktop this is free.
+            let mut permit = match MlPermit::acquire_resident(
+                MlJob::Transcribe,
+                duration_sec,
+                resident_bytes(&model),
+                &|| crate::progress::cancelled(),
+                &|ahead| strip.waiting(ahead),
+            ) {
+                Ok(permit) => permit,
+                Err(refusal) => {
+                    strip.cancelled.set(refusal == Refusal::Cancelled);
+                    failure = Some(SpeechError::Refused(refusal));
+                    return Err(ml_pipeline::Error::Cache("no transcript".to_string()));
+                }
+            };
             let result = self.stt.transcribe(
                 &model,
                 audio,
                 language.as_deref(),
                 &|index, total| strip.window(index, total),
-                &|| crate::progress::cancelled(),
+                // Cancel, or a job run far past its estimate (a server's).
+                &|| crate::progress::cancelled() || permit.overran(),
             );
             match result {
-                Ok(spoken) => Ok(spoken),
+                Ok(spoken) => {
+                    // Finished: the user's allowance keeps the charge.
+                    permit.commit();
+                    Ok(spoken)
+                }
+                Err(SpeechError::Cancelled) if permit.overran() => {
+                    let overrun = permit.overrun().unwrap_or(Refusal::Cancelled);
+                    failure = Some(SpeechError::Refused(overrun));
+                    Err(ml_pipeline::Error::Cache("no transcript".to_string()))
+                }
                 Err(e) => {
                     strip.cancelled.set(e == SpeechError::Cancelled);
                     failure = Some(e);
@@ -931,6 +1043,38 @@ fn summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_a_server_a_setup_problem_is_the_operators_and_names_no_settings_row() {
+        for f in [
+            SpeechError::ModelNotDownloaded,
+            SpeechError::ModelDamaged,
+            SpeechError::ModelPathInvalid,
+            SpeechError::RuntimeUnavailable("no ONNX Runtime library was found".into()),
+        ] {
+            let desktop = answer_for(&f, false);
+            let server = answer_for(&f, true);
+            assert_ne!(desktop, server, "{f:?}");
+            assert!(server.contains("not available on this server"), "{server}");
+            assert!(server.contains("do not call transcribe again"), "{server}");
+            for word in ["Settings", "Download", "ORT_DYLIB_PATH", "_MODEL_PATH"] {
+                assert!(!server.contains(word), "{f:?} names {word}: {server}");
+            }
+            for m in crate::tool::transcribe::MARKERS {
+                assert!(!server.contains(m), "{f:?}: {server}");
+            }
+        }
+        // What is not a setup problem reads the same on both.
+        assert_eq!(
+            answer_for(&SpeechError::Cancelled, true),
+            answer_for(&SpeechError::Cancelled, false)
+        );
+        let refused = SpeechError::Refused(Refusal::Busy {
+            waited: std::time::Duration::from_secs(600),
+        });
+        assert_eq!(answer_for(&refused, true), answer_for(&refused, false));
+        assert!(answer(&refused).contains("try again in a few minutes"));
+    }
 
     fn word(text: &str, start: f32, end: f32) -> TranscriptWord {
         TranscriptWord {

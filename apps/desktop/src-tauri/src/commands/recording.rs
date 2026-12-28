@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -10,7 +10,7 @@ use super::*;
 // Microphone recording commands.
 // ---------------------------------------------------------------------------
 
-pub struct RecorderState(pub std::sync::Mutex<Option<recorder::Recorder>>);
+pub struct RecorderState(pub std::sync::Mutex<Option<ActiveTake>>);
 
 /// Lock the recorder slot, whatever happened to it before.
 ///
@@ -23,8 +23,8 @@ pub struct RecorderState(pub std::sync::Mutex<Option<recorder::Recorder>>);
 /// whole one (empty if the panic was in `start`): take it and clear the
 /// poison.
 fn lock_recorder_slot(
-    slot: &std::sync::Mutex<Option<recorder::Recorder>>,
-) -> std::sync::MutexGuard<'_, Option<recorder::Recorder>> {
+    slot: &std::sync::Mutex<Option<ActiveTake>>,
+) -> std::sync::MutexGuard<'_, Option<ActiveTake>> {
     slot.lock().unwrap_or_else(|poisoned| {
         slot.clear_poison();
         poisoned.into_inner()
@@ -32,8 +32,13 @@ fn lock_recorder_slot(
 }
 
 #[tauri::command]
-pub fn start_recording(state: State<'_, RecorderState>) -> CmdResult<String> {
-    start_recording_with(&recorder::gate::GATE, &state.0, recorder::Recorder::start)
+pub fn start_recording(
+    state: State<'_, RecorderState>,
+    workspace: State<'_, Workspace>,
+) -> CmdResult<String> {
+    start_recording_with(&recorder::gate::GATE, &state.0, || {
+        ActiveTake::begin(&workspace, recorder::Recorder::start)
+    })
 }
 
 /// `start_recording` with its collaborators passed in, so the refusal is
@@ -46,12 +51,17 @@ pub fn start_recording(state: State<'_, RecorderState>) -> CmdResult<String> {
 /// take and refuses itself (`recorder::gate`).
 fn start_recording_with(
     gate: &recorder::gate::Gate,
-    slot: &std::sync::Mutex<Option<recorder::Recorder>>,
-    start: impl FnOnce() -> Result<recorder::Recorder, recorder::RecorderError>,
+    slot: &std::sync::Mutex<Option<ActiveTake>>,
+    start: impl FnOnce() -> Result<ActiveTake, String>,
 ) -> CmdResult<String> {
     let mut slot = lock_recorder_slot(slot);
     gate.check_can_record().map_err(|e| e.to_string())?;
-    *slot = Some(start().map_err(|e| e.to_string())?);
+    // A second start must not replace the take that is running: the old one
+    // would be dropped mid-take.
+    if slot.is_some() {
+        return Err("already recording".into());
+    }
+    *slot = Some(start()?);
     Ok("recording started".into())
 }
 
@@ -70,7 +80,7 @@ fn start_recording_with(
 #[tauri::command]
 pub async fn timer_record(
     state: State<'_, RecorderState>,
-    output_path: String,
+    workspace: State<'_, Workspace>,
     start_after_sec: Option<f64>,
     duration_sec: Option<f64>,
 ) -> CmdResult<serde_json::Value> {
@@ -104,23 +114,41 @@ pub async fn timer_record(
         // still counting down or already capturing. Stopping during the
         // countdown simply never starts.
         if tools::progress::cancelled() {
+            // A take already under way is kept, in the project like any
+            // other, and its path is answered: Cancel ends the schedule, and
+            // what a performer already played is not thrown away by it.
             let rec = lock_recorder_slot(&state.0).take();
-            if let Some(rec) = rec {
-                let path = std::path::PathBuf::from(&output_path);
-                let _ = rec.stop_and_save(&path);
-            }
+            let kept = match rec {
+                Some(rec) => finish_off_thread(rec).await.map(Some),
+                None => Ok(None),
+            };
             tools::progress::report(serde_json::json!({
                 "kind": "timer_record", "done": true, "cancelled": true,
             }));
-            return Ok(serde_json::json!({ "cancelled": true, "recorded": recording }));
+            let mut out = match kept {
+                Ok(Some(saved)) => saved.to_json(),
+                Ok(None) => serde_json::json!({ "path": null }),
+                Err(e) => serde_json::json!({ "path": null, "error": e }),
+            };
+            out["cancelled"] = true.into();
+            out["recorded"] = recording.into();
+            return Ok(out);
         }
 
         let elapsed = armed_at.elapsed().as_secs_f64();
         match recorder::next_action(&schedule, elapsed, recording) {
             recorder::Action::Wait | recorder::Action::Continue => {}
             recorder::Action::Start => {
-                let rec = recorder::Recorder::start().map_err(|e| e.to_string())?;
-                *lock_recorder_slot(&state.0) = Some(rec);
+                let mut slot = lock_recorder_slot(&state.0);
+                // A take started by hand during the countdown is the
+                // person's; the timer does not replace it.
+                if slot.is_some() {
+                    return Err("a take was started by hand during the countdown, so the \
+                                scheduled one did not start"
+                        .into());
+                }
+                *slot = Some(ActiveTake::begin(&workspace, recorder::Recorder::start)?);
+                drop(slot);
                 recording = true;
             }
             recorder::Action::Stop => break,
@@ -140,19 +168,15 @@ pub async fn timer_record(
     let rec = lock_recorder_slot(&state.0)
         .take()
         .ok_or_else(|| "the recording vanished before it could be saved".to_string())?;
-    let path = std::path::PathBuf::from(&output_path);
-    let (saved, sr, ch) = rec.stop_and_save(&path).map_err(|e| e.to_string())?;
+    let saved = finish_off_thread(rec).await?;
 
     tools::progress::report(serde_json::json!({
         "kind": "timer_record", "done": true, "cancelled": false,
     }));
 
-    Ok(serde_json::json!({
-        "path": saved.to_string_lossy(),
-        "sample_rate": sr,
-        "channels": ch,
-        "cancelled": false,
-    }))
+    let mut out = saved.to_json();
+    out["cancelled"] = false.into();
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +257,7 @@ impl Drop for CalibrationStrip {
 /// sweeps), none while a timer is armed or a take is running.
 fn begin_calibration_with<'g>(
     gate: &'g recorder::gate::Gate,
-    recording: &std::sync::Mutex<Option<recorder::Recorder>>,
+    recording: &std::sync::Mutex<Option<ActiveTake>>,
 ) -> Result<recorder::gate::CalibrationRun<'g>, String> {
     let run = gate.begin_calibration().map_err(|e| e.to_string())?;
     // Taken after the gate, so a take that starts meanwhile is refused by
@@ -404,7 +428,7 @@ impl Drop for PunchStrip {
 /// microphone), and none while a take is running.
 fn begin_punch_with<'g>(
     gate: &'g recorder::gate::Gate,
-    recording: &std::sync::Mutex<Option<recorder::Recorder>>,
+    recording: &std::sync::Mutex<Option<ActiveTake>>,
 ) -> Result<recorder::gate::PunchRun<'g>, String> {
     let run = gate.begin_punch().map_err(|e| e.to_string())?;
     // Taken after the gate, as the measurement does: a take that starts
@@ -446,7 +470,7 @@ fn begin_punch_with<'g>(
 /// with none held.
 #[tauri::command]
 pub async fn punch_record(
-    state: State<'_, AppState>,
+    state: State<'_, Workspace>,
     recording: State<'_, RecorderState>,
     track: usize,
     start_sec: f64,
@@ -490,21 +514,717 @@ pub fn cancel_punch_record() -> CmdResult<()> {
     Ok(())
 }
 
+/// Stop the take and put it in the open project (#1201).
+///
+/// The backend chooses where, when the take starts ([`TakeDest`]): the
+/// caller used to name the file, and the window named a bare
+/// `recording_<ms>.wav`, which landed in the process's working directory
+/// (`/`, read-only, for an app opened from the Finder; the install folder on
+/// Windows), so the take was lost or left outside the project.
+///
+/// The take has been streaming to disk while it ran (#1203); stopping waits
+/// for the writer to drain what is left and finalize the file, which is file
+/// work, so it runs on the blocking pool and the window's thread is free.
 #[tauri::command]
-pub fn stop_recording(
-    state: State<'_, RecorderState>,
-    output_path: String,
-) -> CmdResult<serde_json::Value> {
+pub async fn stop_recording(state: State<'_, RecorderState>) -> CmdResult<serde_json::Value> {
     let rec = lock_recorder_slot(&state.0)
         .take()
         .ok_or_else(|| "no active recording".to_string())?;
-    let path = std::path::PathBuf::from(&output_path);
-    let (saved_path, sr, ch) = rec.stop_and_save(&path).map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({
-        "path": saved_path.to_string_lossy(),
-        "sample_rate": sr,
-        "channels": ch
-    }))
+    Ok(finish_off_thread(rec).await?.to_json())
+}
+
+/// [`ActiveTake::finish`] on the blocking pool.
+///
+/// The take is out of the recorder slot by now, but its staging file is
+/// still being finalized, hashed and renamed, which on a long take and a
+/// slow disk can go quiet for longer than [`QUIET_TAKE_AGE`]. Its name is
+/// held in [`FINISHING`] until then, so it is never offered as interrupted
+/// (and discarded) while it is being put in place.
+///
+/// [`QUIET_TAKE_AGE`]: session::audio_store::QUIET_TAKE_AGE
+async fn finish_off_thread(take: ActiveTake) -> Result<SavedTake, String> {
+    let _finishing = take.staging_file_name().map(Finishing::hold);
+    tauri::async_runtime::spawn_blocking(move || take.finish())
+        .await
+        .map_err(|e| format!("the take could not be finished: {e}"))?
+}
+
+/// The staging files of the takes being finished now (#1240).
+static FINISHING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A name held in [`FINISHING`] while it lives.
+struct Finishing(String);
+
+impl Finishing {
+    fn hold(name: String) -> Self {
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(name.clone());
+        Self(name)
+    }
+}
+
+impl Drop for Finishing {
+    fn drop(&mut self) {
+        let mut held = FINISHING.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(at) = held.iter().position(|n| *n == self.0) {
+            held.swap_remove(at);
+        }
+    }
+}
+
+/// A take being recorded, and where it is going.
+///
+/// Both halves are `Option`s only so [`finish`](Self::finish) and `Drop` can
+/// take them in order: the recorder first (its file finalized and closed),
+/// then the destination.
+pub struct ActiveTake {
+    recorder: Option<recorder::Recorder>,
+    dest: Option<TakeDest>,
+}
+
+impl ActiveTake {
+    /// Choose where the take goes ([`TakeDest`]) and start `start` writing to
+    /// it. A start that fails leaves nothing behind.
+    fn begin(
+        workspace: &Workspace,
+        start: impl FnOnce(&std::path::Path) -> Result<recorder::Recorder, recorder::RecorderError>,
+    ) -> Result<Self, String> {
+        let dest = TakeDest::for_workspace(workspace)?;
+        let recorder = start(dest.path()).map_err(|e| e.to_string())?;
+        Ok(Self {
+            recorder: Some(recorder),
+            dest: Some(dest),
+        })
+    }
+
+    /// The name of the take's staging file in the project, while it is
+    /// being written there: the interrupted take that must not be offered.
+    fn staging_file_name(&self) -> Option<String> {
+        match self.dest.as_ref()? {
+            TakeDest::Project(staged) => staged
+                .path()
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned()),
+            TakeDest::Temp(_) => None,
+        }
+    }
+
+    /// Stop the recorder, let it finalize the file, and put the file in
+    /// place. Blocks on the writer; call it off the window's thread.
+    fn finish(mut self) -> Result<SavedTake, String> {
+        self.finish_mut()
+    }
+
+    fn finish_mut(&mut self) -> Result<SavedTake, String> {
+        let stopped = match self.recorder.take() {
+            Some(recorder) => recorder.stop(),
+            None => return Err("the take was already finished".into()),
+        };
+        match self.dest.take() {
+            Some(dest) => dest.finish(stopped),
+            None => Err("the take had nowhere to go".into()),
+        }
+    }
+}
+
+impl Drop for ActiveTake {
+    /// A take dropped without being finished (the app closing mid-take, a
+    /// slot cleared some other way) is still finalized and put in the
+    /// project, never removed with its staging file: nobody can play it
+    /// again.
+    fn drop(&mut self) {
+        if self.recorder.is_some() {
+            if let Err(e) = self.finish_mut() {
+                tracing::error!("a take dropped mid-way could not be kept: {e}");
+            }
+        }
+    }
+}
+
+/// Where a take is written, chosen before it starts so it can stream there
+/// (#1203), and never where the process happens to run (#1201).
+///
+/// With a project open the take goes into its audio store's `clipboard/`
+/// folder, as a punch-in's take does (`store_clipboard_blob`): it is written
+/// into a take's staging file there ([`AudioStore::stage_take`]) and,
+/// once whole, renamed into place under the name of its bytes, so a
+/// half-written take is never under a trusted name. `load` then uses it where
+/// it is (a file the store owns is not copied), Save As carries it to the
+/// copy, and no sweep deletes it. If the app stops mid-take (a crash, a
+/// kill), the staging file stays and is offered back when the project next
+/// opens ([`interrupted_takes`], #1240). With no project open
+/// (the default project could not be made) it goes to an absolute path in the
+/// system's temporary folder, so the write still works and the error from the
+/// import names a real file.
+///
+/// [`AudioStore::stage_take`]: session::audio_store::AudioStore::stage_take
+enum TakeDest {
+    Project(session::audio_store::StagedPut),
+    Temp(std::path::PathBuf),
+}
+
+impl TakeDest {
+    /// The destination for a take in `workspace`'s open project.
+    fn for_workspace(workspace: &Workspace) -> Result<Self, String> {
+        let project = match crate::open_project::project_dir(workspace) {
+            Ok(dir) => Some(dir),
+            Err(CommandError::NoSession) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        Self::open_in(project.as_deref(), &std::env::temp_dir())
+    }
+
+    /// [`for_workspace`](Self::for_workspace) with the project and the
+    /// temporary folder passed in.
+    fn open_in(
+        project: Option<&std::path::Path>,
+        temp_dir: &std::path::Path,
+    ) -> Result<Self, String> {
+        use session::audio_store::AudioStore;
+        match project {
+            Some(dir) => AudioStore::new(dir)
+                .stage_take()
+                .map(Self::Project)
+                .map_err(|e| format!("could not start the take in the project: {e}")),
+            None => {
+                let millis = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                Ok(Self::Temp(
+                    temp_dir.join(format!("edytlab-take-{millis}.wav")),
+                ))
+            }
+        }
+    }
+
+    /// Where the recorder writes.
+    fn path(&self) -> &std::path::Path {
+        match self {
+            Self::Project(staged) => staged.path(),
+            Self::Temp(path) => path,
+        }
+    }
+
+    /// Put the take in place once the recorder has stopped, `stopped` being
+    /// what it said.
+    ///
+    /// A recorder that failed mid-take (the disk filled, the writer died)
+    /// still left a file that reads back to its last checkpoint, a second or
+    /// so before the failure, so that file is kept and named in the error
+    /// rather than thrown away with the rest of a long take.
+    fn finish(
+        self,
+        stopped: Result<recorder::Take, recorder::RecorderError>,
+    ) -> Result<SavedTake, String> {
+        let kept = match self {
+            // A take cannot be recorded again: if it cannot be put in place,
+            // its staging file is kept and named rather than removed.
+            Self::Project(staged) => {
+                staged
+                    .commit_or_keep()
+                    .map(|(_, path)| path)
+                    .map_err(|(e, kept)| match kept {
+                        Some(at) => format!(
+                            "could not save the take in the project ({e}); it is kept at {}",
+                            at.display()
+                        ),
+                        None => format!("could not save the take in the project: {e}"),
+                    })
+            }
+            Self::Temp(path) => Ok(path),
+        };
+        match (stopped, kept) {
+            (Ok(take), Ok(path)) => Ok(SavedTake { path, take }),
+            (Ok(_), Err(e)) => Err(e),
+            (Err(e), Ok(path)) => Err(format!(
+                "the take could not be written in full ({e}); what was recorded up to about a \
+                 second before that is in {}",
+                path.display()
+            )),
+            (Err(e), Err(put)) => Err(format!("the take could not be written ({e}), and {put}")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Takes a crash interrupted (#1240).
+// ---------------------------------------------------------------------------
+
+/// The takes the open project holds that a recording left behind when the
+/// app stopped mid-take (a crash, a kill, a power cut), oldest first: each
+/// one's `file` (what [`resolve_interrupted_take`] takes), `duration_sec`,
+/// `sample_rate`, `channels` and `stopped_at_ms` (when it was last written,
+/// milliseconds since the Unix epoch). Empty with no project open. The take
+/// being recorded now is never one of them.
+///
+/// Asked as a project opens; nothing removes such a take until the person
+/// has been offered it and chosen to discard it.
+#[tauri::command]
+pub fn interrupted_takes(
+    state: State<'_, RecorderState>,
+    workspace: State<'_, Workspace>,
+) -> CmdResult<serde_json::Value> {
+    let project = match crate::open_project::project_dir(&workspace) {
+        Ok(dir) => dir,
+        Err(CommandError::NoSession) => return Ok(serde_json::json!([])),
+        Err(e) => return Err(e.to_string()),
+    };
+    let recording = recording_files(&state.0);
+    Ok(interrupted_takes_in(
+        &project,
+        &recording,
+        std::time::SystemTime::now(),
+    ))
+}
+
+/// The staging files of the takes being recorded or finished now.
+fn recording_files(slot: &std::sync::Mutex<Option<ActiveTake>>) -> Vec<String> {
+    let mut names: Vec<String> = lock_recorder_slot(slot)
+        .as_ref()
+        .and_then(ActiveTake::staging_file_name)
+        .into_iter()
+        .collect();
+    names.extend(
+        FINISHING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .cloned(),
+    );
+    names
+}
+
+/// [`interrupted_takes`]' answer for the project at `project`, leaving out
+/// `recording`.
+fn interrupted_takes_in(
+    project: &std::path::Path,
+    recording: &[String],
+    now: std::time::SystemTime,
+) -> serde_json::Value {
+    let takes: Vec<serde_json::Value> = session::audio_store::AudioStore::new(project)
+        .interrupted_takes(now)
+        .into_iter()
+        .filter(|t| !recording.contains(&t.file))
+        .map(|t| {
+            let stopped_at_ms = t
+                .modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            serde_json::json!({
+                "file": t.file,
+                "duration_sec": t.duration_sec(),
+                "sample_rate": t.sample_rate,
+                "channels": t.channels,
+                "stopped_at_ms": stopped_at_ms,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(takes)
+}
+
+/// What the person chose for an interrupted take `file` (a name
+/// [`interrupted_takes`] gave): `action` `"add"` puts it in place in the
+/// project, as a finished take is put, and answers its `path` for the
+/// window to load; `"discard"` deletes it and answers `discarded: true`.
+///
+/// Refused for the take being recorded now, for a name that is not an
+/// interrupted take of the open project, and, for a discard, while an edit
+/// or a copy holds the project's audio (the store hands out no deleter
+/// then): the take stays and is offered again.
+#[tauri::command]
+pub async fn resolve_interrupted_take(
+    file: String,
+    action: String,
+    state: State<'_, RecorderState>,
+    workspace: State<'_, Workspace>,
+) -> CmdResult<serde_json::Value> {
+    if recording_files(&state.0).contains(&file) {
+        return Err("that take is still being recorded".into());
+    }
+    blocking(&workspace, move |ws| {
+        let project = crate::open_project::project_dir(ws).map_err(|e| e.to_string())?;
+        let store = ws.store_handle();
+        resolve_interrupted_take_in(&project, store.as_deref(), &file, &action)
+    })
+    .await
+}
+
+/// [`resolve_interrupted_take`] for the project at `project`, whose store
+/// (for a discard) is `store`.
+fn resolve_interrupted_take_in(
+    project: &std::path::Path,
+    store: Option<&std::sync::Mutex<session::Store>>,
+    file: &str,
+    action: &str,
+) -> Result<serde_json::Value, String> {
+    match action {
+        "add" => {
+            let (_, path) = session::audio_store::AudioStore::new(project).recover_take(file)?;
+            Ok(serde_json::json!({ "path": path.to_string_lossy() }))
+        }
+        "discard" => {
+            let store = store.ok_or("no project is open")?;
+            let store = store
+                .lock()
+                .map_err(|_| "the project's store is unusable".to_string())?;
+            let Some(deleter) = store.audio_deleter() else {
+                return Err("the project is busy; the take is kept, try again in a moment".into());
+            };
+            if deleter.discard_take(file) {
+                Ok(serde_json::json!({ "discarded": true }))
+            } else {
+                Err(format!("could not discard the interrupted take {file:?}"))
+            }
+        }
+        other => Err(format!(
+            "unknown action {other:?}: expected \"add\" or \"discard\""
+        )),
+    }
+}
+
+/// A take on disk: where, and what the recorder said about it.
+#[derive(Debug)]
+struct SavedTake {
+    path: std::path::PathBuf,
+    take: recorder::Take,
+}
+
+impl SavedTake {
+    /// What `stop_recording` and `timer_record` answer: where the take is,
+    /// its format, and how much of it was lost (`lost_sec`, 0 in a good
+    /// take: audio the writer fell too far behind to keep) and whether the
+    /// device reported an error during it.
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "path": self.path.to_string_lossy(),
+            "sample_rate": self.take.sample_rate,
+            "channels": self.take.channels,
+            "lost_sec": self.take.lost_sec(),
+            "device_error": self.take.stream_failed,
+            "too_long": self.take.too_long,
+        })
+    }
+}
+
+#[cfg(test)]
+mod save_take_tests {
+    //! Where a take is written (#1201, #1203). The recorder's own write
+    //! needs a microphone; these write a short WAV at the destination's path
+    //! and finish it with what a recorder would answer, which is all a
+    //! destination sees of the recorder.
+
+    use super::*;
+    use crate::commands::open_project_for_test;
+    use std::path::Path;
+
+    /// What a recorder answers for the take `record` writes.
+    fn take() -> recorder::Take {
+        recorder::Take {
+            sample_rate: 48_000,
+            channels: 1,
+            frames: 4_800,
+            lost_frames: 0,
+            stream_failed: false,
+            too_long: false,
+        }
+    }
+
+    /// Writes 4,800 frames of mono 48 kHz 16-bit silence at the
+    /// destination, by hand so the test needs no audio dependency, as a
+    /// recorder streaming to it would.
+    fn record(dest: &TakeDest) {
+        std::fs::write(dest.path(), wav_bytes(4_800)).unwrap();
+    }
+
+    fn save_take_in(project: Option<&Path>, temp: &Path) -> Result<SavedTake, String> {
+        let dest = TakeDest::open_in(project, temp)?;
+        record(&dest);
+        dest.finish(Ok(take()))
+    }
+
+    fn save_take(state: &Workspace) -> Result<SavedTake, String> {
+        let dest = TakeDest::for_workspace(state)?;
+        record(&dest);
+        dest.finish(Ok(take()))
+    }
+
+    fn wav_bytes(frames: u32) -> Vec<u8> {
+        let data_len = frames * 2;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data_len).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        b.extend_from_slice(&1u16.to_le_bytes()); // mono
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data_len.to_le_bytes());
+        b.resize(b.len() + data_len as usize, 0);
+        b
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    fn clipboard_of(project: &Path) -> std::path::PathBuf {
+        project.join(".audiograph").join("clipboard")
+    }
+
+    /// The bug: a bare name was written wherever the process ran. With a
+    /// project open the take is in the project's store, at an absolute path,
+    /// whole, with no staging file left beside it.
+    #[test]
+    fn a_take_is_written_into_the_open_projects_store() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+
+        let saved = save_take_in(Some(project.path()), temp.path()).unwrap();
+
+        assert!(saved.path.is_absolute(), "{:?}", saved.path);
+        assert_eq!(saved.path.parent().unwrap(), clipboard_of(project.path()));
+        assert_eq!((saved.take.sample_rate, saved.take.channels), (48_000, 1));
+        assert_eq!(
+            std::fs::read(&saved.path).unwrap(),
+            wav_bytes(4_800),
+            "the whole take is there"
+        );
+        assert_eq!(
+            files_in(&clipboard_of(project.path())),
+            vec![saved
+                .path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()],
+            "nothing else is left in the folder (no staging file)"
+        );
+        assert!(
+            files_in(temp.path()).is_empty(),
+            "nothing went to the temp folder"
+        );
+    }
+
+    /// A take the app was killed in the middle of (#1240): its staging file
+    /// is written and never finished nor removed.
+    fn crashed_take(state: &Workspace) -> String {
+        let dest = TakeDest::for_workspace(state).unwrap();
+        record(&dest);
+        let file = dest
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        // Quiet for a minute: no recorder is writing it.
+        std::fs::File::options()
+            .write(true)
+            .open(dest.path())
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+        std::mem::forget(dest);
+        file
+    }
+
+    fn later() -> std::time::SystemTime {
+        std::time::SystemTime::now() + std::time::Duration::from_secs(60)
+    }
+
+    /// A take a crash cut off is offered when asked (not while it is the take
+    /// being recorded), and adding it puts it in the project under the name
+    /// of its bytes, where `load` uses it in place (#1240).
+    #[test]
+    fn a_take_a_crash_cut_off_is_offered_and_added() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+        let dir = crate::open_project::project_dir(&state).unwrap();
+        let file = crashed_take(&state);
+        assert!(file.starts_with(".take-"), "{file}");
+
+        let offered = interrupted_takes_in(&dir, &[], later());
+        assert_eq!(offered.as_array().unwrap().len(), 1, "{offered}");
+        assert_eq!(offered[0]["file"], file.as_str());
+        assert_eq!(offered[0]["duration_sec"], 0.1);
+        assert_eq!(offered[0]["sample_rate"], 48_000);
+        assert_eq!(offered[0]["channels"], 1);
+        assert!(offered[0]["stopped_at_ms"].as_u64().unwrap() > 0);
+        assert_eq!(
+            interrupted_takes_in(&dir, std::slice::from_ref(&file), later()),
+            serde_json::json!([]),
+            "the take being recorded is not offered"
+        );
+
+        let added = resolve_interrupted_take_in(&dir, None, &file, "add").unwrap();
+        let path = std::path::PathBuf::from(added["path"].as_str().unwrap());
+        assert_eq!(
+            path.parent().unwrap().canonicalize().unwrap(),
+            clipboard_of(&dir).canonicalize().unwrap()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), wav_bytes(4_800));
+        assert_eq!(
+            interrupted_takes_in(&dir, &[], later()),
+            serde_json::json!([])
+        );
+    }
+
+    /// Discarding deletes the take; an unknown action, or a discard with no
+    /// project's store, leaves it to be offered again.
+    #[test]
+    fn a_discarded_take_is_deleted_and_anything_else_keeps_it() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+        let dir = crate::open_project::project_dir(&state).unwrap();
+        let file = crashed_take(&state);
+        let store = state.store_handle();
+
+        let why = resolve_interrupted_take_in(&dir, store.as_deref(), &file, "keep").unwrap_err();
+        assert!(why.contains("unknown action"), "{why}");
+        assert!(resolve_interrupted_take_in(&dir, None, &file, "discard").is_err());
+        assert_eq!(
+            interrupted_takes_in(&dir, &[], later())
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let answer = resolve_interrupted_take_in(&dir, store.as_deref(), &file, "discard").unwrap();
+        assert_eq!(answer, serde_json::json!({ "discarded": true }));
+        assert!(!clipboard_of(&dir).join(&file).exists());
+        assert!(resolve_interrupted_take_in(&dir, store.as_deref(), &file, "discard").is_err());
+    }
+
+    /// Through the command's own entry: the workspace's open project.
+    #[test]
+    fn save_take_uses_the_workspace_project() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+
+        let saved = save_take(&state).unwrap();
+
+        let clipboard = clipboard_of(project.path()).canonicalize().unwrap();
+        assert_eq!(
+            saved.path.parent().unwrap().canonicalize().unwrap(),
+            clipboard
+        );
+    }
+
+    /// With no project open the take still lands at an absolute path, in the
+    /// system's temporary folder, never in the working directory.
+    #[test]
+    fn with_no_project_the_take_goes_to_the_temp_folder() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let saved = save_take_in(None, temp.path()).unwrap();
+
+        assert!(saved.path.is_absolute());
+        assert_eq!(saved.path.parent().unwrap(), temp.path());
+        assert!(saved.path.is_file());
+    }
+
+    /// The window loads what this answers. The take is used where it is,
+    /// in the project, and not copied anywhere else: the clip names it.
+    #[test]
+    fn the_loaded_take_is_the_file_in_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let state = Workspace::new();
+        open_project_for_test(&state, project.path()).unwrap();
+
+        let saved = save_take(&state).unwrap();
+        let out =
+            crate::open_project::load_files(&state, &[saved.path.to_string_lossy().into_owned()])
+                .unwrap();
+        assert_eq!(out.tracks_loaded, 1, "{:?}", out.failures);
+
+        let handle = state.store_handle().unwrap();
+        let nodes = handle.lock().unwrap().list_nodes().unwrap();
+        let sources: Vec<_> = nodes
+            .iter()
+            .flat_map(|n| n.state.tracks.iter())
+            .flat_map(|t| t.clips.iter())
+            .map(|c| c.source_path.canonicalize().unwrap())
+            .collect();
+        assert_eq!(sources, vec![saved.path.canonicalize().unwrap()]);
+    }
+
+    /// A take that never started leaves nothing under a name in the
+    /// project: the staging file goes with the destination.
+    #[test]
+    fn a_take_that_never_starts_leaves_nothing() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dest = TakeDest::open_in(Some(project.path()), temp.path()).unwrap();
+        assert!(
+            dest.path().is_file(),
+            "staged in the project from the start"
+        );
+        drop(dest);
+        assert!(
+            files_in(&clipboard_of(project.path())).is_empty(),
+            "nothing left: {:?}",
+            files_in(&clipboard_of(project.path()))
+        );
+    }
+
+    /// A recorder that failed mid-take still left a file that reads back to
+    /// its last checkpoint: it is kept, and the error says where, rather
+    /// than a long take being thrown away for its last second.
+    #[test]
+    fn a_take_that_fails_mid_way_is_kept_and_named_in_the_error() {
+        let project = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dest = TakeDest::open_in(Some(project.path()), temp.path()).unwrap();
+        record(&dest);
+
+        let err = dest
+            .finish(Err(recorder::RecorderError::Stream("disk full".into())))
+            .unwrap_err();
+
+        assert!(err.contains("disk full"), "{err}");
+        let kept: Vec<String> = files_in(&clipboard_of(project.path()))
+            .into_iter()
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(err.contains(&kept[0]), "the error names the file: {err}");
+    }
+
+    /// What the window is told, lost audio included (#1203).
+    #[test]
+    fn the_answer_says_how_much_was_lost() {
+        let saved = SavedTake {
+            path: "/p/.audiograph/clipboard/x.wav".into(),
+            take: recorder::Take {
+                lost_frames: 24_000,
+                stream_failed: true,
+                ..take()
+            },
+        };
+        let v = saved.to_json();
+        assert_eq!(v["lost_sec"], 0.5);
+        assert_eq!(v["device_error"], true);
+        assert_eq!(v["too_long"], false);
+        assert_eq!(v["sample_rate"], 48_000);
+        assert_eq!(v["channels"], 1);
+        assert_eq!(v["path"], "/p/.audiograph/clipboard/x.wav");
+    }
 }
 
 #[cfg(test)]
@@ -592,7 +1312,7 @@ mod recording_latency_tests {
         assert!(e.contains("newer version"), "{e}");
     }
 
-    fn free_slot() -> std::sync::Mutex<Option<recorder::Recorder>> {
+    fn free_slot() -> std::sync::Mutex<Option<ActiveTake>> {
         std::sync::Mutex::new(None)
     }
 
@@ -608,9 +1328,26 @@ mod recording_latency_tests {
         drop(run);
         // Once it ends, the start is attempted again (and here the
         // microphone is the test's, so it is what answers).
-        let e = start_recording_with(&gate, &slot, || Err(recorder::RecorderError::NoDevice))
-            .unwrap_err();
+        let e = start_recording_with(&gate, &slot, || {
+            Err(recorder::RecorderError::NoDevice.to_string())
+        })
+        .unwrap_err();
         assert_eq!(e, "no input device available");
+    }
+
+    /// A second start must not replace a running take, which would drop it
+    /// mid-way (#1203 review).
+    #[test]
+    fn a_second_start_is_refused_while_a_take_runs() {
+        let gate = recorder::gate::Gate::new();
+        let slot = std::sync::Mutex::new(Some(ActiveTake {
+            recorder: None,
+            dest: None,
+        }));
+        let e = start_recording_with(&gate, &slot, || panic!("must not open the microphone"))
+            .unwrap_err();
+        assert_eq!(e, "already recording");
+        assert!(slot.lock().unwrap().is_some(), "the running take is kept");
     }
 
     /// `Recorder::start` runs with the slot locked (that is what closes the
@@ -626,8 +1363,10 @@ mod recording_latency_tests {
         assert!(panicked.is_err(), "the test's starter did not panic");
 
         // The next start is attempted, not refused by a poisoned lock.
-        let e = start_recording_with(&gate, &slot, || Err(recorder::RecorderError::NoDevice))
-            .unwrap_err();
+        let e = start_recording_with(&gate, &slot, || {
+            Err(recorder::RecorderError::NoDevice.to_string())
+        })
+        .unwrap_err();
         assert_eq!(e, "no input device available");
         // A measurement can still check the slot.
         assert!(begin_calibration_with(&gate, &slot).is_ok());
@@ -765,6 +1504,9 @@ mod recording_latency_tests {
                 "progress::begin",
                 "progress::cancelled",
                 "progress::request_cancel",
+                "progress.begin",
+                "progress.cancelled",
+                "progress.request_cancel",
             ] {
                 assert!(!body.contains(banned), "{name} calls {banned}");
             }
@@ -941,6 +1683,9 @@ mod punch_command_tests {
                 "progress::begin",
                 "progress::cancelled",
                 "progress::request_cancel",
+                "progress.begin",
+                "progress.cancelled",
+                "progress.request_cancel",
             ] {
                 assert!(!body.contains(banned), "{name} calls {banned}");
             }
@@ -951,6 +1696,9 @@ mod punch_command_tests {
             "progress::begin",
             "progress::cancelled",
             "progress::request_cancel",
+            "progress.begin",
+            "progress.cancelled",
+            "progress.request_cancel",
         ] {
             assert!(!code.contains(banned), "punch.rs calls {banned}");
         }

@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 
 import { FIXTURE_DIR, fixturePath } from "./audio-fixtures";
-import { deferred, nodeId, ok, projectWith, toneTrack } from "./backend";
+import { type Answer, deferred, nodeId, ok, projectWith, toneTrack } from "./backend";
 import { expect, test, type App } from "./fixtures";
 
 const HEAD = nodeId(1);
@@ -95,16 +95,44 @@ async function switchTabsAndBack(page: Page): Promise<void> {
   await page.getByTestId("tab-timeline").click();
 }
 
-test.describe("a mix the cache evicted", () => {
-  test("is rendered again on the way back to the timeline, and plays", async ({ app }) => {
-    const { page, mixFile, restore } = await playedOnce(app);
-    try {
-      // The cache evicts the entry while the user is on another tab.
-      rmSync(mixFile);
-      // The render writes it again, when the test lets it.
-      await app.become({ render_preview: deferred("re-render") });
+/**
+ * Boot a project whose mix file is already gone when Play first asks for
+ * it, so the page has never read it.
+ *
+ * Not a file played and then taken away: the mix streams (#1220), and
+ * Chromium's media cache keeps what an element read under its URL, so a
+ * mix this page has played plays again from memory, with no request, after
+ * its file is deleted. That is right, because a preview's name is its
+ * content's hash, and a long mix the cache holds only part of meets the
+ * missing file as a media error mid-play, which takes the same path as here.
+ */
+async function bootWithMixGone(app: App, render: (mixFile: string) => Answer) {
+  const mixFile = join(
+    FIXTURE_DIR,
+    "evictable",
+    `gone-${process.pid}-${test.info().parallelIndex}-${Date.now()}.wav`,
+  );
+  const restore = () => {
+    mkdirSync(dirname(mixFile), { recursive: true });
+    copyFileSync(fixturePath("tone3s"), mixFile);
+  };
+  await app.boot({
+    ...projectWith([toneTrack()], HEAD),
+    render_preview: render(mixFile),
+  });
+  await expect(app.page.getByTestId("ruler")).toContainText("0:03");
+  return { page: app.page, mixFile, restore };
+}
 
-      await switchTabsAndBack(page);
+test.describe("a mix the cache evicted", () => {
+  test("is rendered again, and plays", async ({ app }) => {
+    const { page, mixFile, restore } = await bootWithMixGone(app, () => deferred("first"));
+    try {
+      await page.getByTestId("play-pause-button").click();
+      // The render names a file that is not there; the one after it writes
+      // the file again, when the test lets it.
+      await app.become({ render_preview: deferred("re-render") });
+      await app.release("first", mixFile);
 
       // The load found nothing, so the app asked for the mix once more,
       // for the node it shows, and nothing says it failed meanwhile.
@@ -118,7 +146,8 @@ test.describe("a mix the cache evicted", () => {
       // It loads the file that is there again, and plays it.
       await expect.poll(async () => (await mix(page)).loaded, { message: "the mix loaded" }).toBe(1);
       await expect(page.getByTestId("timeline-mix-error")).toHaveCount(0);
-      await page.getByTestId("play-pause-button").click();
+      const button = page.getByTestId("play-pause-button");
+      if ((await button.getAttribute("aria-label")) === "Play") await button.click();
       await expectPlaying(page);
       expect(await app.requestsFor("render_preview"), "one render for the loss, and no other").toHaveLength(2);
       await stop(page);
@@ -128,12 +157,10 @@ test.describe("a mix the cache evicted", () => {
   });
 
   test("that the render does not bring back is an error, after one try", async ({ app }) => {
-    const { page, mixFile } = await playedOnce(app);
+    // The render answers the same name every time without writing it.
+    const { page, mixFile } = await bootWithMixGone(app, (file) => ok(file));
     try {
-      // Taken away, and the render answers the same name without writing it.
-      rmSync(mixFile);
-
-      await switchTabsAndBack(page);
+      await page.getByTestId("play-pause-button").click();
 
       await expect(page.getByTestId("timeline-mix-error")).toContainText("Could not load the mix");
       // Settled: the app has stopped asking. A loop would not have.

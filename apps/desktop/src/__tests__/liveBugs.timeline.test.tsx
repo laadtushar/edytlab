@@ -13,7 +13,7 @@
  */
 
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { instances } = vi.hoisted(() => {
   const instances: {
@@ -24,9 +24,10 @@ const { instances } = vi.hoisted(() => {
   return { instances };
 });
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+// Lanes ask the backend for their outline before they load (#1207).
+vi.mock("../lib/tauri-bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
+  getLanePeaks: vi.fn(() => Promise.resolve({ duration_sec: 3, total_buckets: 2, start_bucket: 0, peaks: [[0, 1]] })),
 }));
 
 vi.mock("wavesurfer.js", async () => {
@@ -134,6 +135,13 @@ describe("the zoom buttons, as wired", () => {
 });
 
 describe("a load rejection, as handled", () => {
+  // A lane asks for nothing until the timeline is measured (#1349).
+  beforeEach(() =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 1000 }),
+  );
+  afterEach(() =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 0 }),
+  );
   /**
    * An abort means *we* replaced this load. It used to land after the
    * next load had cleared the error, pinning "AbortError: Fetch is

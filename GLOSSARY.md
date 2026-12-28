@@ -47,11 +47,11 @@ other tracks under sync-lock, labels, words. A tool states one (`TimeEdit`) and 
 
 **MCP server mode.** `edytlab-mcp`, one process serving one project's tools over stdio to an outside
 agent (Claude Desktop, Claude Code, Cursor). Not the MCP client of `crates/mcp`, which lets edytlab's
-own agent call other servers (ADR 0010, accepted; not built).
+own agent call other servers (ADR 0010; shipped in v0.10.0).
 
 **Tool tier.** Which tools an MCP server mode process serves: `read`, `edit` or `full`, chosen at
-launch (`edit` by default), with a tool in `full` until it is classified (ADR 0010, accepted;
-not built).
+launch (`edit` by default), with a tool in no tier until it is classified (ADR 0010; shipped in
+v0.10.0).
 
 **Audio store.** The project's own audio files: the three folders whose files are named by their
 content (`derived/` and `clipboard/` under `.audiograph/`, `generated/` at the project's root), the
@@ -114,5 +114,10 @@ envelope: frames of the clip's own source file, not of the session's rate (#234,
 
 **Transport.** The one seam between the frontend and whatever runs its backend: commands, events,
 file URLs, native dialogs and file drops (`apps/desktop/src/lib/transport`). Only its Tauri
-implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), so a hosted build can
-supply another (`docs/saas-evaluation.md`).
+implementation imports `@tauri-apps/*` (`transportImports.test.ts`, #1101), and only its HTTP one,
+for the browser build of ADR 0013, calls `fetch` or opens an `EventSource`.
+
+**Workspace.** One open project's state: the agent, the store, the dispatcher, the plan gate, the
+selection and the rest, behind cheap clones (`app_core::state::Workspace`, called `AppState` before
+ADR 0013 phase 1). The desktop has one; a hosted server would hold one per user and project (ADR 0013
+§1). Not the Cargo workspace of crates.

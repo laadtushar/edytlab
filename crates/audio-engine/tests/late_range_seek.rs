@@ -350,8 +350,12 @@ fn resampled_range_matches_full_render_at_unaligned_frame() {
     assert_eq!(samples(&late), samples(&full)[start..start + WINDOW]);
 }
 
+/// A block alignment that is not one container per channel is read one way
+/// by the buffered decoder and another by a reader stepping by the
+/// alignment, so the stream reader refuses it (a caller transcodes it from
+/// the decoder), seekable or not.
 #[test]
-fn padded_stereo_container_is_not_seekable() {
+fn padded_stereo_container_is_refused() {
     let dir = TempDir::new().unwrap();
     let source = dir.path().join("padded-stereo.wav");
     let spec = WavSpec {
@@ -372,7 +376,10 @@ fn padded_stereo_container_is_not_seekable() {
     bytes[fmt + 12..fmt + 14].copy_from_slice(&5_u16.to_le_bytes());
     bytes[fmt + 8..fmt + 12].copy_from_slice(&(RATE * 5).to_le_bytes());
     std::fs::write(&source, bytes).unwrap();
-    assert!(audio_decoder::WavStreamReader::open(&source).is_ok());
+    assert!(matches!(
+        audio_decoder::WavStreamReader::open(&source),
+        Err(audio_decoder::DecodeError::Corrupt)
+    ));
     assert!(audio_decoder::WavStreamReader::open_seekable(&source).is_none());
 }
 

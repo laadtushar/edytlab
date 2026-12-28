@@ -5,8 +5,8 @@
 //! attempt: `timeout 150` on `apt-get update` and `timeout 300` on
 //! `apt-get install --download-only`. A failed attempt is retried once after
 //! a 10 s pause, and the packages are then installed from the downloaded
-//! archives with `--no-download` under `timeout 120`. So the step's worst
-//! case is `2 * (150 + 300) + 10 + 120`, and its `timeout-minutes` must hold
+//! archives with `--no-download` under `timeout 160`. So the step's worst
+//! case is `2 * (150 + 300) + 10 + 160`, and its `timeout-minutes` must hold
 //! all of it, or the second attempt or the install is killed part-way.
 //!
 //! The cap has been wrong twice. The first version bounded the step with
@@ -31,11 +31,12 @@
 use std::path::PathBuf;
 
 /// Every workflow carrying the Linux build-deps step.
-const WORKFLOWS: [&str; 4] = [
+const WORKFLOWS: [&str; 5] = [
     "ci.yml",
     "release-dev.yml",
     "release-signed.yml",
     "coverage.yml",
+    "hosted-e2e.yml",
 ];
 
 /// The release builds, which also bundle an AppImage.
@@ -44,11 +45,12 @@ const RELEASE_WORKFLOWS: [&str; 2] = ["release-dev.yml", "release-signed.yml"];
 /// The shared script every one of them runs.
 const SCRIPT: &str = "scripts/ci/install-linux-build-deps.sh";
 
-/// The longest local install measured on GitHub's ubuntu-22.04 runners:
-/// unpack and configure took 8-21 s across 12 successful ci.yml and
-/// release-dev.yml runs on 2026-11-09. The install's timeout must stay well
-/// clear of it (at least four times), so it only ever stops a hang.
-const MEASURED_LOCAL_INSTALL_MAX_SECS: u64 = 21;
+/// The longest local install measured on GitHub's ubuntu-24.04 runners:
+/// unpack and configure took 16-31 s (30.4 s at most, rounded up) across 21
+/// successful ci.yml and release-dev.yml runs on 2026-12-22 and 23 (#1390;
+/// 22.04 took 8-21 s). The install's timeout must stay well clear of it (at
+/// least four times), so it only ever stops a hang.
+const MEASURED_LOCAL_INSTALL_MAX_SECS: u64 = 31;
 
 fn repo_file(path: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -231,7 +233,7 @@ fn every_workflow_runs_the_shared_script() {
         let yaml = read_workflow(name);
         let step = apt_step(&yaml);
         let expected = if RELEASE_WORKFLOWS.contains(&name) {
-            format!("run: bash {SCRIPT} --recommends libfuse2 patchelf")
+            format!("run: bash {SCRIPT} --recommends libfuse2t64 patchelf")
         } else {
             format!("run: bash {SCRIPT}")
         };
@@ -239,7 +241,7 @@ fn every_workflow_runs_the_shared_script() {
             run_line(step),
             expected,
             "{name}'s Linux build-deps step must run the shared script with \
-             exactly these arguments: the release builds need `libfuse2` and \
+             exactly these arguments: the release builds need `libfuse2t64` and \
              `patchelf` for the AppImage, and CI never builds one to notice"
         );
         assert!(

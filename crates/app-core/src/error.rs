@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::secrets::SecretError;
-use crate::state::AppState;
+use crate::state::Workspace;
 
 /// Internal error type for the commands layer. Converts to `String`
 /// at the IPC boundary because Tauri's return values must implement
@@ -21,7 +21,9 @@ pub enum CommandError {
     #[error("session error: {0}")]
     Session(#[from] session::Error),
 
-    #[error("audio engine error: {0}")]
+    /// A meter's refusal or a server memory refusal is already a sentence
+    /// for the person and is shown as it is; anything else names the engine.
+    #[error("{}", engine_text(.0))]
     Engine(#[from] audio_engine::Error),
 
     #[error("ai error: {0}")]
@@ -51,6 +53,13 @@ pub enum CommandError {
 
     #[error("no session loaded; call open_project first")]
     NoSession,
+
+    /// The node id a caller passed is not in the project (#1362). A node
+    /// missing from inside the store (the head's, a parent's) stays a
+    /// [`CommandError::Session`] error: that is damage, not a bad request.
+    /// The text is the session error's, which it replaces.
+    #[error("session error: node not found: {0}")]
+    UnknownNode(String),
 
     #[error("no agent configured; call set_api_key first")]
     NoAgent,
@@ -82,6 +91,30 @@ pub enum CommandError {
 
     #[error("invalid track control: {0}")]
     InvalidTrackControl(String),
+
+    /// An edit through a tool did not happen: the tool refused it, or the
+    /// store could not be reached. The text is the one the window shows, as
+    /// [`crate::open_project::run_track_tool`] answers it.
+    #[error("{0}")]
+    EditFailed(String),
+
+    /// A batch import could not start: no files were given, or the project's
+    /// store could not be opened. A file the load tool refuses is not this;
+    /// it is reported in the answer's `failures`.
+    #[error("{0}")]
+    ImportFailed(String),
+    /// A turn on the ChatGPT plan failed in a way the window tells apart
+    /// (usage limit, session ended); the text is in the form the window
+    /// parses ([`crate::chatgpt::plan_usage_text`]).
+    #[error("{0}")]
+    PlanUsage(String),
+    /// A render, compare or export failed; the text is what the window shows.
+    #[error("{0}")]
+    RenderFailed(String),
+    /// A project name or detail the window cannot keep: blank, too long or
+    /// holding a control character. The text says which.
+    #[error("{0}")]
+    InvalidProjectMeta(String),
 
     #[error("internal: a state mutex was poisoned ({0})")]
     Poisoned(&'static str),
@@ -142,6 +175,22 @@ pub enum CommandError {
     /// [`OFFERED_ML_MODELS`]).
     #[error("the model {0:?} is not offered for download")]
     ModelNotOffered(String),
+
+    /// A settings or key command refused, in the words the desktop has
+    /// always answered (the keychain unreadable, a field refused, a
+    /// provider's reply to a probe).
+    #[error("{0}")]
+    Settings(String),
+
+    /// The program has no folder of bundled files (see
+    /// [`crate::host::HostDirs::resources`]).
+    #[error("this app has no folder of bundled files")]
+    NoResources,
+
+    /// A bundled file (a project template, the third-party notices) could
+    /// not be read or used. The text names the file, never the folder.
+    #[error("{0}")]
+    Resource(String),
 }
 
 impl From<CommandError> for String {
@@ -174,12 +223,42 @@ pub fn edytlab_home() -> PathBuf {
 /// The error for a turn with no agent to run it: the plain one, unless the
 /// keychain refused access at launch, which is why the agent was left
 /// unbuilt ([`crate::agent_settings`]) and what undoes it.
-pub fn no_agent_error(state: &AppState) -> CommandError {
+pub fn no_agent_error(state: &Workspace) -> CommandError {
     match state.agent_settings.refusal_note() {
         Some(why) => CommandError::NoAgentKeychainRefused(why),
         None if crate::agent_settings::effective_provider_is_session(state) => {
             CommandError::NoAgentChatGpt
         }
         None => CommandError::NoAgent,
+    }
+}
+
+/// What [`CommandError::Engine`] shows: a limit's own sentence alone, so a
+/// refused render reads "render limit reached for today: …" rather than
+/// "audio engine error: render limit …".
+fn engine_text(e: &audio_engine::Error) -> String {
+    match e {
+        audio_engine::Error::OverBudget(_) | audio_engine::Error::NoRoom => e.to_string(),
+        _ => format!("audio engine error: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod engine_text_tests {
+    use super::CommandError;
+
+    #[test]
+    fn a_limit_shows_its_own_sentence_and_other_engine_errors_name_the_engine() {
+        let limit =
+            "render limit reached for today: all 120 minutes are used; it resets at midnight UTC";
+        let refused = CommandError::from(audio_engine::Error::OverBudget(limit.into()));
+        assert_eq!(refused.to_string(), limit);
+        let short = CommandError::from(audio_engine::Error::NoRoom);
+        assert!(
+            !short.to_string().starts_with("audio engine error"),
+            "{short}"
+        );
+        let other = CommandError::from(audio_engine::Error::Encode("bad".into()));
+        assert_eq!(other.to_string(), "audio engine error: encoder error: bad");
     }
 }

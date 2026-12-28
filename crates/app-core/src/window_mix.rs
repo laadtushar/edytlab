@@ -31,7 +31,7 @@
 use tools::preview_cache::Held;
 
 /// The hold on the entry the window plays, if it has played one. Lives in
-/// [`crate::state::AppState::window_mix`]. Generic over what a hold is only
+/// [`crate::state::Workspace::window_mix`]. Generic over what a hold is only
 /// so its tests can watch holds being dropped.
 #[derive(Debug)]
 pub struct WindowMix<H = Held> {

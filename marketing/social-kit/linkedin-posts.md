@@ -18,7 +18,7 @@ come once narration credits are available).
 site <https://edytlab.com> ·
 source <https://github.com/laadtushar/edytlab> ·
 download <https://github.com/laadtushar/edytlab/releases/latest> (the newest
-release, v0.10.0; the posts name no version, so the link is
+release, v0.12.0; the posts name no version, so the link is
 all to check)
 
 **Conventions used in every post:** no emoji; at most 3 hashtags at the end;
@@ -105,7 +105,7 @@ Which step of your own prep would you hand off first?
 **Pin this comment:**
 
 ```
-The DJ walkthrough, with all three recordings: https://edytlab.com/use-cases/dj
+The DJ walkthrough, with all four recordings: https://edytlab.com/use-cases/dj
 ```
 
 **Image:** `linkedin/out/post-2-before-after.png` (1200x1200), same use, and the

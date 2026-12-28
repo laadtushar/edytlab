@@ -4,7 +4,7 @@
 //! by two different parts of the same document.
 //!
 //! The **chart** wants every bin — `points` is the full curve, and the
-//! agent loop lifts it out into an `ai::ToolView` that reaches the UI
+//! agent loop lifts it out, through this tool's `Tool::view`, into a `crate::view::ToolView` that reaches the UI
 //! over IPC.
 //!
 //! The **model** cannot read a spectrum out of 2048 unlabelled float
@@ -187,6 +187,15 @@ impl Tool for PlotSpectrumTool {
         "plot_spectrum"
     }
 
+    /// The chart: the curve this tool's result carries (#1388).
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        crate::view::tagged(result, "spectrum")
+    }
+
+    fn view_only_fields(&self) -> &'static [&'static str] {
+        &["points"]
+    }
+
     fn schema(&self) -> Value {
         anthropic_tool(
             "plot_spectrum",
@@ -293,7 +302,7 @@ impl Tool for PlotSpectrumTool {
             "rolloff_hz": (stats.rolloff_hz * 10.0).round() / 10.0,
             "noise_floor_db": (stats.noise_floor_db * 10.0).round() / 10.0,
             "bands_dbfs": bands,
-            // The chart's copy. Lifted into an `ai::ToolView` and then
+            // The chart's copy. Lifted into a `crate::view::ToolView` by `Tool::view` and then
             // stripped before the result reaches the model — see the
             // module docs and `agent_loop::strip_view_only_fields`.
             "points": points,

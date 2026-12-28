@@ -91,7 +91,11 @@ export default function PressPage() {
             </tr>
             <tr>
               <th scope="row">Installers</th>
-              <td>.dmg, .msi and NSIS .exe, .deb and AppImage</td>
+              <td>
+                .dmg, .msi and NSIS .exe, .deb and AppImage; from v0.10.0
+                each release also carries the edytlab-mcp server as a
+                standalone archive
+              </td>
             </tr>
             <tr>
               <th scope="row">Signing</th>
@@ -113,6 +117,14 @@ export default function PressPage() {
               <td>
                 115 deterministic tools the agent can call (
                 <Link href="/docs/tools">full reference</Link>)
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">MCP server</th>
+              <td>
+                edytlab-mcp (from v0.10.0) serves the same tools to Claude
+                Desktop, Claude Code or any other MCP client, one project at a
+                time, in read, edit or full mode
               </td>
             </tr>
             <tr>
@@ -159,10 +171,10 @@ export default function PressPage() {
 
         <h2>Local models</h2>
         <p>
-          Stem separation and speech transcription work on your computer,
-          once the user has downloaded each model in Settings (about 171 MB
-          and 139 MB). Stems are estimates: each carries a little of the
-          others.
+          Stem separation, speech transcription and speaker detection (who
+          speaks when) work on your computer, once the user has downloaded
+          each model in Settings (about 171 MB, 139 MB and 33 MB). Stems are
+          estimates: each carries a little of the others.
         </p>
 
         <h2>What is not shipped</h2>

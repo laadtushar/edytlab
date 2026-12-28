@@ -1,6 +1,12 @@
 //! Importing several files into a multi-track session in one call.
+//!
+//! The body is in [`app_core::commands::import`]; this is the window's door
+//! to it.
 
-use crate::state::AppState;
+use tauri::{AppHandle, Runtime, State};
+
+use crate::host::TauriHost;
+use crate::state::Workspace;
 
 use super::*;
 
@@ -8,32 +14,27 @@ use super::*;
 // batch_load — import multiple files into a multi-track session in one call.
 // ---------------------------------------------------------------------------
 
-pub use app_core::support::{BatchLoadFailure, BatchLoadResult};
+use app_core::commands::import;
+pub use app_core::commands::import::{BatchLoadFailure, BatchLoadResult};
 
-/// Load multiple audio files into the session in sequence, creating one track
-/// per file. Each file goes through the same `"load"` tool the agent uses,
-/// so the session DAG gets a node per file with the same invariants as
-/// single-file loads.
+/// Load several audio files into the session, one track each; see
+/// [`import::batch_load`]. Decoding each file with the store and dispatcher
+/// locks held is the longest wait of any command here, so it runs on the
+/// blocking pool.
 ///
-/// A file the tool refuses (not audio, missing, unreadable) is reported in
-/// `failures` and does not stop the others: someone who drops five files
-/// expects the four good ones to load. The tool refuses before it writes
-/// anything, so a failed file leaves no node behind. This used to treat
-/// every `Ok` from the dispatcher as a load, but a refusal is
-/// `Ok(ToolResult::Error(..))` — so a file that does not exist was counted
-/// as a track and the UI showed neither the file nor an error.
-///
-/// Returns the outcome so the frontend can refresh the track list and
-/// waveform without a second round trip, and name what failed.
+/// `names`, when given, names each new track (one per path; blank means the
+/// file's name): a recorded take is stored under the hash of its bytes
+/// (#1201), and the window names it "Recording N".
 #[tauri::command]
-pub async fn batch_load(
-    state: tauri::State<'_, AppState>,
+pub async fn batch_load<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
     paths: Vec<String>,
+    names: Option<Vec<String>>,
 ) -> CmdResult<BatchLoadResult> {
-    // Decoding each file with the store and dispatcher locks held
-    // is the longest wait of any command here; it is on the blocking pool.
+    let host = TauriHost::new(app);
     blocking(&state, move |state| {
-        crate::open_project::load_files(state, &paths)
+        Ok(import::batch_load(state, &host, paths, names)?)
     })
     .await
 }
@@ -64,15 +65,83 @@ mod batch_load_tests {
         std::fs::write(path, b).unwrap();
     }
 
-    fn node_count(state: &AppState) -> usize {
+    fn track_names(state: &Workspace) -> Vec<String> {
+        let handle = state.store_handle().unwrap();
+        let store = handle.lock().unwrap();
+        let head = store.head().unwrap();
+        let node = store
+            .list_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.id == head)
+            .unwrap();
+        node.state.tracks.iter().map(|t| t.name.clone()).collect()
+    }
+
+    /// A take is stored under the hash of its bytes (#1201); the window
+    /// names its track, and a blank name keeps the file's.
+    #[test]
+    fn names_name_the_new_tracks() {
+        let (tmp, state) = project();
+        let a = tmp.path().join("a.wav");
+        let b = tmp.path().join("b.wav");
+        write_wav(&a, 4_800);
+        write_wav(&b, 4_800);
+        let paths: Vec<String> = [&a, &b]
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+
+        let names = vec!["Recording 1".to_string(), "  ".to_string()];
+        let out = crate::open_project::load_files_named(&state, &paths, Some(&names)).unwrap();
+
+        assert_eq!(out.tracks_loaded, 2, "{:?}", out.failures);
+        assert_eq!(track_names(&state), vec!["Recording 1", "b"]);
+
+        // The name is recorded with the op, so a replay names the track the
+        // same; a load with none keeps the `{path}` params it always had.
+        let handle = state.store_handle().unwrap();
+        let mut params: Vec<serde_json::Value> = handle
+            .lock()
+            .unwrap()
+            .list_nodes()
+            .unwrap()
+            .into_iter()
+            .filter_map(|n| n.op.map(|op| op.params))
+            .collect();
+        params.sort_by_key(|p| p["path"].as_str().unwrap().to_string());
+        assert_eq!(
+            params,
+            vec![
+                serde_json::json!({ "path": paths[0], "name": "Recording 1" }),
+                serde_json::json!({ "path": paths[1] }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_count_that_does_not_match_is_refused_before_anything_loads() {
+        let (tmp, state) = project();
+        let a = tmp.path().join("a.wav");
+        write_wav(&a, 4_800);
+        let paths = vec![a.to_string_lossy().into_owned()];
+        let names = vec!["one".to_string(), "two".to_string()];
+
+        let err = crate::open_project::load_files_named(&state, &paths, Some(&names)).unwrap_err();
+
+        assert!(err.contains("2 names for 1 files"), "{err}");
+        assert_eq!(node_count(&state), 0);
+    }
+
+    fn node_count(state: &Workspace) -> usize {
         let handle = state.store_handle().unwrap();
         let store = handle.lock().unwrap();
         store.list_nodes().unwrap().len()
     }
 
-    fn project() -> (tempfile::TempDir, AppState) {
+    fn project() -> (tempfile::TempDir, Workspace) {
         let tmp = tempdir().unwrap();
-        let state = AppState::new();
+        let state = Workspace::new();
         open_project_for_test(&state, tmp.path()).unwrap();
         (tmp, state)
     }

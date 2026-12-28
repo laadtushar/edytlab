@@ -31,7 +31,7 @@
 use std::path::{Path, PathBuf};
 
 use edytlab_desktop_lib::commands;
-use edytlab_desktop_lib::state::AppState;
+use edytlab_desktop_lib::state::Workspace;
 use serde_json::json;
 use tauri::test::MockRuntime;
 use tauri::WebviewWindow;
@@ -136,7 +136,7 @@ fn a_copy_leaves_the_caches_behind_and_its_head_renders() {
     }
 
     let (_app, webview) = mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
         commands::save_project_as,
         commands::render_preview,
@@ -196,7 +196,7 @@ fn a_copy_leaves_the_caches_behind_and_its_head_renders() {
 /// A window with the commands these tests use.
 fn window() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
     mock_window!(
-        AppState::new();
+        Workspace::new();
         commands::open_project,
         commands::save_project_as,
         commands::render_preview,
@@ -375,7 +375,7 @@ fn a_copy_names_its_own_audio_and_leaves_the_original_alone() {
 
     // Over a cap of nothing it frees all it may: the first silence's audio,
     // which only history names and a replay rebuilds.
-    let report = edytlab_desktop_lib::reclaimer::reclaim_once(&app.state::<AppState>(), 0)
+    let report = edytlab_desktop_lib::reclaimer::reclaim_once(&app.state::<Workspace>(), 0)
         .expect("over its cap, the reclaimer sweeps");
     assert_eq!(
         report.removed_orphans, 0,

@@ -87,6 +87,7 @@ pub enum SecretStoreError {
     Unavailable(String),
 }
 
+#[cfg(feature = "os-keychain")]
 impl From<keyring::Error> for SecretStoreError {
     /// From `Display` only: a `keyring::Error`'s `Debug` can carry the
     /// secret's bytes (`BadEncoding`).
@@ -635,6 +636,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "os-keychain")]
     #[test]
     fn a_keychain_too_long_error_is_its_own_kind() {
         assert_eq!(

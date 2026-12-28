@@ -134,7 +134,16 @@ impl Tool for InsertSilenceTool {
             ctx,
             track,
             move |samples, sample_rate, chans| {
-                let _ = apply_insert_silence(samples, sample_rate, channels, at, duration);
+                if !duration.is_finite() || duration < 0.0 {
+                    return Err(format!(
+                        "duration must be a finite number of seconds >= 0; got {duration}"
+                    ));
+                }
+                let stride = channels.max(1);
+                let frames = (samples.len() / stride) as f64 + duration * f64::from(sample_rate);
+                let _held = crate::output_size::admit(frames, stride, sample_rate)?;
+                apply_insert_silence(samples, sample_rate, channels, at, duration)
+                    .map_err(|e| e.to_string())?;
                 Ok((sample_rate, chans))
             },
             move |state, _edited| {

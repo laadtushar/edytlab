@@ -1,0 +1,14 @@
+# Context for deploy/Dockerfile: the Rust workspace only.
+**/target
+**/node_modules
+.git
+apps/desktop/src
+apps/desktop/e2e*
+apps/desktop/public
+website
+marketing
+docs
+assets
+test-support/**/*.wav
+**/*.mp4
+**/*.mov

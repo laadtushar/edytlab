@@ -152,18 +152,21 @@ backed up.
 ```typescript
 interface ProjectMeta {
   name: string;          // defaults to the folder name
-  created_at?: string;   // ISO 8601
-  last_opened_at?: string;
+  created_at?: string | null;   // ISO 8601
+  last_opened_at?: string | null;
   notes?: string;
+  artist?: string;
+  album?: string;
+  year?: string;
 }
 ```
 
 A missing or corrupt `project.json` returns a folder-named default
 rather than failing: the audio and its history are not in that file.
 
-### `setProjectMeta(name: string, notes?: string) → ProjectMeta`
+### `setProjectMeta(name: string, notes?: string, artist?: string, album?: string, year?: string) → ProjectMeta`
 
-Rename the open project. An empty name is refused. The recents row is
+Rename the open project and set its tags. The name is trimmed, 1 to 120 characters, no control characters; anything else is refused. `notes`, `artist`, `album` and `year` are saved with the name in the project's metadata, and one left out keeps its value: artist and album are trimmed and at most 200 characters, year at most 16, and notes at most 10,000 with line breaks and tabs allowed. A value outside these is refused and nothing is written. The recents row is
 updated in step, so the list does not show the old name until the next
 open.
 
@@ -223,15 +226,19 @@ replaces any waiting), so no edit waits for the disk.
 
 ### `listRecentProjects() → RecentProject[]`
 
-Most recent first, one entry per project, capped at 10. Entries whose
-folder has gone are pruned on read and the pruning is written back, so a
-dead row is never offered twice.
+Most recent first, one entry per project, capped at 10. An entry whose
+folder cannot be reached (deleted, moved, or on a drive or share that is
+away) is kept and flagged `missing`, so a drive plugged back in finds its
+projects again; the landing screen shows it dimmed and offers only Remove
+(`forgetRecentProject`). The folder checks run off the main thread.
 
 ```typescript
 interface RecentProject {
   path: string;
   name: string;
   last_opened_at?: string | null;
+  /** The folder could not be reached when the list was read. */
+  missing?: boolean;
 }
 ```
 
@@ -239,13 +246,31 @@ interface RecentProject {
 
 Removes the row. Does not touch the project.
 
+### `createProject(name: string) → RecentProject`
+
+The hosted server only (`edytlab-server` with a data root, ADR 0013 §4,
+#1187); the desktop has no such command and picks a folder instead. Makes
+an empty project named `name` (trimmed, 1 to 120 characters, no control
+characters) and answers its row, with the project's opaque id as `path`.
+That id is what `openProject` and `saveProjectAs` take in the browser, and
+`listRecentProjects` there lists the user's projects with their ids, newest
+first. Errors: 400 for a bad name, 507 when the user's storage is full, 501
+on a server without a data root.
+
 ---
 
-### `batchLoad(paths: string[]) → BatchLoadResult`
+### `batchLoad(paths: string[], names?: string[]) → BatchLoadResult`
 
 Load several files in one call, each as its own track. Every file goes through
 the same `load` tool the agent uses, one after another, so each appends its own
 node: undo takes back one file at a time, not the whole batch.
+
+`names`, when given, names each new track, one entry per path (a blank entry
+keeps the file's name). The window names a recorded take "Recording N" this
+way, because the take is stored under the hash of its bytes (#1201). A `names`
+whose length differs from `paths` is refused before anything loads, and so
+is a name that is not blank and breaks the track-name rule (trimmed, 1 to 120 characters, no control characters, #1264). A track named after its file keeps
+at most the first 120 characters of the file's name, without control characters.
 
 **Returns:**
 ```typescript
@@ -387,7 +412,7 @@ const { persistent, reason } = await bridge.getKeychainPersistence();
 
 This is where saves go *now*, and the app shows it once at launch. `saveProviderSettings` answers the same shape for the save it just made.
 
-### `clearApiKeyFor(provider: ProviderId) → void`
+### `clearApiKeyFor(provider: KeyProviderId) → void`
 
 Remove the API key for a specific provider. When it is the active provider the agent is torn down: the app behaves as if it had just launched with no key for it.
 
@@ -446,7 +471,7 @@ Returns every provider ID the app supports (`SUPPORTED_PROVIDER_IDS`), whether o
 
 ```typescript
 const providers = await bridge.listProviders();
-// ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama"]
+// ["anthropic", "openrouter", "openai", "groq", "gemini", "ollama", "chatgpt"]
 ```
 
 ### `getActiveProvider() → ProviderId`
@@ -455,7 +480,7 @@ Returns the currently active provider.
 
 **Throws:** Error string (the reason alone) after a startup the system keychain could not be read in, until a save goes through. The default provider is then what was never read, not an answer: a caller that saved it would overwrite the stored choice. Pending, like `hasApiKey`, while the app's launch-time keychain reads are still going.
 
-### `setActiveProvider(provider: ProviderId | "chatgpt") → KeychainPersistence`
+### `setActiveProvider(provider: ProviderId) → KeychainPersistence`
 
 Switch the active provider: `saveProviderSettings({ provider })`. Rebuilds the agent with the new provider configuration. Resolves with where the choice was saved, as `saveProviderSettings` does.
 
@@ -469,7 +494,7 @@ await bridge.setActiveProvider("openrouter");
 
 ---
 
-### `getBaseUrlFor(provider: ProviderId) → string | null`
+### `getBaseUrlFor(provider: KeyProviderId) → string | null`
 
 The base URL this provider has been pointed at, or `null` when it is on its
 default.
@@ -487,7 +512,7 @@ while the launch-time reads are still going.
 
 ---
 
-### `defaultBaseUrlFor(provider: ProviderId) → string`
+### `defaultBaseUrlFor(provider: KeyProviderId) → string`
 
 The URL the provider ships with. Shown as the field's placeholder, so the user
 can see what "empty" means.
@@ -736,12 +761,12 @@ const warnings = await bridge.getRenderWarnings(head);
 //    effect_index: 1, kind: "reverb", reason: "not_yet_streamable" }]
 ```
 
-### `renderRange(node: NodeId, startSec: number, endSec: number, outPath: string) → { warnings: RenderWarning[] }`
+### `renderRange(nodeId: string, startSec: number, endSec: number, outPath: string) → { warnings: RenderWarning[] }`
 
 Render a time range from the session at `node` to a specific output file.
 
 **Parameters:**
-- `node` — node to render
+- `nodeId` — node to render
 - `startSec` — start of range in seconds
 - `endSec` — end of range in seconds
 - `outPath` — absolute path for the output WAV
@@ -759,6 +784,23 @@ window shows it as the export's error.
 const { warnings } = await bridge.renderRange(nodeId, 10.0, 45.5, "/Users/alice/export.wav");
 ```
 
+### The mix player's media server: `media_server_url` → `string`
+
+The command behind `transport.mediaUrl(path)` on the desktop; it has no bridge
+export. The first call starts a loopback HTTP server on `127.0.0.1`, on a port
+the OS picks, and every call answers `http://127.0.0.1:<port>/<token>` (the
+token is 244 random bits, made at start). The mix player streams
+`<base>/file?p=<percent-encoded path>` with byte ranges, so the window never
+holds the whole mix (#1220), and a spectrogram lane fetches its file whole to
+decode it. It is the window's only way to read a file (#1370). It serves only
+files the app's read scope (`host::read_scope`) allows, `GET` and `HEAD` only,
+only for a `Host` of `127.0.0.1:<port>`, and sends CORS headers only to the
+app's own page (`Origin` `tauri://localhost` or `http(s)://tauri.localhost`).
+It is the desktop's own transport: the hosted web server
+does not serve it (`not_moved!` in `crates/app-core/src/registry.rs`).
+
+**Errors:** rejects when the server cannot be started.
+
 ### `prepareCompare(a: NodeId, b: NodeId) → PreparedCompare`
 
 Pre-render two nodes for A/B comparison. Returns paths to both rendered WAV
@@ -768,8 +810,8 @@ cannot run sounds the same with or without it, which is what a comparison
 cannot afford, so the window lists both sides' warnings under the compare bar.
 
 **Where the files are.** Each side is the preview cache's entry for its node,
-`<project>/.audiograph/previews/<node>.wav`: the file `renderPreview` returns
-for that node, rendered only if it is not there already (#575). A side the
+`<project>/.audiograph/previews/<node>.r<generation>.wav` (`<generation>` is
+`session::RENDER_GENERATION`): the file `renderPreview` returns for that node, rendered only if it is not there already (#575). A side the
 window has just played is not rendered again, and neither is a pair compared
 before. Nothing is written outside the project, and a cache folder that cannot
 be written is an error.
@@ -821,7 +863,7 @@ const newHead = await bridge.acceptB(nodeBId);
 
 ## Agent Conversation
 
-### `sendMessage(text: string) → void`
+### `sendMessage(text: string, disabledTools?: string[]) → void`
 
 Send a user message to the agent. The agent turn runs asynchronously and emits events back to the frontend.
 
@@ -910,22 +952,24 @@ job.
 
 ## Selection and Markers
 
-### `setSelectionContext(range?: { start_sec: number, end_sec: number }) → void`
+### `setSelectionContext(range: { start_sec: number, end_sec: number } | null) → void`
 
-Set the current selection range for context. Pass `null` / omit to clear the selection.
+Set the current selection range for context. Pass `null` to clear the selection.
 
 The selection is injected into the next agent turn's context (the agent can reference "the selected region").
 
 ```typescript
 await bridge.setSelectionContext({ start_sec: 5.0, end_sec: 20.0 });
 // Clear selection:
-await bridge.setSelectionContext();
+await bridge.setSelectionContext(null);
 ```
 
 ### `addMarker(timeSec: number, name: string) → NodeId`
 
 Add a named marker annotation at a specific time. Appends one node and returns
-the new head. The label's own ID is in `listMarkers()`.
+the new head. The label's own ID is in `listMarkers()`. A name longer than 200
+characters, or one with a control character such as a line break, is refused
+(#1280).
 
 ```typescript
 const newHead = await bridge.addMarker(30.5, "chorus starts");
@@ -946,14 +990,22 @@ List all markers and regions for the current session.
 
 **Returns:**
 ```typescript
-interface Marker {
+interface MarkerAnnotation {
   id: string;
   name: string;
-  kind: "marker" | "region";
-  time_sec?: number;     // for kind = "marker"
-  start_sec?: number;    // for kind = "region"
-  end_sec?: number;      // for kind = "region"
+  kind: "marker";
+  time_sec: number;
 }
+
+interface RegionAnnotation {
+  id: string;
+  name: string;
+  kind: "region";
+  start_sec: number;
+  end_sec: number;
+}
+
+type Marker = MarkerAnnotation | RegionAnnotation;
 ```
 
 ---
@@ -961,6 +1013,8 @@ interface Marker {
 ### `updateMarker(id: string, patch: { name?, time?, start?, end? }) → NodeId`
 
 Edit an existing marker in place. Only the fields present in `patch` change.
+A new `name` follows `addMarker`'s rule: at most 200 characters, no control
+characters (#1280).
 
 `time` moves the label to that time: a point marker sits there, and a region
 starts there and keeps its length, so dragging a region in the label lane does
@@ -1040,13 +1094,59 @@ interface TrackSummary {
   name: string;
   muted: boolean;
   gain_db: number;
+  pan: number;
+  soloed: boolean;
   audio_path: string | null;  // The track's audio from session 0 (null if track is empty)
+  clips: ClipSummary[];
+}
+
+interface ClipSummary {
+  start_sec: number;
+  length_sec: number;
+  source_path: string;
+  volume_envelope: EnvelopePoint[];
 }
 ```
 
 A project with no history yet answers `NoSession`. That is not a fault — the
 project simply has no tracks — so the app treats it as an empty list (#341);
 see `isNoSession` below.
+
+---
+
+### `getLanePeaks(track: number, perSec: number, startSec: number, endSec: number) → LaneWindow`
+
+The outline a timeline lane draws for track `track`: for each channel (at
+most two), the loudest absolute sample in each `1 / perSec` of a second,
+read from the track's audio on the session head. WAVs are read in batches,
+so a long file never sits whole in memory; other formats are decoded once.
+The window passes these to WaveSurfer with the duration, so a lane neither
+fetches nor decodes its file (#1207). `perSec` is 1 to 1000. Results are
+kept in a bounded cache keyed by file, size, modification time and
+`perSec`, and the cache is emptied when a project opens.
+
+A reply covers `startSec..endSec` of the audio, and at most 200,000 buckets
+a channel from `startSec` (#1245): the whole outline of an hour of stereo
+at 1,000 a second is about 70 MB of JSON. A lane asks for the whole file
+when it fits, and otherwise for the seconds around what it shows, again
+when the view leaves them (`lib/lanePeaks.ts`). Seconds past the end of the
+audio are dropped.
+
+**Returns:**
+```typescript
+interface LaneWindow {
+  duration_sec: number;   // the whole audio's length
+  total_buckets: number;  // ceil(duration_sec * perSec): the whole outline's length
+  start_bucket: number;   // index of the first bucket in `peaks`
+  peaks: number[][];      // one array per channel, values in 0..1
+}
+```
+
+**Errors:** `InvalidTrackControl` for a `perSec` outside 1 to 1000, a
+window that is not `0 <= startSec < endSec`, or a track the head does not
+have; `MissingAudio` for a track with no audio, or a file that cannot be
+read. An error names the track, never the file's path, since on the hosted
+server it reaches the browser.
 
 ---
 
@@ -1060,7 +1160,7 @@ history yet. Matches the error's `Display` text, which is what a
 
 ### `renameTrack(track: number, name: string) → NodeId`
 
-Rename a track. Returns the new head.
+Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, no control characters (#1264); anything else rejects with `InvalidTrackControl` and writes no node.
 
 ---
 
@@ -1158,6 +1258,9 @@ neighbour does not need the caller to reorder first.
 ### `startRecording() → string`
 
 Open the default input device and start capturing. Resolves to a status string.
+The take streams to its file while it runs (#1203): the file is created in the
+open project now (see `stopRecording`), so a long take holds a few seconds of
+audio in memory, not the whole take.
 
 **Errors:** no input device; permission denied; the device is in use; a latency
 measurement or a punch-in is running (`calibrateRecordingLatency`,
@@ -1166,9 +1269,17 @@ other by the caller, so surface the message rather than a generic failure.
 
 ---
 
-### `stopRecording(outputPath: string) → RecordingResult`
+### `stopRecording() → RecordingResult`
 
-Stop capturing and write the take to `outputPath`.
+Stop capturing and put the take in the open project (#1201). The take has been
+written as it ran (#1203); stopping lets the writer finish the last few seconds
+and closes the file, off the window's thread. The backend chooses where, when
+the take starts: the project's `.audiograph/clipboard/` folder, under the name of
+the file's bytes, written to a staging file there and renamed into place, as a
+punch-in's take is. With no project open it goes to the system's temporary
+folder. `path` is always absolute. (It used to take an `outputPath`, and the
+window passed a bare file name, which landed in the process's working
+directory: read-only for an app opened from the Finder, so the take was lost.)
 
 **Returns:**
 ```typescript
@@ -1176,27 +1287,100 @@ interface RecordingResult {
   path: string;
   sample_rate: number;
   channels: number;
+  /** Seconds the writer fell too far behind to keep (more than 10 s behind); 0 in a good take. */
+  lost_sec: number;
+  /** The input device reported an error during the take (it may have been unplugged). */
+  device_error: boolean;
+  /** The take reached the longest a WAV file holds (4 GiB of samples, about 3 h at 48 kHz stereo); the rest was not recorded. */
+  too_long: boolean;
 }
 ```
 
+A take with `lost_sec` above 0, `device_error` or `too_long` is still written and should
+still be loaded; the window loads it and says what is missing. If the write
+fails mid-take (the disk filled), the error names the file, which reads back to
+about a second before the failure.
+
 The WAV is written but **not** added to the session — call `batchLoad([path])`
-to import it. The two steps fail separately, and the distinction matters: a
+to import it; the clip then uses that file where it is. The two steps fail separately, and the distinction matters: a
 failed write means the take is gone, while a failed import means it is on disk
 at the path this returned.
 
 ---
 
-### `timerRecord(outputPath: string, schedule: { startAfterSec?: number; durationSec?: number }) → { path?: string; cancelled: boolean }`
+### `interruptedTakes() → InterruptedTake[]`
 
-Record on a timer: wait `startAfterSec`, capture for `durationSec`.
+The takes the open project holds that a recording left behind when the app
+stopped mid-take (a crash, a kill, a power cut), oldest first (#1240). A take
+streams into a staging file in the project's `.audiograph/clipboard/` folder
+(`.take-*.wav.part`) as it runs; if the app stops before the take is finished,
+that file stays. The window asks for these at launch and whenever a project
+opens, and offers each one back. No sweep removes a take with audio in it: it
+goes only when the person discards it.
+
+**Returns:**
+```typescript
+interface InterruptedTake {
+  /** Its staging file's name, which `resolveInterruptedTake` takes. */
+  file: string;
+  /** How long it is, read from the file's size: up to a second more than its last header said. */
+  duration_sec: number;
+  sample_rate: number;
+  channels: number;
+  /** When it was last written, about when the app stopped (milliseconds since the Unix epoch). */
+  stopped_at_ms: number;
+}
+```
+
+Empty with no project open. A take written in the last ten seconds is left out
+(it may be one being recorded), and so is a take being recorded or finished
+now.
+
+---
+
+### `resolveInterruptedTake(file: string, action: "add" | "discard") → { path: string } | { discarded: true }`
+
+What the person chose for an interrupted take, `file` being a name
+`interruptedTakes` gave. `"add"` makes its header say how much audio the file
+holds (whole frames), names it by its bytes and renames it into place in
+`clipboard/`, as `stopRecording` puts a finished take, and answers its absolute
+`path`; load it with `batchLoad([path])`. `"discard"` deletes it.
+
+**Errors:** the take is being recorded now; `file` is not an interrupted take
+of the open project; no project is open; the file could not be read or put in
+place (it stays, and is offered again); for a discard, an edit or a copy holds
+the project's audio (it stays, try again); an action other than the two.
+
+---
+
+### `timerRecord(schedule: { startAfterSec?: number; durationSec?: number }) → TimerRecordResult`
+
+Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
+is written where `stopRecording` writes it, and a finished take answers the same
+fields (`sample_rate`, `channels`, `lost_sec`, `device_error`, `too_long`), a take cancelled mid-way included.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
-`cancelLongRunningTool()` ended it early, in which case `path` may be absent.
+`cancelLongRunningTool()` ended it early. A take already under way when it is
+cancelled is still written, and `path` names it (`error` says why when that
+write failed; the window then loads it like any take); `path` is absent when it
+was cancelled during the countdown.
 
 **Errors:** a latency measurement or a punch-in is running. While a timer is
 armed (waiting or recording), `calibrateRecordingLatency` and `punchRecord` are
 refused for the same reason.
+
+**Returns:**
+```typescript
+interface TimerRecordResult {
+  cancelled: boolean;
+  path?: string | null;    // the take, when one was recorded
+  error?: string | null;   // why a take cancelled mid-way could not be written
+  lost_sec?: number;
+  device_error?: boolean;
+  too_long?: boolean;
+}
+```
 
 Emits `tool-progress` events throughout; see `onToolProgress`.
 
@@ -1255,7 +1439,7 @@ not measured; the rest are kept.
 
 Measure the round trip of the default speakers and microphone, and keep it for
 that pair. Plays five test sweeps through the speakers three times and finds
-them in the microphone; takes about ten seconds and makes noise, so ask first.
+them in the microphone; takes about fifteen seconds and makes noise, so ask first.
 
 **Returns:** `{ cancelled: true }` when `cancelRecordingLatency()` ended it, or
 
@@ -1397,7 +1581,7 @@ Returns the new head.
 
 ### `installPlugin(source: string) → PluginInstallResult`
 
-Install a plugin from a path or a URL.
+Install a plugin from `github:org/repo` (the repo's default branch) or `local:/path/to/dir`. Any other source is refused. The download and copies run off the main thread.
 
 **Returns:**
 ```typescript
@@ -1409,6 +1593,9 @@ interface PluginInstallResult {
   /** Alias of `mcp_registered`, kept for older callers. */
   mcp_keys: string[];
   mcp_registered: string[];
+  /** Ids skipped because the user already has a server by that name. */
+  mcp_skipped: string[];
+  summary: string;
 }
 ```
 
@@ -1462,8 +1649,10 @@ interface Capabilities {
 }
 
 interface CapabilityDescriptor {
+  id: string;
   name: string;
   description: string;
+  category: string;
 }
 ```
 
@@ -1832,10 +2021,14 @@ the object `chatgptStatus` answers with.
 interface SkillSummary {
   name: string;
   description: string;
-  trigger: "always" | "keywords" | "regex";
+  trigger: string;
   enabled: boolean;
+  /** Set on a file the library could not read: why, with no path (#1368). */
+  unreadable?: string;
 }
 ```
+
+A file in the skills folder that does not parse (hand-edited front matter, a bad regex) comes after the skills as a row with its file stem as `name`, empty `description` and `trigger`, `enabled: false` and the reason in `unreadable`. It cannot be read with `readSkill`; `deleteSkill(name)` removes it.
 
 ### `readSkill(name: string) → SkillContent`
 
@@ -1869,6 +2062,8 @@ Delete a skill file.
 interface AgentProfileSummary {
   name: string;
   description: string;
+  model: AgentProfileModel | null;
+  tool_count: number | null;
 }
 ```
 
@@ -1933,8 +2128,11 @@ await bridge.writeMemory("project", "BPM: 128\nKey: Am\nArtist: Tushar");
 ```typescript
 interface McpServerListEntry {
   id: string;
-  status: "stopped" | "running" | "error";
+  transport: "stdio" | "sse";
   enabled: boolean;
+  status: "stopped" | "running" | "error";
+  tools_count: number;
+  last_error: string | null;
 }
 ```
 
@@ -1955,7 +2153,11 @@ interface McpServerEntry {
 
 ### `upsertMcpServer(id: string, entry: McpServerEntry) → void`
 
-Create or update an MCP server entry.
+Create or update an MCP server entry. Spaces around a stdio `command` or an
+SSE `url` are removed before it is saved, and so is one pair of `"` or `'`
+around the `command`, as Windows' "Copy as path" adds (#1222, #1320). The
+`command` is one program path, not a shell line: spaces inside it, such as
+`C:\Program Files\nodejs\npx.cmd`, are kept, and `args` are saved as typed.
 
 ### `deleteMcpServer(id: string) → void`
 
@@ -2002,7 +2204,7 @@ Emitted when the agent turn is fully complete (no more tool calls, no more text)
 
 A turn can change what a graph view draws without moving the head: `name_node` sets a label and sends no `onNodeCreated`. A client that shows the graph reads it again here as well as on a head move.
 
-### `onPlan(cb: (steps: object[]) => void) → Promise<UnlistenFn>`
+### `onPlan(cb: (steps: Record<string, unknown>[]) => void) → Promise<UnlistenFn>`
 
 Emitted when something needs approval before it runs, and the turn is suspended
 until `approvePlan()` or `rejectPlan()`. Each step is
@@ -2079,16 +2281,23 @@ Progress from a long-running tool.
 interface ToolProgress {
   kind: string;        // "batch_apply", "timer_record", "calibrate_latency", "punch_record", "selection", …
   index?: number;      // Absent on the final event
-  total: number;
+  total?: number;      // Absent on reports that are not a file count, such as `timer_record`
   file?: string;
-  succeeded: number;
-  refused: number;
+  succeeded?: number;
+  refused?: number;
   done?: boolean;
   cancelled?: boolean;
   // `select_region` reports its match on this same channel.
   start_sec?: number;
   end_sec?: number;
   matched?: string;
+  // `timer_record` and `punch_record` report their countdown.
+  recording?: boolean;
+  remaining_sec?: number;
+  phase?: "preparing" | "preroll" | "recording" | "postroll" | "applying";
+  // `calibrate_latency`: run `run` of `runs`.
+  run?: number;
+  runs?: number;
 }
 ```
 
@@ -2108,8 +2317,8 @@ Full type definitions are in `apps/desktop/src/lib/tauri-bridge.ts`.
 
 ```typescript
 type NodeId = string;
-type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama";
-// Not in ProviderId until Settings offers it; the commands that take a provider take it.
+type ProviderId = "anthropic" | "openrouter" | "openai" | "groq" | "gemini" | "ollama" | ChatGptProviderId;
+type KeyProviderId = Exclude<ProviderId, ChatGptProviderId>; // used with a key
 type ChatGptProviderId = "chatgpt";
 type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -2139,10 +2348,14 @@ interface SessionNode {
 }
 
 interface SessionState {
-  tracks: Track[];
+  tracks: unknown[];      // Track[] below; the bridge does not type it
+  bus_routing: unknown;
+  master_chain: unknown[];
+  tempo_map: unknown;
+  key_map: unknown | null;
+  transcript: unknown | null;
   sample_rate: number;
   length_samples: number; // in session frames (sample_rate), whatever rate each track's files are at
-  transcript: Transcript | null;
 }
 
 interface Track {
@@ -2150,13 +2363,24 @@ interface Track {
   name: string;
   clips: Clip[];
   gain_db: number;
+  pan: number;
   muted: boolean;
+  soloed: boolean;
+  effects: { kind: string; params: unknown; bypassed: boolean }[];
+  sends?: { bus_id: string; level_db: number }[];
 }
 
 interface Clip {
   source_path: string;
-  start_sec: number;
-  duration_sec: number;
+  start_in_track: number;   // source frames, as are source_offset and length
+  source_offset: number;
+  length: number;
+  content_hash: string | null;
+  time_stretch_factor?: number;
+  pitch_shift_semitones?: number;
+  beat_grid?: number[];
+  volume_envelope?: { time_samples: number; gain_db: number }[];
+  volume_envelope_frames?: "source";
 }
 
 interface GraphSummary {
@@ -2177,6 +2401,7 @@ interface ModelInfo {
   display_name: string;
   context_length: number | null;
   provider_hint: string | null;
+  reasoning_levels: string[];
 }
 
 interface ModelCatalogue {
@@ -2190,23 +2415,47 @@ interface TrackSummary {
   name: string;
   muted: boolean;
   gain_db: number;
+  pan: number;
+  soloed: boolean;
   audio_path: string | null;
+  clips: ClipSummary[];
 }
 
-interface Marker {
+interface ClipSummary {
+  start_sec: number;
+  length_sec: number;
+  source_path: string;
+  volume_envelope: EnvelopePoint[];
+}
+
+interface EnvelopePoint {
+  time_sec: number;
+  gain_db: number;
+}
+
+interface MarkerAnnotation {
   id: string;
   name: string;
-  kind: "marker" | "region";
-  time_sec?: number;
-  start_sec?: number;
-  end_sec?: number;
+  kind: "marker";
+  time_sec: number;
 }
+
+interface RegionAnnotation {
+  id: string;
+  name: string;
+  kind: "region";
+  start_sec: number;
+  end_sec: number;
+}
+
+type Marker = MarkerAnnotation | RegionAnnotation;
 
 interface SkillSummary {
   name: string;
   description: string;
   trigger: string;
   enabled: boolean;
+  unreadable?: string;
 }
 
 interface SkillContent {
@@ -2254,8 +2503,10 @@ interface Capabilities {
 }
 
 interface CapabilityDescriptor {
+  id: string;
   name: string;
   description: string;
+  category: string;
 }
 ```
 

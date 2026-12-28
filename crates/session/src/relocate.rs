@@ -115,6 +115,19 @@
 //! and once per folder for the life of the [`crate::Store`], the check of
 //! whether that folder is this project's own under another spelling.
 //!
+//! ## On a shared server
+//!
+//! A server holds many users' projects side by side, and a clip that names
+//! another project's file must never read it, nor learn whether it is
+//! there. With reads confined ([`confine_reads`], set once by the server at
+//! start) the rules go by spelling alone: a file in another project's
+//! content-named folder is always this project's file of that name, there
+//! or not (a gone `derived/` file is rebuilt where it is named, and one no
+//! replay can rebuild is refused when it is played or edited); a path
+//! into this project's folders is recognised as written, not resolved; and
+//! any other path is left as written, for the open to refuse. No file
+//! outside this project is opened, resolved or tested.
+//!
 //! ## Why it is invisible in a healthy project
 //!
 //! A project's own files, and the user's, are never touched, so in a
@@ -124,9 +137,11 @@
 //! link, `..`): a path into its own folders is recognised by the folder it
 //! resolves to, not by how it is written.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::audio_store::{AudioFolder, Counterpart};
@@ -138,6 +153,57 @@ use crate::store::STORE_DIR;
 pub use crate::audio_store::{
     clipboard_dir, derived_dir, generated_dir, CLIPBOARD_DIR, DERIVED_DIR, GENERATED_DIR,
 };
+
+static CONFINED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static TEST_CONFINED: Cell<bool> = const { Cell::new(false) };
+    static REPLAYED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` as a replay of `project`'s history in a scratch project: the
+/// scratch project's states read `project`'s audio, which with reads
+/// confined counts as its own and is left as written. Nests, and restores
+/// the one before afterwards, also on a panic.
+pub fn replaying_from<R>(project: &Path, f: impl FnOnce() -> R) -> R {
+    struct Back(Option<PathBuf>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            REPLAYED.with(|r| *r.borrow_mut() = previous);
+        }
+    }
+    let _back = Back(REPLAYED.with(|r| r.borrow_mut().replace(project.to_path_buf())));
+    f()
+}
+
+/// The project whose history this thread is replaying ([`replaying_from`]).
+pub fn replayed_project() -> Option<PathBuf> {
+    REPLAYED.with(|r| r.borrow().clone())
+}
+
+/// From now on, in this process, read clips as a shared server must (see
+/// "On a shared server" in the module docs). Cannot be undone.
+pub fn confine_reads() {
+    CONFINED.store(true, Ordering::Relaxed);
+}
+
+/// Runs `f` with reads confined on this thread, for tests.
+pub fn with_confined_reads<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_CONFINED.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(TEST_CONFINED.with(|c| c.replace(true)));
+    f()
+}
+
+/// Whether reads are confined here ([`confine_reads`]).
+pub fn reads_confined() -> bool {
+    CONFINED.load(Ordering::Relaxed) || TEST_CONFINED.with(Cell::get)
+}
 
 /// Point each clip that names another project's audio, or a missing file,
 /// at this project's own file of the same name, by the rules in the module
@@ -256,6 +322,18 @@ impl Rebinder {
             return Place::Elsewhere;
         };
         let local = kept.dir(&self.project_dir).join(name);
+        if reads_confined() {
+            // By spelling alone: nothing outside this project is looked at.
+            let parent = path.parent();
+            let own = parent == Some(kept.dir(&self.project_dir).as_path())
+                || replayed_project()
+                    .is_some_and(|replayed| parent == Some(kept.dir(&replayed).as_path()));
+            return if own {
+                Place::Own
+            } else {
+                Place::Theirs(kept, local)
+            };
+        }
         // The usual case, this project's own file as written, costs a
         // comparison and no file system call.
         if local == path || path.parent().is_some_and(|f| self.is_own(f, kept)) {
@@ -274,6 +352,9 @@ impl Rebinder {
             // This project's own file, as written, whether it is there or
             // not: a gone one is rebuilt where it is named.
             Place::Own => None,
+            // On a server, this project's file of the name, there or not.
+            Place::Theirs(_, local) if reads_confined() => Some(local),
+            Place::Elsewhere if reads_confined() => None,
             // Rule 1.
             Place::Theirs(_, local) if local.is_file() => Some(local),
             // Rule 2.
@@ -701,5 +782,40 @@ mod tests {
             state.tracks[0].clips[0].source_path,
             derived_dir(&project).join("abc.wav"),
         );
+    }
+
+    #[test]
+    fn confined_reads_go_by_spelling_whether_the_other_file_is_there_or_not() {
+        let tmp = TempDir::new().unwrap();
+        let project = tmp.path().join("alice");
+        std::fs::create_dir_all(derived_dir(&project)).unwrap();
+        let theirs = derived_dir(&tmp.path().join("bob"));
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("there.wav"), b"x").unwrap();
+        let elsewhere = tmp.path().join("bob/take.wav");
+        std::fs::write(&elsewhere, b"x").unwrap();
+        with_confined_reads(|| {
+            for name in ["there.wav", "gone.wav"] {
+                let mut state = state_with(&[theirs.join(name)]);
+                assert_eq!(rebind(&mut state, &project), 1);
+                assert_eq!(
+                    state.tracks[0].clips[0].source_path,
+                    derived_dir(&project).join(name),
+                    "{name}"
+                );
+            }
+            // A file elsewhere is left as written, for the open to refuse.
+            let mut state = state_with(std::slice::from_ref(&elsewhere));
+            assert_eq!(rebind(&mut state, &project), 0);
+            assert_eq!(state.tracks[0].clips[0].source_path, elsewhere);
+            // This project's own file, as written, is its own.
+            let own = derived_dir(&project).join("mine.wav");
+            let mut state = state_with(std::slice::from_ref(&own));
+            assert_eq!(rebind(&mut state, &project), 0);
+        });
+        // Without confinement a file of theirs that this project lacks is
+        // read where it is (rule 1 needs the file here).
+        let mut state = state_with(&[theirs.join("there.wav")]);
+        assert_eq!(rebind(&mut state, &project), 0);
     }
 }

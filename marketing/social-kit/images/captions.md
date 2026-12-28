@@ -16,10 +16,10 @@ computer and never uploaded, only the chat goes to the provider you choose;
 Ollama runs locally with no key; every edit is a node in a history graph. No
 caption claims anything that has not shipped, and none carries a version number
 or a user count. The `edytlab.com/videos/<slug>` pages are the site's own watch
-pages. The frames of themes 1, 5 and 6 come from the v0.7.0 video (retired from the
-tree on 2026-12-20; new frames are #1129), which the site stopped serving after v0.9.1, so
-theme 1 links the launch video (a typed request becoming tool calls) and theme 5
-the videos page.
+pages. Theme 1's frame is from the one-sentence transition demo, which it links;
+theme 6's is from the mini-mix demo; theme 5's is from a short History graph take
+kept with these images (`footage/`), which the site does not serve, so theme 5
+links the videos page.
 
 Limits checked by script when this file was written: X under 280 characters
 (a link counts as 23), Threads and Bluesky under 300, YouTube titles under 70.
@@ -29,45 +29,45 @@ Re-count if you edit.
 
 ## 1. Describe the edit
 
-Image: `1-describe-the-edit__*`. Video page: <https://edytlab.com/videos/launch-video>
+Image: `1-describe-the-edit__*`. Video page: <https://edytlab.com/videos/dj-one-prompt-transition>
 
 **X**
 You know the edit you want. Then you go hunting for where the app hides it.
-Here it's just typed: "Fade the backing in over the first 4 seconds and bring the vocal down 3 dB." Two edits, each one a version I can go back to.
-https://edytlab.com/videos/launch-video
+Here it's one typed sentence: stretch, start, fade, fade, low-pass. Five edits, each one a version I can go back to.
+https://edytlab.com/videos/dj-one-prompt-transition
 
 **LinkedIn**
 You know exactly what edit you want. Then you go looking for where the app hides it.
-So I built an audio editor I can just tell. In this clip one plain sentence, a fade for the backing and a little less vocal, becomes two edits.
+So I built an audio editor I can just tell. In this clip one plain sentence, a whole transition from one track into another, becomes five edits: a time-stretch, a shift, two fades and a low-pass filter.
 Each one is a version I can go back to, and my audio stays on my computer.
 It's free and open source. Here it is on a DJ job:
-https://edytlab.com/videos/launch-video
+https://edytlab.com/videos/dj-one-prompt-transition
 
 **Instagram**
-One typed sentence, two edits: the backing fades in over 4 seconds and the vocal comes down 3 dB.
+One typed sentence, five edits: Neon Rush stretched to Midnight Drive's tempo, moved to 16 seconds, both tracks faded, and a low-pass on the one leaving.
 That's the idea behind edytlab. You say what you want, and the editor does it where you can watch.
 Real app, real Claude, recorded live. Free and open source. Link in bio: edytlab.com
 #audioediting #musicproduction #opensource
 
 **Facebook**
-Ever know exactly what edit you want, and still go hunting for the button? This is edytlab, an audio editor you talk to. In this clip one plain sentence ("Fade the backing in over the first 4 seconds and bring the vocal down 3 dB") turns into a fade and a volume change, and your audio stays on your computer. It is free and open source, for macOS, Windows and Linux. See it at https://edytlab.com/videos/launch-video
+Ever know exactly what edit you want, and still go hunting for the button? This is edytlab, an audio editor you talk to. In this clip one plain sentence asks for a whole transition between two tracks, and it turns into five edits: a time-stretch, a shift, two fades and a low-pass filter. Your audio stays on your computer. It is free and open source, for macOS, Windows and Linux. See it at https://edytlab.com/videos/dj-one-prompt-transition
 
 **Threads**
-You say what you want and the editor does it. Here, one sentence about a fade and a vocal level became two edits, recorded live in the real app. Free and open source. https://edytlab.com/videos/launch-video
+You say what you want and the editor does it. Here, one sentence asking for a transition between two tracks became five edits, recorded live in the real app. Free and open source. https://edytlab.com/videos/dj-one-prompt-transition
 
 **Bluesky**
-Type what you want and the editor does it. One sentence about a fade and a volume change became two edits, filmed live in the real app. Free and open source. https://edytlab.com/videos/launch-video
+Type what you want and the editor does it. One sentence asking for a transition became five edits: a stretch, a shift, two fades and a low-pass. Filmed live in the real app. Free and open source. https://edytlab.com/videos/dj-one-prompt-transition
 
 **TikTok**
-Type the edit, watch it happen. Backing fades in, vocal down 3 dB, one sentence. Real app, real Claude. Free and open source: edytlab.com #audioediting #musicproduction #opensource
+Type the edit, watch it happen. One sentence, five edits, a whole transition. Real app, real Claude. Free and open source: edytlab.com #audioediting #musicproduction #opensource
 
 **YouTube**
 Title: Describe the edit: an audio editor you talk to
-Description: Type what you want in plain English and the editor does it. In this clip one sentence becomes a fade and a volume change, in the real app with real Claude, recorded live. Your audio stays on your computer; only the chat goes to the AI provider you choose. Free and open source (MIT). More videos: https://edytlab.com/videos . Source: https://github.com/laadtushar/edytlab
+Description: Type what you want in plain English and the editor does it: a time-stretch, a fade, a filter, each one a version you can go back to. The real app with real Claude, recorded live. Your audio stays on your computer; only the chat goes to the AI provider you choose. Free and open source (MIT). More videos: https://edytlab.com/videos . Source: https://github.com/laadtushar/edytlab
 
 **Pinterest**
 Title: Describe the edit: an audio editor you talk to
-Description: Type what you want, and the editor does it. Free and open source. Real app, real Claude. https://edytlab.com/videos/launch-video
+Description: Type what you want, and the editor does it. Free and open source. Real app, real Claude. https://edytlab.com/videos/dj-one-prompt-transition
 
 ---
 

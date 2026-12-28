@@ -68,6 +68,10 @@ import { StemModelRow } from "./StemModelRow";
 import { ProjectEditor } from "./ProjectEditor";
 import { SkillsEditor } from "./SkillsEditor";
 import { IDENTIFIER_INPUT } from "../lib/identifierInput";
+import { transportKind } from "../lib/transport";
+
+/** The browser build, which offers less than the desktop (ADR 0013 §8, #1190). */
+const onWeb = transportKind === "http";
 
 /** Settings panel tabs. The blocking onboarding flow is locked to
  *  "account"; the panel mode lets the user switch. Phases 1-5 ship
@@ -185,6 +189,19 @@ const PROVIDERS: ReadonlyArray<{
     needsKey: false,
   },
 ];
+
+/**
+ * Providers the browser build does not offer (ADR 0013 §8, #1190): the
+ * ChatGPT sign-in listens on a loopback port and opens a system browser,
+ * and Ollama is a server on the user's own machine, which the hosted
+ * server cannot reach. The server refuses both too.
+ */
+const WEB_HIDDEN_PROVIDERS: ReadonlyArray<ProviderId> = ["chatgpt", "ollama"];
+
+/** The providers this build offers in the picker. */
+const SHOWN_PROVIDERS = onWeb
+  ? PROVIDERS.filter((p) => !WEB_HIDDEN_PROVIDERS.includes(p.id))
+  : PROVIDERS;
 
 const DEFAULT_PROVIDER: ProviderId = "anthropic";
 
@@ -599,7 +616,8 @@ export function Settings({
     setBaseUrlUnread(null);
     // The ChatGPT plan has no address to read or save (the backend refuses
     // both for it).
-    if (provider === "chatgpt") return;
+    // The hosted server fixes every address (#1283): nothing to read.
+    if (provider === "chatgpt" || onWeb) return;
     // Asked apart: the placeholder is only a hint, and a read of the
     // stored URL that failed must not take it down, nor the reverse. A
     // settings panel that cannot read one optional field should still
@@ -705,7 +723,7 @@ export function Settings({
     const active = await getActiveProvider().catch(() => null);
     if (active !== "chatgpt") {
       const at = await setActiveProvider("chatgpt");
-      const notice = savedNotice([at]);
+      const notice = savedNotice([at], onWeb ? "web" : "desktop");
       if (notice) setSavedSessionOnly(notice.message);
     }
     onProviderChanged?.(true);
@@ -822,14 +840,15 @@ export function Settings({
         provider,
         key: needsKey ? key : undefined,
         model: modelKnown && model.trim() ? model : undefined,
-        baseUrl: baseUrlKnown ? baseUrl : undefined,
+        // The hosted server fixes every address and refuses one (#1283).
+        baseUrl: !onWeb && baseUrlKnown ? baseUrl : undefined,
         effort: supportsEffort && effortKnown ? effort : undefined,
       });
       setKey("");
       setTest({ kind: "idle" });
       // A durable save shows nothing new. One that fell back stays on
       // screen until the person goes on (`handleContinue`).
-      const notice = savedNotice([landing]);
+      const notice = savedNotice([landing], onWeb ? "web" : "desktop");
       if (notice) {
         setSavedSessionOnly(notice.message);
       } else {
@@ -866,7 +885,7 @@ export function Settings({
       const report = await testApiKeyFor(
         provider,
         key,
-        baseUrl.trim() || undefined,
+        onWeb ? undefined : baseUrl.trim() || undefined,
         model.trim() || undefined,
       );
       setTest(
@@ -893,8 +912,7 @@ export function Settings({
    *
    * It is still the wrong call. It makes deleting a secret depend on
    * the UI and the backend agreeing about which provider is current,
-   * and #225 §3 is open precisely because they have two sources of
-   * truth for that. The one path where they diverge is real: if
+   * and they have two sources of truth for that (#225 §3). The one path where they diverge is real: if
    * `setActiveProvider` rejects, `provider` has already advanced to
    * the new selection while the backend still holds the old one, and
    * Clear then removes a key the user is not looking at.
@@ -1100,13 +1118,15 @@ export function Settings({
                 onClick={() => setTab("project")}
                 onReveal={revealTab}
               />
-              <SettingsTabButton
-                id="audio"
-                label="Audio"
-                active={tab === "audio"}
-                onClick={() => setTab("audio")}
-                onReveal={revealTab}
-              />
+              {onWeb ? null : (
+                <SettingsTabButton
+                  id="audio"
+                  label="Audio"
+                  active={tab === "audio"}
+                  onClick={() => setTab("audio")}
+                  onReveal={revealTab}
+                />
+              )}
               <SettingsTabButton
                 id="memory"
                 label="Memory"
@@ -1135,13 +1155,15 @@ export function Settings({
                 onClick={() => setTab("mcp")}
                 onReveal={revealTab}
               />
-              <SettingsTabButton
-                id="plugins"
-                label="Plugins"
-                active={tab === "plugins"}
-                onClick={() => setTab("plugins")}
-                onReveal={revealTab}
-              />
+              {onWeb ? null : (
+                <SettingsTabButton
+                  id="plugins"
+                  label="Plugins"
+                  active={tab === "plugins"}
+                  onClick={() => setTab("plugins")}
+                  onReveal={revealTab}
+                />
+              )}
             </div>
           </div>
         ) : null}
@@ -1162,14 +1184,14 @@ export function Settings({
               editors already remount per tab. */}
           <div key={tab} className="fade-in-quick">
           {tab === "project" && mode === "panel" ? <ProjectEditor /> : null}
-          {tab === "audio" && mode === "panel" ? <RecordingLatencyRow /> : null}
+          {tab === "audio" && mode === "panel" && !onWeb ? <RecordingLatencyRow /> : null}
           {tab === "memory" && mode === "panel" ? <MemoryEditor /> : null}
           {tab === "skills" && mode === "panel" ? <SkillsEditor /> : null}
           {tab === "agents" && mode === "panel" ? (
             <AgentProfilesEditor />
           ) : null}
           {tab === "mcp" && mode === "panel" ? <McpServersEditor /> : null}
-          {tab === "plugins" && mode === "panel" ? (
+          {tab === "plugins" && mode === "panel" && !onWeb ? (
             <div data-testid="plugins-panel">
               <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]">
                 Install Plugin
@@ -1230,9 +1252,21 @@ export function Settings({
           <>
           {mode === "blocking" ? (
             <p className="mb-5 text-sm leading-relaxed text-[var(--text-dim)]">
-              edytlab needs an LLM API key or a ChatGPT plan to power the
-              assistant. Pick a provider below; a key is stored in your OS
-              keychain — never on disk in plaintext.
+              {onWeb ? (
+                // No keychain and no ChatGPT plan on the web: the server
+                // keeps each account's key sealed (#1185, #1283).
+                <>
+                  edytlab needs an LLM API key to power the assistant. Pick a
+                  provider below; your key is stored encrypted on the server,
+                  for this account only.
+                </>
+              ) : (
+                <>
+                  edytlab needs an LLM API key or a ChatGPT plan to power the
+                  assistant. Pick a provider below; a key is stored in your OS
+                  keychain — never on disk in plaintext.
+                </>
+              )}
             </p>
           ) : null}
           {storageWarning ? (
@@ -1254,7 +1288,7 @@ export function Settings({
               Provider
             </legend>
             <div className="grid grid-cols-3 gap-1.5">
-              {PROVIDERS.map((p) => (
+              {SHOWN_PROVIDERS.map((p) => (
                 <label
                   key={p.id}
                   className={
@@ -1423,51 +1457,57 @@ export function Settings({
             </p>
           ) : null}
 
-          <label
-            htmlFor="settings-base-url-input"
-            className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]"
-          >
-            Base URL
-          </label>
-          <input
-            {...IDENTIFIER_INPUT}
-            id="settings-base-url-input"
-            value={baseUrl}
-            onChange={(e) => {
-              setBaseUrl(e.target.value);
-              // Typed over: the user means this, whatever was stored.
-              setBaseUrlKnown(true);
-            }}
-            data-testid="settings-base-url-input"
-            aria-label="Base URL"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={defaultBaseUrl}
-            className="
-              field
-              mb-1 w-full
-              px-3 py-2 text-sm font-mono
-              outline-none
-              transition
-            "
-          />
-          {baseUrlUnread !== null && !baseUrlKnown ? (
-            <p
-              data-testid="settings-base-url-unread"
-              role="status"
-              className="mb-1 text-xs text-[var(--warning)]"
-            >
-              Couldn&apos;t read the saved base URL from the system keychain, so
-              Save leaves it as it is. ({baseUrlUnread})
-            </p>
-          ) : null}
-          <p className="mb-4 text-xs text-[var(--text-faint)]">
-            Point this provider anywhere that speaks its API — a local
-            server on another port, a gateway, a proxy. Leave empty for
-            the default. LM Studio and most local runners serve an
-            OpenAI-compatible API, usually at{" "}
-            <code className="font-mono">http://localhost:1234/v1</code>.
-          </p>
+          {/* The hosted server fixes every provider's address and refuses
+              a save that names one (ADR 0013 §5, #1283). */}
+          {onWeb ? null : (
+            <>
+              <label
+                htmlFor="settings-base-url-input"
+                className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]"
+              >
+                Base URL
+              </label>
+              <input
+                {...IDENTIFIER_INPUT}
+                id="settings-base-url-input"
+                value={baseUrl}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  // Typed over: the user means this, whatever was stored.
+                  setBaseUrlKnown(true);
+                }}
+                data-testid="settings-base-url-input"
+                aria-label="Base URL"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={defaultBaseUrl}
+                className="
+                  field
+                  mb-1 w-full
+                  px-3 py-2 text-sm font-mono
+                  outline-none
+                  transition
+                "
+              />
+              {baseUrlUnread !== null && !baseUrlKnown ? (
+                <p
+                  data-testid="settings-base-url-unread"
+                  role="status"
+                  className="mb-1 text-xs text-[var(--warning)]"
+                >
+                  Couldn&apos;t read the saved base URL from the system keychain, so
+                  Save leaves it as it is. ({baseUrlUnread})
+                </p>
+              ) : null}
+              <p className="mb-4 text-xs text-[var(--text-faint)]">
+                Point this provider anywhere that speaks its API — a local
+                server on another port, a gateway, a proxy. Leave empty for
+                the default. LM Studio and most local runners serve an
+                OpenAI-compatible API, usually at{" "}
+                <code className="font-mono">http://localhost:1234/v1</code>.
+              </p>
+            </>
+          )}
 
           <label
             htmlFor="settings-model-input"
@@ -1505,8 +1545,9 @@ export function Settings({
               role="status"
               className="mb-1 text-xs text-[var(--warning)]"
             >
-              Couldn&apos;t read the saved model from the system keychain, so
-              Save leaves it as it is. ({modelUnread})
+              Couldn&apos;t read the saved model from{" "}
+              {onWeb ? "the server" : "the system keychain"}, so Save leaves it
+              as it is. ({modelUnread})
             </p>
           ) : null}
           {modelHint ? (
@@ -1593,8 +1634,9 @@ export function Settings({
                   role="status"
                   className="mb-1 text-xs text-[var(--warning)]"
                 >
-                  Couldn&apos;t read the saved level from the system keychain,
-                  so Save leaves it as it is. ({effortUnread})
+                  Couldn&apos;t read the saved level from{" "}
+                  {onWeb ? "the server" : "the system keychain"}, so Save
+                  leaves it as it is. ({effortUnread})
                 </p>
               ) : null}
               <p
@@ -1638,11 +1680,24 @@ export function Settings({
               licences. */}
           {mode === "panel" ? (
             <>
-              <MlRuntimeLine />
-              <SpeechModelRow />
-              <SpeakerModelRow />
-              <StemModelRow />
-              <CrashReportsRow />
+              {onWeb ? (
+                // The models are the operator's, and there are no local
+                // crash files (ADR 0013 §8, #1190).
+                <p
+                  data-testid="models-provided-by-server"
+                  className="mb-4 text-xs leading-relaxed text-[var(--text-dim)]"
+                >
+                  Speech, speaker and stem separation models are provided by the server.
+                </p>
+              ) : (
+                <>
+                  <MlRuntimeLine />
+                  <SpeechModelRow />
+                  <SpeakerModelRow />
+                  <StemModelRow />
+                  <CrashReportsRow />
+                </>
+              )}
               <OpenSourceLicencesRow />
             </>
           ) : null}

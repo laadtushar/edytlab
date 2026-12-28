@@ -1,0 +1,60 @@
+name: Media archive
+
+# Uploads marketing media to the `media-archive` release (#939). The media is
+# not in git: `marketing/media.json` lists each file's path, size and SHA-256,
+# and `scripts/marketing-media.py fetch` downloads it. This workflow is how a
+# new or re-cut file gets into the release, because the release is written
+# with this workflow's token, not from a session or a laptop.
+#
+# To add media:
+#   1. Put the files at their paths under marketing/ and run
+#      `python3 scripts/marketing-media.py update`.
+#   2. Commit them with `git add -f` (they are git-ignored) on a branch named
+#      media/<topic>, together with the updated manifest, and push it. This
+#      workflow runs on that push and uploads every listed file the release
+#      does not hold yet. The media/ branch is only a carrier: delete it once
+#      the run succeeded.
+#   3. Open the PR from a normal branch with the manifest change only.
+#
+# The release is created on the first run if it is missing. It is never the
+# Latest release (`--latest=false`), so `/releases/latest`, which the site and
+# README read for the app's installers, keeps naming the app release. Assets
+# are never deleted: this is the marketing archive.
+on:
+  push:
+    branches: ['media/**']
+  workflow_dispatch:
+
+concurrency:
+  group: media-archive
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the release if it is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view media-archive >/dev/null 2>&1; then
+            gh release create media-archive --target "$GITHUB_SHA" --latest=false \
+              --title "Marketing media archive" \
+              --notes "Marketing media (videos, audio, images, PDFs) kept out of git (#939). Not an app release: it has no installers. Each asset is named by its SHA-256 and extension; marketing/media.json maps it to its path in the repository, and \`python3 scripts/marketing-media.py fetch\` downloads and checks it. Assets are never deleted."
+          fi
+      - name: Upload what the release does not hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/marketing-media.py upload
+      - name: Check that the app release is still Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "Latest release: $latest"
+          [ "$latest" != media-archive ]

@@ -4,14 +4,6 @@ use crate::{Tool, ToolContext, ToolResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub(crate) fn validate_name(n: &str) -> Result<(), String> {
-    if n.trim().is_empty() {
-        Err("name must not be empty".into())
-    } else {
-        Ok(())
-    }
-}
-
 #[derive(Debug, Deserialize)]
 struct Args {
     track: usize,
@@ -45,9 +37,10 @@ impl Tool for RenameTrackTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
-        if let Err(e) = validate_name(&args.name) {
-            return Ok(ToolResult::Error(e));
-        }
+        let name = match crate::names::checked_name("the track name", &args.name) {
+            Ok(n) => n,
+            Err(e) => return Ok(ToolResult::Error(e)),
+        };
         let mut state = match load_head_state(ctx) {
             Ok(s) => s,
             Err(e) => return Ok(ToolResult::Error(e)),
@@ -55,30 +48,17 @@ impl Tool for RenameTrackTool {
         if let Err(e) = check_track_index(&state.tracks, args.track) {
             return Ok(ToolResult::Error(e));
         }
-        state.tracks[args.track].name = args.name.clone();
+        state.tracks[args.track].name = name.clone();
         let new_id = match append_state(
             ctx,
             state,
-            format!("rename_track {} -> {}", args.track, args.name),
+            format!("rename_track {} -> {}", args.track, name),
         ) {
             Ok(id) => id,
             Err(e) => return Ok(ToolResult::Error(e)),
         };
         Ok(ToolResult::Ok(
-            json!({ "node_id": new_id.to_hex(), "summary": format!("Renamed track {} to {:?}", args.track, args.name) }),
+            json!({ "node_id": new_id.to_hex(), "summary": format!("Renamed track {} to {:?}", args.track, name) }),
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_name;
-    #[test]
-    fn rejects_empty() {
-        assert!(validate_name("").is_err());
-    }
-    #[test]
-    fn accepts_valid() {
-        assert!(validate_name("Vocals").is_ok());
     }
 }

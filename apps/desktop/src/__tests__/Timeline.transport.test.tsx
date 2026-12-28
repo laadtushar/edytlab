@@ -32,14 +32,6 @@ const { instances } = vi.hoisted(() => {
   return { instances };
 });
 
-// `convertFileSrc` needs Tauri's internals, which jsdom does not have.
-// The component already survives that (it catches and leaves the lanes
-// drawing), but the test needs the URL to arrive to assert on it.
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, onDecode } = await import("./wavesurferStub");
   return {

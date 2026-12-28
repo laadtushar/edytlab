@@ -238,7 +238,7 @@ const earlierPosts: BlogPost[] = [
     slug: "podcast-production-ai-workflow",
     title: "AI Podcast Production: Record, Edit, Mix and Export in One Session",
     date: "2026-05-13",
-    dateModified: "2026-10-23",
+    dateModified: "2026-12-25",
     description:
       "A podcast edit is a list of repeatable steps. Here is the list, and which steps edytlab can run from a sentence, transcription included.",
     coverAlt:
@@ -341,7 +341,7 @@ const earlierPosts: BlogPost[] = [
       },
       {
         type: "p",
-        text: "For interviews with multiple speakers, load each recording as a separate track. When you only have a mixed recording, split_by_speaker splits it into one track per speaker from speaker segments you give it, so each voice can be normalized and treated on its own, then re-mixed. This is not a perfect substitute for separate track recording, but it is production-viable for remote interviews recorded on a single channel.",
+        text: "For interviews with multiple speakers, load each recording as a separate track. When you only have a mixed recording, diarize finds who spoke when, on your computer, and split_by_speaker turns those turns (or segments you give it) into one track per speaker, so each voice can be normalized and treated on its own, then re-mixed. This is not a perfect substitute for separate track recording, but it is production-viable for remote interviews recorded on a single channel.",
       },
     ],
   },
@@ -349,7 +349,7 @@ const earlierPosts: BlogPost[] = [
     slug: "conversational-daw-prompt-to-mix",
     title: "From Prompt to Mix: How Conversational Audio Editing Works",
     date: "2026-05-15",
-    dateModified: "2026-10-27",
+    dateModified: "2026-12-25",
     description:
       "What happens between a sentence you type and a changed waveform: tools, session context, the session graph, and how to write prompts that work.",
     coverAlt:
@@ -385,7 +385,7 @@ const earlierPosts: BlogPost[] = [
       },
       {
         type: "p",
-        text: "The LLM does not just receive your text — it receives a structured representation of the current session: which tracks exist, their durations, current gain levels, any applied effects, the playback cursor position, and the undo history. This context window allows the model to make edits that reference previous operations ('undo the last normalization and try -14 LUFS instead').",
+        text: "The LLM does not just receive your text — it receives a structured summary of the current session: which tracks exist, where their clips sit, their gain, pan and effects, the buses and the master chain, your selection and markers, and the history node you are on. The edits it made earlier in the chat are in the conversation itself, which lets it act on a request that refers back ('undo the last normalization and try -14 LUFS instead').",
       },
       {
         type: "h2",

@@ -276,6 +276,7 @@ fn it_runs_ignored_tests_that_exist_and_are_ignored_with_a_reason() {
     assert_eq!(
         checked,
         vec![
+            "crates/app-core/tests/idle_workspace_probe.rs".to_string(),
             "crates/ml-demucs/tests/onnx_split.rs".to_string(),
             "crates/ml-demucs/tests/real_model.rs".to_string(),
             "crates/ml-diarize/tests/real_model.rs".to_string(),
@@ -284,10 +285,12 @@ fn it_runs_ignored_tests_that_exist_and_are_ignored_with_a_reason() {
             "crates/ml-whisper/src (--lib)".to_string(),
             "crates/ml-whisper/tests/transcribe_known_words.rs".to_string(),
             "crates/ml-whisper/tests/transcribe_smoke.rs".to_string(),
+            "crates/tools/tests/diarize_cost_probe.rs".to_string(),
             "crates/tools/tests/diarize_end_to_end.rs".to_string(),
             "crates/tools/tests/separate_stems_end_to_end.rs".to_string(),
             "crates/tools/tests/stem_memory_probe.rs".to_string(),
             "crates/tools/tests/stem_trim_lifecycle.rs".to_string(),
+            "crates/tools/tests/transcribe_cost_probe.rs".to_string(),
             "crates/tools/tests/transcribe_end_to_end.rs".to_string(),
             "crates/tools/tests/transcribe_load_errors.rs".to_string(),
         ],
@@ -309,7 +312,7 @@ fn stem_trim_checks_run_in_the_linux_stem_job_after_their_inputs_are_fetched() {
         .take_while(|line| line.is_empty() || line.starts_with("    "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(job.contains("runs-on: ubuntu-22.04"));
+    assert!(job.contains("runs-on: ubuntu-24.04"));
     for (name, test, model_required) in [
         (
             "Stem allocator cleanup lifecycle",

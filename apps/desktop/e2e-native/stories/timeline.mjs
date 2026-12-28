@@ -32,6 +32,66 @@ async function toggleOff(ctx, selector, field) {
 
 export default [
   {
+    id: "4-spectrogram-lane",
+    area: "Timeline",
+    title: "The spectrogram lane decodes its file from the media server, and the window reads no file any other way",
+    async run(ctx) {
+      const { d } = ctx;
+      await onboard(ctx);
+      await openAudio(ctx, ctx.fixtures.music);
+      await waitForWaveform(ctx);
+
+      // The spectrogram reads the decoded samples, so turning it on loads
+      // the file whole: since #1370 from the loopback media server, not
+      // from asset:, which the app no longer has.
+      await d.click("[data-testid='spectrogram-btn']");
+      await d.until(
+        () =>
+          d.exec(() => {
+            const host = document.querySelector("[data-testid='timeline-lane-spectrogram']");
+            const canvases = host ? [...host.querySelectorAll("canvas")] : [];
+            const walk = (root) =>
+              root.querySelectorAll("*").forEach((e) => {
+                if (e.shadowRoot) {
+                  e.shadowRoot.querySelectorAll("canvas").forEach((c) => canvases.push(c));
+                  walk(e.shadowRoot);
+                }
+              });
+            if (host) walk(host);
+            return canvases.some((c) => {
+              if (!c.width || !c.height) return false;
+              const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+              for (let i = 3; i < px.length; i += 4 * 61) if (px[i] > 0) return true;
+              return false;
+            });
+          }),
+        { timeout: 45000, label: "spectrogram ink" },
+      );
+      const laneError = await d.exec(() => document.querySelector("[data-testid='timeline-lane-error']")?.textContent ?? null);
+      assert(laneError === null, `no lane error (got ${laneError})`);
+      await ctx.shot("Spectrogram on: drawn from the file the media server sent");
+
+      // The file the lane shows, read the way the lane reads it.
+      const track = (await tracks(ctx))[0];
+      const base = await d.invoke("media_server_url");
+      assert(/^http:\/\/127\.0\.0\.1:\d+\//.test(base), `a loopback base (got ${base})`);
+      const url = (p) => `${base}/file?p=${encodeURIComponent(p)}`;
+      const status = (u) =>
+        d.exec((v) => fetch(v).then((r) => `status ${r.status} cors ${r.headers.get("access-control-allow-origin")}`, (e) => `failed ${e.name}`), u);
+      const own = await status(url(track.audio_path));
+      assert(/^status 200 cors \S+/.test(own), `the track's own file reads with the app's origin (got ${own})`);
+      // Outside every grant: the server says only "not here".
+      const outside = await status(url("/etc/hostname"));
+      assert(/^(status 404|failed)/.test(outside), `a file outside the read scope is refused (got ${outside})`);
+      // The asset protocol is gone: neither of its spellings answers.
+      for (const gone of ["asset://localhost/%2Fetc%2Fhostname", "http://asset.localhost/%2Fetc%2Fhostname"]) {
+        const got = await status(gone);
+        assert(got.startsWith("failed"), `${gone} does not load (got ${got})`);
+      }
+      await ctx.shot("Still drawn after the read checks");
+    },
+  },
+  {
     id: "4-track-controls",
     area: "Timeline",
     title: "Mute, solo, gain and pan each change the track, move the head, and the backend agrees",

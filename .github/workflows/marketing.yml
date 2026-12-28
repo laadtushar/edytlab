@@ -19,6 +19,10 @@ on:
       # from (marketing/reels/tools/brand.py).
       - website/app/globals.css
       - website/public/logo.svg
+      # The media manifest and the script that fetches the social kit's media (#939).
+      - marketing/media.json
+      - scripts/marketing-media.py
+      - scripts/test_marketing_media.py
       - .github/workflows/marketing.yml
   pull_request:
     paths:
@@ -33,6 +37,10 @@ on:
       # from (marketing/reels/tools/brand.py).
       - website/app/globals.css
       - website/public/logo.svg
+      # The media manifest and the script that fetches the social kit's media (#939).
+      - marketing/media.json
+      - scripts/marketing-media.py
+      - scripts/test_marketing_media.py
       - .github/workflows/marketing.yml
 
 permissions:
@@ -169,8 +177,17 @@ jobs:
               )
           print(f"Syntax checks passed: {counts}")
           PY
+      - name: Media manifest and fetch script
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts -p "test_marketing_media.py"
+      - name: Fetch the social kit's media
+        # The launch hub build copies the LinkedIn renders and posters, which are
+        # in the media-archive release, not git (#939). About 22 MB.
+        if: runner.os == 'Linux'
+        run: python3 scripts/marketing-media.py fetch marketing/social-kit/
       - name: Social-kit JavaScript path contracts
         if: runner.os == 'Linux'
         run: >-
           node --test marketing/social-kit/artifact/paths.test.mjs
+          marketing/social-kit/artifact/generated-html.test.mjs
           marketing/social-kit/linkedin/tokens.test.mjs

@@ -105,7 +105,7 @@ claude/fix/<short-kebab-summary>       # bug fixes
 - PRs are **squash-merged** (single commit on `main`).
 - You may merge your own PR once CI is green — no approval wait required.
 - Do not merge with failing CI. Investigate the failure.
-- After merge, the auto-release workflow creates a new dev build automatically.
+- After merge, the auto-release workflow creates a dev build automatically, at most one every 4 hours.
 
 ### Review Comments
 
@@ -378,7 +378,7 @@ Commit the result. The name, description and parameter table all come from the s
 
 See [architecture.md §14](./architecture.md#14-extension-points) for the full guide. Summary:
 
-1. Implement `LlmProvider` in `crates/ai/src/provider.rs` (an OpenAI-compatible API can delegate serialization and parsing to `OpenAIProvider`, as Groq, Gemini and Ollama do)
+1. Implement `LlmProvider` in `crates/ai/src/provider.rs` (an OpenAI-compatible API can reuse the chat-completions wire, `ChatCompletionsWire` in `crates/ai/src/wire.rs`, as Groq, Gemini and Ollama do)
 2. Add to `SUPPORTED_PROVIDER_IDS` + the `provider_from_id()` factory
 3. Add an arm to `list_models_for_at()` in `crates/ai/src/models.rs`
 4. Update the `ProviderId` union in `tauri-bridge.ts` and the `PROVIDERS` list in `components/Settings.tsx`
@@ -469,8 +469,8 @@ When changing an existing command's signature:
 Releases are automated — contributors do not need to manage them.
 
 1. Merge to `main` with a passing CI run
-2. `auto-release.yml` tags `v<version>-dev.<run_number>` automatically
-3. `release-dev.yml` builds unsigned bundles for macOS (universal), Windows and Linux into a draft GitHub Release, and publishes it as a prerelease once every platform is green
+2. `auto-release.yml` tags `v<version>-dev.<run_number>` automatically, unless it already started a dev build in the last 4 hours
+3. `release-dev.yml` builds unsigned bundles for macOS (universal), Windows and Linux into a draft GitHub Release, and publishes it as a prerelease once every platform is green. A newer merge cancels an older dev build still running, so only the latest one finishes
 
 Signed production releases require maintainer access and signing credentials, which are not provisioned yet ([#386](https://github.com/laadtushar/edytlab/issues/386)) — every release so far, v0.2.0 included, is unsigned. See [`docs/development-guide.md#7-building-for-release`](./development-guide.md#7-building-for-release).
 

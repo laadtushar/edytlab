@@ -153,6 +153,17 @@ impl Tool for TimeStretchTool {
             ctx,
             track,
             move |samples, sample_rate, channels| {
+                // The result is input / factor: checked before the vocoder
+                // allocates it. A factor so large the result rounds to no
+                // frames would leave an empty track, so that is refused too.
+                let stride = usize::from(channels.max(1));
+                let frames = (samples.len() / stride) as f64 / f64::from(factor);
+                if frames.round() < 1.0 && !samples.is_empty() {
+                    return Err(format!(
+                        "factor {factor} would leave less than one frame of audio; use a smaller factor"
+                    ));
+                }
+                let _held = crate::output_size::admit(frames, stride, sample_rate)?;
                 let out = audio_time::time_stretch(
                     samples,
                     sample_rate,

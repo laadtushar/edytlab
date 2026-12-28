@@ -27,16 +27,16 @@ const faqs = [
   },
   {
     q: "Does my audio leave my machine?",
-    a: "No. Decode, editing, mixing, rendering and transcription (with a speech model you download once) all run on your device. Besides your chat with the LLM provider, the app contacts only hosts you tell it to (a plugin URL, an MCP server) and Hugging Face when you click Download for the speech model. Raw audio is never uploaded; transcribed words go to the provider as chat text, and stay local with Ollama.",
+    a: "No. Decode, editing, mixing, rendering and transcription (with a speech model you download once) all run on your device. Besides your chat with the LLM provider, the app contacts only hosts you tell it to (a plugin URL, an MCP server), Hugging Face when you click Download for the speech, speaker or stem model, and, only if you turn on crash reports, Sentry. Raw audio is never uploaded; transcribed words go to the provider as chat text, and stay local with Ollama.",
     more: { href: "/use-cases/local-ai-audio-editor", label: "See what stays on your machine and what leaves" },
   },
   {
     q: "What are the system requirements?",
-    a: "macOS 11 Big Sur or later (the .dmg is universal: Apple Silicon and Intel), Windows 10/11, or Linux (.deb / AppImage, x86_64). No GPU is needed.",
+    a: "macOS 11 Big Sur or later (the .dmg is universal: Apple Silicon and Intel), Windows 10/11, or Linux (.deb / AppImage, x86_64, with glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later). No GPU is needed.",
   },
   {
     q: "Is it free?",
-    a: "The app is free. You pay your LLM provider directly for tokens, or use your ChatGPT plan's usage. A hosted subscription that bundles AI inference is on the roadmap; pricing isn't finalized.",
+    a: "The app is free. You pay your LLM provider directly for tokens, or use your ChatGPT plan's usage. A hosted version that runs in your browser is on the roadmap, and it will be free too. Its AI chat uses your own API key for a hosted provider, so you pay that provider for tokens there as well.",
   },
   {
     q: "Is it open source?",

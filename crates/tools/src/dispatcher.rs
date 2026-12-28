@@ -115,6 +115,33 @@ pub trait Tool: Send + Sync {
         true
     }
 
+    /// Whether a call may write files, so a server's storage check asks
+    /// before it runs ([`crate::write_gate`]). Every tool that mutates does;
+    /// a read-only tool that fills a cache in the project folder (a preview,
+    /// an audition, a flattened track, a model's answer) says so here, since
+    /// those bytes count against the user's quota as much as an edit's.
+    fn writes_files(&self) -> bool {
+        self.mutates()
+    }
+
+    /// What the window draws for this call, read from the tool's own result
+    /// (#1388): a chart, a player, or a card for an error the user fixes.
+    ///
+    /// The agent loop asks the tool that ran, so only that tool decides; a
+    /// result that merely looks like another tool's (an MCP server's JSON
+    /// tagged `"type": "audition"`) draws nothing. Most tools have no view.
+    fn view(&self, _result: &ToolResult) -> Option<crate::view::ToolView> {
+        None
+    }
+
+    /// Fields of an `Ok` result that only the view needs, taken out of the
+    /// model's copy after [`Tool::view`] has read them: `plot_spectrum`'s
+    /// curve (tens of kilobytes the model cannot read) and `audition_effect`'s
+    /// path (which the model would only recite, #258).
+    fn view_only_fields(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether this tool may run without the app's store lock held (#421).
     ///
     /// A long tool (a time-stretch of a 32 s stereo track takes ten
@@ -206,6 +233,20 @@ pub struct Prepared {
     /// The dispatcher's workspace progress, so a call run after the lock is
     /// dropped still reports to, and is cancelled by, its own workspace.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// The dispatcher's path guard, for the same reason.
+    guard: Option<Arc<crate::confine::Guard>>,
+    /// The dispatcher's render meter, for the same reason.
+    render_meter: Option<Arc<dyn audio_engine::meter::RenderMeter>>,
+    /// The dispatcher's user allowance for heavy model jobs, for the same
+    /// reason.
+    ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
+    /// The dispatcher's storage check, for the same reason.
+    write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
+    /// The user the dispatcher's audio memory is counted to, for the same
+    /// reason.
+    audio_user: Option<Arc<str>>,
+    /// The dispatcher's editing minutes, for the same reason.
+    edit_meter: Option<Arc<dyn crate::edit_slot::EditMeter>>,
 }
 
 impl Prepared {
@@ -234,6 +275,29 @@ pub struct ToolDispatcher {
     /// [`crate::progress`], which is what the desktop, the CLI and
     /// `edytlab-mcp` use: one user per process.
     progress: Option<Arc<crate::progress::Progress>>,
+    /// What confines the path arguments of every call this dispatcher runs,
+    /// and of every call those run in turn ([`crate::confine::Guard`]).
+    /// `None` on the desktop, the CLI and `edytlab-mcp`.
+    guard: Option<Arc<crate::confine::Guard>>,
+    /// Counts the audio the tools this dispatcher runs render, for one user
+    /// on the hosted server (#1215); `None` everywhere else.
+    render_meter: Option<Arc<dyn audio_engine::meter::RenderMeter>>,
+    /// The user's daily allowance the heavy model jobs this dispatcher runs
+    /// are charged to (#1189). `None` charges nobody: the desktop, the CLI,
+    /// `edytlab-mcp`.
+    ml_meter: Option<Arc<dyn crate::ml_permit::MlMeter>>,
+    /// Asked before every tool that writes and told after it, for one user's
+    /// storage on the hosted server ([`crate::write_gate`]); `None`
+    /// everywhere else.
+    write_gate: Option<Arc<dyn crate::write_gate::WriteGate>>,
+    /// The user the audio memory the tools this dispatcher runs hold is
+    /// counted to on the shared budget ([`crate::audio_budget::as_user`],
+    /// #1309); `None` everywhere but the hosted server.
+    audio_user: Option<Arc<str>>,
+    /// The user's daily editing minutes, charged the seconds this
+    /// dispatcher's tools hold an edit slot ([`crate::edit_slot`], #1340);
+    /// `None` everywhere but the hosted server.
+    edit_meter: Option<Arc<dyn crate::edit_slot::EditMeter>>,
 }
 
 impl ToolDispatcher {
@@ -248,9 +312,75 @@ impl ToolDispatcher {
         self.progress = Some(progress);
     }
 
+    /// Charge the heavy model jobs (`transcribe`, `diarize`,
+    /// `separate_stems`) this dispatcher runs to `meter`, one user's daily
+    /// allowance kept by the server (`crate::ml_permit`, #1189).
+    pub fn set_ml_meter(&mut self, meter: Arc<dyn crate::ml_permit::MlMeter>) {
+        self.ml_meter = Some(meter);
+    }
+
+    /// Count every render the tools this dispatcher runs make against
+    /// `meter` (ADR 0013 §7, #1215): the call runs inside
+    /// [`audio_engine::meter::scoped`].
+    pub fn set_render_meter(&mut self, meter: Arc<dyn audio_engine::meter::RenderMeter>) {
+        self.render_meter = Some(meter);
+    }
+
+    /// Ask `gate` before every tool this dispatcher runs that writes
+    /// ([`Tool::mutates`]), and tell it after, so a command that runs many
+    /// tools (a chat turn, `apply_recipe`) stops at the user's storage quota
+    /// rather than only being checked when it starts ([`crate::write_gate`]).
+    pub fn set_write_gate(&mut self, gate: Arc<dyn crate::write_gate::WriteGate>) {
+        self.write_gate = Some(gate);
+    }
+
+    /// Charge the seconds this dispatcher's tools hold an edit slot to one
+    /// user's daily editing minutes ([`crate::edit_slot`], #1340).
+    pub fn set_edit_meter(&mut self, meter: Arc<dyn crate::edit_slot::EditMeter>) {
+        self.edit_meter = Some(meter);
+    }
+
+    /// Count the audio memory the tools this dispatcher runs hold to `user`
+    /// on the server's shared budget, so one user cannot crowd out the rest
+    /// ([`crate::audio_budget::as_user`], #1309). It is also whose turn an
+    /// edit slot is ([`crate::edit_slot`]).
+    pub fn set_audio_user(&mut self, user: Arc<str>) {
+        self.audio_user = Some(user);
+    }
+
+    /// The meter set by [`Self::set_edit_meter`], if any.
+    pub fn edit_meter(&self) -> Option<&Arc<dyn crate::edit_slot::EditMeter>> {
+        self.edit_meter.as_ref()
+    }
+
+    /// The user set by [`Self::set_audio_user`], if any.
+    pub fn audio_user(&self) -> Option<&Arc<str>> {
+        self.audio_user.as_ref()
+    }
+
+    /// The gate set by [`Self::set_write_gate`], if any.
+    pub fn write_gate(&self) -> Option<&Arc<dyn crate::write_gate::WriteGate>> {
+        self.write_gate.as_ref()
+    }
+
     /// The workspace progress set by [`Self::set_progress`], if any.
     pub fn progress(&self) -> Option<&Arc<crate::progress::Progress>> {
         self.progress.as_ref()
+    }
+
+    /// Confine every call this dispatcher runs with `guard` (ADR 0013 §7):
+    /// before a tool runs, each of its path arguments is resolved against
+    /// the project of the store it runs on, and a call whose path lands
+    /// outside is refused with the reason, for the model to read. A tool
+    /// that runs others through a dispatcher of its own carries the guard
+    /// to them ([`crate::confine::scoped`]).
+    pub fn set_guard(&mut self, guard: Arc<crate::confine::Guard>) {
+        self.guard = Some(guard);
+    }
+
+    /// The guard set by [`Self::set_guard`], if any.
+    pub fn guard(&self) -> Option<&Arc<crate::confine::Guard>> {
+        self.guard.as_ref()
     }
 
     /// Construct a dispatcher pre-populated with the default tool set:
@@ -621,6 +751,12 @@ impl ToolDispatcher {
             tool: Arc::clone(&entry.tool),
             name: name.to_string(),
             progress: self.progress.clone(),
+            guard: self.guard.clone(),
+            render_meter: self.render_meter.clone(),
+            ml_meter: self.ml_meter.clone(),
+            write_gate: self.write_gate.clone(),
+            audio_user: self.audio_user.clone(),
+            edit_meter: self.edit_meter.clone(),
         })
     }
 
@@ -628,7 +764,20 @@ impl ToolDispatcher {
     /// node it produced. This is the second half of [`Self::invoke`], with
     /// no registry needed.
     pub fn run(prepared: &Prepared, args: Value, ctx: &mut ToolContext) -> Result<ToolResult> {
+        let result = Self::run_uncounted(prepared, args, ctx);
+        count_call(&prepared.name, &result);
+        result
+    }
+
+    fn run_uncounted(
+        prepared: &Prepared,
+        args: Value,
+        ctx: &mut ToolContext,
+    ) -> Result<ToolResult> {
         let name = prepared.name.as_str();
+        // Before the tool runs, so the op recorded below holds the flag the
+        // cut used and a replay snaps the same way with no message (#1204).
+        let args = snap_from_message(name, args, ctx.user_message);
 
         // Provenance is recorded here rather than in each tool, and that
         // is the whole reason it is feasible: this is the one place every
@@ -637,16 +786,103 @@ impl ToolDispatcher {
         // Threading it through the tools instead would mean editing every
         // tool's file and would drift the first time someone forgot — the
         // failure mode this repo already keeps guard tests for.
+        // Paths first, on the arguments the tool will run on and the op will
+        // record, so a replay reads back the resolved path. This is the one
+        // place every call passes through, the re-run of an off-lock race and
+        // a nested dispatcher's calls included: a dispatcher with no guard of
+        // its own takes the one the tool that built it runs under.
+        let mut args = args;
+        let guard = prepared.guard.clone().or_else(crate::confine::current);
+        if let Some(guard) = &guard {
+            if let Err(reason) = guard.resolve(name, &mut args, ctx.store.project_dir()) {
+                crate::counters::refused("path_guard");
+                return Ok(ToolResult::Error(reason));
+            }
+        }
+
+        // The storage check before a tool that writes: the dispatcher's own
+        // gate, else the one in scope (a dispatcher a tool built for itself),
+        // so every call a chat turn or a recipe makes is asked, not only the
+        // command that started them. Refused before anything runs, with the
+        // reason for the model to pass on.
+        let writes = prepared.tool.writes_files();
+        let gate = prepared
+            .write_gate
+            .clone()
+            .or_else(crate::write_gate::current);
+        if writes {
+            if let Some(gate) = &gate {
+                if let Err(reason) = gate.admit(0) {
+                    crate::counters::refused("write_gate");
+                    return Ok(ToolResult::Error(reason));
+                }
+            }
+        }
+
         let head_before = ctx.store.head();
         // Inside the workspace's scope when it has one. With none, the
         // current scope is left alone, so a tool that runs others through a
         // dispatcher of its own (`batch_apply`) keeps reporting to its caller.
-        let result = match &prepared.progress {
-            Some(progress) => {
-                crate::progress::scoped(progress, || prepared.tool.invoke(args.clone(), ctx))
+        // The guard's scope the same way, the storage check, the render meter
+        // (#1215) and the user's allowance (#1189): with no meter, a nested
+        // dispatcher's calls are charged to its caller's, and its edit slot to
+        // the command's edit meter (#1356). Nesting: guard,
+        // then write gate, then audio user (#1309), then render meter, then
+        // progress, then edit slot (#1340), then ML meter, then the tool.
+        let metered = |ctx: &mut ToolContext| match &prepared.ml_meter {
+            Some(meter) => {
+                crate::ml_permit::scoped_meter(meter, || prepared.tool.invoke(args.clone(), ctx))
             }
             None => prepared.tool.invoke(args.clone(), ctx),
-        }?;
+        };
+        // On a server, the call waits its turn for an edit slot (#1340),
+        // inside the progress scope so the wait shows on the strip and the
+        // Cancel button stops it; the slot is let go when the tool returns.
+        let slotted = |ctx: &mut ToolContext| {
+            let _slot = match crate::edit_slot::EditSlot::acquire(
+                name,
+                &args,
+                prepared.audio_user.clone(),
+                prepared
+                    .edit_meter
+                    .clone()
+                    .or_else(crate::edit_slot::current_meter),
+                &crate::progress::cancelled,
+                &|ahead| crate::edit_slot::report_waiting(name, ahead),
+            ) {
+                Ok(slot) => slot,
+                Err(refusal) => return Ok(ToolResult::Error(refusal)),
+            };
+            metered(ctx)
+        };
+        let invoke = |ctx: &mut ToolContext| {
+            audio_engine::meter::scoped(prepared.render_meter.as_ref(), || {
+                match &prepared.progress {
+                    Some(progress) => crate::progress::scoped(progress, || slotted(ctx)),
+                    None => slotted(ctx),
+                }
+            })
+        };
+        let counted = |ctx: &mut ToolContext| match &prepared.audio_user {
+            Some(user) => crate::audio_budget::as_user(user, || invoke(ctx)),
+            None => invoke(ctx),
+        };
+        let gated = |ctx: &mut ToolContext| match &prepared.write_gate {
+            Some(gate) => crate::write_gate::scoped(gate, || counted(ctx)),
+            None => counted(ctx),
+        };
+        let result = match &prepared.guard {
+            Some(guard) => crate::confine::scoped(guard, || gated(ctx)),
+            None => gated(ctx),
+        };
+        // Counted whether the tool succeeded or not: a failed one may have
+        // written part of its output.
+        if writes {
+            if let Some(gate) = &gate {
+                gate.written();
+            }
+        }
+        let result = result?;
 
         // A moved head means a node was appended, and that node is the
         // one this call produced.
@@ -741,6 +977,37 @@ impl ToolDispatcher {
 /// message is listed.
 pub const READS_RANGE_FROM_MESSAGE: &[&str] = &["copy_region", "fade", "paulstretch", "reverse"];
 
+/// Tools that cut at a point and take `snap_to_zero_crossing` (#771).
+///
+/// With the timeline's snap toggle on, the app puts [`SNAP_MARKER`] on the
+/// chat message, and a call to one of these that does not say otherwise
+/// snaps (#1204). The app's own snap picks the selection's edges on an
+/// 8 kHz copy of one channel, and the edges reach the model as text, so it
+/// is only where the highlight is drawn; the cut is snapped here, on the
+/// source samples of every channel. A call that sets the flag itself, to
+/// either value, keeps it.
+pub const SNAPS_FROM_MESSAGE: &[&str] = &["cut_range", "split_clip", "trim"];
+
+/// What the app puts on a chat message while the timeline's snap toggle is
+/// on (`Chat.tsx`). Matched exactly, with no case folding: the app writes it
+/// and nothing else does.
+pub const SNAP_MARKER: &str = "[snap cuts to zero crossings]";
+
+/// `args` with `snap_to_zero_crossing: true` when `name` is one of
+/// [`SNAPS_FROM_MESSAGE`], `message` carries [`SNAP_MARKER`] and the call
+/// does not set the flag. Anything else comes back unchanged.
+pub(crate) fn snap_from_message(name: &str, mut args: Value, message: &str) -> Value {
+    if !SNAPS_FROM_MESSAGE.contains(&name) || !message.contains(SNAP_MARKER) {
+        return args;
+    }
+    if let Some(obj) = args.as_object_mut() {
+        if obj.get("snap_to_zero_crossing").is_none_or(Value::is_null) {
+            obj.insert("snap_to_zero_crossing".into(), Value::Bool(true));
+        }
+    }
+    args
+}
+
 pub const READS_OUTSIDE_THE_SESSION: &[&str] =
     &["load", "paste_region", "transcribe", "separate_stems"];
 
@@ -759,4 +1026,70 @@ fn compile_tool_schema(tool: &dyn Tool) -> std::result::Result<Validator, String
         .with_draft(jsonschema::Draft::Draft7)
         .build(input_schema)
         .map_err(|e| format!("invalid input_schema: {e}"))
+}
+
+/// Counts one call in the process's totals (#1358): `tool_ok.<tool>` when it
+/// answered, `tool_error.<tool>` when it answered with an error the model is
+/// told, `tool_failed.<tool>` when it failed outright. A tool is named only
+/// when it is one of the app's own ([`crate::tiers`]), so a remote MCP
+/// server's tool names, which its owner chose, are counted as `other`.
+fn count_call(name: &str, result: &Result<ToolResult>) {
+    let group = match result {
+        Ok(ToolResult::Ok(_)) => "tool_ok",
+        Ok(ToolResult::Error(_)) => "tool_error",
+        Err(_) => "tool_failed",
+    };
+    crate::counters::bump(group, known_tool(name));
+    // A tool call refused for memory or an edit slot counts once more, by
+    // why (#1358); a chat turn's refusals show only here.
+    if let Ok(ToolResult::Error(text)) = result {
+        if let Some(why) = crate::counters::budget_refusal(text) {
+            crate::counters::bump("tool_refused", why);
+        }
+    }
+}
+
+/// `name` as the app's own table spells it, or `other`.
+fn known_tool(name: &str) -> &'static str {
+    crate::tiers::READ
+        .iter()
+        .chain(crate::tiers::EDIT.iter())
+        .chain(crate::tiers::FULL.iter())
+        .chain(crate::tiers::WEB_EXTRA.iter())
+        .find(|known| **known == name)
+        .copied()
+        .unwrap_or("other")
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_apps_own_tools_are_named_in_the_counts() {
+        assert_eq!(known_tool("split_clip"), "split_clip");
+        assert_eq!(known_tool("transcribe"), "transcribe");
+        assert_eq!(known_tool("someones_mcp_tool"), "other");
+        assert_eq!(known_tool("../etc/passwd"), "other");
+    }
+
+    #[test]
+    fn a_refused_tool_call_counts_once_by_why_and_once_as_an_error() {
+        let counts = crate::counters::global();
+        let (busy, err) = (
+            counts.get("tool_refused", "edit_busy"),
+            counts.get("tool_error", "split_clip"),
+        );
+        let refused = Ok(ToolResult::Error(format!(
+            "{}; try again",
+            crate::edit_slot::BUSY
+        )));
+        count_call("split_clip", &refused);
+        assert_eq!(counts.get("tool_refused", "edit_busy"), busy + 1);
+        assert_eq!(counts.get("tool_error", "split_clip"), err + 1);
+        // An ordinary error is not a refusal.
+        let plain = counts.get("tool_refused", "too_large");
+        count_call("split_clip", &Ok(ToolResult::Error("no such track".into())));
+        assert_eq!(counts.get("tool_refused", "too_large"), plain);
+    }
 }

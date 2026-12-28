@@ -28,6 +28,7 @@ import VideosPage from "../app/videos/page";
 import { FeaturedVideo } from "../components/landing/featured-video";
 import {
   cardTitle,
+  clips,
   demoVideos,
   forViewers,
   formatDuration,
@@ -147,11 +148,11 @@ describe("/videos", () => {
   });
 
   it("has the sections a visitor expects, in order, each with a short heading", () => {
-    const order = ["Full walkthroughs", "Short clips", "Try it on your own audio"].map((h) => body.indexOf(`>${h}<`));
+    const order = ["Full walkthroughs", "One feature at a time", "Short clips", "Try it on your own audio"].map((h) => body.indexOf(`>${h}<`));
     for (const i of order) expect(i).toBeGreaterThan(-1);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     const headings = [...body.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => textOf(m[1]).trim());
-    expect(headings).toEqual([launchVideo.title, "Full walkthroughs", "Short clips", "Try it on your own audio"]);
+    expect(headings).toEqual([launchVideo.title, "Full walkthroughs", "One feature at a time", "Short clips", "Try it on your own audio"]);
     // No section for an old release: "Filmed on v0.7.0. v0.8.0 and v0.9.0 have no video yet" read as stale.
     expect(text).not.toMatch(/Earlier releases|no video yet|Filmed on v\d/i);
   });
@@ -160,7 +161,7 @@ describe("/videos", () => {
     // One reel is left off the hub's cards so the clip grid has no card alone in a row (see the
     // grid test below); its page, sitemap entry and file stay, and the other reels' pages offer it.
     expect(reels.filter((v) => !hubReels.includes(v)).map((v) => v.slug)).toEqual(["reel-teaser"]);
-    for (const v of [...demoVideos, ...hubReels]) {
+    for (const v of [...demoVideos, ...clips, ...hubReels]) {
       expect(body.match(new RegExp(`href="${videoPath(v.slug)}"`, "g")), v.slug).toHaveLength(1);
       expect(text, v.slug).toContain(v.blurb);
       expect(text, v.slug).toContain(formatDuration(v.seconds));

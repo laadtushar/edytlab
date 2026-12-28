@@ -15,12 +15,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
-import { getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
-import { transport } from "./lib/transport";
+import { getProjectMeta, getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
+import { transport, transportKind } from "./lib/transport";
+import { askForStoredKey } from "./lib/keyCheck";
+import { failureToShow } from "./lib/serverNotices";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
 import { mixIsCurrent, mixIsMissing, mixIsStale } from "./lib/mixState";
-import { scheduledTake, startTake, stopTake } from "./lib/recording";
+import { nextRecordingName, scheduledTake, startTake, stopTake } from "./lib/recording";
 import { appliedText, isUncalibratedMessage, punchOutcome } from "./lib/punch";
 
 import { ABCompareBar } from "./components/ABCompareBar";
@@ -29,12 +31,14 @@ import { LabelLane } from "./components/LabelLane";
 import { ToolProgressBar } from "./components/ToolProgressBar";
 import { TranscriptPane } from "./components/TranscriptPane";
 import { TemplatePickerModal } from "./components/TemplatePickerModal";
+import { WebProjectPicker } from "./components/ProjectPickerModal";
 import type { ChatHandle } from "./components/Chat";
 import { hasOpenDialog } from "./hooks/useDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { AppHeader } from "./components/AppHeader";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorBanner } from "./components/ErrorBanner";
+import { InterruptedTakeNotice } from "./components/InterruptedTakeNotice";
 import { RenderWarningsNotice } from "./components/RenderWarningsNotice";
 import { GraphView } from "./components/GraphView";
 import { Settings } from "./components/Settings";
@@ -44,9 +48,11 @@ import {
   type Selection,
   type TimelineHandle,
 } from "./components/Timeline";
+import { useInterruptedTakes } from "./hooks/useInterruptedTakes";
 import { useMarkers } from "./hooks/useMarkers";
 import { useSession, type EditArgs, type EditName, type HeldInput } from "./hooks/useSession";
 import { useTranscript } from "./hooks/useTranscript";
+import { retryReopen, sessionStorageIfAny, takeReopenAfterRestart } from "./lib/restartRecovery";
 import { SessionQueryProvider } from "./lib/sessionQueries";
 import {
   getKeychainPersistence,
@@ -64,11 +70,8 @@ import {
 import { KeyringWaiting } from "./components/KeyringWaiting";
 import { listTemplates, punchRecord, startRecording, stopRecording, timerRecord } from "./lib/tauri-bridge";
 import type { TemplateInfo } from "./components/TemplatePickerModal";
-import {
-  listenToFileDrops,
-  pickAudioFiles,
-  pickProjectDirectory,
-} from "./lib/file-open";
+import { listenToFileDrops, pickAudioFiles, trackNamesFor } from "./lib/file-open";
+import { pickProjectDirectory } from "./lib/projectPicker";
 import { isSessionValue } from "./lib/controlValue";
 import { cutBlockedReason, cutTrack } from "./lib/transcriptSource";
 import { describeLoadFailures } from "./lib/load-failures";
@@ -88,6 +91,9 @@ import { useHeadMove } from "./hooks/useHeadMove";
 import { useGraphPreview } from "./hooks/useGraphPreview";
 import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
+
+/** How long the project download waits for the project's name before offering "project". */
+const DOWNLOAD_NAME_WAIT_MS = 1_000;
 
 interface CompareMode {
   a: string;
@@ -132,7 +138,7 @@ function AppSession() {
     holdInput,
     dropInput,
     sentValue,
-  } = useSession({ onReadError: (err) => setRenderError(String(err)) });
+  } = useSession({ onReadError: (err) => setRenderError(failureToShow(err)) });
   // The node the history graph is previewing, apart from `head` (#522): a
   // click there shows a node, and only "Set as head" moves the head, so the
   // undo path and the file it is saved to follow real moves alone.
@@ -327,6 +333,13 @@ function AppSession() {
   // A punch runs outside the edit queue. A successful open or Save As may
   // therefore have installed another project before its answer arrives.
   const projectGenerationRef = useRef(0);
+  // Bumped when a project is opened, so what is asked of each project as
+  // it opens (the takes a crash cut off, #1240) is asked again.
+  const [projectOpens, setProjectOpens] = useState(0);
+  // The project open now, as it was opened (a recents path, or Save As's
+  // destination); null before one is. The chat gives back a message a
+  // restart cut off only in the project it was sent in (#1377).
+  const [openProjectPath, setOpenProjectPath] = useState<string | null>(null);
   // A scheduled recording is armed (waiting or recording), which `isRecording`
   // also covers; named apart so the Punch control can say which it is.
   const [timerArmed, setTimerArmed] = useState(false);
@@ -360,7 +373,7 @@ function AppSession() {
       try {
         await move({ kind: "undo" });
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     });
   }, [runHeadMove, move]);
@@ -389,7 +402,7 @@ function AppSession() {
         await edit("setSyncLock", [enabled]);
         setSyncLockState(enabled);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit],
@@ -400,7 +413,7 @@ function AppSession() {
       try {
         await move({ kind: "redo" });
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     });
   }, [runHeadMove, move]);
@@ -507,7 +520,13 @@ function AppSession() {
 
   useEffect(() => {
     let cancelled = false;
-    hasApiKey()
+    askForStoredKey(hasApiKey, {
+      web: transportKind === "http",
+      // The web waits out a refusal it already showed in the notice row
+      // (#1374); that is not a keyring prompt to tell the person about.
+      onWaiting: () => !cancelled && setKeyCheckPending(false),
+      cancelled: () => cancelled,
+    })
       .then((ok) => {
         if (cancelled) return;
         setKeyConfigured(ok);
@@ -541,10 +560,14 @@ function AppSession() {
 
     // Keep the 8 bundled skill files current in ~/.edytlab/skills/: install
     // the missing ones, update those the user has not edited. Fire-and-forget
-    // — non-fatal if the resource dir is absent (dev mode).
-    installBundledSkills().catch(() => {
-      // Non-fatal: bundled skills may not be available in dev mode
-    });
+    // — non-fatal if the resource dir is absent (dev mode). The hosted server
+    // installs them when the account is made and refuses this (501), so the
+    // web does not spend a request of its allowance on it (#1349).
+    if (transportKind !== "http") {
+      installBundledSkills().catch(() => {
+        // Non-fatal: bundled skills may not be available in dev mode
+      });
+    }
 
     return () => {
       cancelled = true;
@@ -557,7 +580,19 @@ function AppSession() {
   // is no mix (`edition`, above).
 
   /** `batch_load` as one turn in the session's line, its head adopted inside the turn. */
-  const loadInOrder = useCallback((paths: string[]) => edit("batchLoad", [paths]), [edit]);
+  const loadInOrder = useCallback(
+    (paths: string[], names?: string[]) => edit("batchLoad", [paths, names]),
+    [edit],
+  );
+
+  /** `loadInOrder` for a recorded take, named "Recording N" (#1201). */
+  const loadTake = useCallback(
+    (paths: string[]) => loadInOrder(paths, paths.map(() => nextRecordingName(tracksRef.current))),
+    [loadInOrder],
+  );
+
+  /** Takes a crash cut off, offered back as the project opens (#1240). */
+  const interrupted = useInterruptedTakes(projectOpens, loadTake, setRenderError);
 
   /**
    * Load whatever arrived — from the picker, the menu or a drop — one
@@ -581,7 +616,7 @@ function AppSession() {
     async (paths: string[]) => {
       if (paths.length === 0) return;
       try {
-        const result = await loadInOrder(paths);
+        const result = await loadInOrder(paths, trackNamesFor(paths));
         setRenderError(describeLoadFailures(result.failures));
       } catch (err) {
         const what = paths.length === 1 ? trimPath(paths[0]) : `${paths.length} files`;
@@ -596,7 +631,7 @@ function AppSession() {
       const paths = await pickAudioFiles(true);
       if (paths) await loadFiles(paths);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [loadFiles]);
 
@@ -609,7 +644,7 @@ function AppSession() {
     try {
       await edit("applyTemplate", [name]);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [edit]);
 
@@ -637,7 +672,7 @@ function AppSession() {
       try {
         await edit(name, args, { hold });
       } catch (e) {
-        setRenderError(String(e));
+        setRenderError(failureToShow(e));
       }
     },
     [edit],
@@ -820,34 +855,6 @@ function AppSession() {
   );
 
   /**
-   * Reopening a project is opening it: same command, so the recents
-   * row moves to the top and `project.json` records the visit exactly
-   * as it would from the file dialog.
-   */
-  const handleOpenRecent = useCallback(
-    async (path: string) => {
-      try {
-        // In line: an edit made before this goes to the project being
-        // left, and one made after it to the project being opened (#498).
-        // The held controls of the project that was left are let go of, and
-        // every read is made again.
-        await move({
-          kind: "open",
-          path,
-          restore: async () => {
-            projectGenerationRef.current += 1;
-            return restoreView();
-          },
-        });
-        setRecents(await listRecentProjects());
-      } catch (e) {
-        setRenderError(String(e));
-      }
-    },
-    [restoreView, move],
-  );
-
-  /**
    * Remember the view, 500 ms after it stops changing.
    *
    * Debounced because zoom and selection change continuously while a
@@ -855,8 +862,8 @@ function AppSession() {
    * the last half-second of a scroll position on a hard kill is not a
    * loss worth defending against.
    */
-  const persistView = useCallback(() => {
-    if (!head || !viewRestoredRef.current) return;
+  const persistView = useCallback((): Promise<void> => {
+    if (!head || !viewRestoredRef.current) return Promise.resolve();
     // The playhead is read at save time rather than mirrored into
     // state: it changes on every audioprocess tick, and a React state
     // update per tick to feed a debounced disk write would be a lot of
@@ -868,15 +875,64 @@ function AppSession() {
         ? timeline.getCurrentTime()
         : lastPlayheadRef.current;
     lastPlayheadRef.current = playheadSec;
-    void saveViewState(
+    return saveViewState(
       viewToSave({ head, zoomPxPerSec, selection, playheadSec }),
     ).catch(() => undefined);
   }, [head, zoomPxPerSec, selection]);
 
+  /**
+   * Reopening a project is opening it: same command, so the recents
+   * row moves to the top and `project.json` records the visit exactly
+   * as it would from the file dialog.
+   */
+  const openRecent = useCallback(
+    async (path: string) => {
+      // The view of the project being left is written to it first, and
+      // the pending debounced write is cancelled: fired during the open,
+      // it would write this project's view into the one being opened. The
+      // web server also opens another project only with no other request
+      // in flight (#1336).
+      if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+      await persistView();
+      // In line: an edit made before this goes to the project being
+      // left, and one made after it to the project being opened (#498).
+      // The held controls of the project that was left are let go of, and
+      // every read is made again.
+      await move({
+        kind: "open",
+        path,
+        restore: async () => {
+          projectGenerationRef.current += 1;
+          return restoreView();
+        },
+      });
+      setProjectOpens((n) => n + 1);
+      setOpenProjectPath(path);
+      setRecents(await listRecentProjects());
+    },
+    [restoreView, move, persistView],
+  );
+  /**
+   * Counts the person's own moves to another project (an open, a Save As),
+   * so the reopen after a server restart stops once they have made one.
+   */
+  const personMovesRef = useRef(0);
+  const handleOpenRecent = useCallback(
+    async (path: string) => {
+      personMovesRef.current += 1;
+      try {
+        await openRecent(path);
+      } catch (e) {
+        setRenderError(failureToShow(e));
+      }
+    },
+    [openRecent],
+  );
+
   useEffect(() => {
     if (!head) return;
     if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
-    viewSaveTimerRef.current = setTimeout(persistView, 500);
+    viewSaveTimerRef.current = setTimeout(() => void persistView(), 500);
     return () => {
       if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
     };
@@ -886,8 +942,9 @@ function AppSession() {
   // so without this the playhead would never be written for it. Closing
   // the window is the one moment that is guaranteed to matter.
   useEffect(() => {
-    window.addEventListener("beforeunload", persistView);
-    return () => window.removeEventListener("beforeunload", persistView);
+    const flush = () => void persistView();
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
   }, [persistView]);
 
   /**
@@ -901,7 +958,7 @@ function AppSession() {
       if (!dir) return;
       await handleOpenRecent(dir);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [handleOpenRecent]);
 
@@ -920,26 +977,31 @@ function AppSession() {
    */
   const handleNewProject = useCallback(async () => {
     try {
-      const dir = await pickProjectDirectory();
+      const dir = await pickProjectDirectory("new");
       if (!dir) return;
       await handleOpenRecent(dir);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [handleOpenRecent]);
 
   /**
    * Save As: copy the project somewhere new and carry on there.
    *
-   * The view is flushed first. It is normally written 500 ms after the
-   * last change, and a copy taken inside that window would land at a
-   * different scroll position than the one being left behind.
+   * The view is flushed first, and the copy waits for that write. It is
+   * normally written 500 ms after the last change, and a copy taken inside
+   * that window would land at a different scroll position than the one
+   * being left behind. The pending debounced write is cancelled, so it does
+   * not fire while the copy is made: the web server copies a project only
+   * with no other request in flight (#1336).
    */
   const handleSaveProjectAs = useCallback(async () => {
     try {
-      const dir = await pickProjectDirectory();
+      const dir = await pickProjectDirectory("saveAs");
       if (!dir) return;
-      persistView();
+      personMovesRef.current += 1;
+      if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+      await persistView();
       // In line: it moves the session to the copy, as opening does (#498).
       const report = await move({
         kind: "saveAs",
@@ -948,6 +1010,7 @@ function AppSession() {
           projectGenerationRef.current += 1;
         },
       });
+      setOpenProjectPath(dir);
       setRecents(await listRecentProjects());
       // Not an error, so it does not go through the error banner — but
       // the numbers are worth seeing, since a copy that skipped the
@@ -960,27 +1023,74 @@ function AppSession() {
           `${report.skipped_cache_files} cached preview and audition file(s) left behind.`,
       );
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, [persistView, move]);
+
+  /**
+   * Download the project as a ZIP (the browser only, #1389), offered under
+   * the project's own name. The view is flushed once the person has chosen
+   * where it goes, as for Save As, so the archive has the scroll position
+   * being looked at. The name is asked for with a short wait: the save
+   * picker must open while the click still counts as the person's.
+   */
+  const downloadProject = transport.downloadProject?.bind(transport);
+  const handleDownloadProject = useCallback(async () => {
+    if (!downloadProject) return;
+    try {
+      const name = await Promise.race([
+        getProjectMeta().then(
+          (meta) => meta.name,
+          () => "",
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve(""), DOWNLOAD_NAME_WAIT_MS)),
+      ]);
+      await downloadProject(name || "project", async () => {
+        if (viewSaveTimerRef.current) clearTimeout(viewSaveTimerRef.current);
+        await persistView();
+      });
+    } catch (e) {
+      setRenderError(failureToShow(e));
+    }
+  }, [downloadProject, persistView]);
 
   /** Forget the row, not the project. */
   const handleForgetRecent = useCallback(async (path: string) => {
     try {
       setRecents(await forgetRecentProject(path));
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     }
   }, []);
 
   // Load the recents list once at startup. A failure here is not worth
   // an error banner — the list is a convenience, and the Open button
   // still works without it.
+  //
+  // After the sign-in page reloaded for a hosted server restart (#1352),
+  // reopen the project the person was in: the most recent one, once.
+  const openRecentRef = useRef(openRecent);
+  openRecentRef.current = openRecent;
   useEffect(() => {
     let cancelled = false;
     listRecentProjects()
       .then((list) => {
-        if (!cancelled) setRecents(list);
+        if (cancelled) return;
+        setRecents(list);
+        // Taken here, not when the effect starts: a development build runs
+        // the effect twice, and the first run's answer is dropped.
+        const latest = list[0];
+        if (takeReopenAfterRestart(sessionStorageIfAny()) && latest && !latest.missing) {
+          // The hosted server refuses an open while the person's other calls
+          // run (one project per person), and this page's first reads are
+          // running now: an open is safe to repeat, so try a few times. A
+          // project the person opens meanwhile wins: the tries stop.
+          const moves = personMovesRef.current;
+          const stop = () => cancelled || personMovesRef.current !== moves;
+          void retryReopen(() => openRecentRef.current(latest.path), stop).catch((e: unknown) => {
+            if (!stop()) setRenderError(failureToShow(e));
+          });
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -1037,7 +1147,7 @@ function AppSession() {
         await edit("addMarker", [timeSec, name]);
         // The lane reads again when the edit settles (`useMarkers`).
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit],
@@ -1058,7 +1168,7 @@ function AppSession() {
     try {
       await edit("removeMarker", [id]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1095,7 +1205,7 @@ function AppSession() {
         await edit("cutTranscriptWords", [transcriptCutTrack, from, to]);
         setSelection(null);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       }
     },
     [edit, transcriptCutTrack],
@@ -1105,7 +1215,7 @@ function AppSession() {
     try {
       await edit("updateMarker", [id, { name }]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1113,7 +1223,7 @@ function AppSession() {
     try {
       await edit("updateMarker", [id, { time: timeSec }]);
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
     }
   }, [edit]);
 
@@ -1145,7 +1255,11 @@ function AppSession() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    listenToFileDrops((paths) => void loadFiles(paths))
+    listenToFileDrops(
+      (paths) => void loadFiles(paths),
+      // Shown as a refused Open Audio is (#1350).
+      (message) => setRenderError(message),
+    )
       .then((fn) => {
         if (cancelled) fn();
         else unlisten = fn;
@@ -1198,8 +1312,10 @@ function AppSession() {
       // The file is written either way; when it is missing something the
       // user stored, the one place they look for the result says so.
       if (warnings.length > 0) setExportedWithout({ file: trimPath(outPath), warnings });
+      // A download in the browser; nothing on the desktop, where it is on disk.
+      await transport.reveal(outPath);
     } catch (e) {
-      setRenderError(String(e));
+      setRenderError(failureToShow(e));
     } finally {
       setExporting(false);
     }
@@ -1225,10 +1341,10 @@ function AppSession() {
 
   const handleStopRecording = useCallback(async () => {
     setRenderError(null);
-    const outcome = await stopTake(
-      () => stopRecording(`recording_${Date.now()}.wav`),
-      loadInOrder,
-    );
+    // The backend chooses where the take goes: into the open project
+    // (#1201). A bare name here used to land in the process's working
+    // directory, read-only for an app opened from the Finder.
+    const outcome = await stopTake(stopRecording, loadTake);
 
     // The button flips back whatever happened — the recorder has
     // stopped either way. What changed is that a lost take no longer
@@ -1239,7 +1355,9 @@ function AppSession() {
     // Adopting it again here would be outside any turn, and could put the
     // head back to a node a later edit has left.
     if (outcome.kind !== "loaded") setRenderError(outcome.message);
-  }, [loadInOrder]);
+    // A take with a gap in it (#1203) is added, and says so.
+    else if (outcome.warning) setRenderError(outcome.warning);
+  }, [loadTake]);
 
   /**
    * Arm an unattended take (#225 §4).
@@ -1258,20 +1376,19 @@ function AppSession() {
       setRenderError(null);
       setIsRecording(true);
       setTimerArmed(true);
-      void scheduledTake(
-        () => timerRecord(`recording_${Date.now()}.wav`, schedule),
-        loadInOrder,
-      ).then((outcome) => {
+      void scheduledTake(() => timerRecord(schedule), loadTake).then((outcome) => {
         setIsRecording(false);
         setTimerArmed(false);
         // Its head is adopted by `loadInOrder`, in its turn.
         if (outcome.kind !== "loaded" && outcome.kind !== "cancelled") {
           // Cancelling is the user's own doing and needs no banner.
           setRenderError(outcome.message);
+        } else if (outcome.kind === "loaded" && outcome.warning) {
+          setRenderError(outcome.warning);
         }
       });
     },
-    [loadInOrder],
+    [loadTake],
   );
 
   /**
@@ -1353,7 +1470,7 @@ function AppSession() {
       setMix(path, shownNode);
       return path;
     } catch (err) {
-      setRenderError(String(err));
+      setRenderError(failureToShow(err));
       return null;
     } finally {
       setRendering(false);
@@ -1375,7 +1492,7 @@ function AppSession() {
         const path = await bridgeRenderPreview(nodeId);
         setMix(path, nodeId);
       } catch (err) {
-        setRenderError(String(err));
+        setRenderError(failureToShow(err));
       } finally {
         setRendering(false);
       }
@@ -1480,11 +1597,12 @@ function AppSession() {
   const mixMatchesShown =
     compareMode !== null || mixIsCurrent({ mixPath, mixNodeId }, shownNode);
 
-  const notice = keychainNotice(keychainError, keychainPersistence);
+  const keyStore = transportKind === "http" ? "web" : "desktop";
+  const notice = keychainNotice(keychainError, keychainPersistence, keyStore);
   // The same words in Settings: the blocking dialog covers the banner,
   // and it is where a user who lost their key to a reboot lands.
   const storageWarning =
-    keychainNotice(null, keychainPersistence)?.message ?? null;
+    keychainNotice(null, keychainPersistence, keyStore)?.message ?? null;
 
   const errorAction = useMemo(() => {
     if (!renderError) return undefined;
@@ -1514,7 +1632,7 @@ function AppSession() {
     // No entry animation on `<main>`, or on anything else above the
     // timeline: it is an ancestor of every WaveSurfer canvas, and an
     // animated ancestor re-composites them (docs/motion-audit.md).
-    <main className="grid h-screen w-screen grid-rows-[auto_1fr_auto] bg-[var(--bg)] text-[var(--text)]">
+    <main className="grid h-full w-full grid-rows-[auto_1fr_auto] bg-[var(--bg)] text-[var(--text)]">
       <AppHeader
         leftView={leftView}
         onSelectView={setLeftView}
@@ -1535,6 +1653,7 @@ function AppSession() {
           },
         }}
         onSaveAs={handleSaveProjectAs}
+        onDownloadProject={downloadProject ? handleDownloadProject : undefined}
         hasProject={Boolean(head)}
         onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}
@@ -1573,6 +1692,13 @@ function AppSession() {
               onDismiss={() => setRenderError(null)}
             />
           ) : null}
+          <InterruptedTakeNotice
+            takes={interrupted.takes}
+            busy={interrupted.busy}
+            onAdd={(file) => void interrupted.add(file)}
+            onDiscard={(file) => void interrupted.discard(file)}
+            onLater={interrupted.later}
+          />
           {punchNotice ? (
             <ErrorBanner
               tone="info"
@@ -1712,9 +1838,11 @@ function AppSession() {
         <aside className="h-full min-h-0 bg-[var(--surface)]">
           <Chat ref={chatRef} 
             providerEpoch={providerEpoch}
+            project={openProjectPath}
             rendering={rendering}
             onRequestRenderPreview={handleRenderPreview}
             selection={selection}
+            snapToZero={snapToZero}
             onClearSelection={() => {
               setSelection(null);
               void setSelectionContext(null).catch(() => undefined);
@@ -1783,6 +1911,7 @@ function AppSession() {
       ) : null}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSelect={(prompt) => { setPaletteOpen(false); chatRef.current?.fillInput(prompt); }} />
       <ShortcutsOverlay open={showShortcuts} onClose={handleCloseShortcuts} />
+      {transportKind === "http" && <WebProjectPicker />}
       <TemplatePickerModal
         open={showTemplatePicker}
         templates={templates}
@@ -1879,11 +2008,14 @@ export function StatusBar({
   return (
     <footer
       data-testid="status-bar"
+      // The browser's Account button sits at the bar's right end; the
+      // sign-in gate sets --account-room so the version stays clear of it.
+      style={{ paddingRight: "calc(1rem + var(--account-room, 0px))" }}
       className="
         flex shrink-0 items-center gap-4
         border-t border-[var(--border)]
         bg-[var(--surface-elev)]
-        px-4 py-1.5
+        pl-4 py-1.5
         font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-faint)]
       "
     >

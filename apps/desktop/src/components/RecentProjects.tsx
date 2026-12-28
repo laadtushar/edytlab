@@ -14,6 +14,7 @@
 import type { CSSProperties } from "react";
 
 import type { RecentProject } from "../lib/tauri-bridge";
+import { transportKind } from "../lib/transport";
 
 export interface RecentProjectsProps {
   projects: RecentProject[];
@@ -69,6 +70,10 @@ export function RecentProjects({
   style,
 }: RecentProjectsProps) {
   if (projects.length === 0) return null;
+  // In the browser a project's `path` is an opaque id (#1187): nothing to
+  // show, and the row is the person's project itself, not a shortcut to
+  // one, so there is no "remove from recent" either.
+  const onWeb = transportKind === "http";
 
   return (
     <div
@@ -83,46 +88,65 @@ export function RecentProjects({
         <div
           key={p.path}
           data-testid="recent-project-row"
-          className="
+          data-missing={p.missing ? "true" : undefined}
+          className={`
             group ring-hover flex items-center gap-3 rounded-lg
             border border-transparent px-3 py-2 text-left
             transition hover:border-[var(--accent-border)] hover:bg-[var(--surface-elev)]
-          "
+            ${p.missing ? "opacity-60" : ""}
+          `}
         >
+          {/*
+            A folder that cannot be reached is not opened: opening a path
+            creates a project there, which on an unplugged drive's mount
+            point would make a stray empty one (#1205).
+          */}
           <button
             type="button"
             data-testid={`recent-open-${p.path}`}
             onClick={() => onOpen(p.path)}
-            title={p.path}
-            className="flex min-w-0 flex-1 flex-col items-start text-left"
+            disabled={p.missing}
+            title={
+              p.missing
+                ? onWeb
+                  ? "Folder not found"
+                  : `Folder not found: ${p.path}`
+                : onWeb
+                  ? p.name
+                  : p.path
+            }
+            className="flex min-w-0 flex-1 flex-col items-start text-left disabled:cursor-not-allowed"
           >
             <span className="w-full truncate text-sm text-[var(--text)]">
               {p.name}
             </span>
-            <span className="w-full truncate font-mono text-[10px] text-[var(--text-faint)]">
-              {shortPath(p.path)}
-            </span>
+            {!onWeb && (
+              <span className="w-full truncate font-mono text-[10px] text-[var(--text-faint)]">
+                {shortPath(p.path)}
+              </span>
+            )}
           </button>
           <span className="shrink-0 font-mono text-[10px] text-[var(--text-faint)]">
-            {relativeTime(p.last_opened_at)}
+            {p.missing ? "folder not found" : relativeTime(p.last_opened_at)}
           </span>
           {/*
             Removing a row is not removing a project, so it is quiet:
             visible on hover, and labelled for anyone who cannot hover.
           */}
-          <button
+          {!onWeb && <button
             type="button"
             data-testid={`recent-forget-${p.path}`}
             aria-label={`Remove ${p.name} from recent projects`}
             onClick={() => onForget(p.path)}
-            className="
+            className={`
               shrink-0 rounded px-1.5 py-0.5 text-[11px] leading-none
-              text-[var(--text-faint)] opacity-0 transition
+              text-[var(--text-faint)] transition
               hover:text-[var(--text-dim)] focus:opacity-100 group-hover:opacity-100
-            "
+              ${p.missing ? "opacity-100" : "opacity-0"}
+            `}
           >
             ✕
-          </button>
+          </button>}
         </div>
       ))}
     </div>

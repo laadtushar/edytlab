@@ -10,17 +10,17 @@ The scene scripts are code: `tools/launch.py` (read it for exact times and callo
 - **Reddit 16:9, 53.8 s:** plain first line -> the same six steps -> two more jobs -> how it works -> end card (GitHub address).
 - **Instagram 9:16, 31.1 s:** hook -> five steps incl. real audio -> end card.
 
-## Footage (all from `website/public/demos/`, recorded with the real model)
+## Footage (all from `website/public/demos/`, recorded with the real model on v0.10.0, 2026-12-21; the Instagram cut starts steps 1 and 6 0.2 s and 0.6 s later)
 
 | Step | Source | Title | Callouts (what the shot shows) |
 |---|---|---|---|
-| 1 | BT 24.0-29.0 | Describe it in plain English | "You type the edit": the composer, the request typed in |
-| 2 | BT 43.3-46.8 | The agent calls a tool | "A real tool call": the "Time stretch" chip, amber then green; "The request: match tempo, keep pitch": the request that started it |
-| 3 | BT 59.8-64.0 | It reports what changed | "It says what it did": the opening of the reply, after the "Shift in time" tool call |
-| 4 | BT 77.0-85.0 | Describe the blend | "Fades + low-pass, in plain English": the typed request; "Three edits, one request": the three tool chips it made; "The crossfade": the overlapped waveforms |
-| 5 | BT 92.4-101.6 | Hear it | "Press play: real audio"; "Heard in real time": the playhead over the waveform. The app's own sound plays (audible from 92.65 s) |
-| 6 | BT 163.4-167.2 | Master and export | "The tool calls behind the export": the chips of the export request, ending in "Export" |
-| also | EI 55.7-57.9, MM 50.6-54.6 | Also: hold the low end until the drop; And a three-track mini-mix | "A high-pass until the drop": the "High-pass filter" chip; "4-bar overlaps": the overlapped waveforms |
+| 1 | BT 33.0-38.0 | Describe it in plain English | "You type the edit": the composer, the request typed in |
+| 2 | BT 55.0-58.5 | The agent calls a tool | "A real tool call": the "Time stretch" chip, amber then green; "The request: match tempo, keep pitch": the request that started it |
+| 3 | BT 59.0-63.2 | It reports what changed | "It says what it did": the opening of the reply to the time-stretch request |
+| 4 | BT 97.0-105.0 | Describe the blend | "Fades + low-pass, in plain English": the typed request; "Three edits, one request": the three tool chips it made; "The crossfade": the overlapped waveforms |
+| 5 | BT 118.4-127.6 | Hear it | "Press play: real audio"; "Heard in real time": the playhead over the waveform. The app's own sound plays (audible from 118.64 s) |
+| 6 | BT 190.8-194.6 | Master and export | "The tool calls behind the export": the chips of the export request, ending in "Export" |
+| also | EI 66.1-68.3, MM 50.0-54.0 | Also: hold the low end until the drop; And a three-track mini-mix | "A high-pass until the drop": the "High-pass filter" chip; "4-bar overlaps": the overlapped waveforms |
 
 `BT`, `EI`, `MM` are the beatmatch, extended-intro and mini-mix demos. Every shot is asserted by `launch.py` to lie inside the burned-in caption it is cut from (the windows are in `marketing/reels/tools/spec.py`).
 

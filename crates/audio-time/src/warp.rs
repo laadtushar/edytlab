@@ -167,9 +167,48 @@ pub fn warp_to_grid(
     Ok(interleave(&planes))
 }
 
+/// The length, in frames, of what [`warp_to_grid`] makes from `frames` input
+/// frames, worked out in `f64` so a caller can check it before the warp
+/// allocates it (a beat grid can ask for days). The same sum `warp_to_grid`
+/// does; `None` when the grids are ones it refuses.
+pub fn warp_output_frames(
+    frames: usize,
+    source_beats: &[u64],
+    target_beats: &[u64],
+) -> Option<f64> {
+    if source_beats.len() < 2 || source_beats.len() != target_beats.len() {
+        return None;
+    }
+    let schedule = ratio_schedule(source_beats, target_beats);
+    let head_in = source_beats[0] as f64;
+    let head_out = (head_in * f64::from(schedule[0].1)).round();
+    let tail_in = (frames as f64 - *source_beats.last()? as f64).max(0.0);
+    let tail_out = (tail_in * f64::from(schedule.last()?.1)).round();
+    let grid_span = (*target_beats.last()? as f64 - target_beats[0] as f64).max(0.0);
+    Some((head_out + grid_span + tail_out).max(1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_output_length_is_known_before_the_warp() {
+        let rate = 1_000u32;
+        let samples: Vec<f32> = (0..3_000).map(|i| (i as f32 * 0.01).sin()).collect();
+        for (src, tgt) in [
+            (vec![100u64, 1_000, 2_000], vec![100u64, 1_500, 2_200]),
+            (vec![0, 500, 2_900], vec![0, 300, 1_000]),
+            (vec![200, 2_000], vec![50, 9_000]),
+        ] {
+            let out = warp_to_grid(&samples, rate, 1, &src, &tgt).unwrap();
+            assert_eq!(
+                warp_output_frames(3_000, &src, &tgt),
+                Some(out.len() as f64)
+            );
+        }
+        assert_eq!(warp_output_frames(10, &[0], &[0]), None);
+    }
 
     #[test]
     fn a_grid_needs_two_beats() {

@@ -12,7 +12,7 @@ download appears, the demo tracks are synthetic loops, no invented numbers.
 **Links:**
 site <https://edytlab.com> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.10.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.0> ·
+v0.12.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.12.0> ·
 DJ recordings <https://edytlab.com/use-cases/dj>
 
 **Videos:** `reel-highlights.mp4`, `reel-beatmatched-transition.mp4`,
@@ -280,7 +280,7 @@ The AI never hears the audio. It chooses from 115 editing tools, and they run on
 Get it
 It's free and open source (MIT), for macOS, Windows and Linux. The installers are unsigned, so macOS and Windows warn on first launch, and the release notes have the steps.
 Website and docs: https://edytlab.com
-Download v0.10.0: https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
+Download v0.12.0: https://github.com/laadtushar/edytlab/releases/tag/v0.12.0
 Source: https://github.com/laadtushar/edytlab
 The DJ walkthrough: https://edytlab.com/use-cases/dj
 
@@ -319,7 +319,7 @@ There are three screen recordings of DJ jobs on the site, with sound: https://ed
 
 Your audio files are never uploaded. What leaves your machine is the chat: your prompts, the session summary and the tool results. It goes to the provider you pick: Anthropic, OpenAI, OpenRouter, Groq or Gemini. Or it stays on your machine if you use Ollama, which needs no key. There's also a preview that signs in with your ChatGPT plan instead of a key. The desktop app has no telemetry; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default).
 
-How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 19 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
+How it's built. It's a Tauri 2 shell with a React front end and a Rust workspace of 20 crates. The effects live in a small in-house DSP crate with no dependencies. Decoding is symphonia, resampling is rubato and the FFTs are realfft.
 
 Time-stretch and pitch-shift are a phase vocoder I wrote for this project. I wanted Rubber Band and dropped it, because it needs a different native package on each of the three CI targets, and one native dependency like that can break every build at once. The trade is written down at the top of crates/audio-time/src/vocoder.rs. It's cleaner on sustained material than on dense mixes, and the further the stretch gets from 1.0 the more it smears.
 
@@ -337,7 +337,7 @@ I develop this with Claude Code. Many commits carry a Co-Authored-By trailer, an
 
 If you try it, I'd love to know which edit you'd ask for that isn't in the tool list in docs/tools-reference.md. If you run local models, which ones can drive a tool list this size without losing the thread? And if you do DSP, the vocoder and the limiter are where I expect the sharpest criticism.
 
-Download v0.10.0 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.10.0
+Download v0.12.0 (unsigned): https://github.com/laadtushar/edytlab/releases/tag/v0.12.0
 Source: https://github.com/laadtushar/edytlab
 ```
 
@@ -350,7 +350,7 @@ Answers to have ready:
 | What does it cost? | The app is free. A hosted provider charges per token on your own key, Ollama is free, and with a ChatGPT Plus or Pro plan (a preview, v0.9.0 and later) the usage comes out of the plan instead. Don't quote a per-edit price; I never measured one. |
 | Is the audio really never uploaded? | There is no server of mine in the loop. What leaves your machine is the chat to the provider you chose, plus the request Settings makes to that provider for its model list (your key or sign-in, no prompt or audio). You can watch it with your OS network tools. |
 | Why Tauri and not Electron? | The back end is Rust, so the UI process and the DSP crates share one workspace. I haven't measured size or speed against Electron, so I won't claim either. |
-| Is there a web version? | No. A browser version is something I'm weighing in #389, and it's undecided. |
+| Is there a web version? | Not yet. A browser version is on the roadmap, and it will be free too. |
 | 115 tools is a lot for a model. | It is. For Ollama the app sends a core set of about 15 plus the ones your message names, and lists the rest by name (#395, #479). Hosted providers get all of them, partly because Anthropic's prompt cache needs a fixed list. Agent profiles and a capabilities blacklist can narrow the list, and plan first keeps you in the loop. |
 
 ---

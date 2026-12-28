@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::schema::anthropic_tool;
-use crate::tool::util::{destructive_edit_resample, parse_args};
+use crate::tool::util::{destructive_edit_then, parse_args};
 use crate::{Tool, ToolContext, ToolResult};
 
 /// Linear interpolation resample: interleaved `channels`-channel input
@@ -73,10 +73,12 @@ impl Tool for ResampleTrackTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
-        if args.target_sample_rate == 0 {
-            return Ok(ToolResult::Error(
-                "target_sample_rate must be positive".into(),
-            ));
+        let max_rate = crate::output_size::MAX_SAMPLE_RATE;
+        if args.target_sample_rate == 0 || args.target_sample_rate > max_rate {
+            return Ok(ToolResult::Error(format!(
+                "target_sample_rate must be between 1 and {max_rate} Hz; got {}",
+                args.target_sample_rate
+            )));
         }
 
         let target = args.target_sample_rate;
@@ -86,13 +88,20 @@ impl Tool for ResampleTrackTool {
         // which is why it used to carry its own copy of the destructive-edit
         // path. That copy edited `clips[0]` alone, so resampling a track an
         // interior cut had split converted the head and dropped the tail.
-        Ok(destructive_edit_resample(
+        Ok(destructive_edit_then(
             ctx,
             args.track,
             move |samples, src_rate, channels| {
-                *samples = linear_resample(samples, channels.max(1) as usize, src_rate, target);
-                (target, channels)
+                // Same length in seconds, more frames: checked before the
+                // new buffer is allocated.
+                let stride = usize::from(channels.max(1));
+                let frames = (samples.len() / stride) as f64 * f64::from(target)
+                    / f64::from(src_rate.max(1));
+                let _held = crate::output_size::admit(frames, stride, target)?;
+                *samples = linear_resample(samples, stride, src_rate, target);
+                Ok((target, channels))
             },
+            |_, _| serde_json::Map::default(),
             label,
         ))
     }

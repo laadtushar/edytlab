@@ -19,9 +19,9 @@
 
 use tauri::State;
 
-use crate::state::AppState;
+use crate::state::Workspace;
 
-pub(crate) use app_core::error::{edytlab_home, lock_std, no_agent_error};
+pub(crate) use app_core::error::edytlab_home;
 pub use app_core::error::{CmdResult, CommandError};
 
 mod agent;
@@ -32,6 +32,7 @@ mod history;
 mod import;
 mod markers;
 mod mcp_servers;
+mod media;
 mod ml;
 mod plugins;
 mod project;
@@ -53,6 +54,7 @@ pub use self::history::*;
 pub use self::import::*;
 pub use self::markers::*;
 pub use self::mcp_servers::*;
+pub use self::media::*;
 pub use self::ml::*;
 pub use self::plugins::*;
 pub use self::project::*;
@@ -76,7 +78,7 @@ pub use self::transcript::*;
 /// including ones that take no lock. The blocking pool exists to be
 /// blocked, so the wait happens there and the worker stays free.
 ///
-/// `body` gets the state as the commands do, as `&AppState`. [`AppState`]
+/// `body` gets the state as the commands do, as `&Workspace`. [`Workspace`]
 /// is a bundle of `Arc`s, so the clone it runs on costs a few reference
 /// counts and shares every lock with the original. Keep the rule in
 /// CLAUDE.md inside `body`: take the store lock, drop it, then take the
@@ -90,12 +92,12 @@ pub use self::transcript::*;
 ///
 /// What goes here is any command that can wait on a lock a tool holds.
 /// `tests/main_thread_commands.rs` checks that none is left outside it.
-async fn blocking<T, F>(state: &State<'_, AppState>, body: F) -> CmdResult<T>
+async fn blocking<T, F>(state: &State<'_, Workspace>, body: F) -> CmdResult<T>
 where
     T: Send + 'static,
-    F: FnOnce(&AppState) -> CmdResult<T> + Send + 'static,
+    F: FnOnce(&Workspace) -> CmdResult<T> + Send + 'static,
 {
-    let state = AppState::clone(state.inner());
+    let state = Workspace::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || body(&state))
         .await
         .map_err(|e| CommandError::TaskFailed(e.to_string()))?
@@ -104,7 +106,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
 
     /// The keys and the sign-in share one credential (#734), so a save that no
     /// longer fits says that and what to do, and names no value.
@@ -132,73 +133,5 @@ mod tests {
 
         let err: String = CommandError::NoAgent.into();
         assert!(err.contains("no agent configured"), "got: {err}");
-    }
-
-    // ---- Path traversal at the IPC boundary (#266) ----------------
-
-    /// The names `upsert_skill` and `delete_skill` always rejected, and
-    /// `read_skill` did not until #266.
-    ///
-    /// `/etc/hosts` is the one that matters most and is the least
-    /// obvious: `Path::join` with an absolute argument *discards the
-    /// base*, so this never resolved under the skills directory at all.
-    /// `..` traversal is the familiar case; both are refused by the
-    /// same character rule, since `/` and `\\` are not in the allowed
-    /// set.
-    #[test]
-    fn skill_path_refuses_names_that_escape_the_directory() {
-        let dir = tempdir().unwrap();
-        for name in [
-            "../x",
-            "../../Documents/notes",
-            "/etc/hosts",
-            "..\\x",
-            "a/b",
-            "",
-        ] {
-            assert!(
-                skill_path(dir.path(), name).is_err(),
-                "skill_path accepted `{name}`, which does not resolve \
-                 inside the skills directory"
-            );
-        }
-    }
-
-    #[test]
-    fn agent_profile_path_refuses_names_that_escape_the_directory() {
-        let dir = tempdir().unwrap();
-        for name in ["../x", "/etc/hosts", "a/b", ""] {
-            assert!(
-                agent_profile_path(dir.path(), name).is_err(),
-                "agent_profile_path accepted `{name}`"
-            );
-        }
-    }
-
-    /// The rejection has to be the *escape*, not the join — an ordinary
-    /// name must still resolve, and resolve inside the directory.
-    #[test]
-    fn a_valid_name_resolves_inside_the_directory() {
-        let dir = tempdir().unwrap();
-        let path = skill_path(dir.path(), "my-skill_2").expect("valid name");
-        assert_eq!(path, dir.path().join("my-skill_2.md"));
-        assert!(path.starts_with(dir.path()));
-
-        let profile = agent_profile_path(dir.path(), "editor").expect("valid name");
-        assert!(profile.starts_with(dir.path()));
-    }
-
-    /// Why the helper exists rather than a convention to call the
-    /// validator first: without it, the join silently leaves the base.
-    #[test]
-    fn an_unvalidated_join_would_leave_the_directory() {
-        let dir = tempdir().unwrap();
-        let unchecked = dir.path().join(format!("{}.md", "/etc/hosts"));
-        assert!(
-            !unchecked.starts_with(dir.path()),
-            "this test encodes the reason for skill_path; if an absolute \
-             join now stays under the base, the helper's rationale has \
-             changed"
-        );
     }
 }

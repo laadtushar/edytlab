@@ -9,7 +9,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# TypeScript declarations of this crate's wire types (#1388): see the
+# `ts-rs` note in the workspace manifest.
+ts = ["dep:ts-rs"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 session = { path = "../session" }
 audio-engine = { path = "../audio-engine" }
 audio-decoder = { path = "../audio-decoder" }
@@ -46,3 +52,8 @@ session = { path = "../session", features = ["raw-open"] }
 tempfile = "3"
 # ml_workflow.rs hashes the files it serves to fetch-ml-model.sh; the same crate and version ml-pipeline checks downloads with.
 sha2 = "0.11"
+
+[target.'cfg(unix)'.dev-dependencies]
+# render_node.rs caps the size of files a child process may write, to make a
+# render fail partway as a full disk would.
+libc = "0.2"

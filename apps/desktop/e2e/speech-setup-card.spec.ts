@@ -6,7 +6,7 @@
  * to the row that fixes it. The backend never sends the window a tool's error
  * text: it turns the marker that begins `transcribe`'s error into a view on
  * `agent://tool-call-end` (`ai::ToolView::SpeechSetup`, from
- * `agent_loop::extract_error_view`), so this raises that event as the backend
+ * `transcribe`'s own `Tool::view`), so this raises that event as the backend
  * does and checks what the window draws from it. The assistant's words,
  * whatever they are, draw nothing.
  *

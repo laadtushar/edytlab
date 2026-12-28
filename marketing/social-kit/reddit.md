@@ -7,7 +7,7 @@ these on the same day (`calendar.md` spaces them out). Read
 [`../brand-voice.md`](../brand-voice.md) before you edit any of them.
 
 This supersedes the older text in `marketing/launch/reddit.md` for these six
-subreddits. It is up to date for v0.10.0 and uses all three DJ
+subreddits. It is up to date for v0.12.0 and uses all three DJ
 demos, and the DJ posts say the demo tracks are synthetic. (That file still
 has posts for r/audioengineering, r/podcasting and r/tauri if you want them
 later.)
@@ -16,7 +16,7 @@ later.)
 site <https://edytlab.com> ·
 DJ recordings <https://edytlab.com/use-cases/dj> ·
 source <https://github.com/laadtushar/edytlab> ·
-v0.10.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.10.0>
+v0.12.0 <https://github.com/laadtushar/edytlab/releases/tag/v0.12.0>
 
 **Videos:** `reel-beatmatched-transition.mp4`, `reel-extended-club-intro.mp4`,
 `reel-mini-mix.mp4`, `reel-highlights.mp4`. Reddit video posts generally have
@@ -200,7 +200,7 @@ Where I'd love a hand:
 
 Things this crowd will ask:
 
-- Cost: the app is free. With a hosted AI you pay that provider under your own key, a local model through Ollama costs nothing, and you can use a ChatGPT Plus or Pro plan in place of a key, which is a preview. A hosted option is on the roadmap with pricing undecided. The desktop app and the engine are MIT today.
+- Cost: the app is free. With a hosted AI you pay that provider under your own key, a local model through Ollama costs nothing, and you can use a ChatGPT Plus or Pro plan in place of a key, which is a preview. A hosted version that runs in your browser is on the roadmap, and it will be free too; its AI chat uses your own API key. The desktop app and the engine are MIT today.
 - Telemetry: none in the desktop app; the only thing it can send is a crash report, and only if you turn on Send crash reports in Settings (off by default).
 - Signing: the installers are unsigned, so macOS and Windows warn on first launch. That's issue 386.
 
@@ -281,7 +281,7 @@ Disclosure: my project, MIT-licensed and developed with Claude Code; the commit 
 
 I planned to use Rubber Band for time-stretching. It needs librubberband-dev on Linux, vcpkg on Windows and Homebrew on macOS, and a native dependency like that breaks every CI target at once. So I dropped it and wrote a phase vocoder on realfft instead, with onset-triggered phase resets to protect transients. The cost is written at the top of crates/audio-time/src/vocoder.rs: dense mixes smear, and the further the factor is from 1.0 the worse it gets.
 
-That's one piece of a desktop audio editor where an LLM agent calls 115 deterministic tools, a Rust workspace of 19 crates behind a Tauri 2 and React shell. A few other parts that might interest this sub:
+That's one piece of a desktop audio editor where an LLM agent calls 115 deterministic tools, a Rust workspace of 20 crates behind a Tauri 2 and React shell. A few other parts that might interest this sub:
 
 audio-dsp has no dependencies, on purpose. It's just functions over &mut [f32] plus a sample rate and channel count. It knows nothing about sessions and does no IO. It sits below both the tools crate and the renderer, so a dependency there would be a dependency everywhere. It exists because the effect algorithms used to be pub(crate) inside tools and the renderer needed them too, which meant a dependency cycle or a second copy.
 

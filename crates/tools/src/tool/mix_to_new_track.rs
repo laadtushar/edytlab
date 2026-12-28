@@ -66,7 +66,30 @@ impl Tool for MixToNewTrackTool {
             ));
         }
 
-        let name = args.name.unwrap_or_else(|| "mix".to_string());
+        // A track named twice is mixed twice (louder), which the desktop
+        // keeps. On a shared server each mention is rendered again, so a
+        // list of thousands costs minutes of CPU: refused there, as
+        // export_multiple refuses it everywhere.
+        let mut seen = std::collections::HashSet::new();
+        for &idx in &args.track_indices {
+            if !seen.insert(idx) && crate::output_size::on_server() {
+                return Ok(ToolResult::Error(format!(
+                    "track_indices contains duplicate index {idx}"
+                )));
+            }
+        }
+
+        // Checked before the render, so a bad name costs no work (#1264).
+        let name = match args.name {
+            // A blank name means the default, as `load` reads it.
+            Some(n) if !n.trim().is_empty() => {
+                match crate::names::checked_name("the track name", &n) {
+                    Ok(n) => n,
+                    Err(e) => return Ok(ToolResult::Error(e)),
+                }
+            }
+            _ => "mix".to_string(),
+        };
 
         let state = match load_head_state(ctx) {
             Ok(s) => s,
@@ -106,7 +129,7 @@ impl Tool for MixToNewTrackTool {
         let stored = AudioStore::new(ctx.store.project_dir()).put_named_by_content(
             AudioFolder::Generated,
             |tmp| {
-                let r = audio_engine::render_state_to_wav(&filtered_state, tmp, None)
+                let r = crate::render::render_to_wav(&filtered_state, tmp, None)
                     .map_err(|e| format!("render failed: {e}"))?;
                 if r.frames_written == 0 {
                     return Err("render produced no audio".to_string());

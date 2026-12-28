@@ -59,6 +59,8 @@ const SOURCE_LABELS: Record<string, string> = {
   "https://helpx.adobe.com/audition/desktop/introduction/system-requirements.html":
     "Adobe Audition help: system requirements",
   "https://helpx.adobe.com/audition/desktop.html": "Adobe Audition help: topic list",
+  "https://community.adobe.com/announcements-727/important-notice-upcoming-system-requirement-changes-in-v27-0-1639157":
+    "Adobe community announcement: system requirement changes in v27.0",
 };
 
 /** Each fact the page states, as the page it was read on and the day. */
@@ -212,10 +214,14 @@ export default function AuditionAlternativePage() {
           <li>
             <strong>It builds for Linux.</strong>{" "}
             edytlab has installers for macOS, Windows and Linux. Adobe&apos;s{" "}
-            <a href={audition.platforms.url} target="_blank" rel="noopener noreferrer">
+            <a href={href("activation")} target="_blank" rel="noopener noreferrer">
               requirements page
             </a>{" "}
-            for Audition 26.5 lists Windows 11 and macOS Sonoma or later and no Linux.
+            for Audition 27.0.1 lists no Linux, and its{" "}
+            <a href={audition.platforms.url} target="_blank" rel="noopener noreferrer">
+              announcement
+            </a>{" "}
+            for version 27.0 names Windows 11 and, on the Mac, macOS 15 (Sequoia) or later on Apple silicon only.
           </li>
           <li>
             <strong>Describe a multi-step job in words.</strong>{" "}

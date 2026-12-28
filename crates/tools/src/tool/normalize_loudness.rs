@@ -228,6 +228,7 @@ impl Tool for NormalizeLoudnessTool {
             window,
             sample_rate,
             channels,
+            held: _held,
         } = match flatten_track(&track.clips) {
             Ok(a) => a,
             Err(msg) => return Ok(ToolResult::Error(msg)),

@@ -52,7 +52,7 @@
 //! cloned out. The order where two are held is `memory` and then the
 //! provider's own state lock (inside `ai`, itself a leaf), and `pending` and
 //! then a read of the session's in-memory status (no I/O). The agent's lock
-//! (`AppState::agent`) comes before `memory`: `turn_boundary` and the rebuilds
+//! (`Workspace::agent`) comes before `memory`: `turn_boundary` and the rebuilds
 //! run with it held, and nothing takes the agent's lock while holding
 //! `memory`.
 
@@ -90,7 +90,7 @@ pub trait TokenSlot: Send + Sync + 'static {
 
 /// The refresh token's slot in the program's [`SecretStore`]: the OS keychain
 /// on the desktop (`OsKeychain` in the desktop crate), whatever the host gave
-/// [`crate::state::AppState::with_secrets`] elsewhere.
+/// [`crate::state::Workspace::with_secrets`] elsewhere.
 pub struct StoreTokenSlot(pub Arc<dyn SecretStore>);
 
 impl TokenSlot for StoreTokenSlot {

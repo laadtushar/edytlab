@@ -23,8 +23,29 @@
 //! implementations can assume their inputs already conform to the
 //! advertised schema.
 
+/// One memory budget for the decoded audio a server holds: uploads and model
+/// jobs (#1188); no budget on the desktop.
+pub mod audio_budget;
+/// The path resolver a server runs before dispatch: reads confined to the
+/// project and import roots, writes to `exports/` and export roots (ADR 0010
+/// §3). `edytlab-mcp` uses [`confine::Roots`]; the web server confines its
+/// agent with [`confine::Guard`] (ADR 0013 §7).
+pub mod confine;
+/// Process-wide usage totals an operator reads in a server's log (#1358):
+/// constant names only, never user data.
+pub mod counters;
 pub mod destination;
 pub mod dispatcher;
+pub mod edit_slot;
+/// One heavy model job at a time on a server, a memory floor and each user's
+/// daily allowance (#1188, #1189); free and unchecked on the desktop.
+pub mod line;
+pub mod ml_permit;
+pub mod names;
+/// How long an edit's result may be, checked before it is allocated: one
+/// ceiling for every tool that grows audio (24 h, lower on a server).
+pub mod output_size;
+pub mod peaks;
 pub mod preview_cache;
 pub mod progress;
 pub mod provenance;
@@ -36,25 +57,41 @@ pub mod repair;
 pub mod schema;
 pub mod session_lines;
 pub mod shared;
+/// The tool tiers a server serves, pinned by name (ADR 0010 §1).
+pub mod tiers;
 pub mod tool;
 pub mod util;
+pub mod view;
+/// A file the user named is written whole or not at all.
+pub mod whole_file;
+/// The storage check before every tool that writes, inside one command, on
+/// the hosted server; unchecked on the desktop.
+pub mod write_gate;
 
 pub use dispatcher::{
     Prepared, Tool, ToolContext, ToolDispatcher, READS_OUTSIDE_THE_SESSION,
-    READS_RANGE_FROM_MESSAGE,
+    READS_RANGE_FROM_MESSAGE, SNAPS_FROM_MESSAGE, SNAP_MARKER,
 };
+pub use peaks::{lane_peaks, lane_peaks_wav_only, wav_length, LanePeaks, LaneWindow};
 pub use preview_cache::{Hit as PreviewHit, PreviewCache};
 pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};
 pub use shared::{Dispatched, Shared, OFF_LOCK_ATTEMPTS};
 pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
+pub use view::{SpectrumPoint, SpeechProblem, ToolView};
 
 /// A track's audio as one file on the session's time axis, for callers
 /// outside this crate that need something to draw. Re-exported rather
 /// than made module-public so the rest of `tool::util` stays internal.
 pub use tool::util::{
-    clip_frames_to_seconds, clip_source_rate, flattened_track_path, flattened_track_wav,
-    head_state, lane_audio_path, seconds_to_clip_frames, track_take_format,
+    admit_project_branch, admit_project_state, with_project_limits, SERVER_MAX_BUSES,
+    SERVER_MAX_CLIPS, SERVER_MAX_EFFECTS_PER_CHAIN, SERVER_MAX_LABELS, SERVER_MAX_SENDS_PER_TRACK,
+    SERVER_MAX_TRACKS,
+};
+pub use tool::util::{
+    clip_frames_to_seconds, clip_source_rate, flatten_track_file, flattened_track_path,
+    flattened_track_wav, head_state, lane_audio_path, lane_needs_flatten, seconds_to_clip_frames,
+    track_take_format, FlattenError,
 };
 
 /// Result returned by an individual tool invocation.

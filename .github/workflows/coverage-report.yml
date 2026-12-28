@@ -54,7 +54,7 @@ jobs:
       && github.event.workflow_run.conclusion != 'cancelled'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && github.event.workflow_run.actor.login == 'dependabot[bot]' }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read # the triggering run's artifacts

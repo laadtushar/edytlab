@@ -25,6 +25,7 @@ import {
   selecting,
   toneTrack,
   type Backend,
+  lanePeaksFor,
 } from "./backend";
 import { expect, test, type App } from "./fixtures";
 import { dragSelect } from "./timeline";
@@ -190,7 +191,7 @@ test("a later session head wins over the delayed punch reply", async ({ app }) =
   await page.keyboard.down("ArrowRight");
   await expect(page.getByTestId("timeline-lane-gain-readout")).toContainText("+0.5 dB");
   const later = "c".repeat(64);
-  await app.become({ get_session_head: ok(later), list_tracks: ok([{ ...toneTrack(), gain_db: 6 }]) });
+  await app.become({ get_session_head: ok(later), list_tracks: ok([{ ...toneTrack(), gain_db: 6 }]), get_lane_peaks: lanePeaksFor([{ ...toneTrack(), gain_db: 6 }]) });
   await app.release("punch", {
     cancelled: false, head: PUNCH_HEAD, latency_ms: 75.3, latency_source: "measured",
     start_sec: 0.3, end_sec: 0.6, track: 0,

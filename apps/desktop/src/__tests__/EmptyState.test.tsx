@@ -73,7 +73,7 @@ describe("EmptyState", () => {
   /**
    * The landing screen advertises what `audio-decoder` opens on this
    * computer: symphonia is built with mp3, wav, flac, ogg + vorbis, aiff and
-   * ALAC in M4A, and `opus-decoder` covers Opus, on every platform. M4A is
+   * ALAC in M4A, and `rusty-opus` covers Opus, on every platform. M4A is
    * named everywhere (#1120): ALAC in it decodes on Linux too, and AAC in it
    * goes to the system's decoder on macOS and Windows (#764) and is refused by
    * name on Linux. `crates/audio-decoder/tests/supported_extensions.rs` holds

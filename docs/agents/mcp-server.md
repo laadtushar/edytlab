@@ -4,11 +4,20 @@ Read before touching `crates/mcp-server`: a mode or tier, the path resolver, the
 
 ## What it is
 
-One process serves one project over stdio MCP: `edytlab-mcp --project <dir> [--mode read|edit|full] [--import-dir <dir>]... [--export-dir <dir>]...` (crate `mcp-server`, library `mcp_server`, binary `edytlab-mcp`). From source: `cargo run -p mcp-server --bin edytlab-mcp -- --project <dir> --mode read`. Stdout carries only MCP messages; a refusal at launch goes to stderr with exit status 2, and the server exits when stdin closes. `--project` has no default, because the window holds `default-project` from launch. Another project is another server entry in the host's config.
+One process serves one project over stdio MCP: `edytlab-mcp --project <dir> [--mode read|edit|full] [--import-dir <dir>]... [--export-dir <dir>]...` (crate `mcp-server`, library `mcp_server`, binary `edytlab-mcp`).
+From source: `cargo run -p mcp-server --bin edytlab-mcp -- --project <dir> --mode read`.
 
-Every call goes through `tools::Shared::dispatch(name, args, "", Some(&allowed))` with the default registry, the project's store, a fresh engine and an empty clipboard (lost on restart). The server takes no lock of its own and calls no tool directly. It never loads `~/.edytlab/mcp.json`, so the app's own MCP client tools (`<server>__tool`) are never re-exported; a test asserts no served name contains `__`. `rmcp` is pinned to an exact version in `crates/mcp-server/Cargo.toml`: 3.x broke from 2.x, so read its changelog on each bump.
+- Stdout carries only MCP messages; a refusal at launch goes to stderr with exit status 2, and the server exits when stdin closes.
+- `--project` has no default, because the window holds `default-project` from launch. Another project is another server entry in the host's config.
 
-## Modes and tiers (`src/tier.rs`)
+Every call goes through `tools::Shared::dispatch(name, args, "", Some(&allowed))` with the default registry, the project's store, a fresh engine and an empty clipboard (lost on restart). The server takes no lock of its own and calls no tool directly.
+
+- It never loads `~/.edytlab/mcp.json`, so the app's own MCP client tools (`<server>__tool`) are never re-exported; a test asserts no served name contains `__`.
+- `rmcp` is pinned to an exact version in `crates/mcp-server/Cargo.toml`: 3.x broke from 2.x, so read its changelog on each bump.
+
+## Modes and tiers (`crates/tools/src/tiers.rs`)
+
+The tier lists and the path resolver live in `tools` (`tools::tiers`, `tools::confine`) so the web server of ADR 0013 shares them; this crate re-exports them as `mcp_server::tier` and `mcp_server::paths`, and its tests still check them.
 
 - `read`: the `READ` list. The store is opened read-only for every call (`Store::open_read_only`) and re-reads the head each time, so it works beside the window and sees the window's last saved head. It takes no lock.
 - `edit` (the default): `READ` plus `EDIT`, mutating tools that stay inside the project. Each appends a session node, so every edit is undoable. Holds the project's lock for the life of the process.
@@ -18,21 +27,30 @@ Every call goes through `tools::Shared::dispatch(name, args, "", Some(&allowed))
 - `--tools` (narrowing a tier) is not built; ADR 0010 question 10 is still open.
 - The tool list is fixed for the life of the process. Annotations: `readOnlyHint` comes from `mutates()`, `destructiveHint` is set for the `FULL` additions. Hosts may show them; nothing relies on them.
 
-## Paths (`src/paths.rs`)
+## Paths (`crates/tools/src/confine.rs`)
 
 One resolver, `Roots`, rewrites every path argument to an absolute path before dispatch, or refuses with a message the model can read. It canonicalises, so `..` and a symlink out are judged by where they land, never by spelling (the lesson of #653 and `FolderId`).
 
-- **Reads** (`READ_PATH_ARGS`: `analyze_track`, `diarize`, `load`, `punch_in`'s `take_path`, `separate_stems`): the project root and each `--import-dir`. A relative path is joined to the project root.
+- **Reads** (`READ_PATH_ARGS`: `analyze_track`, `diarize`, `load`, `punch_in`'s `take_path`, `separate_stems`, and `transcribe`, which only the web server serves): the project root and each `--import-dir`. A relative path is joined to the project root.
 - **Writes** (`WRITE_PATH_ARGS`, and `WRITE_DIR_ARGS` for `export_multiple`'s `output_dir`): `<project>/exports/` and each `--export-dir`. Never `.audiograph/`, `derived/` or `generated/`, which belong to the audio store (`docs/agents/audio-store.md`). The resolver creates the folder of an allowed write. `export_multiple` joins its folder to the project itself, so it is handed a project-relative one and an `--export-dir` outside the project is refused for it.
 - `destination::refuse_project_audio` still runs inside the tools; the resolver runs first and does not replace it.
 
 ## The lock
 
-The first write open of a folder in a process takes an exclusive advisory lock, in `session::live` (`open_shared`, `open_private`; `docs/agents/tauri-conventions.md`, "One live Store per project folder" has the full rules). The lock file is not in the project: it is `<volume>-<index>.lock`, named by the folder's `FolderId`, in `edytlab/locks/` under the per-user local data folder, with the holder's name in a `.holder` note beside it. It excludes processes of the same user on the same machine only. A second process gets `Error::OpenElsewhere` naming the holder: the window and `edytlab-mcp --mode edit|full` exclude each other, and `--mode read` works with either. The server opens with `Store::open_shared_strict`, so a folder that cannot be locked is refused (the window opens it anyway with one warning). A window from before the lock (before v0.10.0) does not take it, so `edit` and `full` print one note on stderr at start saying so. After a server edit the window shows it when the project is reopened: the window does not re-read the head while it is open.
+The first write open of a folder in a process takes an exclusive advisory lock, in `session::live` (`open_shared`, `open_private`; `docs/agents/tauri-conventions.md`, "One live Store per project folder" has the full rules).
+
+- The lock file is not in the project: it is `<volume>-<index>.lock`, named by the folder's `FolderId`, in `edytlab/locks/` under the per-user local data folder, with the holder's name in a `.holder` note beside it.
+- It excludes processes of the same user on the same machine only. A second process gets `Error::OpenElsewhere` naming the holder: the window and `edytlab-mcp --mode edit|full` exclude each other, and `--mode read` works with either.
+- The server opens with `Store::open_shared_strict`, so a folder that cannot be locked is refused (the window opens it anyway with one warning).
+- A window from before the lock (before v0.10.0) does not take it, so `edit` and `full` print one note on stderr at start saying so.
+- After a server edit the window shows it when the project is reopened: the window does not re-read the head while it is open.
 
 ## Progress and cancel (`src/progress.rs`)
 
-The server registers one `tools::progress` sink and forwards each event as `notifications/progress` to the in-flight calls that sent a `progressToken` (the sink carries no call id, so overlapping long calls hear each other's steps). `progress` rises on every notification, with `total` when the tool gave one. `rmcp` cancels a request's token on `notifications/cancelled`; the handler then calls `progress::request_cancel` (process-wide, only while that call still runs), and the tool stops at its next checkpoint and appends no node. A cancel that arrives before the tool calls `progress::begin` is cleared by it. A long tool reports with `progress::begin`, `report` and `cancelled`; `tests/progress_cancel.rs` shows the contract.
+The server registers one `tools::progress` sink and forwards each event as `notifications/progress` to the in-flight calls that sent a `progressToken` (the sink carries no call id, so overlapping long calls hear each other's steps). `progress` rises on every notification, with `total` when the tool gave one.
+
+- `rmcp` cancels a request's token on `notifications/cancelled`; the handler then calls `progress::request_cancel` (process-wide, only while that call still runs), and the tool stops at its next checkpoint and appends no node. A cancel that arrives before the tool calls `progress::begin` is cleared by it.
+- A long tool reports with `progress::begin`, `report` and `cancelled`; `tests/progress_cancel.rs` shows the contract.
 
 ## Resources and prompts
 
@@ -47,10 +65,12 @@ Both are served in every mode.
 
 ## Adding a tool
 
-1. Classify it in `src/tier.rs`: `EDIT` if it appends a node and writes only inside the project, `FULL` if it writes a caller-named file or rewrites history, `NOT_IN_FULL` (in `tests/tiers.rs`) if neither is safe. Keep each list alphabetical.
-2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `src/paths.rs`. `tests/tiers.rs` walks every served schema and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
+1. Classify it in `crates/tools/src/tiers.rs`: `EDIT` if it appends a node and writes only inside the project, `FULL` if it writes a caller-named file or rewrites history, `NOT_IN_FULL` (in `tests/tiers.rs`) if neither is safe. Keep each list alphabetical.
+2. If it has a string argument that names a file or folder, add it to `READ_PATH_ARGS`, `WRITE_PATH_ARGS` or `WRITE_DIR_ARGS` in `crates/tools/src/confine.rs`. `tests/tiers.rs` walks every schema `edytlab-mcp` or the web server serves (`tiers::web()`) and fails on a path-like argument (`path`, `out_path`, `output_dir`, `input_dir`, `recipe_path`, `file`) with no entry.
 3. A read-only tool also goes in `tools`' `READ_ONLY` list (`crates/tools/tests/read_only_tools.rs`) and in `READ`; the tier test compares the two.
 4. A tool that can run long calls `progress::begin`/`report`/`cancelled`.
+
+Done when the commands in "Tests to run" pass.
 
 ## Tests to run
 

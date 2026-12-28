@@ -74,11 +74,13 @@ export function afterSessionAdvanced(): MixState {
  * The mix is an entry in the project's preview cache, which evicts its
  * least recently used entries once it is over a cap, so a file the window
  * played a minute ago can be gone when the timeline mounts again (a tab
- * switch) and reads it. Tauri's asset protocol answers 404 for a path with
- * no file (`protocol/asset.rs`), and WaveSurfer's failed fetch says so as
+ * switch) and reads it. The media server answers 404 for a path with no
+ * file (`commands/media.rs`; also for a path outside the read scope, which
+ * it does not tell apart, but opening a project grants its preview cache),
+ * and WaveSurfer's failed fetch says so as
  * `Failed to fetch <url>: <status> (<text>)` (`fetcher.js`). Only that is a
- * lost file, which rendering again repairs: a refused path (403), a
- * protocol that fails (500), a request that never got an answer and a file
+ * lost file, which rendering again repairs: a refused request (403), a
+ * server that fails (500), a request that never got an answer and a file
  * that does not decode are not, and are shown as the errors they are.
  */
 export function isMissingFileError(err: unknown): boolean {

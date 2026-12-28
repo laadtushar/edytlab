@@ -114,6 +114,11 @@ impl Tool for MoveClipTool {
                 return Ok(ToolResult::Error(msg))
             }
         };
+        if let Err(msg) =
+            crate::output_size::check_end(new_start_sec + (old_end_sec - old_start_sec))
+        {
+            return Ok(ToolResult::Error(msg));
+        }
         clip.start_in_track = new_start;
 
         // Clips are kept in start order. Nothing enforces it in the type,

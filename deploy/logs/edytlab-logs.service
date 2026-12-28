@@ -1,0 +1,7 @@
+[Unit]
+Description=edytlab: delete server logs older than 30 days
+OnFailure=edytlab-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edytlab-logs.sh

@@ -86,3 +86,35 @@ test("Ctrl+K closes the palette it opened and restores focus", async ({ app }) =
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+
+// #1306: under reduced motion (this suite's default) an exit animation
+// lasts 0.01ms, so a dialog reopened right after Cancel used to receive
+// the finished leave's animationend after the reopen rendered, and
+// unmount while `open` stayed true. The reopen here lands between the
+// frame that starts the exit animation and the next one, which is where
+// the browser delivers that event.
+test("a dialog reopened straight after Cancel stays open", async ({ app }) => {
+  await app.boot(readyToLoad());
+  const page = app.page;
+  const trigger = page.getByRole("button", { name: "Start from template", exact: true });
+  for (let round = 0; round < 5; round++) {
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "Start from template" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).evaluate(async (cancel) => {
+      const reopen = Array.from(document.querySelectorAll("button")).find(
+        b => b.textContent?.trim() === "Start from template" || b.getAttribute("aria-label") === "Start from template",
+      );
+      if (!reopen) throw new Error("no Start from template button");
+      (cancel as HTMLButtonElement).click();
+      // After this frame's rAF the exit class is styled in the same
+      // frame; the timeout runs before the next frame's animation events.
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+      reopen.click();
+    });
+    await page.waitForTimeout(400);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});

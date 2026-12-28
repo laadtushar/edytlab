@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::schema::anthropic_tool;
 use crate::tool::transcript_cues::{cues, source_info, BoundaryMode, Grouping, TIME_NOTE};
 use crate::tool::util::parse_args;
+use crate::whole_file::staging_beside;
 use crate::{Tool, ToolContext, ToolResult};
 
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -175,22 +176,6 @@ fn destination(ctx: &ToolContext, out_path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// `tempfile` creates 0600; an export should be readable like any file the
-/// user saves, and an overwritten file keeps the mode it had.
-#[cfg(unix)]
-fn set_export_mode(file: &std::fs::File, path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)
-        .map(|metadata| metadata.permissions().mode() & 0o7777)
-        .unwrap_or(0o644);
-    file.set_permissions(std::fs::Permissions::from_mode(mode))
-}
-
-#[cfg(not(unix))]
-fn set_export_mode(_file: &std::fs::File, _path: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 fn export(args: Args, ctx: &ToolContext) -> Result<Value, String> {
     if args.out_path.trim().is_empty() {
         return Err("out_path must not be empty".to_string());
@@ -249,20 +234,15 @@ fn export(args: Args, ctx: &ToolContext) -> Result<Value, String> {
         }
     }
     let path = destination(ctx, &args.out_path)?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "out_path has no parent directory".to_string())?;
-    // The io errors of `tempfile` name the full path, which must not reach the model.
-    let mut temporary = tempfile::Builder::new()
-        .prefix(".transcript-")
-        .tempfile_in(parent)
-        .map_err(|error| {
-            format!(
-                "failed to create transcript export for `{}`: {}",
-                args.out_path,
-                error.kind()
-            )
-        })?;
+    // The io errors of `tempfile` name the full path, which must not reach
+    // the model; `staging_beside` words them without it.
+    let mut temporary = staging_beside(&path).map_err(|error| {
+        format!(
+            "failed to create transcript export for `{}`: {}",
+            args.out_path,
+            error.kind()
+        )
+    })?;
     temporary
         .write_all(output.as_bytes())
         .and_then(|()| temporary.flush())
@@ -273,13 +253,7 @@ fn export(args: Args, ctx: &ToolContext) -> Result<Value, String> {
                 error.kind()
             )
         })?;
-    set_export_mode(temporary.as_file(), &path).map_err(|error| {
-        format!(
-            "failed to set permissions for `{}`: {}",
-            args.out_path,
-            error.kind()
-        )
-    })?;
+
     temporary.persist(&path).map_err(|error| {
         format!(
             "failed to publish transcript export to `{}`: {}",

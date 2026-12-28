@@ -186,6 +186,12 @@ test("duplicate, remove the copy, then undo brings the copy back", async ({ app 
   await page.getByTestId("track-duplicate-0").click();
   await expect.poll(() => app.requestsFor("duplicate_track")).toEqual([{ track: 0 }]);
   await expect(lanes).toHaveCount(2);
+  // A lane asks for its outline once it has stayed near the view a moment
+  // (`useNearView`), so the copy's ask can come after the lane appears.
+  // Let it reach the backend that still has the copy before the removal's.
+  await expect
+    .poll(async () => (await app.requestsFor("get_lane_peaks")).some((r) => (r as { track?: number }).track === 1))
+    .toBe(true);
 
   await app.become(sessionWith([toneTrack()]));
   await page.getByTestId("track-menu-btn-1").click();

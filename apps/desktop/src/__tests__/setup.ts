@@ -15,20 +15,18 @@ import "./slowScheduler";
 import "@testing-library/jest-dom/vitest";
 import { vi } from "vitest";
 
+import { MEDIA_BASE } from "./mediaBase";
+
 // @ts-expect-error - augment window for Tauri's internal IPC bridge.
 window.__TAURI_INTERNALS__ = {
-  invoke: vi.fn().mockResolvedValue(undefined),
+  // `media_server_url` answers with a stand-in base, as the real command does
+  // (`commands/media.rs`): the window reads files only through the media
+  // server (#1370), so a mix or lane load asks for it first.
+  invoke: vi.fn((cmd: string) =>
+    Promise.resolve(cmd === "media_server_url" ? MEDIA_BASE : undefined),
+  ),
   transformCallback: vi.fn(),
   ipc: vi.fn(),
-  // Missing until #322. `convertFileSrc` reads this entry directly, so
-  // without it every call threw `window.__TAURI_INTERNALS__.
-  // convertFileSrc is not a function` — which meant the waveform
-  // lane's load path threw synchronously in *every* test that mounted
-  // it, and no test had ever exercised a load that got as far as
-  // starting. It went unnoticed because the only consequence was a
-  // load error nothing asserted on.
-  convertFileSrc: (path: string, protocol = "asset") =>
-    `${protocol}://localhost/${encodeURIComponent(path)}`,
 };
 
 // jsdom does not implement HTMLMediaElement playback methods used by

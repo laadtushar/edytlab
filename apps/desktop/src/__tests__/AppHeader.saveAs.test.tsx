@@ -47,3 +47,23 @@ describe("Save As in the header", () => {
     expect(screen.queryByTestId("save-as-button")).toBeNull();
   });
 });
+
+// The browser's project download (#1389) follows the same rule.
+describe("Download in the header", () => {
+  it("downloads the project when clicked", () => {
+    const onDownloadProject = vi.fn();
+    renderHeader({ onDownloadProject });
+    fireEvent.click(screen.getByTestId("download-project-button"));
+    expect(onDownloadProject).toHaveBeenCalled();
+  });
+
+  it("is absent with no project open", () => {
+    renderHeader({ onDownloadProject: vi.fn(), hasProject: false });
+    expect(screen.queryByTestId("download-project-button")).toBeNull();
+  });
+
+  it("is absent where the transport cannot download (the desktop)", () => {
+    renderHeader();
+    expect(screen.queryByTestId("download-project-button")).toBeNull();
+  });
+});

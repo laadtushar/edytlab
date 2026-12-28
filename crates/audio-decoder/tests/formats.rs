@@ -403,3 +403,44 @@ mod he_aac_macos {
         check("v2-stereo-44100", "aacp", 32_000, 44_100, 2);
     }
 }
+
+/// A decode with a limit stops there: a compressed file that decodes past it
+/// is refused, and one under it decodes to the same samples as without one.
+#[test]
+fn a_limited_decode_refuses_audio_past_its_limit() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let whole = decode_file(&path).expect("decodes");
+    let n = whole.samples.len();
+    match audio_decoder::decode_file_within(&path, n - 1) {
+        Err(audio_decoder::DecodeError::TooLong { limit }) => assert_eq!(limit, n - 1),
+        other => panic!("expected TooLong, got {other:?}"),
+    }
+    let within = audio_decoder::decode_file_within(&path, n).expect("at the limit");
+    assert_eq!(within.samples, whole.samples);
+}
+
+/// A decode with a deadline stops once it passes: one already past is
+/// refused as too slow, and one with time to spare decodes the same samples
+/// as without one (#1250).
+#[test]
+fn a_decode_past_its_deadline_is_refused_as_too_slow() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let whole = decode_file(&path).expect("decodes");
+    let n = whole.samples.len();
+    match audio_decoder::decode_file_until(&path, n, std::time::Instant::now()) {
+        Err(audio_decoder::DecodeError::TooSlow) => {}
+        other => panic!("expected TooSlow, got {other:?}"),
+    }
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let in_time = audio_decoder::decode_file_until(&path, n, later).expect("in time");
+    assert_eq!(in_time.samples, whole.samples);
+}
+
+/// The header says the rate and, for a FLAC, the channels, without a decode.
+#[test]
+fn a_layout_is_read_from_the_header() {
+    let path = fixture("tone_440_mono_44100.flac");
+    let layout = audio_decoder::probe_layout(&path).expect("probes");
+    assert_eq!(layout.sample_rate, 44_100);
+    assert_eq!(layout.channels, Some(1));
+}

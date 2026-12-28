@@ -122,6 +122,27 @@ env:
 permissions:
   contents: read
 
+# Superseded dev builds are cancelled. auto-release.yml dispatches one
+# run per green push to main, each wants a scarce macos-15 runner, and on
+# a busy day they queued ahead of PR checks (ten between 18:46 and 19:30
+# UTC on 2026-12-21; PR 1156's macOS leg gave up after 93 minutes with no
+# runner). Only the newest one is worth finishing.
+#
+# Only auto-release's own dispatches share the group: github-actions[bot],
+# channel dev, not a dry run. Their ref is the new tag, different on every
+# run, so the group cannot be keyed on github.ref the way ci.yml's is.
+# Every other run (a real release, a human's dev or beta dispatch, a tag
+# push, a dry run) gets a group of its own, its run id, so nothing can
+# cancel it. A real release once was cancelled mid-run (20 Dec) and left a
+# half-built draft; keep this condition narrow.
+#
+# A cancelled build would leave its draft with whatever legs had uploaded
+# (v0.9.5-dev.794 kept 6 of 9 assets); discard-superseded-draft below
+# deletes it.
+concurrency:
+  group: release-dev-${{ (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && inputs.channel == 'dev' && !inputs.dry_run) && 'auto-dev' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && inputs.channel == 'dev' && !inputs.dry_run }}
+
 jobs:
   create-release:
     name: create draft release
@@ -357,7 +378,11 @@ jobs:
             # so we ship both.
             args: --bundles msi,nsis --config src-tauri/tauri.ml-runtime.windows.conf.json
           - name: linux-x86_64
-            runner: ubuntu-22.04
+            # The .deb and AppImage link against the build machine's glibc,
+            # so building on 24.04 (glibc 2.39) makes 2.39 the users'
+            # minimum: Ubuntu 24.04, Debian 13 or newer (#1199, owner's
+            # choice B, 2026-12-21).
+            runner: ubuntu-24.04
             rust_targets: x86_64-unknown-linux-gnu
             ml_runtime: linux-x64
             mcp_target: x86_64-unknown-linux-gnu
@@ -382,21 +407,22 @@ jobs:
           ref: ${{ github.sha }}
 
       # Linux Tauri builds need GTK/WebKit/AppIndicator system libs, and the
-      # AppImage bundle `libfuse2` and `patchelf` (installed with recommends, as
-      # before); the other matrix legs skip this. It matters more here than in
-      # CI: a release job that dies in apt has published nothing, and the tag is
-      # already cut. scripts/ci/install-linux-build-deps.sh says why it moves apt
-      # off the Azure mirror and downloads under a timeout but installs without
-      # one; apt_retry_budget.rs checks this cap against its numbers.
+      # AppImage bundle `libfuse2t64` (Ubuntu 24.04's name for libfuse2) and
+      # `patchelf` (installed with recommends, as before); the other matrix legs
+      # skip this. It matters more here than in CI: a release job that dies in
+      # apt has published nothing, and the tag is already cut.
+      # scripts/ci/install-linux-build-deps.sh says why it moves apt off the
+      # Azure mirror and downloads under a timeout but installs without one;
+      # apt_retry_budget.rs checks this cap against its numbers.
       - name: Install Linux build deps
-        if: matrix.platform.runner == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         timeout-minutes: 18
-        run: bash scripts/ci/install-linux-build-deps.sh --recommends libfuse2 patchelf
+        run: bash scripts/ci/install-linux-build-deps.sh --recommends libfuse2t64 patchelf
 
       - name: Install Rust toolchain (rustup-shim honours rust-toolchain.toml)
         # `@stable` bootstraps rustup; rust-toolchain.toml is then
         # auto-applied by rustup's shim on the first cargo invocation
-        # (channel = 1.90, the MSRV of Tauri 2.12).
+        # (channel = 1.94, the MSRV of tauri-plugin-dialog 2.9 and tauri-plugin-fs 2.8).
         #
         # Deliberately no `targets:` here — see the next step. Passing
         # them to this action installs them on **stable**, which is not
@@ -417,8 +443,8 @@ jobs:
       #
       # It installed the target on the wrong toolchain. The action
       # installs `stable` and adds the targets to `stable`; then
-      # rust-toolchain.toml pins channel 1.90 with `profile = "minimal"`,
-      # so the first cargo invocation switches to 1.90 — which has only
+      # rust-toolchain.toml pins channel 1.94 with `profile = "minimal"`,
+      # so the first cargo invocation switches to 1.94 — which has only
       # the host target. Hence:
       #
       #   failed to build x86_64-apple-darwin binary: Target
@@ -709,3 +735,41 @@ jobs:
             -f make_latest="$MAKE_LATEST" \
             >/dev/null
           echo "Published ${CHANNEL} release ${TAG} (latest=$MAKE_LATEST)"
+
+  # A superseded auto dev build (see `concurrency:` above) is cancelled
+  # partway, so its draft holds only the legs that finished. Nobody will
+  # publish it, so delete it rather than leave it for someone to clear by
+  # hand. Only a draft for this run's own tag, only for auto-release's
+  # dispatches; a failed run's draft stays for inspection, as `publish`
+  # says. The tag itself stays: auto-release pushes it as the record.
+  discard-superseded-draft:
+    name: discard superseded draft
+    needs: [create-release, build, publish]
+    permissions:
+      contents: write  # delete the draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ cancelled() && github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && inputs.channel == 'dev' && !inputs.dry_run }}
+    steps:
+      - name: Delete this run's draft release
+        uses: actions/github-script@v9
+        env:
+          TAG: ${{ inputs.tag }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            // listReleases includes drafts; getReleaseByTag does not.
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              { owner, repo, per_page: 100 },
+            );
+            const drafts = releases.filter((r) => r.tag_name === tag && r.draft === true);
+            if (drafts.length === 0) {
+              core.info(`No draft release for ${tag}`);
+              return;
+            }
+            for (const r of drafts) {
+              core.info(`Deleting superseded draft ${r.id} (${tag}, ${r.assets.length} assets)`);
+              await github.rest.repos.deleteRelease({ owner, repo, release_id: r.id });
+            }

@@ -53,6 +53,7 @@ pub use session::meta::{meta_path, read_meta, write_meta, ProjectMeta, PROJECT_F
 /// project that has never been closed cleanly, or one opened by a build
 /// that did not write this, still opens — just at the top.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
@@ -67,11 +68,17 @@ pub struct ViewState {
 
 /// One entry in the recents list.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RecentProject {
     pub path: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened_at: Option<String>,
+    /// The folder could not be reached when the list was read: deleted,
+    /// moved, or on a drive or share that is not there right now. Set only
+    /// on what [`mark_missing`] returns, never stored (#1205).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 fn view_path(project_dir: &Path) -> PathBuf {
@@ -220,6 +227,7 @@ pub fn copy_project_with(
 
 /// What a copy moved, so the caller can say something true about it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CopyReport {
     pub files: usize,
     pub bytes: u64,
@@ -230,7 +238,7 @@ pub struct CopyReport {
 
 /// Which part of a copy a path in the project belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Part {
+pub(crate) enum Part {
     /// The store's own state, copied under the store's lock.
     State,
     /// A cache folder, left behind.
@@ -240,7 +248,7 @@ enum Part {
 }
 
 /// The part `rel`, a path relative to the project, belongs to.
-fn part_of(rel: &Path, is_dir: bool) -> Part {
+pub(crate) fn part_of(rel: &Path, is_dir: bool) -> Part {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     if rel.parent() == Some(Path::new(session::STORE_DIR)) {
         if !is_dir || name == session::store::NODES_DIR {
@@ -265,7 +273,7 @@ fn part_of(rel: &Path, is_dir: bool) -> Part {
 /// them). Only what is there now counts, so a copy is never refused for a
 /// file the project had already lost (history audio a sweep removed, which a
 /// replay puts back). Read under the store's lock.
-fn needed_by_head(store: &Store) -> Vec<PathBuf> {
+pub(crate) fn needed_by_head(store: &Store) -> Vec<PathBuf> {
     let Some(head) = store.head() else {
         return Vec::new();
     };
@@ -374,6 +382,16 @@ impl ProjectCopy<'_> {
     /// trusted on sight, and a Save As killed or out of disk part-way would
     /// otherwise leave part of a file under it that no rebuild replaces.
     fn file(&mut self, rel: &Path, audio: Option<AudioFolder>) -> io::Result<()> {
+        // A take being recorded, or one a crash left, stays with the project
+        // it was recorded in, where it is offered back (#1240): a copy of it
+        // would be offered again from the copy as a second, cut-short take.
+        if audio.is_some()
+            && rel
+                .file_name()
+                .is_some_and(session::audio_store::is_take_staging)
+        {
+            return Ok(());
+        }
         (self.before_each_file)(rel);
         let from = self.src.join(rel);
         let owned = audio.and_then(|folder| {
@@ -452,11 +470,26 @@ fn count_files(dir: &Path) -> usize {
 /// Where the recents list lives — outside every project, since a list
 /// of projects cannot live inside one of them.
 pub fn recents_path(home: &Path) -> PathBuf {
-    home.join(".edytlab").join("recents.json")
+    recents_path_in(&home.join(".edytlab"))
 }
 
+/// The recents list inside the config folder `config` (`~/.edytlab` on the
+/// desktop, a user's own folder on the server: [`Workspace::config_dir`]).
+///
+/// [`Workspace::config_dir`]: crate::state::Workspace::config_dir
+pub fn recents_path_in(config: &Path) -> PathBuf {
+    config.join("recents.json")
+}
+
+/// The recent projects listed under `home/.edytlab`; a missing or unreadable
+/// list reads as empty.
 pub fn read_recents(home: &Path) -> Vec<RecentProject> {
-    std::fs::read_to_string(recents_path(home))
+    read_recents_in(&home.join(".edytlab"))
+}
+
+/// [`read_recents`] for the config folder `config`.
+pub fn read_recents_in(config: &Path) -> Vec<RecentProject> {
+    std::fs::read_to_string(recents_path_in(config))
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<RecentProject>>(&t).ok())
         .unwrap_or_default()
@@ -469,30 +502,54 @@ pub fn read_recents(home: &Path) -> Vec<RecentProject> {
 /// moves it to the top rather than adding a second row for the same
 /// folder, which is what makes the list usable after a week.
 pub fn push_recent(home: &Path, entry: RecentProject) -> std::io::Result<Vec<RecentProject>> {
-    let mut list = read_recents(home);
+    push_recent_in(&home.join(".edytlab"), entry)
+}
+
+/// [`push_recent`] for the config folder `config`.
+pub fn push_recent_in(config: &Path, entry: RecentProject) -> std::io::Result<Vec<RecentProject>> {
+    let mut list = read_recents_in(config);
     list.retain(|r| r.path != entry.path);
     list.insert(0, entry);
     list.truncate(MAX_RECENTS);
-
-    let path = recents_path(home);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, serde_json::to_string_pretty(&list)?)?;
+    write_recents(config, &list)?;
     Ok(list)
+}
+
+/// Flag each entry whose folder cannot be reached now, and keep them all.
+///
+/// A project on an external drive, a network share or a sleeping NAS is
+/// only away for a while, so dropping it on read would lose it for good the
+/// first time the list is shown without it (#1205). The user removes a row
+/// that is really gone with [`forget_recent`].
+pub fn mark_missing(list: Vec<RecentProject>) -> Vec<RecentProject> {
+    list.into_iter()
+        .map(|mut r| {
+            r.missing = !Path::new(&r.path).is_dir();
+            r
+        })
+        .collect()
 }
 
 /// Drop an entry — for a project the user moved or deleted, where the
 /// row is now a dead link.
 pub fn forget_recent(home: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
-    let mut list = read_recents(home);
+    forget_recent_in(&home.join(".edytlab"), project_path)
+}
+
+/// [`forget_recent`] for the config folder `config`.
+pub fn forget_recent_in(config: &Path, project_path: &str) -> std::io::Result<Vec<RecentProject>> {
+    let mut list = read_recents_in(config);
     list.retain(|r| r.path != project_path);
-    let path = recents_path(home);
+    write_recents(config, &list)?;
+    Ok(list)
+}
+
+fn write_recents(config: &Path, list: &[RecentProject]) -> std::io::Result<()> {
+    let path = recents_path_in(config);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&list)?)?;
-    Ok(list)
+    std::fs::write(&path, serde_json::to_string_pretty(list)?)
 }
 
 #[cfg(test)]
@@ -571,6 +628,7 @@ mod tests {
             path: path.to_string(),
             name: name.to_string(),
             last_opened_at: None,
+            missing: false,
         }
     }
 
@@ -1002,6 +1060,23 @@ mod tests {
         }
     }
 
+    /// A take's staging file (being recorded, or left by a crash) stays with
+    /// the project it was recorded in and is not copied (#1240): the copy
+    /// would offer it again as a second, cut-short take.
+    #[test]
+    fn a_copy_leaves_a_takes_staging_file_behind() {
+        let tmp = TempDir::new().unwrap();
+        let p = original(&tmp);
+        let take = session::relocate::clipboard_dir(&p.dir).join(".take-live.wav.part");
+        std::fs::write(&take, vec![4u8; 256]).unwrap();
+        let dest = tmp.path().join("copy");
+        copy_project(&p.store, &dest).expect("copy");
+        let there = session::relocate::clipboard_dir(&dest);
+        assert!(there.join("blob.wav").is_file());
+        assert!(!there.join(".take-live.wav.part").exists());
+        assert!(take.is_file(), "the original keeps it");
+    }
+
     /// `path` inside the project's store directory, as the copy names the
     /// files it is about to copy.
     fn in_store(path: &str) -> PathBuf {
@@ -1267,5 +1342,41 @@ mod tests {
         // And writing over it recovers rather than compounding.
         let list = push_recent(home.path(), recent("/a", "A")).unwrap();
         assert_eq!(list.len(), 1);
+    }
+
+    /// An unreachable folder stays in the list, flagged, and the stored list
+    /// is left alone, so a drive that is plugged back in finds its projects
+    /// again (#1205).
+    #[test]
+    fn an_unreachable_folder_is_flagged_not_forgotten() {
+        let home = tempfile::tempdir().unwrap();
+        let here = tempfile::tempdir().unwrap();
+        let away = home.path().join("unplugged-drive").join("episode-1");
+        let here_s = here.path().to_string_lossy().to_string();
+        let away_s = away.to_string_lossy().to_string();
+        for (path, name) in [(&away_s, "episode-1"), (&here_s, "episode-2")] {
+            let entry = RecentProject {
+                path: path.clone(),
+                name: name.into(),
+                last_opened_at: None,
+                missing: false,
+            };
+            push_recent(home.path(), entry).unwrap();
+        }
+
+        let shown = mark_missing(read_recents(home.path()));
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        let flag = |p: &str| shown.iter().find(|r| r.path == p).unwrap().missing;
+        assert!(flag(&away_s));
+        assert!(!flag(&here_s));
+
+        let stored = read_recents(home.path());
+        assert_eq!(stored.len(), 2, "nothing is pruned on read: {stored:?}");
+        assert!(stored.iter().all(|r| !r.missing));
+        let text = std::fs::read_to_string(recents_path(home.path())).unwrap();
+        assert!(
+            !text.contains("missing"),
+            "the flag is never stored: {text}"
+        );
     }
 }

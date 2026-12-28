@@ -51,7 +51,9 @@
 //!
 //! ## When it runs
 //!
-//! The desktop app plans it as a project opens, under the store's lock,
+//! Never on a server, where reads are confined to the project
+//! (`session::relocate::confine_reads`): it would read another project's
+//! file. The desktop app plans it as a project opens, under the store's lock,
 //! from the nodes it has listed for the orphan sweep ([`plan_repair_listed`]:
 //! a project that is not a copy costs one pass over its clips and no file
 //! system call), and copies with the lock let go, holding a staged handle on
@@ -180,6 +182,12 @@ pub fn plan_repair_listed(
 ) -> RepairPlan {
     if let Some(deleter) = store.audio_deleter() {
         deleter.remove_copy_leftovers();
+    }
+    // On a server a copy's clips already read its own files by name
+    // (`session::relocate`, "On a shared server"), and nothing outside the
+    // project is ever read, so there is nothing to bring home.
+    if session::relocate::reads_confined() {
+        return RepairPlan::default();
     }
 
     // What some clip names in another project, and this one lacks.

@@ -1,0 +1,124 @@
+name: PR evidence
+
+# Screenshots and recordings that show a pull request's change, kept out of
+# git: they go to the `pr-evidence` release (a pre-release, never Latest), and
+# the PR comment embeds them by URL. Same idea as media-archive.yml (#939):
+# a session cannot write a release, so this workflow's token does.
+#
+# To post evidence for PR <n>:
+#   1. From current main, on a branch named evidence/pr-<n>, commit the files
+#      under evidence/ and nothing else. Names: letters, digits, dot, dash,
+#      underscore; PNG or GIF (an animated GIF or APNG for motion); at
+#      most 20 MB each and 30 files.
+#   2. Push it. This run checks each file's real type, uploads it as
+#      pr<n>-<name>, and deletes that branch, so nothing reaches main or the PR.
+#   3. Embed https://github.com/<owner>/<repo>/releases/download/pr-evidence/pr<n>-<name>
+#
+# The repository and this release are public: only test accounts, test audio
+# and made-up names; no emails, ids, tokens or home paths in any picture.
+# Deleting the branch does not unpublish a pushed commit: GitHub can still
+# serve it by its SHA for a while, and purging a leaked picture from there
+# takes a request to GitHub Support. Check every picture before pushing.
+# The release's tag points at main, never at the evidence commit, so the
+# release's source archives hold no evidence; metadata (EXIF, XMP, ICC,
+# comments, text chunks) is stripped from each file before upload by
+# scripts/strip-image-metadata.py, standard library only: GitHub's Ubuntu
+# runner images list no ffmpeg, ImageMagick or exiftool.
+on:
+  push:
+    branches: ['evidence/pr-*']
+
+concurrency:
+  group: pr-evidence
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Releases and the branch delete need contents: write; nothing else.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the branch and the files
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The branch name and file names reach the shell only through
+          # variables, and each is matched against a fixed pattern first.
+          [[ "$BRANCH" =~ ^evidence/pr-([1-9][0-9]{0,6})$ ]] \
+            || { echo "::error::branch must be evidence/pr-<number>"; exit 1; }
+          echo "PR_NUMBER=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          # Only evidence/ may differ from main: no workflow or code rides along.
+          git fetch --no-tags --depth=1 origin main
+          main_sha=$(git rev-parse FETCH_HEAD)
+          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
+          changed=$(git diff --name-only "$main_sha" HEAD)
+          if grep -qv '^evidence/' <<<"$changed"; then
+            echo "::error::only files under evidence/ may differ from main"; grep -v '^evidence/' <<<"$changed"; exit 1
+          fi
+          [ -d evidence ] || { echo "::error::no files found under evidence/"; exit 1; }
+          count=0
+          while IFS= read -r -d '' f; do
+            name=${f#evidence/}
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|gif)$ ]] \
+              || { echo "::error::bad file name under evidence/"; exit 1; }
+            [ -f "$f" ] && [ ! -L "$f" ] || { echo "::error::$name is not a plain file"; exit 1; }
+            size=$(stat -c %s -- "$f")
+            (( size > 0 && size <= 20971520 )) || { echo "::error::$name is empty or over 20 MB"; exit 1; }
+            mime=$(file -b --mime-type -- "$f")
+            case "$mime" in
+              image/png|image/apng|image/gif) ;;
+              *) echo "::error::$name is $mime, not a PNG or GIF"; exit 1 ;;
+            esac
+            count=$((count + 1))
+          done < <(find evidence -mindepth 1 -print0)
+          (( count >= 1 )) || { echo "::error::no files found under evidence/"; exit 1; }
+          (( count <= 30 )) || { echo "::error::evidence/ holds $count files; at most 30"; exit 1; }
+      - name: Upload to the pr-evidence release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view pr-evidence >/dev/null 2>&1; then
+            # Tagged at main: a tag on the evidence commit would keep it in
+            # git history and in the release's source archives.
+            gh release create pr-evidence --target "$MAIN_SHA" --prerelease --latest=false \
+              --title "Pull request evidence" \
+              --notes "Screenshots and recordings embedded in pull request comments. Not an app release: it has no installers."
+          fi
+          # GitHub holds at most 1000 assets in one release.
+          held=$(gh release view pr-evidence --json assets --jq '.assets | length')
+          (( held + $(ls evidence | wc -l) <= 1000 )) \
+            || { echo "::error::pr-evidence is nearly full ($held assets): rename it and let this run make a new one"; exit 1; }
+          python3 -m unittest discover -s scripts -p test_strip_image_metadata.py
+          mkdir -p "$RUNNER_TEMP/up"
+          for f in evidence/*; do
+            name="pr${PR_NUMBER}-${f#evidence/}"
+            # Rewritten block by block without its metadata; the pixels are
+            # never re-encoded. A file it cannot parse fails the run.
+            python3 scripts/strip-image-metadata.py "$f" "$RUNNER_TEMP/up/$name"
+            gh release upload pr-evidence "$RUNNER_TEMP/up/$name" --clobber
+            echo "https://github.com/$GITHUB_REPOSITORY/releases/download/pr-evidence/$name" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Delete this carrier branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the branch this run was started by, and only if it is an
+          # evidence branch (checked again: this step runs even after a failure).
+          [[ "$GITHUB_REF" =~ ^refs/heads/evidence/pr-[1-9][0-9]{0,6}$ ]] || exit 0
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$GITHUB_REF"
+      - name: Check that the app release is still Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" != pr-evidence ]

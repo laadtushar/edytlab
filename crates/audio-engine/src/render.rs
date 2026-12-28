@@ -65,14 +65,16 @@
 //!   identical between paths.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use audio_decoder::{decode_file, DecodedAudio, WavStreamReader};
+use audio_decoder::{DecodedAudio, WavStreamReader};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Resampler};
 use session::SessionState;
 
 use crate::graph::{self, RenderGraph, TrackPlan};
+use crate::open_sources::{OpenSources, Source, MAX_OPEN_SOURCES};
 use crate::{Error, RenderOutcome, RenderReport, TimeRange};
 
 /// Linear interpolation of gain_db at `frame` from a sorted (time_samples, gain_db) list.
@@ -162,30 +164,9 @@ fn is_unity_passthrough(
             .all(|t| t.effects.iter().all(|e| e.bypassed))
 }
 
-/// Render the requested range, or the full session, without cancellation.
-pub fn render(
-    state: &SessionState,
-    out: &Path,
-    range: Option<TimeRange>,
-) -> Result<RenderReport, Error> {
-    match render_controlled(state, out, range, &|| false)? {
-        RenderOutcome::Complete(report) => Ok(report),
-        // This wrapper supplies the only cancellation callback, which
-        // always returns false. No caller input can reach this arm.
-        RenderOutcome::Cancelled => unreachable!("legacy renders cannot be cancelled"),
-    }
-}
-
-pub(crate) fn render_range_cancellable(
-    state: &SessionState,
-    out: &Path,
-    range: TimeRange,
-    cancel: &dyn Fn() -> bool,
-) -> Result<RenderOutcome, Error> {
-    render_controlled(state, out, Some(range), cancel)
-}
-
-fn render_controlled(
+/// Render the requested range, or the full session, checking `cancel`
+/// before setup, before each block and after the last one.
+pub(crate) fn render_controlled(
     state: &SessionState,
     out: &Path,
     range: Option<TimeRange>,
@@ -263,11 +244,123 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
     let bytes = std::fs::read(&unity.source_path)?;
     std::fs::write(out, &bytes)?;
 
-    // Decode just to compute the report (peak, frames, duration). We pay this
-    // cost once per render, never per-sample, so it doesn't affect the
-    // 20× real-time budget.
-    let decoded = decode_file(&unity.source_path)?;
-    Ok(report_from_decoded(&decoded))
+    // Read the source once more to compute the report (peak, frames,
+    // duration). We pay this cost once per render, never per-sample, so it
+    // doesn't affect the 20× real-time budget. Streamed, a chunk at a time,
+    // so the report costs no more memory than one chunk however long the
+    // source is (it used to decode the whole file: over a gigabyte of
+    // samples for an hour of stereo). The stream converts samples exactly as
+    // the decoder does; a WAV it does not open is decoded as before.
+    match report_from_stream(&unity.source_path) {
+        Some(report) => Ok(report),
+        None => report_admitted(&unity.source_path),
+    }
+}
+
+/// [`report_from_decoded`] of a whole decode of `path` that asks the
+/// admission hook ([`crate::admission`]) for its memory as the decode grows
+/// and keeps it until the report is made, so on a server it takes its share
+/// of the shared audio budget and is refused as [`Error::NoRoom`] when the
+/// budget is full. Asked in steps of [`ADMIT_STEP`], not per packet.
+fn report_admitted(path: &Path) -> Result<RenderReport, Error> {
+    let mut grants = Grants::new(crate::admission::admit);
+    let decoded = audio_decoder::decode_file_with_room(path, usize::MAX, None, &mut |bytes| {
+        grants.room(bytes)
+    });
+    let decoded = match decoded {
+        Err(audio_decoder::DecodeError::NoRoom) => {
+            return Err(crate::admission::refused(grants.refused_at))
+        }
+        other => other?,
+    };
+    let report = report_from_decoded(&decoded);
+    // The samples go before the memory granted for them.
+    drop(decoded);
+    drop(grants);
+    Ok(report)
+}
+
+/// How much more [`report_admitted`] asks for at a time.
+const ADMIT_STEP: u64 = 16 * 1024 * 1024;
+
+/// The memory a decode was granted so far, asked of `admit` as it grows: in
+/// steps of [`ADMIT_STEP`] so the budget is asked rarely, and for exactly
+/// what is needed when a whole step does not fit (as the budget's own
+/// `Held::grow_to` does), so a budget with less than a step free still
+/// admits a decode that fits.
+struct Grants<A> {
+    admit: A,
+    tokens: Vec<Box<dyn std::any::Any + Send>>,
+    granted: u64,
+    /// The total asked for when a grant was last refused, to tell a full
+    /// budget from one too small for the decode at all.
+    refused_at: u64,
+}
+
+impl<A: FnMut(u64) -> Option<Box<dyn std::any::Any + Send>>> Grants<A> {
+    fn new(admit: A) -> Self {
+        Self {
+            admit,
+            tokens: Vec::new(),
+            granted: 0,
+            refused_at: 0,
+        }
+    }
+
+    /// Whether the decode may hold `bytes` in all.
+    fn room(&mut self, bytes: u64) -> bool {
+        if bytes <= self.granted {
+            return true;
+        }
+        let need = bytes - self.granted;
+        let step = need.max(ADMIT_STEP);
+        let asks: &[u64] = if step > need { &[step, need] } else { &[need] };
+        for &ask in asks {
+            if let Some(token) = (self.admit)(ask) {
+                self.tokens.push(token);
+                self.granted += ask;
+                return true;
+            }
+        }
+        self.refused_at = bytes;
+        false
+    }
+}
+
+/// [`report_from_decoded`] for the WAV at `path`, read a chunk at a time;
+/// `None` when the streaming reader does not open it.
+fn report_from_stream(path: &Path) -> Option<RenderReport> {
+    let mut reader = WavStreamReader::open(path).ok()?;
+    let channels = reader.channels();
+    if channels == 0 {
+        return None;
+    }
+    let sample_rate = reader.sample_rate();
+    let mut chunk = vec![0.0f32; 65_536 * usize::from(channels)];
+    let mut frames: u64 = 0;
+    let mut peak: f32 = 0.0;
+    loop {
+        // A file the stream gives up on part way (cut short, say) is left
+        // to the decoder, which says what it says about it.
+        let got = reader.read_frames(&mut chunk).ok()?;
+        if got == 0 {
+            break;
+        }
+        frames += got as u64;
+        for s in &chunk[..got * usize::from(channels)] {
+            let a = s.abs();
+            if a > peak {
+                peak = a;
+            }
+        }
+    }
+    Some(RenderReport {
+        frames_written: frames,
+        sample_rate,
+        channels,
+        peak_dbfs: peak_to_dbfs(peak),
+        warnings: Vec::new(),
+    })
 }
 
 /// One contributing track, set up for streaming.
@@ -277,7 +370,9 @@ fn render_unity_copy(graph: &RenderGraph, out: &Path) -> Result<RenderReport, Er
 /// project-channel-count, gained, interleaved samples on demand. The caller
 /// (the master mix loop) sums those into a master chunk buffer.
 struct TrackStreamer {
-    reader: WavStreamReader,
+    /// The clip's file, which the render may close between reads
+    /// ([`crate::open_sources`]).
+    source: Source,
     /// Source channel count (read from the WAV header).
     in_channels: usize,
     /// Source frames remaining in the clip window. Decremented every read.
@@ -472,6 +567,17 @@ impl TrackMix {
     }
 }
 
+/// After a clip's read: close its file once it has nothing more to read,
+/// or while the render holds more files open than its budget. A free
+/// function because the read borrows other fields of the streamer.
+fn after_read(source: &mut Source, source_eof: bool) {
+    if source_eof {
+        source.park();
+    } else {
+        source.park_if_over();
+    }
+}
+
 /// Convert a frame count from a source's rate into the project's rate.
 ///
 /// `u128` intermediate so a long clip at a high rate can't overflow the
@@ -534,18 +640,26 @@ struct TrackResampler {
 }
 
 impl TrackStreamer {
-    fn open(plan: &TrackPlan, project_rate: u32, out_channels: usize) -> Result<Self, Error> {
+    fn open(
+        plan: &TrackPlan,
+        project_rate: u32,
+        out_channels: usize,
+        budget: Option<&Arc<OpenSources>>,
+    ) -> Result<Self, Error> {
         let reader = WavStreamReader::open(&plan.source_path)?;
-        Self::from_reader(plan, project_rate, out_channels, reader, None)
+        Self::from_reader(plan, project_rate, out_channels, reader, None, budget)
     }
 
     /// `start_frame` is only used for validated seekable, project-rate WAVs.
+    /// With a `budget` the clip's file is closed again unless the clip plays
+    /// from the render's first frame and the budget has room.
     fn from_reader(
         plan: &TrackPlan,
         project_rate: u32,
         out_channels: usize,
         mut reader: WavStreamReader,
         start_frame: Option<u64>,
+        budget: Option<&Arc<OpenSources>>,
     ) -> Result<Self, Error> {
         let in_rate = reader.sample_rate();
         let in_channels = reader.channels() as usize;
@@ -634,8 +748,15 @@ impl TrackStreamer {
             })
             .collect();
 
+        let mut source = Source::new(reader, &plan.source_path, budget)?;
+        if lead_frames_remaining > 0 || src_frames_remaining == 0 {
+            source.park();
+        } else {
+            source.park_if_over();
+        }
+
         Ok(Self {
-            reader,
+            source,
             in_channels,
             src_frames_remaining,
             eof: project_frames_emitted >= project_frames_total,
@@ -679,19 +800,21 @@ impl TrackStreamer {
                     return Ok(());
                 }
                 let dst = &mut self.source_chunk_interleaved[..want * self.in_channels];
-                let got = self.reader.read_frames(dst)?;
+                let got = self.source.reader()?.read_frames(dst)?;
                 if got == 0 {
                     // Underflow vs header — treat the remaining clip window
                     // as silence (matches M21, which trimmed against the
                     // actual decoded length).
                     self.src_frames_remaining = 0;
                     self.source_eof = true;
+                    self.source.park();
                     return Ok(());
                 }
                 self.src_frames_remaining -= got as u64;
                 if got < want || self.src_frames_remaining == 0 {
                     self.source_eof = true;
                 }
+                after_read(&mut self.source, self.source_eof);
                 // Append straight to pending_planar (deinterleave).
                 for ch in 0..self.in_channels {
                     self.pending_planar[ch].reserve(got);
@@ -723,7 +846,7 @@ impl TrackStreamer {
                 let mut got = 0usize;
                 if want > 0 {
                     let dst = &mut self.source_chunk_interleaved[..want * self.in_channels];
-                    got = self.reader.read_frames(dst)?;
+                    got = self.source.reader()?.read_frames(dst)?;
                     if got > 0 {
                         for ch in 0..self.in_channels {
                             for f in 0..got {
@@ -742,6 +865,7 @@ impl TrackStreamer {
                 if got < want || self.src_frames_remaining == 0 {
                     self.source_eof = true;
                 }
+                after_read(&mut self.source, self.source_eof);
 
                 let (_in_used, out_written) =
                     process_planar(&mut rs.inner, &rs.in_buf, &mut rs.out_buf)?;
@@ -994,6 +1118,7 @@ fn seekable_streamers(
     channels: usize,
     start_frame: usize,
     out: &Path,
+    budget: Option<&Arc<OpenSources>>,
 ) -> Option<Vec<Option<TrackStreamer>>> {
     if state.master_chain.iter().any(|effect| !effect.bypassed)
         || state
@@ -1015,28 +1140,24 @@ fn seekable_streamers(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let mut readers = Vec::with_capacity(graph.tracks.len());
+    // Each clip is checked and positioned in one step, so its file can be
+    // closed before the next one opens ([`crate::open_sources`]). Any clip
+    // that does not qualify drops the ones made so far and keeps the old
+    // path for the whole render, as checking them all first did.
+    let mut streamers = Vec::with_capacity(graph.tracks.len());
     for plan in &graph.tracks {
         if !plan.contributes || plan.length == 0 {
-            readers.push(None);
+            streamers.push(None);
             continue;
         }
         let reader = seekable_reader(plan, output_identity.as_ref(), project_rate, channels)?;
-        readers.push(Some(reader));
-    }
-
-    let mut streamers = Vec::with_capacity(graph.tracks.len());
-    for (plan, reader) in graph.tracks.iter().zip(readers) {
-        let Some(reader) = reader else {
-            streamers.push(None);
-            continue;
-        };
         let streamer = TrackStreamer::from_reader(
             plan,
             project_rate,
             channels,
             reader,
             Some(start_frame as u64),
+            budget,
         )
         .ok()?;
         streamers.push(Some(streamer));
@@ -1044,20 +1165,21 @@ fn seekable_streamers(
     Some(streamers)
 }
 
-/// Inspect source headers in graph order, retaining the original error order
-/// and reader lifetimes, to size the render without decoding samples.
+/// Inspect source headers in graph order, retaining the original error order,
+/// to size the render without decoding samples. Each regular file is closed
+/// once its header is read, so sizing a render holds one file at a time
+/// ([`crate::open_sources`]); anything else stays open until sizing ends, as
+/// every reader once did, so a FIFO's writer still has a reader meanwhile.
 fn streaming_dimensions(graph: &RenderGraph) -> Result<(u16, u64), Error> {
     // Figure out the project-side channel count (max of contributing
     // sources) without decoding any audio. We peek WAV headers via the
     // streaming reader's metadata.
     let mut max_channels: u16 = 1;
     let mut total_project_frames: u64 = 0;
-    let mut openers: Vec<Option<(WavStreamReader, &TrackPlan)>> =
-        Vec::with_capacity(graph.tracks.len());
+    let mut held: Vec<WavStreamReader> = Vec::new();
 
     for plan in &graph.tracks {
         if !plan.contributes || plan.length == 0 {
-            openers.push(None);
             continue;
         }
         let reader = WavStreamReader::open(&plan.source_path)?;
@@ -1089,13 +1211,15 @@ fn streaming_dimensions(graph: &RenderGraph) -> Result<(u16, u64), Error> {
         if clip_end_in_project > total_project_frames {
             total_project_frames = clip_end_in_project;
         }
-        openers.push(Some((reader, plan)));
+        if !std::fs::metadata(&plan.source_path).is_ok_and(|m| m.is_file()) {
+            held.push(reader);
+        }
     }
 
     // Drop the peek readers; the streamers below open fresh ones because
     // `WavStreamReader::skip_frames` operates from "frames already
     // consumed" and we want consumption from zero.
-    drop(openers);
+    drop(held);
 
     Ok((max_channels, total_project_frames))
 }
@@ -1104,6 +1228,7 @@ fn open_streamers(
     graph: &RenderGraph,
     project_rate: u32,
     chans: usize,
+    budget: Option<&Arc<OpenSources>>,
 ) -> Result<Vec<Option<TrackStreamer>>, Error> {
     let mut streamers = Vec::with_capacity(graph.tracks.len());
     for plan in &graph.tracks {
@@ -1111,7 +1236,12 @@ fn open_streamers(
             streamers.push(None);
             continue;
         }
-        streamers.push(Some(TrackStreamer::open(plan, project_rate, chans)?));
+        streamers.push(Some(TrackStreamer::open(
+            plan,
+            project_rate,
+            chans,
+            budget,
+        )?));
     }
     Ok(streamers)
 }
@@ -1223,13 +1353,22 @@ impl StreamingTracks {
         this_chunk: usize,
         dst: &mut [f32],
         buses: &mut StreamingBuses,
-    ) -> Result<(), Error> {
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<bool, Error> {
         let chans = self.chans;
         // Sum each track's contribution. Track order is graph order ==
         // state.tracks insertion order. Per-sample summation order is fixed
         // by track index, then by interleaved sample index. See determinism
         // invariant.
-        for mix in self.track_mixes.iter_mut() {
+        for (n, mix) in self.track_mixes.iter_mut().enumerate() {
+            // A block of a project with many tracks can take seconds (4 s
+            // for the costliest project the server's caps allow, #1376), so
+            // it is checked within too, every few tracks: a render the
+            // meter stops ends near the moment its time runs out. A block
+            // left half-mixed is never written.
+            if n > 0 && n % TRACKS_PER_CHECK == 0 && cancel() {
+                return Ok(false);
+            }
             // Secondary mute/solo gate — primary is plan.contributes resolved
             // at graph-build time; this call ensures the predicate is live
             // and exercised so dead-code elimination cannot remove it.
@@ -1267,9 +1406,14 @@ impl StreamingTracks {
             }
         }
 
-        Ok(())
+        Ok(true)
     }
 }
+
+/// How many tracks a block mixes between two stop checks inside it
+/// ([`StreamingTracks::mix_chunk`]). A project with fewer is checked only
+/// between blocks.
+const TRACKS_PER_CHECK: usize = 16;
 
 /// Parallel sends and their persistent bus chains in declaration order.
 struct StreamingBuses {
@@ -1389,23 +1533,53 @@ fn range_streamers(
     range: Option<TimeRange>,
 ) -> Result<(Vec<Option<TrackStreamer>>, bool), Error> {
     let project_rate = graph.project_sample_rate;
+    let budget = (!writes_onto_a_source(graph, out)).then(|| OpenSources::new(MAX_OPEN_SOURCES));
+    let budget = budget.as_ref();
     // Keep the old setup and error ordering for invalid ranges: the legacy
     // path opens and skips each clip before it validates the range.
     let seek_start = range
         .and_then(|_| resolve_range(range, total_frames).ok())
         .map(|(start, _)| start)
         .filter(|&start| start > 0);
-    let fast_streamers = seek_start
-        .and_then(|start| seekable_streamers(state, graph, project_rate, chans, start, out));
+    let fast_streamers = seek_start.and_then(|start| {
+        seekable_streamers(state, graph, project_rate, chans, start, out, budget)
+    });
     let sought = fast_streamers.is_some();
     // Track index -> Option mirrors `graph.tracks`, preserving mix order.
     let streamers = if let Some(streamers) = fast_streamers {
         streamers
     } else {
-        open_streamers(graph, project_rate, chans)?
+        open_streamers(graph, project_rate, chans, budget)?
     };
 
     Ok((streamers, sought))
+}
+
+/// Whether `out` is, or may be, one of the render's own sources: the same
+/// file by any name, or one whose identity cannot be established. Such a
+/// render holds every reader open for its whole length, as all renders once
+/// did, because a reader opened again would read what the render is
+/// writing. A point-in-time check, like the seek path's.
+fn writes_onto_a_source(graph: &RenderGraph, out: &Path) -> bool {
+    let output = match std::fs::metadata(out) {
+        Ok(metadata) if metadata.is_file() => match session::live::identify(out) {
+            Ok(identity) => identity,
+            Err(_) => return true,
+        },
+        Ok(_) => return true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    let mut seen = std::collections::HashSet::new();
+    graph
+        .tracks
+        .iter()
+        .filter(|plan| plan.contributes && plan.length > 0)
+        .filter(|plan| seen.insert(plan.source_path.as_path()))
+        .any(|plan| match session::live::identify(&plan.source_path) {
+            Ok(source) => source.id() == output.id(),
+            Err(_) => true,
+        })
 }
 
 fn render_streaming(
@@ -1419,10 +1593,27 @@ fn render_streaming(
     // gate inside the mix loop (the primary gate is plan.contributes, which
     // graph::build already resolves). Both gates must agree by construction.
     let any_solo = state.tracks.iter().any(|t| t.soloed);
+    // The render's memory, asked before any source is opened and held to its
+    // end: its readers first, then (once their headers name the channels)
+    // its buffers.
+    let contributing = graph
+        .tracks
+        .iter()
+        .filter(|p| p.contributes && p.length > 0)
+        .count();
+    let readers = crate::admission::reader_bytes(contributing);
+    let _readers =
+        crate::admission::admit(readers).ok_or_else(|| crate::admission::refused(readers))?;
     let (max_channels, total_project_frames) = streaming_dimensions(graph)?;
 
     let project_rate = graph.project_sample_rate;
     let chans = max_channels as usize;
+
+    let buffers = crate::admission::buffer_bytes(contributing, project_rate, chans);
+    // Refused past the whole budget with the readers counted too: those
+    // already hold their share of it.
+    let _buffers = crate::admission::admit(buffers)
+        .ok_or_else(|| crate::admission::refused(readers.saturating_add(buffers)))?;
 
     let total_frames = total_project_frames as usize;
     let (streamers, sought) = range_streamers(state, graph, chans, total_frames, out, range)?;
@@ -1478,7 +1669,9 @@ fn render_streaming(
             *v = 0.0;
         }
         buses.clear(this_chunk, chans);
-        tracks.mix_chunk(state, any_solo, this_chunk, dst, &mut buses)?;
+        if !tracks.mix_chunk(state, any_solo, this_chunk, dst, &mut buses, cancel)? {
+            return Ok(RenderOutcome::Cancelled);
+        }
         buses.mix_into_master(this_chunk, chans, dst);
 
         // Master chain, in declaration order — see the determinism
@@ -1772,5 +1965,96 @@ mod envelope_tests {
     #[test]
     fn empty_envelope_returns_zero_db() {
         assert!((interp_envelope_gain_db(&[], 1000) - 0.0).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod unity_report_tests {
+    use super::*;
+
+    fn write(path: &Path, spec: hound::WavSpec, samples: &[f32]) {
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for &s in samples {
+            match spec.sample_format {
+                hound::SampleFormat::Float => w.write_sample(s).unwrap(),
+                hound::SampleFormat::Int => w.write_sample((s * 32_767.0) as i16).unwrap(),
+            }
+        }
+        w.finalize().unwrap();
+    }
+
+    /// The streamed report is the decoded one, field for field, for 16-bit
+    /// and float WAVs longer than one chunk.
+    #[test]
+    fn the_streamed_report_matches_the_decoded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples: Vec<f32> = (0..200_001 * 2)
+            .map(|i| (i as f32 * 0.003).sin() * 0.7)
+            .collect();
+        for format in [hound::SampleFormat::Int, hound::SampleFormat::Float] {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: 48_000,
+                bits_per_sample: if format == hound::SampleFormat::Int {
+                    16
+                } else {
+                    32
+                },
+                sample_format: format,
+            };
+            let path = dir.path().join(format!("{format:?}.wav"));
+            write(&path, spec, &samples);
+            let streamed = report_from_stream(&path).unwrap();
+            let decoded = report_from_decoded(&audio_decoder::decode_file(&path).unwrap());
+            assert_eq!(streamed.frames_written, decoded.frames_written);
+            assert_eq!(streamed.sample_rate, decoded.sample_rate);
+            assert_eq!(streamed.channels, decoded.channels);
+            assert_eq!(streamed.peak_dbfs.to_bits(), decoded.peak_dbfs.to_bits());
+        }
+    }
+}
+
+#[cfg(test)]
+mod grants_tests {
+    use super::{Grants, ADMIT_STEP};
+    use std::cell::Cell;
+
+    /// A budget of `free` bytes, as the server's admission hook answers.
+    fn budget(free: &Cell<u64>) -> impl FnMut(u64) -> Option<Box<dyn std::any::Any + Send>> + '_ {
+        move |ask| {
+            (ask <= free.get()).then(|| {
+                free.set(free.get() - ask);
+                Box::new(()) as Box<dyn std::any::Any + Send>
+            })
+        }
+    }
+
+    #[test]
+    fn a_decode_is_asked_for_in_steps_while_they_fit() {
+        let free = Cell::new(10 * ADMIT_STEP);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(1));
+        assert_eq!(grants.granted, ADMIT_STEP, "a whole step");
+        assert!(grants.room(ADMIT_STEP), "within the step: not asked again");
+        assert_eq!(grants.tokens.len(), 1);
+        assert!(grants.room(ADMIT_STEP + 1));
+        assert_eq!(grants.granted, 2 * ADMIT_STEP);
+    }
+
+    /// The end-to-end suite's server runs an 8 MiB budget, less than a step:
+    /// a decode that fits is admitted for exactly what it needs.
+    #[test]
+    fn less_than_a_step_free_still_admits_what_fits() {
+        let free = Cell::new(8 * 1024 * 1024);
+        let mut grants = Grants::new(budget(&free));
+        assert!(grants.room(5 * 1024 * 1024));
+        assert_eq!(grants.granted, 5 * 1024 * 1024);
+        assert!(grants.room(8 * 1024 * 1024));
+        assert_eq!(free.get(), 0);
+        assert!(
+            !grants.room(8 * 1024 * 1024 + 1),
+            "past the budget is refused"
+        );
+        assert_eq!(grants.granted, 8 * 1024 * 1024, "a refusal takes nothing");
     }
 }

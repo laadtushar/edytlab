@@ -19,6 +19,7 @@ use session::{SessionNode, Store};
 /// `tests/commands_mock.rs::open_project_via_ipc_returns_project_info`
 /// pins the JSON layout (`{path, head}`) so accidental drift trips CI.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectInfo {
     /// Absolute path of the project directory, as a string (PathBuf
     /// would serialise to the same shape on Unix but Windows paths
@@ -31,6 +32,7 @@ pub struct ProjectInfo {
 
 /// A file `batch_load` could not add to the session, and why.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BatchLoadFailure {
     pub path: String,
     pub error: String,
@@ -39,6 +41,7 @@ pub struct BatchLoadFailure {
 /// What `batch_load` did: how many files became tracks, the head after
 /// the last of them, and every file that did not.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BatchLoadResult {
     pub tracks_loaded: usize,
     pub last_node_id: Option<String>,
@@ -47,6 +50,7 @@ pub struct BatchLoadResult {
 
 /// Where in the session a stored effect sits, as the window names it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RenderWarningScope {
     /// A track's own chain: its index in the session (what the tools'
@@ -60,6 +64,7 @@ pub enum RenderWarningScope {
 
 /// Why the render leaves a stored effect out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RenderWarningReason {
     /// The effect exists, but this build cannot run it in a chain yet.
@@ -76,6 +81,7 @@ pub enum RenderWarningReason {
 /// itself: it names the place, the kind and the reason, and leaves the
 /// sentence to the frontend.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RenderWarning {
     pub scope: RenderWarningScope,
     /// Position in the stored chain, bypassed entries counted: the index

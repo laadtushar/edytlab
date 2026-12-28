@@ -24,6 +24,8 @@ const E2E_VITE = "--config e2e/vite.config.ts";
 
 export default defineConfig({
   testDir: "./e2e",
+  // The specs against the real server have their own config (`playwright.server.config.ts`).
+  testIgnore: "server/**",
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

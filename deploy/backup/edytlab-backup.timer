@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly edytlab backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

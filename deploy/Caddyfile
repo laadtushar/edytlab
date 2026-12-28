@@ -1,0 +1,71 @@
+# TLS (Let's Encrypt, automatic), HTTP/2 and HTTP/3 in front of edytlab-server.
+# The server speaks plain HTTP; the page needs HTTP/2 because it holds one SSE
+# stream per tab and browsers allow six HTTP/1.1 connections per host.
+{
+	email {$ACME_EMAIL}
+	# On stop (every deploy that changes this file recreates Caddy), wait at
+	# most 2 s for open requests. The default waits forever, and each open tab
+	# holds an event stream that never ends, so Docker's 10 s kill decided it:
+	# 10 s without the site (measured 23 Dec).
+	grace_period 2s
+	# Caddy's own warnings (a client that leaves mid-response, an upstream
+	# that is down) print the whole request: address, browser, and the URL
+	# with its query, which holds file paths with user ids and Supabase's
+	# one-time ?code=. Keep the message, drop the request.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request delete
+				# A client that leaves mid-response over HTTP/1.1 shows as
+				# "write tcp <caddy>-><client ip>:<port>: broken pipe". Mask
+				# every address: [IPv6] or IPv4, with or without a port, and
+				# bare IPv6 (two or more colons between hex digits).
+				error regexp "\[[0-9a-fA-F:.]+\](:[0-9]+)?|[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?|[0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F:.]*[0-9a-fA-F]" "<addr>"
+			}
+		}
+	}
+}
+
+{$SITE_HOST} {
+	# Never the event stream: its events are small, and each compressed
+	# stream holds an encoder for as long as the tab is open (about 63 KB of
+	# Caddy's memory per stream, measured on 2.11.9, 23 Dec). Caddy 2.10 also
+	# held a compressed stream's headers until the first 15 s keep-alive.
+	@compress not path /api/events
+	encode @compress zstd gzip
+
+	# No access log here, on purpose. If one is ever added, it must drop query
+	# strings: Supabase's sign-in redirect carries a one-time ?code= (#1341).
+
+	# Everything goes to the server: the API, sign-in, the event stream and
+	# the web app itself (--web-root), which the server serves with its own
+	# CSP and cache headers.
+	# Uploads go up to 512 MiB (the server refuses more with 413).
+	# Never turn on enable_full_duplex (a server option): it would reopen a
+	# known crash (security review, 23 Dec 2026).
+	request_body {
+		max_size 520MB
+	}
+	reverse_proxy server:8787 {
+		# SSE: send each event at once.
+		flush_interval -1
+		# A turn can wait 300 s at the plan gate; uploads can be slow.
+		transport http {
+			read_timeout 15m
+			write_timeout 15m
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+# The bot-check page's own site (check.<domain>), only when CHECK_HOST is set:
+# deploy.sh writes sites/check.caddy then, and removes it when CHECK_HOST is
+# empty. A glob that matches nothing imports nothing.
+import sites/*.caddy

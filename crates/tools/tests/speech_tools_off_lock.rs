@@ -616,11 +616,83 @@ mod during_the_analysis {
             if let Err(why) = held.release(writer) {
                 panic!("{tool}: {why}");
             }
-            let call = done.recv_timeout(STEP).unwrap_or_else(|_| {
-                panic!("{tool} did not finish within {STEP:?} of its audio being let through")
-            });
+            let call = match done.recv_timeout(STEP) {
+                Ok(call) => call,
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!(
+                        "{tool} panicked after its audio was let through (see its message above)"
+                    )
+                }
+                Err(RecvTimeoutError::Timeout) => panic!(
+                    "{tool} did not finish within {STEP:?} of its audio being let through\n{}",
+                    self.where_it_waits()
+                ),
+            };
             (call, user)
         }
+
+        /// What a call that has not finished is waiting on, for the
+        /// message (#1270: once on macOS, never reproduced): how many runs
+        /// it started, which of the locks it takes are free, every thread's
+        /// stack, and who holds the voice's path open. Each part is best
+        /// effort: a tool that is missing or refused leaves a line saying so.
+        fn where_it_waits(&self) -> String {
+            // A poisoned lock is not held: only `WouldBlock` is.
+            fn held<T>(lock: std::sync::TryLockResult<T>) -> &'static str {
+                match lock {
+                    Err(std::sync::TryLockError::WouldBlock) => "HELD",
+                    _ => "free",
+                }
+            }
+            let mut out = format!(
+                "runs started: {}; store lock {}, dispatcher lock {}, clipboard lock {}",
+                self.runs(),
+                held(self.store.try_lock()),
+                held(self.dispatcher.try_lock()),
+                held(self.clipboard.try_lock()),
+            );
+            let pid = std::process::id().to_string();
+            let stacks: &[&str] = if cfg!(target_os = "macos") {
+                &["sample", &pid, "1", "-mayDie"]
+            } else {
+                &["gdb", "-batch", "-p", &pid, "-ex", "thread apply all bt"]
+            };
+            for cmd in [stacks, &["lsof", "-p", &pid]] {
+                let shown = cmd.join(" ");
+                out.push_str(&format!("\n--- {shown}:\n{}", bounded_output(cmd)));
+            }
+            out
+        }
+    }
+
+    /// `cmd`'s output, waited for no longer than [`STEP`] so a diagnostic
+    /// that hangs cannot hold the test past its bound; the child is killed
+    /// then. At most 20,000 characters.
+    fn bounded_output(cmd: &[&str]) -> String {
+        use std::process::{Command, Stdio};
+        let child = Command::new(cmd[0])
+            .args(&cmd[1..])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
+            Err(e) => return format!("could not run: {e}"),
+        };
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
+            let _ = tx.send(text);
+        });
+        let text = rx.recv_timeout(STEP).unwrap_or_else(|_| {
+            let _ = child.kill();
+            format!("no answer within {STEP:?}")
+        });
+        let _ = child.wait();
+        text.chars().take(20_000).collect()
     }
 
     /// **The issue's case.** While `select_region` reads a voice track, the

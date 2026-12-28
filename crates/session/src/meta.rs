@@ -40,6 +40,7 @@ pub const PROJECT_FILE: &str = "project.json";
 
 /// What a project is, as opposed to where it is.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectMeta {
     /// Human name. Defaults to the folder's name, which is a decent
     /// first guess and a terrible permanent answer.

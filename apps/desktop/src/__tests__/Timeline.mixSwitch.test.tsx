@@ -33,11 +33,6 @@ const { instances } = vi.hoisted(() => {
   return { instances };
 });
 
-vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  convertFileSrc: (path: string) => `asset://${path}`,
-}));
-
 vi.mock("wavesurfer.js", async () => {
   const { wavesurferInstance, onDecode } = await import("./wavesurferStub");
   return {
@@ -83,6 +78,7 @@ vi.mock("wavesurfer.js", async () => {
 });
 
 import { Timeline, type TimelineHandle } from "../components/Timeline";
+import { mediaFileUrl } from "./mediaBase";
 
 const TRACKS = [
   { index: 0, name: "voice", audioPath: "/tmp/voice.wav", muted: false },
@@ -93,7 +89,7 @@ const TRACKS = [
  * side onto the idle one and hands the transport over. So these name
  * players by what they hold, not by when they were created.
  */
-const holding = (path: string) => instances.find((i) => i.url === `asset://${path}`);
+const holding = (path: string) => instances.find((i) => i.url === mediaFileUrl(path));
 
 async function mount(mixPath = "/tmp/a.wav") {
   instances.length = 0;

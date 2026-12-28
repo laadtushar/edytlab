@@ -41,7 +41,7 @@ export const toolAreas: ToolArea[] = [
           {
             name: "load",
             prompt: 'load /path/to/file.wav',
-            what: "Decode an audio file (WAV, MP3, FLAC, Ogg Vorbis, Opus, AIFF or Apple Lossless (ALAC) M4A everywhere, and M4A files with AAC audio on macOS and Windows) and create a new track in the session.",
+            what: "Decode an audio file (WAV, MP3, FLAC, Ogg Vorbis, Opus, AIFF or Apple Lossless (ALAC) M4A everywhere, and M4A files with AAC audio on macOS and Windows) and create a new track in the session, named after the file unless a name is given.",
             output: "track_id, duration_sec",
           },
           {

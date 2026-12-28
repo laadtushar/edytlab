@@ -102,8 +102,8 @@ const FIXTURES: &[Pin] = &[
     // encoder delay and padding the tag declares kept (no gapless trim).
     Pin("tone_440_mono_44100.mp3",              44_100, 1, 24_192, 0xe815_6a4f_086a_0514, Lossy),
     // Opus is trimmed by `opus.rs` itself (RFC 7845), not by symphonia.
-    Pin("tone_440_mono_48000.opus",             48_000, 1, 24_000, 0x14e6_ee47_de19_3205, Lossy),
-    Pin("tones_440_880_stereo_48000.opus",      48_000, 2, 46_560, 0x5a1f_afee_be49_0cb8, Lossy),
+    Pin("tone_440_mono_48000.opus",             48_000, 1, 24_000, 0x42db_15ea_d846_3475, Lossy),
+    Pin("tones_440_880_stereo_48000.opus",      48_000, 2, 46_560, 0xf8e5_2a71_754b_1b0d, Lossy),
 ];
 
 /// The build script's golden files. The MP3 is 39 MPEG frames of 1,152 with

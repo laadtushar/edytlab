@@ -4,6 +4,9 @@ name: Audit
 # (#587 cleared six advisories that nothing had flagged until someone ran a
 # scan by hand).
 #
+# A second job, on the weekly and dispatched runs only, scans the app's and
+# the site's npm lockfiles with `pnpm audit` (#1214); see its comment.
+#
 # Policy, which is cargo-audit's default and so needs no audit.toml:
 #   - a vulnerability fails the job (exit 1);
 #   - an unmaintained, unsound or yanked crate prints as a warning and the job
@@ -54,7 +57,7 @@ env:
   # it is also the cache key below. 0.22.2 needs Rust 1.88 or newer.
   CARGO_AUDIT_VERSION: 0.22.2
   # cargo-audit only reads Cargo.lock and never compiles the workspace, so it
-  # has no use for the 1.90 pin in rust-toolchain.toml. Overriding it here
+  # has no use for the 1.94 pin in rust-toolchain.toml. Overriding it here
   # means rustup does not install that toolchain (with rustfmt and clippy)
   # just to run `cargo audit`, and a cargo-audit that needs a newer compiler
   # than the app's does not break this job.
@@ -63,7 +66,7 @@ env:
 jobs:
   cargo-audit:
     name: cargo audit
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -89,12 +92,11 @@ jobs:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT_VERSION }}
 
-      # The ubuntu-22.04 image happens to ship cargo-audit at this same version
-      # today, so on a cache miss `cargo install` prints "already installed" and
-      # returns in a second, and the cache then holds the image's binary. That
-      # is not what pins the version: if the image moves to another version or
-      # drops it, `cargo install --version` builds the pinned one (about five
-      # minutes) and replaces whatever is there.
+      # The ubuntu-24.04 image ships no cargo-audit (its "Rust Tools" list in
+      # actions/runner-images' Ubuntu2404-Readme.md, image 20261129), so a
+      # cache miss builds the pinned version (about five minutes) and the cache
+      # then holds it. `--version` is what pins it: on an image that ships
+      # another version, `cargo install` builds the pinned one and replaces it.
       - name: Install cargo-audit
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
@@ -114,3 +116,39 @@ jobs:
       # crate on every platform the app ships on (no `[target]` filter).
       - name: cargo audit
         run: cargo audit
+
+  # The npm lockfiles: the desktop window's (root workspace) and the public
+  # website's, which is outside the workspace (#1214). Dependabot alerts are
+  # off and FOSSA fails no check, so nothing else looks. The video studio's
+  # marketing/studio/pnpm-lock.yaml ships to nobody and is left out. Scheduled and
+  # dispatched runs only, never on a pull request, so a new advisory can't
+  # block CI; it shows as a red weekly run. Production dependencies only
+  # (`--prod`), and only high or critical ones fail (`--audit-level high`).
+  pnpm-audit:
+    name: pnpm audit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Both run even when the first fails, so one red run names every
+      # lockfile with a finding.
+      - name: pnpm audit (desktop)
+        run: pnpm audit --prod --audit-level high
+
+      - name: pnpm audit (website)
+        if: ${{ !cancelled() }}
+        working-directory: website
+        # --ignore-workspace: the site has its own lockfile, outside the
+        # root workspace.
+        run: pnpm audit --prod --audit-level high --ignore-workspace

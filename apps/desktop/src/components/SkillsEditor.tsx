@@ -7,7 +7,10 @@
  * trigger, keywords / pattern, enabled) plus a body textarea. Save
  * goes through `upsertSkill`; Delete confirms then `deleteSkill`s.
  * "New" creates a stub draft that becomes a real skill on first Save.
- * The list / save / delete state lives in `useRecordEditor`.
+ * The list / save / delete state lives in `useRecordEditor`. A file the
+ * library could not read (edited by hand outside the app) is listed
+ * under the skills with the reason, so the user can find and fix it, or
+ * delete it here (#1368); it cannot be opened here.
  */
 
 import {
@@ -19,6 +22,7 @@ import {
   type SkillSummary,
 } from "../lib/tauri-bridge";
 import { IDENTIFIER_INPUT } from "../lib/identifierInput";
+import { transportKind } from "../lib/transport";
 import { useRecordEditor } from "../lib/useRecordEditor";
 import {
   EditorBody,
@@ -29,6 +33,17 @@ import {
   NameRow,
   Row,
 } from "./RecordEditorParts";
+
+/** On the web the skills folder is on the server, out of the person's reach. */
+const onWeb = transportKind === "http";
+
+/**
+ * A name `delete_skill` takes: `validate_skill_name` in
+ * `crates/app-core/src/commands/skill_library.rs`. A hand-made file whose
+ * stem is outside it (a space, say) is listed, but only the folder can
+ * remove it.
+ */
+const DELETABLE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 const DRAFT_DEFAULT: SkillContent = {
   name: "",
@@ -50,7 +65,9 @@ export function SkillsEditor() {
     nameOf: (c) => c.name,
     noun: "skill",
   });
-  const { editor, list } = ed;
+  const { editor } = ed;
+  const list = ed.list.filter((s) => s.unreadable === undefined);
+  const unreadable = ed.list.filter((s) => s.unreadable !== undefined);
 
   return (
     <EditorLayout
@@ -61,7 +78,7 @@ export function SkillsEditor() {
       onNew={ed.startNew}
       listError={ed.listError}
       listErrorTestId="skills-list-error"
-      isEmpty={list.length === 0}
+      isEmpty={ed.list.length === 0}
       emptyTestId="skills-list-empty"
       emptyText='No skills yet. Click "New" or drop a .md file in ~/.edytlab/skills/.'
       list={
@@ -91,6 +108,57 @@ export function SkillsEditor() {
               </li>
             );
           })}
+          {unreadable.length > 0 ? (
+            <li
+              data-testid="skills-unreadable"
+              className="mt-2 border-t border-[var(--border)] px-2 pt-2"
+            >
+              <div className="text-[10px] font-medium text-[var(--danger)]">
+                Couldn't read
+              </div>
+              <ul>
+                {unreadable.map((s) => (
+                  <li
+                    key={s.name}
+                    data-testid={`skills-unreadable-${s.name}`}
+                    title={`${s.name}.md: ${s.unreadable}`}
+                    className="py-1"
+                  >
+                    <div className="truncate font-mono text-[11px] text-[var(--text-dim)]">
+                      {s.name}.md
+                    </div>
+                    <div className="text-[10px] leading-snug text-[var(--text-faint)] [overflow-wrap:anywhere]">
+                      {s.unreadable}
+                    </div>
+                    {DELETABLE_NAME.test(s.name) ? (
+                      <button
+                        type="button"
+                        data-testid={`skills-unreadable-delete-${s.name}`}
+                        aria-label={`Delete ${s.name}.md`}
+                        onClick={() => void ed.remove(s.name)}
+                        className="mt-0.5 text-[10px] text-[var(--text-dim)] underline hover:text-[var(--danger)]"
+                      >
+                        Delete
+                      </button>
+                    ) : (
+                      <div
+                        data-testid={`skills-unreadable-name-${s.name}`}
+                        className="mt-0.5 text-[10px] leading-snug text-[var(--text-faint)]"
+                      >
+                        Its name has characters a skill name can't use, so
+                        rename or remove it in the skills folder.
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-1 text-[10px] leading-snug text-[var(--text-faint)]">
+                {onWeb
+                  ? "Delete it to clear it; the skill's text is not kept."
+                  : "Fix the file in your skills folder and reopen this list, or delete it."}
+              </div>
+            </li>
+          ) : null}
         </ul>
       }
     >

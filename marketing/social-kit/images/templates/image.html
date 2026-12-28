@@ -25,8 +25,8 @@
       const ratio = Number(shot.dataset.ratio);
       const border = 4; // 2px each side
       const pad = getComputedStyle(box);
-      const cw = box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
-      const ch = box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+      const cw = box.clientWidth - Number.parseFloat(pad.paddingLeft) - Number.parseFloat(pad.paddingRight);
+      const ch = box.clientHeight - Number.parseFloat(pad.paddingTop) - Number.parseFloat(pad.paddingBottom);
       const innerW = Math.min(cw - border, (ch - border) * ratio);
       shot.style.width = Math.floor(innerW + border) + "px";
       shot.style.height = Math.round(innerW / ratio + border) + "px";

@@ -196,6 +196,20 @@ describe("the tool progress strip", () => {
     }
   });
 
+  /** On the hosted server a tool waits its turn for an edit slot (#1340). */
+  it("shows a tool waiting its turn on the server and clears when its turn comes", async () => {
+    render(<ToolProgressBar />);
+    await waitFor(() => expect(handlers.length).toBeGreaterThan(0));
+    const file = "time_stretch (waiting for 2 other edit(s) to finish)";
+    emit({ kind: "edit", index: 0, total: 1, queued: 2, file });
+    await waitFor(() => expect(screen.getByText("1 of 1")).toBeTruthy());
+    expect(screen.getByTestId("tool-progress-file").textContent).toBe(file);
+    emit({ kind: "edit", done: true, file: "time_stretch" });
+    await waitFor(() => expect(screen.queryByTestId("tool-progress")).toBeNull(), {
+      timeout: LEAVE_MS * 6,
+    });
+  });
+
   it("names a file by its file name, not its path", async () => {
     render(<ToolProgressBar />);
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0));

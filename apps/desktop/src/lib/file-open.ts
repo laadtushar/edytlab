@@ -55,15 +55,36 @@ export async function pickAudioFiles(
 }
 
 /**
- * Show the OS picker for a *project* directory (#156).
- *
- * A project is a folder — the store lives in `.audiograph/` inside it —
- * so this is a directory picker rather than a file one. Returns the
- * absolute path, or `null` if the user cancelled.
+ * The track names for paths the picker or a drop handed over, for
+ * `batch_load`: each file's name as the person chose it, without its
+ * extension, as the desktop names a track after its file's stem. In the
+ * browser the paths are stored uploads named by the server (#1282); on the
+ * desktop the paths already carry the name, so this is `undefined` and
+ * `batch_load` keeps its own. A blank entry keeps that file's own name.
  */
-export async function pickProjectDirectory(): Promise<string | null> {
-  const result = await transport.openDialog({ multiple: false, directory: true });
-  return typeof result === "string" ? result : null;
+export function trackNamesFor(paths: string[]): string[] | undefined {
+  const chosen = transport.originalNames(paths);
+  if (!chosen) return undefined;
+  const names = paths.map((_, i) => {
+    const name = chosen[i] ?? "";
+    const dot = name.lastIndexOf(".");
+    return fitTrackName(dot > 0 ? name.slice(0, dot) : name);
+  });
+  return names.some((name) => name !== "") ? names : undefined;
+}
+
+/**
+ * The most characters a track name may have: `tools::names::MAX_NAME_CHARS`,
+ * counted in code points. `batch_load` refuses the whole load over a longer
+ * name, or one holding a control character, so a file's name is fitted here.
+ */
+export const MAX_TRACK_NAME_CHARS = 120;
+
+/** `name` trimmed, without control characters, cut to the cap in code points. */
+function fitTrackName(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  const plain = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  return Array.from(plain).slice(0, MAX_TRACK_NAME_CHARS).join("").trim();
 }
 
 /**
@@ -76,12 +97,16 @@ export async function pickProjectDirectory(): Promise<string | null> {
  * without saying so, which is the kind of silence that reads as a
  * broken drop rather than a deliberate limit.
  *
+ * `onFailed` hears why a drop could not be loaded, where it can fail (the
+ * browser uploads it first, #1350).
+ *
  * Returns an unlisten function. Safe to call outside a Tauri runtime
  * (e.g. in vitest / jsdom): the transport then returns a no-op unlisten so callers don't have to special-case
  * the test environment.
  */
 export async function listenToFileDrops(
   onDropped: (paths: string[]) => void,
+  onFailed?: (message: string) => void,
 ): Promise<() => void> {
-  return transport.onFileDrop(onDropped);
+  return transport.onFileDrop(onDropped, onFailed);
 }

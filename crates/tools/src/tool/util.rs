@@ -179,8 +179,44 @@ pub fn flattened_track_path(project_dir: &Path, clips: &[Clip]) -> PathBuf {
 /// It used to decode every source whole first — for a one-hour stereo
 /// recording, over a gigabyte of samples held at once to draw a lane.
 pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, String> {
+    flatten_track_file(project_dir, clips).map_err(|e| match e {
+        FlattenError::OverBudget(sentence) | FlattenError::Failed(sentence) => sentence,
+    })
+}
+
+/// Why [`flatten_track_file`] wrote no copy.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FlattenError {
+    /// The render meter in scope refused the copy: its sentence.
+    OverBudget(String),
+    /// Anything else.
+    Failed(String),
+}
+
+/// [`flattened_track_wav`], telling a meter's refusal from a failure.
+///
+/// Every caller that makes a track copy comes through here (the lane,
+/// `analyze_track`, `generate_click_track`, `transcribe`, `local_model`),
+/// so this is the one place it is counted. A call that holds an edit slot
+/// charged to the user's editing minutes (`edit_slot::paid_by_editing_time`:
+/// a lane drawing, #1369, or an editing tool such as `analyze_track`,
+/// #1372) already pays for the copy by that time, so it charges no render
+/// time as well: before, one drawing or analysis of a cut hour cost half a
+/// day's render allowance on top. Any other copy not yet written is charged
+/// to the render meter in scope ([`audio_engine::meter::current`]; the
+/// hosted server's, #1284) the time it takes to write, as a render is, and
+/// refused before it starts when no render time is left. A copy has no stop
+/// checks, so it is not stopped partway; laying out even thousands of clips
+/// takes a fraction of a second (#1376). That
+/// includes a model tool's: its heavy-job meter is in scope around every
+/// tool call and charges nothing until the tool's permit is granted, after
+/// the copy is laid out, so it cannot vouch for the copy (#1372). A copy
+/// already written costs nothing, and with no meter in scope (the desktop,
+/// the CLI) nothing is charged.
+pub fn flatten_track_file(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf, FlattenError> {
+    let charge_render = !crate::edit_slot::paid_by_editing_time();
     if clips.is_empty() {
-        return Err("track has no clips".to_string());
+        return Err(FlattenError::Failed("track has no clips".to_string()));
     }
 
     // Through the store (#719): written to a temporary file and renamed
@@ -193,16 +229,37 @@ pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf
     let name = AudioName::of_lane(clips);
     let store = AudioStore::new(project_dir);
     let cas_path = store.path_of(AudioFolder::Derived, &name);
-    store
-        .put_with(AudioFolder::Derived, &name, |tmp| {
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(tmp)
-                .map_err(|e| e.to_string())?;
-            write_track_timeline(clips, file, TIMELINE_CHUNK_FRAMES).map_err(|e| e.to_string())
-        })
-        .map_err(|e| format!("failed to write {cas_path}: {e}"))
+    let mut timed: Option<audio_engine::meter::Timed> = None;
+    let mut refused: Option<String> = None;
+    let put = store.put_with(AudioFolder::Derived, &name, |tmp| {
+        // Only a miss reaches here: the store answers a written copy
+        // without calling this.
+        if charge_render {
+            match audio_engine::meter::Timed::start() {
+                Ok(t) => timed = Some(t),
+                Err(sentence) => {
+                    refused = Some(sentence.clone());
+                    return Err(sentence);
+                }
+            }
+        }
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(tmp)
+            .map_err(|e| e.to_string())?;
+        write_track_timeline(clips, file, TIMELINE_CHUNK_FRAMES).map_err(|e| e.to_string())
+    });
+    match put {
+        Ok(path) => Ok(path),
+        Err(_) if refused.is_some() => Err(FlattenError::OverBudget(refused.unwrap_or_default())),
+        Err(e) => {
+            drop(timed);
+            Err(FlattenError::Failed(format!(
+                "failed to write {cas_path}: {e}"
+            )))
+        }
+    }
 }
 
 /// The file a timeline lane draws for a track: its audio on the
@@ -224,15 +281,26 @@ pub fn flattened_track_wav(project_dir: &Path, clips: &[Clip]) -> Result<PathBuf
 pub fn lane_audio_path(project_dir: &Path, clips: &[Clip]) -> Option<PathBuf> {
     match clips {
         [] => None,
-        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
-            match audio_decoder::WavStreamReader::open(&clip.source_path) {
-                Ok(reader) if reader.total_frames() != clip.length => {
-                    flattened_track_wav(project_dir, clips).ok()
-                }
-                _ => Some(clip.source_path.clone()),
-            }
-        }
+        [clip] if !lane_needs_flatten(clips) => Some(clip.source_path.clone()),
         _ => flattened_track_wav(project_dir, clips).ok(),
+    }
+}
+
+/// Whether [`lane_audio_path`] writes a flattened copy of `clips` rather
+/// than handing over a source as it is: any track but one clip that is its
+/// whole source at zero. A caller that must meter or refuse the write asks
+/// first (#1245); whether the copy is already written is
+/// [`flattened_track_path`]'s `exists()`.
+pub fn lane_needs_flatten(clips: &[Clip]) -> bool {
+    match clips {
+        [] => false,
+        [clip] if clip.start_in_track == 0 && clip.source_offset == 0 => {
+            matches!(
+                audio_decoder::WavStreamReader::open(&clip.source_path),
+                Ok(reader) if reader.total_frames() != clip.length
+            )
+        }
+        _ => true,
     }
 }
 
@@ -249,7 +317,10 @@ const TIMELINE_CHUNK_FRAMES: usize = 1 << 16;
 /// clip claims runs out into silence. Only the memory differs — two
 /// chunk buffers, and a reader open only for the clips under the chunk
 /// being written, so a track cut into a thousand clips does not hold a
-/// thousand files open.
+/// thousand files open. Clips stacked over one another are bounded too:
+/// past `audio_engine::open_sources::MAX_OPEN_SOURCES` open at once, a
+/// clip's file is closed after each read and opened again at the same
+/// frame for the next.
 ///
 /// Clip sources are WAVs the streaming reader can open, which `load`
 /// guarantees and the render engine already requires.
@@ -259,6 +330,7 @@ pub(crate) fn write_track_timeline(
     chunk_frames: usize,
 ) -> Result<(), String> {
     use audio_decoder::WavStreamReader;
+    use audio_engine::open_sources::{OpenSources, Source, MAX_OPEN_SOURCES};
 
     let open = |clip: &Clip| {
         WavStreamReader::open(&clip.source_path)
@@ -306,8 +378,9 @@ pub(crate) fn write_track_timeline(
     let mut mix = vec![0.0f32; chunk_frames * stride];
     let mut scratch = vec![0.0f32; chunk_frames * stride];
     // One slot per clip: opened at the first chunk it reaches, dropped
-    // after the last.
-    let mut readers: Vec<Option<WavStreamReader>> = clips.iter().map(|_| None).collect();
+    // after the last, and closed between reads while too many are open.
+    let budget = OpenSources::new(MAX_OPEN_SOURCES);
+    let mut readers: Vec<Option<Source>> = clips.iter().map(|_| None).collect();
 
     let mut t = 0u64;
     while t < total {
@@ -328,16 +401,20 @@ pub(crate) fn write_track_timeline(
                 reader
                     .skip_frames(clip.source_offset)
                     .map_err(|e| format!("failed to read {}: {e}", clip.source_path.display()))?;
-                *slot = Some(reader);
+                *slot = Some(
+                    Source::new(reader, &clip.source_path, Some(&budget))
+                        .map_err(|e| e.to_string())?,
+                );
             }
-            let Some(reader) = slot.as_mut() else {
+            let Some(source) = slot.as_mut() else {
                 continue;
             };
             // Chunks advance in order and a clip's frames are contiguous,
             // so the reader is always at `from`: nothing to seek.
             let want = (to - from) as usize * stride;
-            let got = reader
-                .read_frames(&mut scratch[..want])
+            let got = source
+                .reader()
+                .and_then(|reader| reader.read_frames(&mut scratch[..want]))
                 .map_err(|e| format!("failed to read {}: {e}", clip.source_path.display()))?
                 * stride;
             let at = (from - t) as usize * stride;
@@ -346,6 +423,8 @@ pub(crate) fn write_track_timeline(
             }
             if to == clip_end {
                 *slot = None;
+            } else {
+                source.park_if_over();
             }
         }
 
@@ -511,14 +590,271 @@ pub(crate) fn load_head_state_or_empty(ctx: &ToolContext) -> Result<SessionState
     })
 }
 
+/// The most tracks a project on a shared server may hold (#1351).
+pub const SERVER_MAX_TRACKS: usize = 256;
+/// The most clips, across all its tracks, a project on a shared server may
+/// hold (#1351).
+pub const SERVER_MAX_CLIPS: usize = 20_000;
+/// The most labels (markers and regions) a project on a shared server may
+/// hold (#1351). `add_markers` caps one call at 500; this caps the total.
+pub const SERVER_MAX_LABELS: usize = 5_000;
+/// The most effects one chain (a track's, a bus's or the master's) may hold
+/// in a project on a shared server (#1376). Each one costs every render a
+/// pass over that chain's whole length, and renders run one at a time for
+/// everyone. The renderer runs five kinds, and the bundled skills build
+/// chains of at most four, so 16 leaves room for every kind more than
+/// three times over.
+pub const SERVER_MAX_EFFECTS_PER_CHAIN: usize = 16;
+/// The most buses a project on a shared server may hold (#1376). Every bus
+/// runs its chain over the render's whole length, reached by a send or not.
+pub const SERVER_MAX_BUSES: usize = 32;
+/// The most sends one track may hold on a shared server (#1376): one per
+/// bus, as `set_send` keeps them.
+pub const SERVER_MAX_SENDS_PER_TRACK: usize = SERVER_MAX_BUSES;
+
+thread_local! {
+    static TEST_PROJECT_LIMITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with the server's project caps on for this thread only, so a test
+/// can reach them without configuring a server for the whole process. Reads
+/// are confined as on a server too (`session::relocate::with_confined_reads`).
+#[doc(hidden)]
+pub fn with_project_limits<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_PROJECT_LIMITS.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(TEST_PROJECT_LIMITS.with(|c| c.replace(true)));
+    session::relocate::with_confined_reads(f)
+}
+
+/// What the server's caps count in a state, in the order of `CAPS` in
+/// [`admit`]: tracks, clips, labels, buses, and for chains and sends the
+/// entries past their cap, summed over every chain or track. A count past
+/// its cap is refused only when it grows, so a per-chain cap is counted by
+/// its excess: a project with one chain over the cap still edits, but no
+/// chain may go further past it.
+type Counts = [usize; 6];
+
+fn project_counts(state: &SessionState) -> Counts {
+    let excess = |n: usize, cap: usize| n.saturating_sub(cap);
+    let chains = std::iter::once(&state.master_chain)
+        .chain(state.tracks.iter().map(|t| &t.effects))
+        .chain(state.bus_routing.buses.iter().map(|b| &b.effects));
+    [
+        state.tracks.len(),
+        state.tracks.iter().map(|t| t.clips.len()).sum(),
+        state.annotations.len(),
+        state.bus_routing.buses.len(),
+        chains
+            .map(|c| excess(c.len(), SERVER_MAX_EFFECTS_PER_CHAIN))
+            .sum(),
+        state
+            .tracks
+            .iter()
+            .map(|t| excess(t.sends.len(), SERVER_MAX_SENDS_PER_TRACK))
+            .sum(),
+    ]
+}
+
+/// Whether `next` may be saved in `store`, by the rules a shared server holds
+/// every project state to (#1351, #1367):
+///
+/// * **Its audio is the project's own.** Every clip names a file in the
+///   project's audio store (`session::audio_store::in_store`: `derived/`,
+///   `clipboard/` or `generated/`), the same rule opening a project holds
+///   it to, so whatever is saved opens again ([`own_sources`]). A clip that
+///   read another user's file would let a render or a measurement read it
+///   back. A clip naming a content-named file of another project (a Save As
+///   copy's history) is pointed at this project's file of that name first.
+/// * **It stays within the caps.** No save makes a project hold more
+///   tracks, clips, labels or buses than its cap, or puts more effects in a
+///   chain or sends on a track than theirs (#1376), unless that count was already
+///   over it and does not grow. So a project that is over a cap (made
+///   before the cap, or by an operator's template) still opens and edits,
+///   and a save that removes things always goes through.
+///
+/// The desktop has neither rule: a clip there may point anywhere the user
+/// chose, and the light edits that grow a project cost nothing there that
+/// the user does not pay themselves.
+///
+/// "Grows" is measured against the head, which is read only when `next` is
+/// over a cap. A save that is not a child of the head (`apply_diff`'s
+/// branches) uses [`admit_project_branch`] instead. Called before the node
+/// is written, wherever one is written for an edit ([`append_state`],
+/// `load`, `apply_diff`, a template, the window's labels), so a refused
+/// save leaves nothing behind.
+pub fn admit_project_state(store: &session::Store, next: &mut SessionState) -> Result<(), String> {
+    admit(store, next, || match store.head() {
+        Some(_) => head_state(store).map_or([0; 6], |s| project_counts(&s)),
+        None => [0; 6],
+    })
+}
+
+/// [`admit_project_state`] for a state saved as a child of `parent`, not of
+/// the head: "grows" is measured against `parent`.
+pub fn admit_project_branch(
+    store: &session::Store,
+    parent: &SessionState,
+    next: &mut SessionState,
+) -> Result<(), String> {
+    admit(store, next, || project_counts(parent))
+}
+
+fn admit(
+    store: &session::Store,
+    next: &mut SessionState,
+    before: impl FnOnce() -> Counts,
+) -> Result<(), String> {
+    if !server_project_rules() {
+        return Ok(());
+    }
+    own_sources(store.project_dir(), next)?;
+    // Each cap, the count it is held to (0 for an excess), and the refusal.
+    let refusal = |what: &str, cap: usize, n: usize, remedy: &str| {
+        format!(
+            "a project on this server can hold at most {cap} {what}; this edit would \
+             make {n}. To go on, {remedy} first."
+        )
+    };
+    type Refuse = Box<dyn Fn(usize) -> String>;
+    let caps: [(usize, Refuse); 6] = [
+        (
+            SERVER_MAX_TRACKS,
+            Box::new(move |n| refusal("tracks", SERVER_MAX_TRACKS, n, "delete a track")),
+        ),
+        (
+            SERVER_MAX_CLIPS,
+            Box::new(move |n| refusal("clips", SERVER_MAX_CLIPS, n, "delete or join some clips")),
+        ),
+        (
+            SERVER_MAX_LABELS,
+            Box::new(move |n| {
+                refusal(
+                    "labels",
+                    SERVER_MAX_LABELS,
+                    n,
+                    "remove some markers or regions",
+                )
+            }),
+        ),
+        (
+            SERVER_MAX_BUSES,
+            Box::new(move |n| {
+                refusal(
+                    "buses",
+                    SERVER_MAX_BUSES,
+                    n,
+                    "send to one of the existing buses",
+                )
+            }),
+        ),
+        (
+            0,
+            Box::new(move |_| {
+                format!(
+                    "a chain on this server can hold at most {SERVER_MAX_EFFECTS_PER_CHAIN} \
+                     effects (a track's, a bus's or the master's); this edit would put more in \
+                     one. To go on, remove an effect from that chain first."
+                )
+            }),
+        ),
+        (
+            0,
+            Box::new(move |_| {
+                format!(
+                    "a track on this server can hold at most {SERVER_MAX_SENDS_PER_TRACK} \
+                     sends; this edit would give one more. To go on, remove a send from that \
+                     track first."
+                )
+            }),
+        ),
+    ];
+    let after = project_counts(next);
+    if after.iter().zip(&caps).all(|(n, (cap, _))| n <= cap) {
+        return Ok(());
+    }
+    // A state that cannot be read counts as empty, so a save past a cap is
+    // refused rather than let through.
+    let before = before();
+    for ((n, was), (cap, refuse)) in after.into_iter().zip(before).zip(&caps) {
+        if n > *cap && n > was {
+            return Err(refuse(n));
+        }
+    }
+    Ok(())
+}
+
+/// Run `f`, a replay of `project`'s history in a scratch project
+/// (`rederive::replay`), with `project`'s audio counted as the scratch
+/// project's own: by [`admit_project_state`], and by the reads of a server
+/// (`session::relocate::replaying_from`).
+pub(crate) fn replaying_into<R>(project: &Path, f: impl FnOnce() -> R) -> R {
+    session::relocate::replaying_from(project, f)
+}
+
+/// Whether the server's rules for a project's state hold here: on a server,
+/// or in a test inside [`with_project_limits`].
+pub(crate) fn server_project_rules() -> bool {
+    crate::output_size::on_server() || TEST_PROJECT_LIMITS.with(std::cell::Cell::get)
+}
+
+/// Every clip in `state` names a file in `project_dir`'s audio store
+/// (#1367), the rule the project's open holds it to.
+///
+/// A clip that names a file in a content-named folder of another project
+/// (`.audiograph/derived/`, `.audiograph/clipboard/` or `generated/`) is
+/// pointed at this project's file of that name: the name is the audio's
+/// hash, so it is the same audio. That is how a Save As copy's history
+/// names its audio, and a copy whose own file a sweep removed still names
+/// the original's. The swap is made from how the path is spelt alone: the
+/// other path is never opened, looked at or copied, so naming another
+/// user's file gains nothing but this project's own file of that name, and
+/// the answer is the same whether that file exists or not. A file the swap
+/// points at that is not there is rebuilt by name before anything renders
+/// the node (`rederive::materialize`), which refuses in words when it
+/// cannot; the open allows it, as it allows any missing store file.
+pub(crate) fn own_sources(project_dir: &Path, state: &mut SessionState) -> Result<(), String> {
+    use session::audio_store::in_store;
+    // A replay of a project's history runs in a scratch project
+    // (`rederive::replay`): its states read the real project's audio beside
+    // what the replay writes, and both are that project's own.
+    let replayed = session::relocate::replayed_project();
+    let own = |p: &Path| {
+        in_store(project_dir, p) || replayed.as_deref().is_some_and(|dir| in_store(dir, p))
+    };
+    for clip in state.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()) {
+        if own(&clip.source_path) {
+            continue;
+        }
+        match session::audio_store::counterpart_in(project_dir, &clip.source_path) {
+            Some(local) if in_store(project_dir, &local) => clip.source_path = local,
+            _ => {
+                return Err(
+                    "a clip can only use audio stored in this project; this edit names a file \
+                     outside it"
+                        .into(),
+                )
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Wrap `state` in a [`SessionNode`] and append it to the store. The
 /// store overwrites `parent` and `id`, so we leave them at sentinel
-/// values.
+/// values. On a server, an edit that would take the project past a cap is
+/// refused here, before anything is appended ([`admit_project_state`]).
 pub(crate) fn append_state(
     ctx: &mut ToolContext,
     state: SessionState,
     label: impl Into<String>,
 ) -> Result<NodeId, String> {
+    let mut state = state;
+    admit_project_state(ctx.store, &mut state)?;
     let node = SessionNode {
         id: NodeId([0u8; 32]),
         parent: None,
@@ -849,32 +1185,40 @@ pub(crate) fn write_cas_wav(
     })
 }
 
-/// Copy the WAV at `src` to the content-addressed file `stem` in `folder`,
-/// unless it is already there, with the guarantees of [`write_cas_wav`].
-///
-/// For a WAV the renderer can open as it is but that cannot stay where it
-/// is (#580). The bytes are kept rather than decoded and written again:
-/// [`write_cas_wav`] quantises to 16 bits, and a copy that sounded
-/// different, or stopped being the file a render of an untouched track
-/// reproduces byte for byte, would be a worse stand-in than the file.
-pub(crate) fn copy_cas_wav(
-    store: &AudioStore,
-    folder: AudioFolder,
-    name: &AudioName,
-    src: &Path,
-) -> Result<PathBuf, String> {
-    store.put_with(folder, name, |tmp| {
-        let mut from = std::fs::File::open(src)
-            .map_err(|e| format!("failed to read {}: {e}", src.display()))?;
-        let mut to = std::fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(tmp)
-            .map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
-        std::io::copy(&mut from, &mut to)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    })
+/// Copy the WAV at `src` to `tmp` byte for byte: a fill for
+/// [`AudioStore::put_with`], for a WAV the renderer can open as it is but
+/// that cannot stay where it is (#580), or an upload. The bytes are kept
+/// rather than decoded and written again: [`write_cas_wav`] quantises to
+/// 16 bits, and a copy that sounded different, or stopped being the file a
+/// render of an untouched track reproduces byte for byte, would be a worse
+/// stand-in than the file.
+pub(crate) fn copy_wav_into(src: &Path, tmp: &Path) -> Result<(), String> {
+    let mut from =
+        std::fs::File::open(src).map_err(|e| format!("failed to read {}: {e}", src.display()))?;
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(tmp)
+        .map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
+    std::io::copy(&mut from, &mut to)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Copy the WAV at `src`, cut short of what its header says it holds, to
+/// `tmp` with a header that counts the whole frames it holds
+/// ([`session::audio_store::copy_cut_short_wav`]): its samples keep their
+/// depth, which a transcode ([`write_cas_wav`], 16 bits) would not. The
+/// copy is kept only if a render can seek in it and it holds `frames`
+/// frames, the count the decoder read from `src`; otherwise this fails and
+/// the caller transcodes.
+pub(crate) fn copy_cut_short_into(src: &Path, tmp: &Path, frames: u64) -> Result<(), String> {
+    session::audio_store::copy_cut_short_wav(src, tmp).map_err(|e| e.to_string())?;
+    match audio_decoder::WavStreamReader::open_seekable(tmp) {
+        Some(copy) if copy.total_frames() == frames => Ok(()),
+        Some(_) => Err("the repaired copy does not hold what the decoder read".into()),
+        None => Err("the repaired copy cannot be read in parts".into()),
+    }
 }
 
 /// Run a destructive sample-buffer edit against the first clip of
@@ -920,6 +1264,10 @@ pub(crate) struct TrackAudio {
     pub(crate) window: Vec<f32>,
     pub(crate) sample_rate: u32,
     pub(crate) channels: u16,
+    /// The window's bytes on the server's audio budget (nothing on the
+    /// desktop). Keep it as long as the window, or its replacement, lives:
+    /// through the edit and the write that follows.
+    pub(crate) held: crate::audio_budget::Held,
 }
 
 /// Decode every clip on a track and lay them out on a single buffer,
@@ -987,14 +1335,28 @@ pub(crate) fn flatten_clips(
     bake_envelopes: bool,
     on_mismatch: &dyn Fn(&FormatMismatch) -> String,
 ) -> Result<TrackAudio, String> {
-    let mut decoded_clips: Vec<(&session::Clip, audio_decoder::DecodedAudio)> =
-        Vec::with_capacity(clips.len());
+    // Each source is decoded once, however many clips read it: a track split
+    // a hundred times is a hundred clips of one file, and decoding the file
+    // for each clip held a hundred copies at once. Each decode takes its
+    // memory from the server's audio budget (nothing on the desktop), and
+    // the window does too before it is allocated, so a timeline that does
+    // not fit is refused rather than taking the process down.
+    let mut sources: Vec<(&Path, audio_decoder::DecodedAudio)> = Vec::new();
+    let mut source_holds: Vec<crate::audio_budget::Held> = Vec::new();
+    let mut source_of: Vec<usize> = Vec::with_capacity(clips.len());
     let mut sample_rate = 0u32;
     let mut channels = 0u16;
 
     for clip in clips {
-        let decoded = audio_decoder::decode_file(&clip.source_path)
-            .map_err(|e| format!("failed to decode {}: {e}", clip.source_path.display()))?;
+        if let Some(i) = sources
+            .iter()
+            .position(|(p, _)| *p == clip.source_path.as_path())
+        {
+            source_of.push(i);
+            continue;
+        }
+        let (decoded, held) = crate::audio_budget::decode_file(&clip.source_path)
+            .map_err(|e| crate::audio_budget::decode_failed(&clip.source_path, e))?;
         if decoded.channels == 0 {
             return Err(format!(
                 "source {} has zero channels",
@@ -1011,7 +1373,9 @@ pub(crate) fn flatten_clips(
                 path: &clip.source_path,
             }));
         }
-        decoded_clips.push((clip, decoded));
+        source_of.push(sources.len());
+        sources.push((clip.source_path.as_path(), decoded));
+        source_holds.push(held);
     }
 
     let stride = channels as usize;
@@ -1019,10 +1383,20 @@ pub(crate) fn flatten_clips(
         .iter()
         .map(|c| c.start_in_track.saturating_add(c.length))
         .max()
-        .unwrap_or(0) as usize;
+        .unwrap_or(0);
+    // The window is as long as the furthest clip end, which a chain of
+    // allowed edits (paste after paste, a clip moved far out) can push past
+    // anything memory holds: checked before it is allocated.
+    let total_frames = if sources.is_empty() {
+        0
+    } else {
+        crate::output_size::check_frames(total_frames, stride, sample_rate)?.frames as usize
+    };
+    let held = crate::audio_budget::hold_bytes(4 * (total_frames * stride) as u64)?;
     let mut window = vec![0.0f32; total_frames * stride];
 
-    for (clip, decoded) in &decoded_clips {
+    for (clip, &source) in clips.iter().zip(&source_of) {
+        let decoded = &sources[source].1;
         let src_total = (decoded.samples.len() / stride) as u64;
         let src_start = clip.source_offset.min(src_total);
         let src_end = clip
@@ -1062,8 +1436,12 @@ pub(crate) fn flatten_clips(
         }
     }
 
+    // The sources go now; the window's hold stays with it.
+    drop(sources);
+    drop(source_holds);
     Ok(TrackAudio {
         window,
+        held,
         sample_rate,
         channels,
     })
@@ -1091,41 +1469,14 @@ where
 {
     // Almost every edit keeps the sample rate it was handed, so the
     // three-argument closure stays the common case and the rate is
-    // simply passed back through.
-    destructive_edit_resample(
+    // simply passed back through. These edits cannot fail.
+    destructive_edit_then(
         ctx,
         track_idx,
         |samples, sample_rate, channels| {
             let channels_out = edit_fn(samples, sample_rate, channels);
-            (sample_rate, channels_out)
+            Ok((sample_rate, channels_out))
         },
-        label,
-    )
-}
-
-/// [`destructive_edit_rechannel`] for edits that change the sample rate.
-///
-/// The closure returns the rate *and* the channel count its buffer now
-/// has, and both go into the WAV header. `resample_track` is the one
-/// tool that needs this: it writes a file at a rate the source never
-/// had, which is why it carried its own copy of this function — and why
-/// that copy went on editing `clips[0]` alone after the shared path
-/// learned to flatten a split track.
-pub(crate) fn destructive_edit_resample<F>(
-    ctx: &mut ToolContext,
-    track_idx: usize,
-    edit_fn: F,
-    label: impl Into<String>,
-) -> ToolResult
-where
-    F: FnOnce(&mut Vec<f32>, u32, u16) -> (u32, u16),
-{
-    // These edits cannot fail, so they opt out of the abort path by
-    // always succeeding.
-    destructive_edit_then(
-        ctx,
-        track_idx,
-        |samples, rate, channels| Ok(edit_fn(samples, rate, channels)),
         |_, _| serde_json::Map::default(),
         label,
     )
@@ -1185,7 +1536,7 @@ pub(crate) fn merge_clip_envelopes(
     points
 }
 
-/// [`destructive_edit_resample`] with a hook that sees the whole state
+/// [`destructive_edit_rechannel`] with a hook that sees the whole state
 /// after the edited track has been rewritten and before the node is
 /// appended.
 ///
@@ -1241,6 +1592,7 @@ where
         mut window,
         sample_rate,
         channels,
+        mut held,
     } = match flatten_track(&clips) {
         Ok(a) => a,
         Err(msg) => return ToolResult::Error(msg),
@@ -1259,6 +1611,20 @@ where
     let rate_out = rate_out.max(1);
     let channels_out = channels_out.max(1);
     let stride_out = channels_out as usize;
+    // The backstop for edits whose growth is bounded per call but not per
+    // chain (an echo's tail, again and again): nothing past the ceiling is
+    // written, so the next edit never decodes it.
+    if let Err(msg) =
+        crate::output_size::check_frames((window.len() / stride_out) as u64, stride_out, rate_out)
+    {
+        return ToolResult::Error(msg);
+    }
+    // The result now stands where the input was: hold its size until it is
+    // written below (the edit's own hold on it ended with the edit).
+    if !held.grow_to(4 * window.len() as u64) {
+        return ToolResult::Error(held.refusal(4 * window.len() as u64).to_string());
+    }
+    held.shrink_to(4 * window.len() as u64);
 
     // An edit that changed the sample rate has invalidated the session's.
     //
@@ -1388,9 +1754,29 @@ where
 /// reading and answers a decode error with an error of its own.
 pub(crate) fn source_channels(ctx: &ToolContext, track: usize) -> Result<usize, String> {
     let clip = first_clip(ctx, track)?;
-    Ok(audio_decoder::decode_file(&clip.source_path)
-        .map(|d| d.channels as usize)
-        .unwrap_or(1))
+    channels_of(&clip.source_path)
+}
+
+/// The channel count of the file at `path`: from its header where that
+/// says, else from a decode. A decode the memory budget refused is
+/// [`crate::audio_budget::BUSY`], never a guess: an edit that strides a
+/// stereo file as mono changes the wrong samples. A file that does not
+/// decode at all reads as mono, as before; the edit's own decode then
+/// reports it.
+pub(crate) fn channels_of(path: &Path) -> Result<usize, String> {
+    if let Ok(audio_decoder::Layout {
+        channels: Some(c), ..
+    }) = audio_decoder::probe_layout(path)
+    {
+        return Ok(usize::from(c));
+    }
+    match crate::audio_budget::decode_file(path) {
+        Ok((d, _)) => Ok(d.channels as usize),
+        Err(e @ (audio_decoder::DecodeError::NoRoom | audio_decoder::DecodeError::TooLarge)) => {
+            Err(crate::audio_budget::decode_refused(e))
+        }
+        Err(_) => Ok(1),
+    }
 }
 
 /// The sample range `[start_sec, end_sec)` names in a buffer of `len`
@@ -1454,6 +1840,33 @@ impl EffectEdit {
         )
     }
 
+    /// [`EffectEdit::run`] for an effect that can refuse (one that checks its
+    /// result's size first): an `Err` ends the edit with the session untouched.
+    pub(crate) fn try_run<F>(
+        self,
+        ctx: &mut ToolContext,
+        label: impl Into<String>,
+        effect: F,
+    ) -> ToolResult
+    where
+        F: FnOnce(&mut Vec<f32>, u32, usize) -> Result<(), String>,
+    {
+        let channels = match self.channels(ctx) {
+            Ok(c) => c,
+            Err(e) => return ToolResult::Error(e),
+        };
+        destructive_edit_then(
+            ctx,
+            self.track,
+            move |samples, sample_rate, chans| {
+                effect(samples, sample_rate, channels)?;
+                Ok((sample_rate, chans))
+            },
+            |_, _| serde_json::Map::default(),
+            label,
+        )
+    }
+
     /// Run `effect(window, sample_rate, channels)` on the part of the buffer
     /// `[start_sec, end_sec)` names (either end may be left out).
     ///
@@ -1488,6 +1901,48 @@ impl EffectEdit {
     }
 }
 
+/// A tool that is one effect applied to a track (#1331): its name,
+/// description, argument schema and how its arguments become an
+/// [`EffectEdit`]. [`crate::Tool`] is implemented once for every such tool,
+/// below, so the parts each of them used to spell out (the schema wrapper,
+/// the argument preamble and running off the lock) are written here once.
+pub(crate) trait EffectTool: Send + Sync {
+    /// The arguments the call's `Value` parses into.
+    type Args: DeserializeOwned;
+    /// The tool's name, as the model calls it.
+    const NAME: &'static str;
+    /// The description the model reads.
+    const DESCRIPTION: &'static str;
+    /// The JSON schema of [`EffectTool::Args`].
+    fn input_schema(&self) -> Value;
+    /// Apply the effect for parsed arguments, typically through
+    /// [`EffectEdit::run`] or [`EffectEdit::try_run`].
+    fn apply(&self, args: Self::Args, ctx: &mut ToolContext) -> ToolResult;
+}
+
+impl<T: EffectTool> crate::Tool for T {
+    fn name(&self) -> &'static str {
+        T::NAME
+    }
+
+    fn schema(&self) -> Value {
+        crate::schema::anthropic_tool(T::NAME, T::DESCRIPTION, self.input_schema())
+    }
+
+    // A pure edit of the head's audio and one node on top of it: safe on a
+    // staged store, and safe to run again on a newer head (#421).
+    fn runs_off_the_lock(&self) -> bool {
+        true
+    }
+
+    fn invoke(&self, args: Value, ctx: &mut ToolContext) -> crate::Result<ToolResult> {
+        Ok(match parse_args(args) {
+            Ok(args) => self.apply(args, ctx),
+            Err(refused) => refused,
+        })
+    }
+}
+
 /// Interleave stride of the first clip on `track_idx`, read from the
 /// decoded source.
 ///
@@ -1499,8 +1954,8 @@ impl EffectEdit {
 /// swaps left and right for everything after it.
 pub(crate) fn track_channels(ctx: &mut ToolContext, track_idx: usize) -> Result<usize, String> {
     let clip = first_clip(ctx, track_idx)?;
-    let decoded = audio_decoder::decode_file(&clip.source_path)
-        .map_err(|e| format!("failed to decode {}: {e}", clip.source_path.display()))?;
+    let (decoded, _held) = crate::audio_budget::decode_file(&clip.source_path)
+        .map_err(|e| crate::audio_budget::decode_failed(&clip.source_path, e))?;
     Ok((decoded.channels as usize).max(1))
 }
 
@@ -1797,8 +2252,8 @@ fn clip_channels(path: &Path) -> Result<u16, String> {
             return Ok(r.spec().channels.max(1));
         }
     }
-    let decoded = audio_decoder::decode_file(path)
-        .map_err(|e| format!("failed to decode {}: {e}", path.display()))?;
+    let (decoded, _held) = crate::audio_budget::decode_file(path)
+        .map_err(|e| crate::audio_budget::decode_failed(path, e))?;
     Ok(decoded.channels.max(1))
 }
 
@@ -1868,6 +2323,13 @@ pub(crate) const SNAP_SKIPPED_STRETCH: &str = "not snapped: a clip there is time
 /// See [`SNAP_SKIPPED_STRETCH`].
 pub(crate) const SNAP_SKIPPED_UNREADABLE: &str =
     "not snapped: the audio there could not be read as one format";
+/// See [`SNAP_SKIPPED_STRETCH`]: the memory budget refused the decode.
+pub(crate) const SNAP_SKIPPED_BUSY: &str =
+    "not snapped: the server was short of memory for audio to read the cut point";
+/// See [`SNAP_SKIPPED_STRETCH`]: the file there needs more memory than the
+/// server's whole audio budget (#1309).
+pub(crate) const SNAP_SKIPPED_TOO_LARGE: &str =
+    "not snapped: the audio there is too large for this server to read";
 
 /// Frames either side of a cut point within which a clip may matter: 5 ms at
 /// 384 kHz, the highest rate a clip's file is expected to have. Only the
@@ -1884,18 +2346,25 @@ pub(crate) struct Snapped {
 
 /// Source files decoded for one snap, shared by both ends of a range so a
 /// file is decoded once.
-type DecodeCache = Vec<(PathBuf, std::rc::Rc<audio_decoder::DecodedAudio>)>;
+/// Each with its hold on the server's audio budget, kept as long as the file
+/// is.
+type DecodeCache = Vec<(
+    PathBuf,
+    std::rc::Rc<audio_decoder::DecodedAudio>,
+    crate::audio_budget::Held,
+)>;
 
 fn decoded(
     cache: &mut DecodeCache,
     path: &Path,
-) -> Option<std::rc::Rc<audio_decoder::DecodedAudio>> {
-    if let Some((_, d)) = cache.iter().find(|(p, _)| p == path) {
-        return Some(d.clone());
+) -> Result<std::rc::Rc<audio_decoder::DecodedAudio>, audio_decoder::DecodeError> {
+    if let Some((_, d, _)) = cache.iter().find(|(p, _, _)| p == path) {
+        return Ok(d.clone());
     }
-    let d = std::rc::Rc::new(audio_decoder::decode_file(path).ok()?);
-    cache.push((path.to_path_buf(), d.clone()));
-    Some(d)
+    let (d, held) = crate::audio_budget::decode_file(path)?;
+    let d = std::rc::Rc::new(d);
+    cache.push((path.to_path_buf(), d.clone(), held));
+    Ok(d)
 }
 
 /// [`nearest_zero_crossing`] for a cut point `frame` on the timeline of
@@ -1940,7 +2409,11 @@ fn snap_frame(
     let mut sources = Vec::with_capacity(near.len());
     for c in &near {
         match decoded(cache, &c.source_path) {
-            Some(d) if d.channels > 0 => sources.push((*c, d)),
+            Ok(d) if d.channels > 0 => sources.push((*c, d)),
+            Err(audio_decoder::DecodeError::NoRoom) => return unchanged(Some(SNAP_SKIPPED_BUSY)),
+            Err(audio_decoder::DecodeError::TooLarge) => {
+                return unchanged(Some(SNAP_SKIPPED_TOO_LARGE))
+            }
             _ => return unchanged(Some(SNAP_SKIPPED_UNREADABLE)),
         }
     }
@@ -2279,6 +2752,40 @@ mod timeline_stream_tests {
             "the timeline runs to the last clip's end"
         );
         for chunk in [1, 3, 7, 64, 1 << 16] {
+            assert_eq!(
+                streamed(tmp.path(), &clips, chunk),
+                want,
+                "chunk of {chunk} frames"
+            );
+        }
+    }
+
+    /// More clips stacked over one another than the open-file budget, and
+    /// more than the process's open-file limit, which the child run lowers
+    /// to 128: the timeline still comes out the same.
+    #[cfg(unix)]
+    #[test]
+    fn stacked_clips_past_the_open_file_limit_match_the_buffered_timeline() {
+        const CHILD: &str = "EDYTLAB_TIMELINE_OPEN_FILE_LIMIT_CHILD";
+        const NAME: &str =
+            "tool::util::timeline_stream_tests::stacked_clips_past_the_open_file_limit_match_the_buffered_timeline";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg("ulimit -Sn 128 && exec \"$0\" --exact \"$1\"")
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success(), "failed under an open-file limit of 128");
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let a = source(tmp.path(), "a.wav", 400, 3);
+        let clips: Vec<Clip> = (0..300u64).map(|i| clip(&a, i % 50, i % 7, 300)).collect();
+        let want = buffered(tmp.path(), &clips);
+        for chunk in [1, 64, 1 << 16] {
             assert_eq!(
                 streamed(tmp.path(), &clips, chunk),
                 want,

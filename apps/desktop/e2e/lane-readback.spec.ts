@@ -15,7 +15,7 @@
  */
 
 import { fixturePath } from "./audio-fixtures";
-import { deferred, nodeId, ok, projectWith, toneTrack } from "./backend";
+import { deferred, nodeId, ok, projectWith, toneTrack, lanePeaksFor } from "./backend";
 import { expect, test } from "./fixtures";
 
 const HEAD = nodeId(2);
@@ -48,7 +48,7 @@ test("a key tap is not lost when the read-back of the tap before lands before it
 
   // The read-back of tap 1 lands now, with the session as it was then.
   // The session answers the next read with tap 2's value.
-  await app.become({ list_tracks: ok(withGain(1)) });
+  await app.become({ list_tracks: ok(withGain(1)), get_lane_peaks: lanePeaksFor(withGain(1)) });
   await app.release("read-back of tap 1", withGain(0.5));
   await app.settle();
   await expect(gain).toHaveValue("1");
@@ -94,7 +94,7 @@ test("a mute is not shown undone by a track list read before the click", async (
   await expect(mute).toHaveAttribute("aria-pressed", "true");
 
   // The mute reaches the session, and its own read-back follows.
-  await app.become({ list_tracks: ok([{ ...toneTrack(), gain_db: 0.5, muted: true }]) });
+  await app.become({ list_tracks: ok([{ ...toneTrack(), gain_db: 0.5, muted: true }]), get_lane_peaks: lanePeaksFor([{ ...toneTrack(), gain_db: 0.5, muted: true }]) });
   await app.release("mute reaches the session", nodeId(4));
   await app.settle();
   await expect(mute).toHaveAttribute("aria-pressed", "true");
