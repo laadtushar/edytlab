@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.12.0",
+    date: "2026-12",
+    summary: "Built on Tauri 2.13, with audio read only through edytlab's own media server, and fixes for 24-bit WAV, exports and MCP servers.",
+    bullets: [
+      "New: Settings > Skills lists a skill file you edited by hand that edytlab couldn't read, with the reason and a Delete button, instead of hiding it.",
+      "Fixed: 24-bit WAV files stored in 4-byte samples no longer play as noise; a failed export no longer leaves a broken file or destroys the one it was replacing; opening a project from Recent no longer carries the last project's view; an MCP server command pasted with quote marks now starts, and a result from an MCP server can no longer open a player; Measure waits for the audio devices to settle before its sweeps.",
+      "Changed: built on Tauri 2.13 (newer GTK and GLib on Linux). The window reads audio only through edytlab's local media server, which checks each file, and Tauri's general file protocol is off. Renders of projects with very many clips stay within the open-file limit.",
+    ],
+  },
+  {
     version: "v0.11.0",
     date: "2026-12",
     summary: "Get back a recording a crash cut off, and play and draw long projects without running out of memory.",
@@ -44,16 +54,6 @@ const entries: Entry[] = [
     bullets: [
       "Fixed: on Linux the file picker and the start screen now offer M4A, so Apple Lossless (ALAC) files open there. An AAC M4A on Linux, which has no system decoder, is refused with a message that names AAC and says what to convert it to.",
       "Fixed: pressing Play right after Preview waits for the new mix to load instead of playing the mix from before the edit. When the player fails to load a mix, edytlab tries again and then says so, instead of leaving Play disabled.",
-    ],
-  },
-  {
-    version: "v0.10.0",
-    date: "2026-12",
-    summary: "Edit a project from another AI app with edytlab-mcp, and import ALAC.",
-    bullets: [
-      "New: edytlab-mcp serves edytlab's tools to Claude Desktop, Claude Code or any other MCP client, for one project at a time: read mode only looks, edit mode changes the project, and full mode also exports. It ships in every installer and as a standalone archive, reports progress and can be cancelled, and offers your skills as prompts. While it edits a project, an edytlab window cannot open the same project, and the other way round.",
-      "New: Apple Lossless (ALAC) M4A files import on every platform, Linux included.",
-      "Fixed: when the model refuses a step, edytlab now says so instead of showing an empty reply, and runs none of that step's tool calls. M4A files with a long edit list decode correctly on Windows, and stem separation gives back its memory on macOS. The track and capabilities menus ease in.",
     ],
   },
 ];
