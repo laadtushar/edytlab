@@ -372,7 +372,7 @@ jobs:
       # ── Build only. No tagName, no releaseId: see the header. ────
       - name: Build bundles via tauri-action
         id: build
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           # macOS signs and notarizes inside this step when these are
           # present; tauri-action shells out to notarytool itself.
