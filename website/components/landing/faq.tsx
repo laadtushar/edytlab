@@ -32,7 +32,7 @@ const faqs = [
   },
   {
     q: "What are the system requirements?",
-    a: "macOS 11 Big Sur or later (the .dmg is universal: Apple Silicon and Intel), Windows 10/11, or Linux (.deb / AppImage, x86_64). No GPU is needed.",
+    a: "macOS 11 Big Sur or later (the .dmg is universal: Apple Silicon and Intel), Windows 10/11, or Linux (.deb / AppImage, x86_64, with glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later). No GPU is needed.",
   },
   {
     q: "Is it free?",

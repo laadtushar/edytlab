@@ -141,7 +141,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "setProjectMeta(name, notes?, artist?, album?, year?)",
             returns: "ProjectMeta",
-            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. notes, artist, album and year set its tags; one left out keeps its value. Name limits from the next release; v0.10.1 refuses only an empty name.",
+            desc: "Rename the open project. The name is trimmed, 1 to 120 characters, with no control characters (anything else is refused), and the recents row is updated in step. notes, artist, album and year set its tags; one left out keeps its value.",
           },
           {
             name: "getViewState()",
@@ -166,7 +166,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listRecentProjects()",
             returns: "RecentProject[]",
-            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. A folder that cannot be reached is kept and flagged missing, so a drive plugged back in finds its projects again. From the next release; v0.10.1 prunes it.",
+            desc: "Projects this machine has opened, most recent first, one row each, capped at 10. A folder that cannot be reached is kept and flagged missing, so a drive plugged back in finds its projects again.",
           },
           {
             name: "forgetRecentProject(path)",
@@ -251,7 +251,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "mediaServerUrl()",
             returns: "string (URL)",
-            desc: "From the next release, desktop only (transport.mediaUrl): the loopback server's base URL on 127.0.0.1, the only file reader.",
+            desc: "Desktop only (transport.mediaUrl): the loopback server's base URL on 127.0.0.1, the only file reader.",
           },
           {
             name: "prepareCompare(a, b)",
@@ -282,7 +282,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "addMarker(timeSec, name)",
             returns: "NodeId",
-            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers(). A name is one line of at most 200 characters (next release).",
+            desc: "Add a named point marker. Appends one node and returns the new head; the label's own ID is in listMarkers(). A name is one line of at most 200 characters.",
           },
           {
             name: "updateMarker(id, patch)",
@@ -331,7 +331,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "batchLoad(paths, names?)",
             returns: "BatchLoadResult",
-            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length, or a name over 120 characters or with a control character, is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest. The names argument comes in the next release; v0.10.1 takes paths only.",
+            desc: "Load several audio files in one call, each as its own track. names, when given, names each new track (one per path; blank keeps the file's name; a different length, or a name over 120 characters or with a control character, is refused before anything loads). Each file is its own node, so undo takes back one at a time. Resolves with { tracks_loaded, last_node_id, failures }: a file the load tool refuses lands in failures with its reason, leaves no node behind, and does not stop the rest.",
           },
           {
             name: "listTracks()",
@@ -341,12 +341,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "getLanePeaks(track, perSec, startSec, endSec)",
             returns: "LaneWindow",
-            desc: "Coming in the next release. The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. A reply covers startSec to endSec, at most 200,000 buckets a channel, and says where it starts and how many buckets the whole outline has; a lane asks for the whole file when it fits and otherwise for the seconds around its view. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec, window or track, and MissingAudio for a track with no readable audio; an error never names the file's path.",
+            desc: "The outline a timeline lane draws: for each channel (at most two), the loudest sample in each 1/perSec of a second of the track's audio, with its duration. The window hands these to WaveSurfer so a lane neither fetches nor decodes its file. perSec is 1 to 1000. A reply covers startSec to endSec, at most 200,000 buckets a channel, and says where it starts and how many buckets the whole outline has; a lane asks for the whole file when it fits and otherwise for the seconds around its view. Results are cached by file, size, modification time and perSec, and the cache is emptied when a project opens. Rejects with InvalidTrackControl for a bad perSec, window or track, and MissingAudio for a track with no readable audio; an error never names the file's path.",
           },
           {
             name: "renameTrack(track, name)",
             returns: "NodeId",
-            desc: "Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, with no control characters; anything else rejects with InvalidTrackControl and writes no node. The length and control-character rule comes in the next release; v0.10.1 refuses only an empty name.",
+            desc: "Rename a track. Returns the new head. The name is trimmed, 1 to 120 characters, with no control characters; anything else rejects with InvalidTrackControl and writes no node.",
           },
           {
             name: "removeTrack(track)",
@@ -410,7 +410,7 @@ export const apiAreas: ApiArea[] = [
   {
     slug: "recording",
     title: "Recording",
-    summary: "Record from the microphone, by hand or on a timer, and (from the next release) get back a take a crash cut off.",
+    summary: "Record from the microphone, by hand or on a timer, and get back a take a crash cut off.",
     sections: [
       {
         kind: "commands",
@@ -419,27 +419,27 @@ export const apiAreas: ApiArea[] = [
           {
             name: "startRecording()",
             returns: "string",
-            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it. From the next release the take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take.",
+            desc: "Begin capturing from the default input device. Rejects while a latency measurement or a punch-in is running, because the take would hear it. The take streams into its file in the open project as it runs, so a long take holds a few seconds in memory, not the whole take.",
           },
           {
             name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take. In v0.10.1 it is stopRecording(outputPath), which writes the WAV to outputPath and does not add the take to the session. From the next release it takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take. It takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
             name: "interruptedTakes()",
             returns: "InterruptedTake[]",
-            desc: "Coming in the next release. The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded or finished now, is left out.",
+            desc: "The takes the open project holds that a recording left behind when the app stopped mid-take (a crash, a kill, a power cut), oldest first: { file, duration_sec, sample_rate, channels, stopped_at_ms }. A take streams into a staging file in .audiograph/clipboard/ as it runs, and one the app never finished stays there; the window offers each back at launch and whenever a project opens, and no sweep removes one with audio in it. duration_sec is read from the file's size. Empty with no project open; a take written in the last ten seconds, or being recorded or finished now, is left out.",
           },
           {
             name: "resolveInterruptedTake(file, action)",
             returns: "{ path } | { discarded }",
-            desc: "Coming in the next release. What the person chose for an interrupted take, file being a name interruptedTakes gave. \"add\" puts it in place in the project, as stopRecording puts a finished take, and resolves with its absolute path for batchLoad([path]); \"discard\" deletes it. Rejects for the take being recorded now, a name that is not an interrupted take of the open project, a file that cannot be read or put in place (it stays and is offered again), and a discard while an edit or a copy holds the project's audio.",
+            desc: "What the person chose for an interrupted take, file being a name interruptedTakes gave. \"add\" puts it in place in the project, as stopRecording puts a finished take, and resolves with its absolute path for batchLoad([path]); \"discard\" deletes it. Rejects for the take being recorded now, a name that is not an interrupted take of the open project, a file that cannot be read or put in place (it stays and is offered again), and a discard while an edit or a copy holds the project's audio.",
           },
           {
             name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. In v0.10.1 it is timerRecord(outputPath, schedule) and writes the take to outputPath. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
           },
         ],
       },

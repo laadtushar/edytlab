@@ -46,3 +46,27 @@ describe("the page's own dropped work", () => {
     expect(isDroppedWork("the project or the sign-in changed, so this read was not sent")).toBe(false);
   });
 });
+
+describe("a full server's notice", () => {
+  it("ends with the next answered command, once, and only after a full notice", () => {
+    const notices = createNoticeChannel();
+    const heard: string[] = [];
+    notices.subscribe((n) => heard.push(n.kind));
+    notices.answered();
+    expect(heard).toEqual([]);
+    notices.report({ kind: "serverFull", retryAfterSeconds: 60 });
+    notices.answered();
+    notices.answered();
+    expect(heard).toEqual(["serverFull", "room"]);
+    // A later notice replaces the full one above the app: an answer then says nothing.
+    notices.report({ kind: "serverFull", retryAfterSeconds: 60 });
+    notices.report({ kind: "storageFull", message: "full disk" });
+    notices.answered();
+    expect(heard).toEqual(["serverFull", "room", "serverFull", "storageFull"]);
+    // Closed by the person: nothing left to end.
+    notices.report({ kind: "serverFull", retryAfterSeconds: null });
+    notices.dismissed();
+    notices.answered();
+    expect(heard[heard.length - 1]).toBe("serverFull");
+  });
+});
