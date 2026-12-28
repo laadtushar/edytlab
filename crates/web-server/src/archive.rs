@@ -412,10 +412,12 @@ pub async fn download(
             Ok(())
         });
         // The places and the bytes are given back first, whatever the
-        // client does next.
+        // client does next: the bytes before the place, so a download
+        // started the moment the place is free sees the allowance already
+        // refunded.
         drop(out);
-        drop(ticket);
         drop(reservation);
+        drop(ticket);
         match result {
             Ok(report) => tracing::info!(
                 files = report.files,
