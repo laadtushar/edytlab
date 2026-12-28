@@ -716,7 +716,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "listSkills()",
             returns: "SkillSummary[]",
-            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up. A file that does not parse follows as a row with the reason in `unreadable`. The unreadable rows come in a later release.",
+            desc: "List every skill in the library, re-reading the skills directory first so files added or removed since startup are picked up. A file that does not parse follows as a row with the reason in `unreadable`.",
           },
           {
             name: "readSkill(name)",
@@ -773,7 +773,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "upsertMcpServer(id, entry)",
             returns: "void",
-            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url, and quote marks around the command, are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed. The trimming comes in a later release.",
+            desc: "Register or update a server. A server installed by a plugin always arrives disabled. Spaces around a stdio command or an SSE url, and quote marks around the command, are removed before saving; spaces inside a path (C:\\Program Files\\...) and the args are kept as typed.",
           },
           {
             name: "deleteMcpServer(id)",
