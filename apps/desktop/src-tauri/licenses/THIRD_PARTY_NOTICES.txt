@@ -8613,7 +8613,7 @@ MIT License (MIT)
 --------------------------------------------------------------------------------
 
 Used by:
-  * tower-http 0.6.9 - declared: MIT - https://github.com/tower-rs/tower-http
+  * tower-http 0.6.11 - declared: MIT - https://github.com/tower-rs/tower-http
 
 Copyright (c) 2019-2021 Tower Contributors
 
