@@ -28,6 +28,10 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Takes stream to disk and save inside the open project (#1201, #1203) | v0.11.0 |
 | Mix streamed from a loopback media server (#1220) | v0.11.0 |
 | Linux installers need glibc 2.39: Ubuntu 24.04, Debian 13 or newer (#1199) | v0.11.0 |
+| Built on Tauri 2.13 (#1299) | v0.12.0 |
+| Audio read only through the media server; asset protocol off (#1370) | v0.12.0 |
+| Unreadable skills listed under "Couldn't read" (#1368) | v0.12.0 |
+| Measure waits for the devices to settle, about 15 s (#1421) | v0.12.0 |
 
 ## CI
 
