@@ -43,16 +43,13 @@ jobs:
       - name: Build
         shell: pwsh
         run: cargo build --release --manifest-path ci-probe-1420/Cargo.toml
-      - name: Reopen 30 times, mic and loopback
+      - name: Sound test through the read-only wrapper (what the laptop runs)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          & ci-probe-1420/target/release/probe-1420.exe reopen 30 | Tee-Object out/reopen.jsonl
-      - name: One open for 3.5 minutes with a pause
-        shell: pwsh
-        run: |
-          & ci-probe-1420/target/release/probe-1420.exe persist | Tee-Object out/persist-1.jsonl
-          & ci-probe-1420/target/release/probe-1420.exe persist | Tee-Object out/persist-2.jsonl
+          & ci-probe-1420/run-laptop.ps1 -SnapshotOnly
+          & ci-probe-1420/run-laptop.ps1 -OutDir out
+          Copy-Item ci-probe-1420/target/release/probe-1420.exe out/
+          Get-FileHash out/probe-1420.exe | Format-List | Out-String | Set-Content out/probe-1420.exe.sha256.txt
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4

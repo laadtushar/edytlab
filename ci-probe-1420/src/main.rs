@@ -70,7 +70,7 @@ fn session(out_dev: &cpal::Device, in_dev: &cpal::Device, starts: &[f64], total:
     let (osr, och) = (out_sc.sample_rate() as u32, out_sc.channels() as usize);
     let sw = sweep(osr);
     let mut mono = vec![0f32; ((total + 1.0) * osr as f64) as usize];
-    for s in starts { let at = (s * osr as f64).round() as usize; for (i, v) in sw.iter().enumerate() { mono[at + i] = *v * 0.5; } }
+    for s in starts { let at = (s * osr as f64).round() as usize; for (i, v) in sw.iter().enumerate() { mono[at + i] = *v; } }
     let monitor: Arc<Vec<f32>> = Arc::new(mono);
     let epoch = Instant::now();
     let ns = move || epoch.elapsed().as_nanos() as i64;
