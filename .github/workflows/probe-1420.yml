@@ -1,0 +1,61 @@
+# THROWAWAY: #1420 design prototype on GitHub's Windows machine (VB-CABLE loop, no app).
+# Lives only on this test branch; never merged. VB-CABLE (donationware) is downloaded at run
+# time for this test only and is not committed or redistributed.
+name: probe-1420
+on:
+  push:
+    branches: [vulcan/project-thread-25tn5h]
+    paths: [".github/workflows/probe-1420.yml", "ci-probe-1420/**"]
+permissions:
+  contents: read
+concurrency:
+  group: probe-1420
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reference VB-CABLE helper (LABSN/sound-ci-helpers, pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: LABSN/sound-ci-helpers
+          ref: 19599c3a177e6420c061a473b5aa63d1bc73c925
+          path: sound-ci-helpers
+      - name: Virtual audio cable (VB-CABLE, one-off)
+        shell: pwsh
+        run: |
+          & sound-ci-helpers/windows/setup_sound.ps1
+          Install-Module AudioDeviceCmdlets -Force -Scope CurrentUser
+          $play = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' -and $_.Name -like '*VB-Audio Virtual Cable*' -and $_.Name -notlike '*16 Ch*' } | Select-Object -First 1
+          $rec  = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Recording' -and $_.Name -like '*VB-Audio Virtual Cable*' } | Select-Object -First 1
+          if (-not $play -or -not $rec) { throw "VB-CABLE endpoints not found" }
+          Set-AudioDevice -ID $play.ID | Out-Null; Set-AudioDevice -ID $rec.ID | Out-Null
+          "default playback: $((Get-AudioDevice -Playback).Name); default recording: $((Get-AudioDevice -Recording).Name)"
+      - name: Microphone consent (pre-granted for this test)
+        shell: pwsh
+        run: |
+          foreach ($k in 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
+                         'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged',
+                         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone') {
+            New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name Value -Value Allow }
+      - name: Build
+        shell: pwsh
+        run: cargo build --release --manifest-path ci-probe-1420/Cargo.toml
+      - name: Reopen 30 times, mic and loopback
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          & ci-probe-1420/target/release/probe-1420.exe reopen 30 | Tee-Object out/reopen.jsonl
+      - name: One open for 3.5 minutes with a pause
+        shell: pwsh
+        run: |
+          & ci-probe-1420/target/release/probe-1420.exe persist | Tee-Object out/persist-1.jsonl
+          & ci-probe-1420/target/release/probe-1420.exe persist | Tee-Object out/persist-2.jsonl
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-1420
+          path: out

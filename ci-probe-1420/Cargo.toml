@@ -1,0 +1,14 @@
+# THROWAWAY prototype for #1420, on a test branch only (never merged): does one stream pair
+# kept open hold one delay through silences and a pause, and does a loopback capture of the
+# output show each open's delay?
+[package]
+name = "probe-1420"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+cpal = "=0.18.2"
+recorder = { path = "../crates/recorder" }
