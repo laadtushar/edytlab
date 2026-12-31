@@ -128,7 +128,10 @@ async fn a_cross_site_or_unmarked_request_is_refused() {
 #[tokio::test]
 async fn a_second_download_of_the_same_user_waits_for_the_first() {
     let (_dir, app, cookie, state) = app_with(|_| {}).await;
-    let running = state.downloads.start(support::OWNER).unwrap();
+    let running = state
+        .downloads
+        .start(support::OWNER, std::path::Path::new("/any"))
+        .unwrap();
     let (status, _, _) = fetch(&app, &cookie, Some("same-origin")).await;
     assert_eq!(status, StatusCode::CONFLICT);
     drop(running);
@@ -345,7 +348,10 @@ async fn a_body_nobody_reads_gives_its_places_back() {
     // Not read: the writer must give up on its own and let go of its place.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        if let Ok(again) = state.downloads.start(support::OWNER) {
+        if let Ok(again) = state
+            .downloads
+            .start(support::OWNER, std::path::Path::new("/any"))
+        {
             drop(again);
             break;
         }

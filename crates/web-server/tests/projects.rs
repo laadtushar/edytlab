@@ -205,6 +205,35 @@ async fn deleting_a_project_removes_it_and_frees_the_quota_at_once() {
     assert_eq!(body, json!([]));
 }
 
+/// A download holds no lease, so a delete stops it before the folder goes,
+/// but only a download of the project being deleted, and only once the
+/// delete is admitted: deleting another project, or a delete that is
+/// refused, leaves it running (#1396).
+#[tokio::test]
+async fn deleting_a_project_stops_only_a_download_of_that_project() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let downloads = Arc::clone(&state.downloads);
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    let ticket = downloads
+        .start(support::OWNER, &folder(root.path(), support::OWNER, &a))
+        .expect("a place");
+
+    let (status, body) = call(&app, &dana, "delete_project", json!({ "id": b }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(ticket.why_stop().is_none(), "another project's delete");
+    let (status, _) = call(&app, &dana, "delete_project", json!({ "id": "x" }), None).await;
+    assert_ne!(status, StatusCode::OK);
+    assert!(ticket.why_stop().is_none(), "a refused delete");
+
+    let (status, body) = call(&app, &dana, "delete_project", json!({ "id": a }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(ticket.why_stop().is_some(), "its own project's delete");
+}
+
 #[tokio::test]
 async fn a_tab_whose_project_is_no_longer_open_is_refused() {
     let root = tempfile::tempdir().expect("tempdir");

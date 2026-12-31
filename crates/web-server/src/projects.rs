@@ -217,6 +217,7 @@ pub fn list(data: &DataRoot, user: &str) -> Vec<RecentProject> {
 /// Deletes `user`'s project `id`, closing it first if it is open and idle.
 pub fn delete(
     registry: &WorkspaceRegistry,
+    downloads: &crate::archive::Downloads,
     data: &DataRoot,
     user: &str,
     id: &str,
@@ -229,6 +230,10 @@ pub fn delete(
     // made its workspace live would write the folder back (#1380).
     let _hold = registry.hold_projects(user);
     registry.close_project(user, &dir)?;
+    // A download holds no lease, so nothing above waits for it: once the
+    // delete is admitted, a download of this project is stopped before its
+    // folder goes. One of another project goes on (#1389, #1396).
+    downloads.stop_project(user, &dir);
     Ok(std::fs::remove_dir_all(&dir).map_err(|e| ProjectError::Io(e.to_string())))
 }
 
@@ -454,9 +459,6 @@ async fn delete_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
         Ok(id) => id.to_owned(),
         Err(res) => return res,
     };
-    // A download holds no lease, so nothing above waits for it: it is
-    // stopped instead, before the folder goes (#1389).
-    state.downloads.stop(user);
     // Deleting the open project closes it, which needs it idle: a read the
     // page has in flight is waited for, briefly (#1336).
     if let Ok(dir) = existing(data, user, &id) {
@@ -466,8 +468,9 @@ async fn delete_command(state: &AppState, data: &DataRoot, user: &str, args: &Va
             .await;
     }
     let registry = state.registry.clone();
+    let downloads = std::sync::Arc::clone(&state.downloads);
     let (data, owner) = (data.clone(), user.to_owned());
-    let deleted = blocking(move || delete(&registry, &data, &owner, &id)).await;
+    let deleted = blocking(move || delete(&registry, &downloads, &data, &owner, &id)).await;
     match deleted {
         Err(r) => refusal_answer(&r),
         Ok(Err(e)) => project_refused(&e),
