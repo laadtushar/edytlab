@@ -71,7 +71,8 @@ impl Tool for BatchApplyTool {
              is attempted even if an earlier one fails, and the report says what succeeded, what \
              refused, and why. Optionally renders each result. output_dir (default: input_dir, \
              beside the originals) holds the projects and renders; a render that would land on an \
-             input file refuses the batch up front, so set output_dir to another folder.",
+             input file refuses the batch up front, so set output_dir to another folder. Steps \
+             must be edits or loads.",
             json!({
                 "type": "object",
                 "properties": {

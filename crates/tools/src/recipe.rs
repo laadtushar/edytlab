@@ -81,19 +81,127 @@ impl Recipe {
         self.steps
             .iter()
             .enumerate()
-            .filter(|(_, s)| !s.replayable)
-            .map(|(i, s)| {
-                let why = if s.inputs.get("model").is_some() {
+            .filter_map(|(i, s)| {
+                // Only edits and `load` run from a recipe, whatever the file
+                // says: a recipe is shared, and its other tools write outside
+                // the project or take away history.
+                let why = if !RECIPE_STEP_TOOLS.contains(&s.tool.as_str()) && s.tool != UNRECORDED {
+                    "is not an edit, and a recipe only makes edits and loads files".to_string()
+                } else if s.replayable {
+                    return None;
+                } else if s.inputs.get("model").is_some() {
                     let model = s.inputs["model"]["id"].as_str().unwrap_or("an ML model");
                     format!("reads {model}, whose weights are not part of a recipe")
                 } else {
                     "reads something outside the session that was not recorded".to_string()
                 };
-                format!("step {} (`{}`) {why}", i + 1, s.tool)
+                Some(format!("step {} (`{}`) {why}", i + 1, s.tool))
             })
             .collect()
     }
 }
+
+/// The step an export writes for a node with no recorded op: never run.
+const UNRECORDED: &str = "<unrecorded>";
+
+/// The tools a recipe may run: those whose call appends a node (an edit),
+/// and `load`. What an export writes is only ever these, since a step is a
+/// node's recorded op. Every other tool (an export, a render, a compaction,
+/// a recipe or batch, moving the head, a read) is refused before a replay
+/// starts, so a shared recipe cannot write outside the project or take away
+/// history. `tests/recipe_step_tools.rs` keeps every tool on one side.
+pub const RECIPE_STEP_TOOLS: &[&str] = &[
+    "add_effect",
+    "add_markers",
+    "add_track",
+    "align_end_to_end",
+    "align_to_beat",
+    "apply_diff",
+    "change_speed",
+    "click_removal",
+    "compressor",
+    "create_bus",
+    "crossfade",
+    "cut_range",
+    "cut_words",
+    "de_esser",
+    "declip",
+    "delete_markers",
+    "distortion",
+    "duck_under_speech",
+    "duplicate_track",
+    "echo",
+    "edit_at_markers",
+    "edit_markers",
+    "eq",
+    "fade",
+    "gain",
+    "generate_chirp",
+    "generate_click_track",
+    "generate_dtmf",
+    "generate_noise",
+    "generate_tone",
+    "high_pass_filter",
+    "import_labels",
+    "insert_silence",
+    "invert",
+    "join_clips",
+    "label",
+    "leveler",
+    "limiter",
+    "load",
+    "low_pass_filter",
+    "mix_to_new_track",
+    "mono_to_stereo",
+    "move_clip",
+    "mute_all_tracks",
+    "mute_track",
+    "noise_gate",
+    "noise_reduction",
+    "normalize",
+    "normalize_loudness",
+    "notch_filter",
+    "paste_region",
+    "paulstretch",
+    "phaser",
+    "pitch_shift",
+    "punch_in",
+    "remove_clip",
+    "remove_effect",
+    "remove_fillers",
+    "remove_send",
+    "remove_track",
+    "rename_track",
+    "reorder_effects",
+    "reorder_tracks",
+    "repair_span",
+    "repeat_selection",
+    "resample_track",
+    "reverb",
+    "reverse",
+    "set_clip_envelope",
+    "set_effect_bypassed",
+    "set_effect_params",
+    "set_pan",
+    "set_send",
+    "set_sync_lock",
+    "set_track_gain",
+    "silence_region",
+    "solo_track",
+    "split_by_speaker",
+    "split_clip",
+    "stereo_to_mono",
+    "stereo_widener",
+    "time_shift",
+    "time_stretch",
+    "transcribe",
+    "transcript_to_markers",
+    "tremolo",
+    "trim",
+    "truncate_silence",
+    "vocal_reduction",
+    "wah_wah",
+];
 
 /// Build a recipe from the chain ending at `head`.
 ///
@@ -119,7 +227,7 @@ pub fn export(store: &session::Store, head: session::NodeId) -> Result<Recipe, S
                 label: node.label.clone(),
             }),
             None => steps.push(RecipeStep {
-                tool: "<unrecorded>".to_string(),
+                tool: UNRECORDED.to_string(),
                 params: Value::Null,
                 inputs: Value::Null,
                 replayable: false,

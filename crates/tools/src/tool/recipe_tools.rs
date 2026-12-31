@@ -133,11 +133,9 @@ impl Tool for ApplyRecipeTool {
     fn schema(&self) -> Value {
         anthropic_tool(
             "apply_recipe",
-            "Replay an exported edit chain. Every step is checked before any of them runs: if a \
-             step cannot be replayed the whole recipe is refused, naming the step, rather than \
-             half-applying it. Pass `source` to run the chain against different audio instead of \
-             the file it was recorded from. Pass `dry_run` to see what would happen without \
-             touching the session.",
+            "Replay an exported edit chain. Every step is checked first: a step that cannot be \
+             replayed, or is not an edit or a load, refuses the whole recipe, naming the step. \
+             Pass `source` to run the chain on other audio than it was recorded from. Pass `dry_run` to see what would happen without touching the session.",
             json!({
                 "type": "object",
                 "properties": {
