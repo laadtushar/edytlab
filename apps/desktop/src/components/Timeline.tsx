@@ -71,11 +71,13 @@ import { Ruler } from "./Ruler";
 import { MarkerLayer } from "./MarkerLayer";
 import {
   clampScrollSec,
+  MAX_ZOOM_PX_PER_SEC,
   maxScrollSec,
   pxPerSecFor,
   pxToSec,
   secToPx,
   visibleSpan,
+  zoomStep,
   type TimeSpan,
   type Viewport,
 } from "../lib/timelineViewport";
@@ -131,6 +133,8 @@ export interface TimelineHandle {
   zoomToSelection: () => void;
   /** Back to the whole session across the pane. */
   fitToWindow: () => void;
+  /** One zoom step in (`1`) or out (`-1`), bounded by fit (#1453). */
+  zoomBy: (direction: 1 | -1) => void;
 }
 
 export interface TimelineProps {
@@ -1335,7 +1339,10 @@ function isAbort(err: unknown): boolean {
  * a scale no browser will draw.
  */
 const MIN_ZOOM_PX_PER_SEC = 1;
-const MAX_ZOOM_PX_PER_SEC = 2000;
+/** One press of a zoom button or key. */
+const ZOOM_STEP = 1.5;
+/** One notch of Ctrl+scroll. */
+const WHEEL_ZOOM_STEP = 1.25;
 
 /**
  * Vertical zoom bounds. 64x lifts a -36 dBFS passage to full height,
@@ -2005,8 +2012,9 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       const handler = (e: WheelEvent) => {
         if (e.ctrlKey) {
           e.preventDefault();
-          const delta = e.deltaY > 0 ? -20 : 20;
-          onZoomChange?.(Math.max(0, (zoom ?? 0) + delta));
+          // A step per notch from the density on screen, bounded by fit
+          // (#1453): a fixed 20 px/s was a leap from an hour's 0.28.
+          onZoomChange?.(zoomStep(viewport, e.deltaY > 0 ? 1 / WHEEL_ZOOM_STEP : WHEEL_ZOOM_STEP));
           return;
         }
         // A horizontal gesture, or Shift with a vertical wheel, pans the
@@ -2026,26 +2034,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
       };
       el.addEventListener("wheel", handler, { passive: false });
       return () => el.removeEventListener("wheel", handler);
-    }, [zoom, onZoomChange, panBy, viewport.widthPx]);
-
-    /**
-     * The zoom level the ± buttons should step from.
-     *
-     * `zoom` is 0 while the view is auto-fitted, and 0 is not a
-     * pixels-per-second the user is looking at — it means "whatever
-     * fills the pane". Stepping from a literal 50 made the first
-     * presses land *below* the fitted density on short audio, so the
-     * waveform stayed exactly as wide as the pane and the button
-     * looked dead for four clicks before anything moved.
-     *
-     * Reading the real density makes the first press visible, whatever
-     * the file length. Falls back to 50 only when there is nothing to
-     * measure.
-     */
-    const effectivePxPerSec = useCallback(
-      () => (viewport.pxPerSec > 0 ? viewport.pxPerSec : 50),
-      [viewport.pxPerSec],
-    );
+    }, [onZoomChange, panBy, viewport]);
 
     /**
      * Fill the pane with the selection. Along with fit-to-window these
@@ -2290,8 +2279,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         getDuration: () => activeMix()?.getDuration() ?? 0,
         zoomToSelection,
         fitToWindow,
+        zoomBy: (direction: 1 | -1) =>
+          onZoomChange?.(zoomStep(viewport, direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP)),
       }),
-      [togglePlay, seekTo, zoomToSelection, fitToWindow, activeMix, setPendingPlay],
+      [togglePlay, seekTo, zoomToSelection, fitToWindow, activeMix, setPendingPlay, onZoomChange, viewport],
     );
 
     return (
@@ -2416,11 +2407,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="zoom-out-btn"
-              onClick={() =>
-                onZoomChange?.(
-                  Math.max(10, Math.round(effectivePxPerSec() / 1.5)),
-                )
-              }
+              onClick={() => onZoomChange?.(zoomStep(viewport, 1 / ZOOM_STEP))}
               className="btn-tool text-xs px-1.5 py-1 rounded transition"
               title="Zoom out (Ctrl+scroll)"
             >
@@ -2429,19 +2416,9 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="zoom-in-btn"
-              onClick={() =>
-                // This read `zoom ?? 50`, and `??` only falls back on
-                // null/undefined — so the auto-fit `0` was kept and
-                // `0 * 1.5` is `0`. Zoom-in mapped the default state
-                // to itself: the button did nothing at all, forever,
-                // unless you first pressed zoom-out (which escapes via
-                // `Math.max(10, …)`). Found by clicking `+` in the
-                // running app and diffing the waveform — three
-                // presses, zero pixels changed.
-                onZoomChange?.(
-                  Math.min(500, Math.round(effectivePxPerSec() * 1.5)),
-                )
-              }
+              // From the density on screen, so the first press from fit
+              // is visible whatever the file's length (#1453).
+              onClick={() => onZoomChange?.(zoomStep(viewport, ZOOM_STEP))}
               className="btn-tool text-xs px-1.5 py-1 rounded transition"
               title="Zoom in (Ctrl+scroll)"
             >

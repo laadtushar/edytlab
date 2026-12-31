@@ -453,9 +453,9 @@ function AppSession() {
       if (e.key === "Escape" && selection && !showShortcuts && !showTemplatePicker) {
         e.preventDefault(); setSelection(null);
       } else if (e.key === "+" || e.key === "=") {
-        e.preventDefault(); setZoomPxPerSec((z) => Math.min(z + 40, 2000));
+        e.preventDefault(); t.zoomBy(1);
       } else if (e.key === "-") {
-        e.preventDefault(); setZoomPxPerSec((z) => Math.max(z - 40, 0));
+        e.preventDefault(); t.zoomBy(-1);
       } else if (e.key === "0") {
         e.preventDefault(); setZoomPxPerSec(0);
       } else if ((e.key === "e" || e.key === "E") && (e.metaKey || e.ctrlKey)) {
