@@ -101,9 +101,16 @@ export async function stopTake(
   try {
     saved = await stop();
   } catch (e) {
+    const reason = String(e);
+    // The backend keeps what it can and names the file ("it is kept at
+    // …", "what was recorded … is in …"). Telling the person the take was
+    // lost over a message that says where it is sends them away from it.
+    const kept = /\bkept at\b|\bis in\b/.test(reason);
     return {
       kind: "saveFailed",
-      message: `Recording stopped but could not be saved — the take was lost: ${String(e)}`,
+      message: kept
+        ? `Recording stopped but could not be saved in the project: ${reason}`
+        : `Recording stopped but could not be saved — the take was lost: ${reason}`,
     };
   }
 
