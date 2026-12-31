@@ -84,6 +84,8 @@ struct Log {
     /// Requests that carried the updates beta without asking for updates
     /// (the classifier on Haiku 5.5 must not).
     beta_without_updates: usize,
+    /// Requests that carried the progress-updates beta header at all.
+    beta: usize,
 }
 
 struct Claude56 {
@@ -260,6 +262,9 @@ impl Respond for Claude56 {
                 .get("anthropic-beta")
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|v| v.contains("thinking-display-updates"));
+            if beta {
+                log.beta += 1;
+            }
             if beta && !updates {
                 log.beta_without_updates += 1;
             }
@@ -355,7 +360,56 @@ fn ctx(head: &str, tracks: usize) -> SessionContext {
     }
 }
 
+/// Anthropic, but with the stand-in as its own address: what edytlab sends
+/// to `api.anthropic.com`. A config that points `new_anthropic` at the
+/// stand-in with a base-URL override is a gateway instead, and is not asked
+/// for progress updates (#1440).
+#[derive(Debug)]
+struct AnthropicAt(String);
+
+impl ai::LlmProvider for AnthropicAt {
+    fn id(&self) -> &'static str {
+        ai::AnthropicProvider.id()
+    }
+    fn base_url(&self) -> &str {
+        &self.0
+    }
+    fn default_model(&self) -> &str {
+        "claude-sonnet-5-6"
+    }
+    fn classifier_model(&self) -> &str {
+        ai::CLASSIFIER_MODEL
+    }
+    fn translate_model(&self, model: &str) -> String {
+        model.to_string()
+    }
+    fn supports_effort(&self) -> bool {
+        true
+    }
+    fn shows_progress_updates(&self, model: &str) -> bool {
+        ai::AnthropicProvider.shows_progress_updates(model)
+    }
+    fn apply_auth(&self, req: reqwest::RequestBuilder, api_key: &str) -> reqwest::RequestBuilder {
+        ai::AnthropicProvider.apply_auth(req, api_key)
+    }
+}
+
+/// Where the requests go: Anthropic's own address (`direct`), or a gateway
+/// set as the base URL.
+fn config_for(server: &MockServer, direct: bool) -> LlmConfig {
+    let cfg = if direct {
+        LlmConfig::new(std::sync::Arc::new(AnthropicAt(server.uri())), "k")
+    } else {
+        LlmConfig::new_anthropic("k").with_base_url(server.uri())
+    };
+    cfg.with_model("claude-sonnet-5-6")
+}
+
 async fn run(effort: Option<Effort>) -> (Log, String) {
+    run_at(effort, true).await
+}
+
+async fn run_at(effort: Option<Effort>, direct: bool) -> (Log, String) {
     let server = MockServer::start().await;
     let responder = Claude56 {
         log: Mutex::new(Log::default()),
@@ -378,9 +432,7 @@ async fn run(effort: Option<Effort>) -> (Log, String) {
     let dir = tempfile::tempdir().unwrap();
     let mut dispatcher = tools::ToolDispatcher::new();
     dispatcher.register(Box::new(Echo));
-    let mut cfg = LlmConfig::new_anthropic("k")
-        .with_base_url(server.uri())
-        .with_model("claude-sonnet-5-6");
+    let mut cfg = config_for(&server, direct);
     if let Some(e) = effort {
         cfg = cfg.with_effort(e);
     }
@@ -424,6 +476,23 @@ async fn edytlab_as_is_passes_the_56_rules_over_three_turns() {
         let note = format!("{NOTE}\n\n");
         assert_eq!(shown, format!("{note}{note}Done.").repeat(3), "{effort:?}");
     }
+}
+
+/// A gateway set as Anthropic's base URL is sent neither the display nor
+/// its beta header, which it may not know (#1440): every step goes out with
+/// no `thinking` field, as before 5.6. The notes, which come as text here,
+/// still reach the person a paragraph each.
+#[tokio::test]
+async fn a_custom_base_url_is_not_asked_for_progress_updates() {
+    let (log, shown) = run_at(None, false).await;
+    assert!(log.calls.iter().all(|c| c.2 == "200"), "{:#?}", log.calls);
+    assert_eq!(log.calls.len(), 12, "{:#?}", log.calls);
+    // Every step (3 a turn) went without the display, and none carried the
+    // header.
+    assert_eq!(log.without_updates, 9);
+    assert_eq!(log.beta, 0);
+    let note = format!("{NOTE}\n\n");
+    assert_eq!(shown, format!("{note}{note}Done.").repeat(3));
 }
 
 /// Negative control: replay a turn-1 thinking block under turn 2's
@@ -529,9 +598,7 @@ async fn a_tool_that_edits_the_session_mid_turn_leaves_the_prefix_alone() {
     let base = store.lock().unwrap().append(common::base_node()).unwrap();
     let mut dispatcher = tools::ToolDispatcher::new();
     dispatcher.register(Box::new(tools::tool::AddMarkersTool));
-    let cfg = LlmConfig::new_anthropic("k")
-        .with_base_url(server.uri())
-        .with_model("claude-sonnet-5-6");
+    let cfg = config_for(&server, true);
     let mut agent = common::agent_over(cfg, dispatcher, store.clone(), ai::PlanGate::new());
     let mut seen_heads = Vec::new();
     for turn in 0..2 {

@@ -265,7 +265,12 @@ async fn tool_probe(
         stream: false,
         output_config: None,
     };
-    let body = crate::wire::stream_codec_for(provider).serialize_request(provider, &req);
+    let body = crate::wire::serialize_to(
+        &*crate::wire::stream_codec_for(provider),
+        provider,
+        base_url,
+        &req,
+    );
 
     let client = probe_client(provider);
     let request = provider.apply_auth(
@@ -509,7 +514,7 @@ pub async fn probe_chatgpt(
     };
     let mut adaptations = 0;
     let codec = crate::wire::stream_codec_for(&*cfg.provider);
-    let mut body = codec.serialize_request(&*cfg.provider, &req);
+    let mut body = crate::wire::serialize_to(&*codec, &*cfg.provider, cfg.base_url(), &req);
     loop {
         let resp = cfg
             .post_json(&http, &body)
@@ -552,7 +557,7 @@ pub async fn probe_chatgpt(
             // The body just refused: a step the ladder takes is never one
             // that sends it again.
             let refused = body.clone();
-            body = codec.serialize_request(&*cfg.provider, &req);
+            body = crate::wire::serialize_to(&*codec, &*cfg.provider, cfg.base_url(), &req);
             // A rung that sends the body just refused (the probe offers one
             // tool, so the slim list is the full one) is stepped past.
             let mut exhausted = false;
@@ -562,7 +567,7 @@ pub async fn probe_chatgpt(
                     break;
                 }
                 adaptations += 1;
-                body = codec.serialize_request(&*cfg.provider, &req);
+                body = crate::wire::serialize_to(&*codec, &*cfg.provider, cfg.base_url(), &req);
             }
             if !exhausted {
                 continue;

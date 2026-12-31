@@ -138,6 +138,43 @@ async fn read_json_reply(
 // Anthropic Messages
 // ---------------------------------------------------------------------------
 
+/// `codec`'s request body for `req`, as it goes to `base_url`: the codec's
+/// own, less the progress-updates display when `base_url` is not the
+/// provider's own address (#1440).
+///
+/// The display is a beta of Anthropic's: without its header the API answers
+/// a 400, and a gateway or proxy set as the base URL may not know the value
+/// or may drop the header, so every step would be refused. Such a body goes
+/// out with no `thinking` field, as before #1439: the 5.6 models think
+/// adaptively without one, and only a note longer than a sentence or two,
+/// which comes back empty, is lost. Every request that can carry the display
+/// is built here: the turn's steps and the Settings probes.
+pub(crate) fn serialize_to<C: StreamCodec + ?Sized>(
+    codec: &C,
+    provider: &dyn LlmProvider,
+    base_url: &str,
+    req: &MessagesRequest<'_>,
+) -> Value {
+    let mut body = codec.serialize_request(provider, req);
+    if crate::credential::asks_for_progress_updates(&body)
+        && !same_origin(base_url, provider.base_url())
+    {
+        if let Some(fields) = body.as_object_mut() {
+            fields.remove("thinking");
+        }
+    }
+    body
+}
+
+/// Whether two addresses share scheme, host and port. One that does not
+/// parse matches nothing.
+fn same_origin(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a), url::Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
 /// Anthropic's Messages API, also OpenRouter's passthrough.
 pub(crate) struct AnthropicWire;
 
@@ -151,7 +188,8 @@ impl StreamCodec for AnthropicWire {
     /// `type: "adaptive"` is the only thinking type the 5.6 models take
     /// (a budget, or `disabled`, is a 400 there), and it is what they do
     /// with no field at all, so naming it changes nothing but the display.
-    /// [`crate::credential`] adds the beta header to a body that asks.
+    /// [`crate::credential`] adds the beta header to a body that asks, and
+    /// [`serialize_to`] takes the field off a body for another address.
     fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
         let mut body =
             serde_json::to_value(req).expect("MessagesRequest serialisation must not fail");
@@ -478,6 +516,63 @@ impl WireCodec for ResponsesWire {
 #[cfg(test)]
 mod tests {
     use super::mark_conversation_for_cache;
+
+    /// The display and its beta go to Anthropic's own address only; a base
+    /// URL set in its place gets a body with no `thinking` field (#1440).
+    #[test]
+    fn progress_updates_are_asked_only_at_the_providers_own_address() {
+        use crate::anthropic::{ContentBlock, Message, MessagesRequest, Role};
+        use crate::provider::{AnthropicProvider, OpenRouterProvider};
+        let messages = vec![Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text: "hi".into() }],
+        }];
+        let req = |model| MessagesRequest {
+            model,
+            max_tokens: 10,
+            system: Vec::new(),
+            messages: &messages,
+            tools: None,
+            tool_choice: None,
+            stream: true,
+            output_config: None,
+        };
+        let body = |provider: &dyn crate::provider::LlmProvider, base: &str, model| {
+            let codec = super::codec_for_provider(provider);
+            super::serialize_to(&*codec, provider, base, &req(model))
+        };
+        let a = AnthropicProvider;
+        for base in ["https://api.anthropic.com", "https://api.anthropic.com/"] {
+            let b = body(&a, base, "claude-sonnet-5-6");
+            assert_eq!(b["thinking"]["display"], "updates", "{base}");
+        }
+        for base in [
+            "https://gateway.example.com",
+            "http://localhost:4000",
+            "https://api.anthropic.com.example.com",
+            "not a url",
+        ] {
+            let b = body(&a, base, "claude-sonnet-5-6");
+            assert!(b.get("thinking").is_none(), "{base}: {b}");
+            assert!(!crate::credential::asks_for_progress_updates(&b));
+            // Nothing else about the body changes.
+            assert_eq!(
+                b["messages"],
+                body(&a, "https://api.anthropic.com", "claude-sonnet-5-6")["messages"]
+            );
+        }
+        // A model that is not asked, and OpenRouter, are untouched either way.
+        let haiku = body(&a, "https://gateway.example.com", "claude-haiku-5-5");
+        assert!(haiku.get("thinking").is_none());
+        let or = OpenRouterProvider;
+        assert!(body(
+            &or,
+            "https://openrouter.ai/api",
+            "anthropic/claude-sonnet-5.6"
+        )
+        .get("thinking")
+        .is_none());
+    }
     use serde_json::{json, Value};
 
     fn marked(last_message: Value) -> Value {
