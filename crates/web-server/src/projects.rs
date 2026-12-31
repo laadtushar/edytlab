@@ -75,6 +75,9 @@ pub enum ProjectError {
     /// The disk refused (500). The text is for the log, not the page.
     #[error("could not change the project folder")]
     Io(String),
+    /// A copy that would not fit in the user's storage (507).
+    #[error("{OVER_QUOTA}")]
+    OverQuota,
 }
 
 impl ProjectError {
@@ -86,6 +89,7 @@ impl ProjectError {
             Self::NotEmpty => StatusCode::CONFLICT,
             Self::NoDataRoot => StatusCode::NOT_IMPLEMENTED,
             Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::OverQuota => StatusCode::INSUFFICIENT_STORAGE,
         }
     }
 }
@@ -665,6 +669,16 @@ async fn save_as_command(state: &AppState, data: &DataRoot, user: &str, args: &V
         if !is_fresh(&dest) {
             return Err(ProjectError::NotEmpty);
         }
+        // The copy is as large as the project it copies, less its caches:
+        // that room is held until the copy is counted, so a copy can't take the storage past
+        // the limit (the check above only asks whether it is already over).
+        let size = app_core::open_project::project_dir(lease.workspace())
+            .map(|dir| app_core::project::copy_size_bound(&dir))
+            .unwrap_or(0);
+        let _room = lease
+            .quota()
+            .reserve(size)
+            .map_err(|_| ProjectError::OverQuota)?;
         // The copy refuses a folder that is not empty, so the name
         // `create_project` wrote is set aside and put back on the copy.
         let name = Some(read_meta(&dest).name);

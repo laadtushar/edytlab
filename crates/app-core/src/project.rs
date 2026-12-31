@@ -247,6 +247,34 @@ pub(crate) enum Part {
     Rest,
 }
 
+/// At most the bytes [`copy_project`] writes for the project at `dir`: every
+/// file under it but the caches a copy skips. Links count as themselves and
+/// a folder that cannot be read counts as empty. A server holds this much
+/// room for a copy before it starts.
+pub fn copy_size_bound(dir: &Path) -> u64 {
+    fn walk(root: &Path, rel: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(root.join(rel)) else {
+            return 0;
+        };
+        let mut total = 0u64;
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let rel = rel.join(entry.file_name());
+            if meta.is_dir() {
+                if !matches!(part_of(&rel, true), Part::Cache) {
+                    total = total.saturating_add(walk(root, &rel));
+                }
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+        total
+    }
+    walk(dir, Path::new(""))
+}
+
 /// The part `rel`, a path relative to the project, belongs to.
 pub(crate) fn part_of(rel: &Path, is_dir: bool) -> Part {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -556,6 +584,23 @@ fn write_recents(config: &Path, list: &[RecentProject]) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    /// The room a copy needs counts every file it copies, nested ones
+    /// too, and leaves out the caches a copy skips.
+    #[test]
+    fn a_copy_size_bound_leaves_out_the_skipped_caches() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("take.wav"), vec![0u8; 100]).unwrap();
+        std::fs::create_dir_all(dir.join("derived")).unwrap();
+        std::fs::write(dir.join("derived").join("a.wav"), vec![0u8; 20]).unwrap();
+        let cache = dir
+            .join(session::STORE_DIR)
+            .join(tools::preview_cache::CACHE_DIRS[0]);
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("p.wav"), vec![0u8; 5000]).unwrap();
+        assert_eq!(copy_size_bound(dir), 120);
+    }
 
     #[test]
     fn a_project_with_no_metadata_takes_its_folder_name() {

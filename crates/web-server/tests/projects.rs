@@ -486,6 +486,50 @@ async fn save_as_copies_into_a_new_empty_project_and_keeps_its_name() {
         .is_dir());
 }
 
+/// A copy is as large as the project it copies: Save As holds that room
+/// before it starts, so a copy that would take the storage past the limit is
+/// refused (507) with nothing written, where it once only asked whether the
+/// storage was already over.
+#[tokio::test]
+async fn save_as_refuses_a_copy_that_would_not_fit() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let limits = Limits {
+        max_workspaces_per_process: 2,
+        quota_bytes: Some(300 * 1024),
+        ..Limits::default()
+    };
+    let state = AppState::new(Arc::new(WorkspaceRegistry::new(
+        limits,
+        Some(DataRoot::new(root.path())),
+    )));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let src = create(&app, &dana, "Big").await;
+    std::fs::write(
+        folder(root.path(), support::OWNER, &src).join("take.wav"),
+        vec![0u8; 200 * 1024],
+    )
+    .expect("audio");
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": src }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let copy = create(&app, &dana, "Copy").await;
+    let (status, body) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": copy }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE, "{body}");
+    assert!(
+        !folder(root.path(), support::OWNER, &copy)
+            .join("take.wav")
+            .exists(),
+        "nothing copied"
+    );
+}
+
 /// ADR 0013 §4 point 1: on the web no clip names a file outside the
 /// project's store folders, so a project that does is not opened.
 #[tokio::test]
