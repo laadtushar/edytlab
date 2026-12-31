@@ -94,7 +94,13 @@ async function main() {
   shot("Launch");
   if (has("^Ollama \\(local\\)$", "AXRadioButton")) {
     note("first-launch welcome shown: true");
-    click("^Ollama \\(local\\)$", "AXRadioButton");
+    if (process.env.STANDIN_URL) {
+      // v0.13.0 chat check: Anthropic through the free stand-in (dummy key, no paid calls).
+      click("^Anthropic$", "AXRadioButton");
+      await sleep(800);
+      note("  " + ax("type", "Anthropic API key", "sk-ant-standin-not-a-key"));
+      note("  " + ax("type", "^Base URL$", process.env.STANDIN_URL));
+    } else click("^Ollama \\(local\\)$", "AXRadioButton");
     await sleep(800);
     if (has("^Save & Continue$", "AXButton")) click("^Save & Continue$", "AXButton");
     await until(() => !has("^Save & Continue$", "AXButton"), { label: "welcome to close" });
@@ -136,6 +142,22 @@ async function main() {
     shot("Release check playing");
     if (still) click("^Pause$", "AXButton");
     check("rc-mix-playback", playing && still && e3.length === 0, `Play turned to Pause: ${playing}, still playing 2.5 s later: ${still}; new error text: ${JSON.stringify(e3)}`);
+    if (process.env.STANDIN_URL) {
+      const S = process.env.STANDIN_URL;
+      note("  " + ax("type", "^Message$", "Fade in the first second of track 0."));
+      click("^Send message$", "AXButton");
+      const log = await until(async () => {
+        if (has("^Run$", "AXButton")) click("^Run$", "AXButton");
+        const l = await (await fetch(`${S}/__log`)).json();
+        const chat = l.filter((r) => r.tools > 0);
+        return chat.length >= 2 && /fades in over its first second|now fades in/i.test(texts()) ? l : false;
+      }, { timeout: 120000, label: "the chat turn to end" }).catch(async (e) => ({ error: String(e).slice(0, 160), log: await (await fetch(`${S}/__log`)).json().catch(() => null) }));
+      const all = texts();
+      shot("Release check chat on the stand-in");
+      const chat = Array.isArray(log) ? log.filter((r) => r.tools > 0) : [];
+      const ok = chat.length >= 2 && chat.every((r) => r.model === "claude-sonnet-5-6" && !r.thinking?.display && !r.beta && r.lastBlockCached) && !/now\.Done/.test(all);
+      check("rc-chat-standin", ok, `stand-in requests ${JSON.stringify(log).slice(0, 700)}; text has the reply: ${/now fades in/i.test(all)}`);
+    }
   } catch (e) {
     note(`release checks stopped: ${String(e?.stack ?? e).slice(0, 600)}`);
     shot("Release check stopped here");

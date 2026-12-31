@@ -217,6 +217,48 @@ async function main() {
       await d.exec(() => { const b = [...document.querySelectorAll("[data-testid='settings'] button")].find((x) => /close/i.test(x.getAttribute("aria-label") || "")); b && b.click(); });
       await d.until(async () => (await d.count("[data-testid='settings']")) === 0, { label: "settings to close" });
     }
+
+    // v0.13.0: the chat against the free stand-in (ci-mic/standin-anthropic.mjs), no paid calls.
+    if (process.env.STANDIN_URL) {
+      const S = process.env.STANDIN_URL;
+      await d.click("[data-testid='open-settings-button']");
+      await d.waitFor("[data-testid='settings']");
+      await sleep(600);
+      await d.click("[data-testid='settings-provider-anthropic']");
+      await d.type("[data-testid='settings-key-input']", "sk-ant-standin-not-a-key");
+      await d.exec(() => { const el = document.querySelector("[data-testid='settings-base-url-input']"); el.focus(); el.select(); });
+      await d.type("[data-testid='settings-base-url-input']", S);
+      note("model field before save: " + (await d.exec(() => document.querySelector("[data-testid='settings-model-input']")?.value ?? "(none)")));
+      await d.click("[data-testid='settings-save-button']");
+      await d.until(async () => {
+        if (await d.count("[data-testid='settings-continue-button']")) { await d.click("[data-testid='settings-continue-button']"); return false; }
+        if (await d.count("[data-testid='settings-save-error']")) throw new Error("save failed: " + (await d.text("[data-testid='settings-save-error']")));
+        return (await d.count("[data-testid='settings']")) === 0 || (await d.exec(() => /saved/i.test(document.querySelector("[data-testid='settings']")?.innerText ?? "")));
+      }, { timeout: 30000, label: "the Anthropic settings to save" });
+      if (await d.count("[data-testid='settings']")) {
+        await d.exec(() => { const b = [...document.querySelectorAll("[data-testid='settings'] button")].find((x) => /close/i.test(x.getAttribute("aria-label") || "")); b && b.click(); });
+        await d.until(async () => (await d.count("[data-testid='settings']")) === 0, { label: "settings to close" });
+      }
+      const before = await d.invoke("get_session_head");
+      await d.type("[data-testid='chat-form'] textarea", "Fade in the first second of track 0.");
+      await sleep(300);
+      await d.keys(K.enter);
+      const done = await d.until(async () => {
+        const plan = await d.exec(() => [...document.querySelectorAll("button")].find((b) => /^run( plan)?$/i.test(b.textContent.trim()) && !b.disabled));
+        if (plan) await clickText("Run");
+        const badges = await d.exec(() => [...document.querySelectorAll("[data-testid='tool-badge']")].map((e) => e.getAttribute("data-status") + " " + e.textContent.trim().slice(0, 60)));
+        const busy = await d.exec(() => document.querySelector("[data-testid='chat-form'] textarea")?.disabled);
+        return !busy && badges.length ? badges : false;
+      }, { timeout: 120000, label: "the chat turn to end" }).catch((e) => `never ended: ${String(e).slice(0, 160)}`);
+      const head = await d.invoke("get_session_head");
+      const text = await d.exec(() => [...document.querySelectorAll("[data-testid='message-bubble'][data-role='assistant']")].map((e) => e.innerText).join(" | "));
+      const log = await (await fetch(`${S}/__log`)).json().catch((e) => [String(e)]);
+      const chat = Array.isArray(log) ? log.filter((r) => r.tools > 0) : [];
+      await shot("Release check: chat on the stand-in");
+      const ok = Array.isArray(done) && done.some((b) => /^ok .*fade/i.test(b)) && head !== before && !/now\.Done/.test(text)
+        && chat.length >= 2 && chat.every((r) => r.model === "claude-sonnet-5-6" && !r.thinking?.display && !r.beta && r.lastBlockCached);
+      check("rc-chat-standin", ok, `badges ${JSON.stringify(done)}; head moved ${head !== before}; reply "${text.slice(0, 200)}"; stand-in requests ${JSON.stringify(log).slice(0, 700)}`);
+    }
   } catch (e) {
     note(`release checks stopped: ${String(e?.stack ?? e).slice(0, 600)}`);
     try { await shot("Release check stopped here"); } catch {}
