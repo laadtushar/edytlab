@@ -225,9 +225,20 @@ async function main() {
       await d.waitFor("[data-testid='settings']");
       await sleep(600);
       await d.click("[data-testid='settings-provider-anthropic']");
-      await d.type("[data-testid='settings-key-input']", "sk-ant-standin-not-a-key");
       await d.exec(() => { const el = document.querySelector("[data-testid='settings-base-url-input']"); el.focus(); el.select(); });
       await d.type("[data-testid='settings-base-url-input']", S);
+      await sleep(800);
+      await d.type("[data-testid='settings-key-input']", "sk-ant-standin-not-a-key");
+      await sleep(300);
+      // The first-launch dialog can re-render after the base URL changes and drop what was typed:
+      // read both fields back and set any that did not take through React's own value setter.
+      for (const [id, want] of [["settings-base-url-input", S], ["settings-key-input", "sk-ant-standin-not-a-key"]]) {
+        const got = await d.exec((sel) => document.querySelector(sel)?.value ?? null, `[data-testid='${id}']`);
+        if (got !== want) {
+          await d.exec((sel, v) => { const el = document.querySelector(sel); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, `[data-testid='${id}']`, want);
+          note(`${id} read back ${JSON.stringify(got === null ? null : got.length)} chars after typing; set it directly`);
+        }
+      }
       note("model field before save: " + (await d.exec(() => document.querySelector("[data-testid='settings-model-input']")?.value ?? "(none)")));
       await d.click("[data-testid='settings-save-button']");
       await d.until(async () => {
@@ -262,6 +273,11 @@ async function main() {
   } catch (e) {
     note(`release checks stopped: ${String(e?.stack ?? e).slice(0, 600)}`);
     try { await shot("Release check stopped here"); } catch {}
+    // Leave no dialog open over the window, or the microphone checks that follow click into it.
+    try {
+      await d.exec(() => { const b = [...document.querySelectorAll("[data-testid='settings'] button")].find((x) => /close/i.test(x.getAttribute("aria-label") || "")); b && b.click(); });
+      if (await d.count("[data-testid='settings']")) await d.keys(K.escape ?? "\uE00C");
+    } catch {}
     check("rc-section", false, String(e).slice(0, 300));
   }
   if (process.env.RELEASE === "1") {

@@ -64,7 +64,7 @@ function run(argv) {
     return out.join("\n");
   }
   if (cmd === "type") {
-    const e = find(re, "AXTextField");
+    const e = find(re, "AXTextField") || find(re, "AXTextArea");
     if (!e) throw new Error(`no text field matching /${a}/`);
     try { e.focused = true; } catch (_) { press(e); }
     delay(0.2);
