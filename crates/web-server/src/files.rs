@@ -291,6 +291,17 @@ pub async fn export(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
+    // Charged to the daily download allowance, and the session cookie rides
+    // a cross-site top-level navigation: only this site's page (or a typed
+    // address) may start one, as for the whole-project download.
+    if !crate::archive::same_site(&req) {
+        tools::counters::refused("export_cross_site");
+        return error_body(
+            StatusCode::FORBIDDEN,
+            "download the export from its own page",
+        )
+        .into_response();
+    }
     let entry = match entry_of(&state, &user) {
         Ok(entry) => entry,
         Err(refused) => return refused,

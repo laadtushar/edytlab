@@ -31,8 +31,11 @@ async fn app() -> (tempfile::TempDir, Router, String, AppState) {
     (dir, app, cookie, state)
 }
 
+/// A GET from the site's own page, as the browser marks one.
 fn get(uri: &str, cookie: &str) -> axum::http::request::Builder {
-    Request::get(uri).header(header::COOKIE, cookie)
+    Request::get(uri)
+        .header(header::COOKIE, cookie)
+        .header("sec-fetch-site", "same-origin")
 }
 
 fn file_uri(path: &Path) -> String {
@@ -1100,4 +1103,30 @@ async fn a_refused_upload_answer_survives_a_large_body_on_a_real_connection() {
     );
     assert!(text.contains("an upload is at most"), "{text}");
     assert!(wrote.is_ok(), "the body could not be sent whole: {wrote:?}");
+}
+
+/// An export is charged to the daily download allowance, and the session
+/// cookie rides a cross-site top-level navigation: a link on another site
+/// would spend the person's allowance, so only the site's own page (or a
+/// typed address) starts one.
+#[tokio::test]
+async fn an_export_link_from_another_site_is_refused() {
+    let (dir, app, cookie, _state) = app().await;
+    std::fs::create_dir_all(dir.path().join("exports")).unwrap();
+    std::fs::write(dir.path().join("exports").join("mix.wav"), b"RIFF").unwrap();
+    for site in [Some("cross-site"), Some("same-site"), None] {
+        let mut req = Request::get("/api/exports/mix.wav").header(header::COOKIE, &cookie);
+        if let Some(site) = site {
+            req = req.header("sec-fetch-site", site);
+        }
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{site:?}");
+    }
+    for site in ["same-origin", "none"] {
+        let req = Request::get("/api/exports/mix.wav")
+            .header(header::COOKIE, &cookie)
+            .header("sec-fetch-site", site);
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::OK, "{site}");
+    }
 }

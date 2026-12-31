@@ -158,6 +158,7 @@ async fn an_export_counts_against_the_same_allowance() {
     let get = |name: &str| {
         Request::get(format!("/api/exports/{name}"))
             .header(header::COOKIE, &cookie)
+            .header("sec-fetch-site", "same-origin")
             .body(Body::empty())
             .unwrap()
     };
@@ -237,6 +238,7 @@ async fn exports_fetched_at_once_cannot_together_pass_the_allowance() {
                 .oneshot(
                     Request::get("/api/exports/four.wav")
                         .header(header::COOKIE, &cookie)
+                        .header("sec-fetch-site", "same-origin")
                         .body(Body::empty())
                         .unwrap(),
                 )
@@ -288,6 +290,7 @@ async fn the_server_cap_holds_across_users_at_once() {
                 .oneshot(
                     Request::get("/api/exports/four.wav")
                         .header(header::COOKIE, &cookie)
+                        .header("sec-fetch-site", "same-origin")
                         .body(Body::empty())
                         .unwrap(),
                 )
