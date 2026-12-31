@@ -94,7 +94,7 @@ async function main() {
   shot("Launch");
   if (has("^Ollama \\(local\\)$", "AXRadioButton")) {
     note("first-launch welcome shown: true");
-    if (process.env.STANDIN_URL) {
+    if (process.env.STANDIN_URL && !process.env.MAC_SWITCH) {
       // v0.13.0 chat check: Anthropic through the free stand-in (dummy key, no paid calls).
       click("^Anthropic$", "AXRadioButton");
       await sleep(800);
@@ -104,6 +104,26 @@ async function main() {
     await sleep(800);
     if (has("^Save & Continue$", "AXButton")) click("^Save & Continue$", "AXButton");
     await until(() => !has("^Save & Continue$", "AXButton"), { label: "welcome to close" });
+  }
+  if (process.env.MAC_SWITCH && process.env.STANDIN_URL) {
+    // PR 1444: Ollama at the welcome, then Settings > Anthropic with a (made-up) key and the stand-in,
+    // Save: Settings closes and the Welcome must not come back over the saved key.
+    await sleep(1500);
+    click("^Open settings$", "AXButton");
+    await sleep(1200);
+    click("^Anthropic$", "AXRadioButton");
+    await sleep(1500);
+    note("  " + ax("type", "Anthropic API key", "sk-ant-standin-not-a-key"));
+    note("  " + ax("type", "^Base URL$", process.env.STANDIN_URL));
+    await sleep(800);
+    shot("Settings: Anthropic key typed after Ollama");
+    click("^Save & Continue$", "AXButton");
+    await sleep(4000);
+    const t = texts();
+    const welcome = /Welcome/.test(t), still = has("^Save & Continue$", "AXButton");
+    shot("After Save: switched to Anthropic");
+    check("rc-switch-save", !welcome && !still, `after Save: Welcome on screen ${welcome}; Save button still shown ${still}`);
+    if (still) { try { click("^Close settings$", "AXButton"); } catch {} }
   }
   let proj = join(BASE, `demo-song-${Date.now() % 10000}`);
   mkdirSync(proj, { recursive: true });

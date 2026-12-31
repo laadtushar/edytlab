@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # [build v0.11.0] in the commit message runs the public v0.11.0 instead, to tell a regression from an old bug.
-  BUILD_TAG: ${{ contains(github.event.head_commit.message, '[build v0.11.0]') && 'v0.11.0' || 'v0.12.0-rc.1' }}
+  BUILD_TAG: ${{ contains(github.event.head_commit.message, '[build v0.11.0]') && 'v0.11.0' || 'v0.12.0-rc.2' }}
 jobs:
   # [keycheck]: does the Settings form keep a typed key on Windows? Public v0.12.0 against the candidate,
   # on a first launch (welcome) and after switching from Ollama in Settings. Made-up key, free stand-in.
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [v0.12.0, v0.12.0-rc.1]
+        build: [v0.12.0-rc.2]
         scenario: [first, switch]
     env:
       OUT: ${{ github.workspace }}\sim-out
@@ -185,7 +185,7 @@ jobs:
           retention-days: 14
   mac:
     # Mac runners are scarce: runs only when the commit message asks with [mac] or [mac-only].
-    if: ${{ contains(github.event.head_commit.message, '[mac') && !contains(github.event.head_commit.message, '[keycheck]') }}
+    if: ${{ contains(github.event.head_commit.message, '[mac') }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -251,7 +251,7 @@ jobs:
           python3 -m pip install --quiet --break-system-packages numpy scipy || python3 -m pip install --quiet numpy scipy
           node ci-mic/standin-anthropic.mjs > "$OUT/standin.log" 2>&1 &
           sleep 2
-          STANDIN_URL=http://127.0.0.1:8799 node ci-mic/mac/run-mac.mjs
+          STANDIN_URL=http://127.0.0.1:8799 MAC_SWITCH=${{ contains(github.event.head_commit.message, '[switch]') && '1' || '' }} node ci-mic/mac/run-mac.mjs
       - name: Save what TCC decided about the microphone
         if: always()
         run: |

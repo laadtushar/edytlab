@@ -70,6 +70,13 @@ async function main() {
   osSelectAll(); osType(S);
   await sleep(1500);
   note(`base URL field after typing: ${JSON.stringify(await val("settings-base-url-input"))}; headings ${JSON.stringify(await heading())}`);
+  if (!(await val("settings-base-url-input")).some((v) => v.visible && v.len === S.length)) {
+    // OS keystrokes do not reach the webview on this runner (31 Dec run 52912510370): WebDriver's key events instead.
+    await d.exec((sel) => { const el = document.querySelector(sel); el.focus(); el.select(); }, "[data-testid='settings-base-url-input']");
+    await d.type("[data-testid='settings-base-url-input']", S);
+    await sleep(800);
+    note(`base URL field after WebDriver typing: ${JSON.stringify(await val("settings-base-url-input"))}`);
+  }
   await focusField("settings-key-input");
   osType(KEY);
   for (const t of [0, 1000, 3000, 6000]) {
