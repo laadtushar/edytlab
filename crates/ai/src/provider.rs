@@ -86,13 +86,13 @@ pub const OPENAI_DEFAULT_MODEL: &str = "gpt-6-luna";
 pub const OPENAI_CLASSIFIER_MODEL: &str = "gpt-6-luna";
 
 /// OpenRouter's default model. OpenRouter's ids are its own, with a dot in
-/// the version (`anthropic/claude-sonnet-5.5`, as its public
+/// the version (`anthropic/claude-sonnet-5.6`, as its public
 /// `/api/v1/models` list and
 /// <https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5>
 /// give it), so it is not the Anthropic id with a prefix. A bare Anthropic id
 /// run through [`OpenRouterProvider::translate_model`] is not guaranteed to
 /// resolve there: the dated form of the old classifier did not.
-pub const OPENROUTER_DEFAULT_MODEL: &str = "anthropic/claude-sonnet-5.5";
+pub const OPENROUTER_DEFAULT_MODEL: &str = "anthropic/claude-sonnet-5.6";
 
 /// OpenRouter's classifier model: the Haiku tier, which Anthropic's models
 /// page describes as "for high-volume, latency-sensitive tasks such as
@@ -425,6 +425,17 @@ pub trait LlmProvider: Send + Sync + Debug {
         self.supports_effort()
     }
 
+    /// Whether a step's request to `model` asks for its progress updates
+    /// (`thinking.display: "updates"`, with its beta header), so the notes
+    /// the model writes between tool calls reach the person instead of
+    /// arriving empty. Only Anthropic says yes: the field and its beta are
+    /// Anthropic's. The answer is for the provider's own address; a request
+    /// to a base URL set in its place (a gateway) is not asked
+    /// (`wire::serialize_to`, #1440).
+    fn shows_progress_updates(&self, _model: &str) -> bool {
+        false
+    }
+
     /// Name a failure better than the generic errors do, or `None` to leave
     /// it to them. See [`ProviderFailure`]. The default knows nothing.
     fn classify_failure(&self, _failure: &ProviderFailure<'_>) -> Option<crate::Error> {
@@ -556,6 +567,9 @@ impl LlmProvider for AnthropicProvider {
     }
     fn supports_effort(&self) -> bool {
         true
+    }
+    fn shows_progress_updates(&self, model: &str) -> bool {
+        crate::anthropic::writes_progress_updates(model)
     }
     fn apply_auth(&self, req: reqwest::RequestBuilder, api_key: &str) -> reqwest::RequestBuilder {
         req.header("x-api-key", api_key)
@@ -1400,10 +1414,54 @@ mod tests {
                 "model": "claude-sonnet-5-5",
                 "max_tokens": 16,
                 "system": [{ "type": "text", "text": "be helpful" }],
-                "messages": [{ "role": "user", "content": [{ "type": "text", "text": "hi" }] }],
-                "stream": true
+                "messages": [{ "role": "user", "content": [{
+                    "type": "text",
+                    "text": "hi",
+                    "cache_control": { "type": "ephemeral" }
+                }] }],
+                "stream": true,
+                "thinking": { "type": "adaptive", "display": "updates" }
             })
         );
+    }
+
+    /// Progress updates are asked of the models that write them, on
+    /// Anthropic's own endpoint only: Haiku 5.5 writes its notes as text
+    /// and would take `"updates"` as an unknown value, and the field is
+    /// Anthropic's, so OpenRouter and the OpenAI wire never carry it.
+    #[test]
+    fn progress_updates_are_asked_of_the_models_that_write_them_on_anthropic_only() {
+        let msgs = one_user_message();
+        for (model, asks) in [
+            ("claude-sonnet-5-6", true),
+            ("claude-opus-5-6", true),
+            ("claude-sonnet-5-5", true),
+            ("claude-opus-5-5", true),
+            ("claude-fable-5-2", true),
+            ("claude-haiku-5-5", false),
+        ] {
+            let mut req = effort_request(&msgs, None);
+            req.model = model;
+            let body = serialize(&AnthropicProvider, &req);
+            assert_eq!(
+                body.get("thinking").cloned(),
+                asks.then(|| json!({ "type": "adaptive", "display": "updates" })),
+                "{model}"
+            );
+            assert_eq!(crate::credential::asks_for_progress_updates(&body), asks);
+        }
+        for (provider, model) in [
+            (
+                &OpenRouterProvider as &dyn LlmProvider,
+                "anthropic/claude-sonnet-5.6",
+            ),
+            (&OpenAIProvider, "claude-sonnet-5-6"),
+        ] {
+            let mut req = effort_request(&msgs, None);
+            req.model = model;
+            let body = serialize(provider, &req);
+            assert!(body.get("thinking").is_none(), "{}: {body}", provider.id());
+        }
     }
 
     /// Only Anthropic's own endpoint and the ChatGPT plan's take an effort.
@@ -1808,10 +1866,10 @@ mod tests {
     #[test]
     fn every_provider_defaults_to_a_current_model() {
         for (id, default, classifier) in [
-            (ANTHROPIC_ID, "claude-sonnet-5-5", "claude-haiku-5-5"),
+            (ANTHROPIC_ID, "claude-sonnet-5-6", "claude-haiku-5-5"),
             (
                 OPENROUTER_ID,
-                "anthropic/claude-sonnet-5.5",
+                "anthropic/claude-sonnet-5.6",
                 "anthropic/claude-haiku-5.5",
             ),
             (OPENAI_ID, "gpt-6-luna", "gpt-6-luna"),
@@ -1836,7 +1894,7 @@ mod tests {
         let p = OpenRouterProvider;
         assert_eq!(
             p.translate_model(p.default_model()),
-            "anthropic/claude-sonnet-5.5"
+            "anthropic/claude-sonnet-5.6"
         );
         assert_eq!(
             p.translate_model(p.classifier_model()),

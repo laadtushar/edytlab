@@ -65,9 +65,9 @@ const info = (
 
 /** The built-in list: `anthropic_fallback_models()` in `crates/ai/src/models.rs`. */
 const ANTHROPIC_MODELS = [
-  info("claude-sonnet-5-5", "Claude Sonnet 5.5 (default)"),
+  info("claude-sonnet-5-6", "Claude Sonnet 5.6 (default)"),
   info("claude-haiku-5-5", "Claude Haiku 5.5"),
-  info("claude-opus-5-5", "Claude Opus 5.5"),
+  info("claude-opus-5-6", "Claude Opus 5.6"),
   info("claude-fable-5-2", "Claude Fable 5.2"),
 ];
 
@@ -100,7 +100,7 @@ beforeEach(() => {
   listModelsForMock.mockReset();
   saveProviderSettingsMock.mockResolvedValue(undefined);
   testApiKeyForMock.mockResolvedValue({
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     toolsOk: true,
     detail: null,
     modelUnavailable: false,
@@ -226,7 +226,7 @@ describe("Settings model combo", () => {
     await waitFor(() => {
       const opts = datalist.querySelectorAll("option");
       expect(opts.length).toBe(ANTHROPIC_CATALOGUE.models.length);
-      expect(opts[0].getAttribute("value")).toBe("claude-sonnet-5-5");
+      expect(opts[0].getAttribute("value")).toBe("claude-sonnet-5-6");
     });
     // A live list says how many models it holds and nothing about a fallback.
     const hint = await screen.findByTestId("settings-model-hint");
@@ -254,9 +254,9 @@ describe("Settings model combo", () => {
         o.getAttribute("value"),
       );
       expect(ids).toEqual([
-        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         "claude-haiku-5-5",
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         "claude-fable-5-2",
       ]);
     });
@@ -364,19 +364,19 @@ describe("Settings, when the saved model is gone", () => {
     const warning = await screen.findByTestId("settings-model-unlisted");
     expect(warning.textContent).toContain(RETIRED);
     expect(warning.textContent).toMatch(/retired/);
-    expect(warning.textContent).toContain("claude-sonnet-5-5");
+    expect(warning.textContent).toContain("claude-sonnet-5-6");
     expect(setActiveModelMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("settings-model-use-default"));
 
     expect(setActiveModelMock).toHaveBeenCalledWith(
       "anthropic",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     );
     await waitFor(() =>
       expect(
         (screen.getByTestId("settings-model-input") as HTMLInputElement).value,
-      ).toBe("claude-sonnet-5-5"),
+      ).toBe("claude-sonnet-5-6"),
     );
     expect(screen.queryByTestId("settings-model-unlisted")).toBeNull();
   });
@@ -400,7 +400,7 @@ describe("Settings, when the saved model is gone", () => {
   });
 
   it("does not warn about a model that is listed, nor about the default", async () => {
-    getActiveModelMock.mockResolvedValue("claude-opus-5-5");
+    getActiveModelMock.mockResolvedValue("claude-opus-5-6");
     render(<Settings mode="blocking" onSaved={() => {}} />);
     await screen.findByTestId("settings-model-hint");
     expect(screen.queryByTestId("settings-model-unlisted")).toBeNull();
@@ -461,13 +461,13 @@ describe("Settings, when the saved model is gone", () => {
     fireEvent.click(screen.getByTestId("settings-test-use-default"));
     expect(setActiveModelMock).toHaveBeenCalledWith(
       "anthropic",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     );
   });
 
   it("offers no switch from TEST when the model that is gone is the default", async () => {
     testApiKeyForMock.mockResolvedValue({
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       toolsOk: false,
       detail: null,
       modelUnavailable: true,

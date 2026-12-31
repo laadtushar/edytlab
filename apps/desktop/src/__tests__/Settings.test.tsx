@@ -103,7 +103,7 @@ describe("Settings", () => {
     saveProviderSettingsMock.mockReset().mockResolvedValue(undefined);
     testApiKeyForMock
       .mockReset()
-      .mockResolvedValue({ model: "claude-sonnet-5-5", toolsOk: true, detail: null });
+      .mockResolvedValue({ model: "claude-sonnet-5-6", toolsOk: true, detail: null });
     clearApiKeyForMock.mockReset().mockResolvedValue(undefined);
     setActiveProviderMock.mockReset().mockResolvedValue(undefined);
     hasApiKeyForMock.mockReset().mockResolvedValue(true);
@@ -237,7 +237,7 @@ describe("Settings", () => {
       "anthropic",
       "sk-ant-good",
       undefined,
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     );
   });
 

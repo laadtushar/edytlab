@@ -409,9 +409,9 @@ async fn anthropic_catalogue(base_url: &str, api_key: Option<&str>) -> Catalogue
 /// [`CLASSIFIER_MODEL`]: crate::CLASSIFIER_MODEL
 pub fn anthropic_fallback_models() -> Vec<ModelInfo> {
     [
-        ("claude-sonnet-5-5", "Claude Sonnet 5.5 (default)"),
+        ("claude-sonnet-5-6", "Claude Sonnet 5.6 (default)"),
         ("claude-haiku-5-5", "Claude Haiku 5.5"),
-        ("claude-opus-5-5", "Claude Opus 5.5"),
+        ("claude-opus-5-6", "Claude Opus 5.6"),
         ("claude-fable-5-2", "Claude Fable 5.2"),
     ]
     .into_iter()
@@ -1445,7 +1445,7 @@ mod tests {
             .and(query_param("limit", "1000"))
             .respond_with(ResponseTemplate::new(200).set_body_json(anthropic_page(
                 vec![
-                    wire_model("claude-sonnet-5-5", "Claude Sonnet 5.5", "active", None),
+                    wire_model("claude-sonnet-5-6", "Claude Sonnet 5.6", "active", None),
                     wire_model(
                         "claude-sonnet-4-5-20250929",
                         "Claude Sonnet 4.5",
@@ -1468,13 +1468,13 @@ mod tests {
         assert_eq!(
             ids_of(&cat.models),
             [
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 "claude-haiku-5-5",
                 "claude-sonnet-4-5-20250929"
             ],
             "active models first, the API's own order kept, deprecated last"
         );
-        assert_eq!(cat.models[0].display_name, "Claude Sonnet 5.5 (default)");
+        assert_eq!(cat.models[0].display_name, "Claude Sonnet 5.6 (default)");
         assert_eq!(cat.models[1].display_name, "Claude Haiku 5.5");
         assert_eq!(
             cat.models[2].display_name,
@@ -1839,13 +1839,13 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 "claude-haiku-5-5",
-                "claude-opus-5-5",
+                "claude-opus-5-6",
                 "claude-fable-5-2"
             ]
         );
-        assert_eq!(fallback[0].display_name, "Claude Sonnet 5.5 (default)");
+        assert_eq!(fallback[0].display_name, "Claude Sonnet 5.6 (default)");
         assert!(fallback.iter().all(|m| m.context_length == Some(1_000_000)));
     }
 
