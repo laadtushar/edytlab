@@ -19,6 +19,7 @@ import {
   chatgptSignIn,
   chatgptTakePendingMessage,
   sendMessage as bridgeSendMessage,
+  stopChatTurn as bridgeStopChatTurn,
   getActiveModel,
   getActiveProvider,
   getPlanFirst,
@@ -81,6 +82,7 @@ import { ToolBadge, toolLabel } from "./ToolBadge";
 import { SPEECH_SETUP } from "../lib/speechSetup";
 import type { SpeechProblem } from "../lib/tauri-bridge";
 import { focusOnMount } from "../lib/focusOnMount";
+import { transportKind } from "../lib/transport";
 
 export interface ChatProps {
   rendering?: boolean;
@@ -154,6 +156,9 @@ function stepCount(n: number): string {
 }
 
 /** Shown when the page comes back after a restart that cut the last message's turn off (#1377). */
+/** The chat's Stop is not served on the web yet (`stop_chat_turn`). */
+const CAN_STOP = transportKind !== "http";
+
 export const CUT_OFF_NOTE =
   "The server restarted before your last message finished. It was not sent again, because it may already have made edits: check the timeline first. Your message is back in the box if you want to send it again.";
 
@@ -210,6 +215,13 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   // message's turn off (#1377). The message is back in the box, never sent
   // again by itself: the turn may already have made edits.
   const [cutOff, setCutOff] = useState(false);
+  // Stop (#1454): asked for while the turn runs, then the note it leaves.
+  const [stopping, setStopping] = useState(false);
+  const stoppingRef = useRef(false);
+  // The Stop asked for this turn, answered `true` once a turn was stopped.
+  // Read when the turn ends, which can be before the answer comes.
+  const stopRequestRef = useRef<Promise<boolean> | null>(null);
+  const [stopped, setStopped] = useState(false);
   // Set when the failure is a model the provider no longer has (#468).
   // `switchTo` is what the banner offers as one explicit click, and is
   // there only if the model that failed is the one chosen in Settings: an
@@ -449,6 +461,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     setPlanFailure(null);
     setResume({ kind: "idle" });
     setResumeNote(resumed?.note ?? null);
+    setStopped(false);
+    stoppingRef.current = false;
+    stopRequestRef.current = null;
     if (resumed) {
       startAwaiting();
     } else {
@@ -471,6 +486,11 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       void maybeShowFirstUse();
       await bridgeSendMessage(wireText, disabledTools);
       turnEnded(tab);
+      // Stopped only if the Stop found the turn running: pressed as it
+      // ended by itself, it did not, and the reply is a whole one.
+      // Set by a Stop while the send was awaited (TS cannot see that).
+      const stopRequest = stopRequestRef.current as Promise<boolean> | null;
+      if (stopRequest && (await stopRequest.catch(() => false))) setStopped(true);
     } catch (err) {
       turnFailed(tab, Date.now());
       // The request failed before any agent event could clear "thinking".
@@ -490,6 +510,32 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       }
     } finally {
       setBusy(false);
+      setStopping(false);
+      stoppingRef.current = false;
+      stopRequestRef.current = null;
+    }
+  };
+
+  // Stop the turn (#1454). A plan or held step waiting on its card is
+  // declined, which ends the turn the same way and takes the card down.
+  const stopTurn = async () => {
+    if (!busy || stoppingRef.current) return;
+    stoppingRef.current = true;
+    setStopping(true);
+    const stopRequest = pendingPlan
+      ? discardPlan().then(() => true)
+      : bridgeStopChatTurn();
+    stopRequestRef.current = stopRequest;
+    try {
+      if (!(await stopRequest)) {
+        // No turn was running: it had already ended.
+        stoppingRef.current = false;
+        setStopping(false);
+      }
+    } catch (err) {
+      stoppingRef.current = false;
+      setStopping(false);
+      setLocalError(`could not stop: ${String(err)}`);
     }
   };
 
@@ -753,6 +799,20 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
             "
           >
             {resumeNote}
+          </div>
+        ) : null}
+
+        {stopped ? (
+          <div
+            role="status"
+            data-testid="chat-stopped"
+            className="
+              banner-in
+              rounded-md border border-[var(--border)]
+              px-3 py-2 text-xs text-[var(--text-dim)]
+            "
+          >
+            Stopped. Steps that had already run stay done.
           </div>
         ) : null}
 
@@ -1216,6 +1276,22 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
               disabled:opacity-60
             "
           />
+          {busy && CAN_STOP ? (
+            <button
+              type="button"
+              onClick={() => void stopTurn()}
+              disabled={stopping}
+              aria-label={stopping ? "Stopping the reply" : "Stop the reply"}
+              title="Stop after the step that is running"
+              data-testid="chat-stop"
+              className="
+                btn-primary inline-flex h-8 w-8 shrink-0 items-center justify-center
+                transition disabled:opacity-60
+              "
+            >
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[2px] bg-current" />
+            </button>
+          ) : (
           <button
             type="submit"
             disabled={busy || input.trim().length === 0}
@@ -1243,6 +1319,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
               </svg>
             )}
           </button>
+          )}
           </div>
         </div>
         <p className="mt-1.5 px-1 text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--text-faint)]">

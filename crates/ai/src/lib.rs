@@ -651,7 +651,6 @@ impl Agent {
     where
         F: FnMut(AgentEvent),
     {
-        let sent = user_message.clone();
         let http_exchange = exchange::HttpExchange::new(&self.cfg, &self.http);
         let exchange: &dyn exchange::ModelExchange = match &self.exchange {
             Some(scripted) => scripted.as_ref(),
@@ -686,7 +685,7 @@ impl Agent {
         // (the model answered, tools ran) ends in something else and is
         // left alone.
         if result.is_err() {
-            self.conversation.withdraw_user_text(&sent);
+            self.conversation.withdraw_unanswered();
         }
         result
     }
@@ -715,14 +714,16 @@ impl Agent {
         &self.cfg
     }
 
-    /// Takes `text`, the user's message of a turn that failed, back off the
-    /// end of the conversation, if the turn left it there unanswered. The
-    /// ChatGPT plan keeps such a message to send again after a new sign-in
-    /// (#474, G9), and a conversation that still held it would join the second
-    /// copy onto the first. `false`, and nothing changed, when the end of the
-    /// conversation is anything else (the model answered, or tools ran).
-    pub fn withdraw_unanswered_text(&mut self, text: &str) -> bool {
-        self.conversation.withdraw_user_text(text)
+    /// Takes the last turn's message back off the end of the conversation,
+    /// as it was sent (with a plan's edited steps, if any), if the turn left
+    /// it there unanswered. The ChatGPT plan keeps such a message to send
+    /// again after a new sign-in (#474, G9), and a stopped turn's message is
+    /// not to be done after all (#1454); a conversation that still held it
+    /// would join it onto the next one. `false`, and nothing changed, when
+    /// the end of the conversation is anything else (the model answered, or
+    /// tools ran).
+    pub fn withdraw_unanswered_message(&mut self) -> bool {
+        self.conversation.withdraw_unanswered()
     }
 
     /// Reset the conversation history. The next [`Agent::turn`] starts

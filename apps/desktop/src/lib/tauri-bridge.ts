@@ -117,6 +117,13 @@ export interface SessionState {
 export const sendMessage = (text: string, disabledTools?: string[]): Promise<void> =>
   invoke<void>("send_message", { text, disabledTools: disabledTools ?? [] });
 
+/**
+ * Stop the running chat turn at its next wait (#1454). A step whose tools
+ * have started finishes first. `send_message` then resolves as a turn that
+ * ended. Answers whether a turn was running.
+ */
+export const stopChatTurn = (): Promise<boolean> => invoke<boolean>("stop_chat_turn");
+
 export type ProviderId =
   | "anthropic"
   | "openrouter"

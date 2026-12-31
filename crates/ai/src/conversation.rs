@@ -8,6 +8,10 @@ use crate::anthropic::{ContentBlock, Message, Role};
 #[derive(Default)]
 pub(crate) struct Conversation {
     messages: Vec<Message>,
+    /// The text the last [`Conversation::push_user_text`] added: what
+    /// [`Conversation::withdraw_unanswered`] takes back. It is the text as
+    /// sent, which a plan's edited steps make longer than what was typed.
+    last_pushed: Option<String>,
 }
 
 impl Conversation {
@@ -17,10 +21,12 @@ impl Conversation {
 
     pub(crate) fn reset(&mut self) {
         self.messages.clear();
+        self.last_pushed = None;
     }
 
     /// Join a trailing user message, including one holding tool results.
     pub(crate) fn push_user_text(&mut self, text: String) {
+        self.last_pushed = Some(text.clone());
         if let Some(last) = self.messages.last_mut() {
             if last.role == Role::User {
                 match last.content.last_mut() {
@@ -37,6 +43,15 @@ impl Conversation {
             role: Role::User,
             content: vec![ContentBlock::Text { text }],
         });
+    }
+
+    /// Withdraw the text the last push added, if nothing has answered it:
+    /// the conversation still ends in it.
+    pub(crate) fn withdraw_unanswered(&mut self) -> bool {
+        match self.last_pushed.take() {
+            Some(text) => self.withdraw_user_text(&text),
+            None => false,
+        }
     }
 
     /// Withdraw only the exact final text or the suffix previously joined.
@@ -217,6 +232,7 @@ mod tests {
                     is_error: Some(true),
                 }],
             }],
+            ..Default::default()
         };
         conversation.push_user_text("next request".to_string());
         assert_eq!(
@@ -238,6 +254,7 @@ mod tests {
                     text: "first".into(),
                 }],
             }],
+            ..Default::default()
         };
         conversation.push_user_text("second".to_string());
         assert!(matches!(
@@ -253,6 +270,7 @@ mod tests {
                 role: Role::Assistant,
                 content: vec![ContentBlock::Text { text: "hi".into() }],
             }],
+            ..Default::default()
         };
         conversation.push_user_text("hello".to_string());
         assert_eq!(conversation.messages().len(), 2);
@@ -263,6 +281,25 @@ mod tests {
         assert_eq!(empty.messages().len(), 1);
     }
     #[test]
+    fn withdrawing_the_unanswered_text_takes_back_what_was_sent() {
+        // A plan's edited steps join the typed text: that whole text is
+        // what goes, not only what was typed.
+        let mut c = Conversation::default();
+        c.push_user_text("cut it\n\n1. gain — track: 2".to_string());
+        assert!(c.withdraw_unanswered());
+        assert!(c.messages().is_empty());
+        assert!(!c.withdraw_unanswered(), "only once");
+
+        // Answered: left alone.
+        c.push_user_text("go".to_string());
+        c.store_assistant(vec![ContentBlock::Text {
+            text: "done".into(),
+        }]);
+        assert!(!c.withdraw_unanswered());
+        assert_eq!(c.messages().len(), 2);
+    }
+
+    #[test]
     fn withdrawing_takes_the_text_back_the_way_push_user_text_put_it() {
         // On its own: the message goes.
         let mut c = Conversation {
@@ -270,6 +307,7 @@ mod tests {
                 role: Role::Assistant,
                 content: vec![ContentBlock::Text { text: "hi".into() }],
             }],
+            ..Default::default()
         };
         c.push_user_text("cut it".to_string());
         assert!(c.withdraw_user_text("cut it"));
@@ -285,6 +323,7 @@ mod tests {
                     is_error: Some(true),
                 }],
             }],
+            ..Default::default()
         };
         c.push_user_text("next".to_string());
         assert!(c.withdraw_user_text("next"));
@@ -396,6 +435,7 @@ mod tests {
                     ],
                 },
             ],
+            ..Default::default()
         };
         conversation.invalidate_thinking();
 
