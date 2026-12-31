@@ -16,8 +16,66 @@ env:
   # [build v0.11.0] in the commit message runs the public v0.11.0 instead, to tell a regression from an old bug.
   BUILD_TAG: ${{ contains(github.event.head_commit.message, '[build v0.11.0]') && 'v0.11.0' || 'v0.12.0-rc.1' }}
 jobs:
+  # [keycheck]: does the Settings form keep a typed key on Windows? Public v0.12.0 against the candidate,
+  # on a first launch (welcome) and after switching from Ollama in Settings. Made-up key, free stand-in.
+  keycheck:
+    if: ${{ contains(github.event.head_commit.message, '[keycheck]') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [v0.12.0, v0.12.0-rc.1]
+        scenario: [first, switch]
+    env:
+      OUT: ${{ github.workspace }}\sim-out
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install the build's MSI
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:OUT | Out-Null
+          gh release download ${{ matrix.build }} -R $env:GITHUB_REPOSITORY -p '*.msi' -D "$env:RUNNER_TEMP\msi"
+          $msi = Get-ChildItem "$env:RUNNER_TEMP\msi\*.msi" | Select-Object -First 1
+          "MSI: $($msi.Name) sha256 $((Get-FileHash $msi).Hash)" | Tee-Object -Append "$env:OUT\build.txt"
+          $p = Start-Process msiexec -ArgumentList "/i `"$($msi.FullName)`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode)" }
+          $exe = Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',"$env:LOCALAPPDATA\Programs" -Recurse -Filter edytlab-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          "APP=$($exe.FullName)" | Out-File -Append $env:GITHUB_ENV
+      - name: WebDriver (tauri-driver + matching msedgedriver)
+        shell: pwsh
+        run: |
+          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile "$env:RUNNER_TEMP\ed.zip"
+          Expand-Archive "$env:RUNNER_TEMP\ed.zip" -DestinationPath "$env:RUNNER_TEMP\ed" -Force
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable install tauri-driver --locked
+      - name: Key check
+        shell: pwsh
+        run: |
+          Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*GitHub*' } | ForEach-Object { [U.W]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }
+          choco install gsudo -y --no-progress | Out-Null
+          $gs = (Get-ChildItem 'C:\Program Files\gsudo','C:\ProgramData\chocolatey\lib\gsudo' -Recurse -Filter gsudo.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          @{ Out = "$env:OUT"; Driver = "$env:RUNNER_TEMP\ed\msedgedriver.exe"; App = "$env:APP"; BuildTag = "${{ matrix.build }}"; Scenario = "${{ matrix.scenario }}" } | ConvertTo-Json | Set-Content C:\edytlab-params.json
+          foreach ($d in "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP") { icacls $d /grant "Everyone:(OI)(CI)F" /T /Q | Out-Null }
+          & $gs --integrity Medium pwsh -NoProfile -File "$env:GITHUB_WORKSPACE\ci-mic\win\run-keycheck.ps1" -ParamsFile C:\edytlab-params.json
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keycheck-${{ matrix.build }}-${{ matrix.scenario }}
+          path: |
+            sim-out/*.png
+            sim-out/*.json
+            sim-out/*.log
+            sim-out/*.txt
+            sim-out/*.err
   windows:
-    if: ${{ !contains(github.event.head_commit.message, '[mac-only]') && !contains(github.event.head_commit.message, '[probe]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[mac-only]') && !contains(github.event.head_commit.message, '[probe]') && !contains(github.event.head_commit.message, '[keycheck]') }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -127,7 +185,7 @@ jobs:
           retention-days: 14
   mac:
     # Mac runners are scarce: runs only when the commit message asks with [mac] or [mac-only].
-    if: ${{ contains(github.event.head_commit.message, '[mac') }}
+    if: ${{ contains(github.event.head_commit.message, '[mac') && !contains(github.event.head_commit.message, '[keycheck]') }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
