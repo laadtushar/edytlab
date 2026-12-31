@@ -269,6 +269,58 @@ mod os_aac {
         assert_eq!((d.sample_rate, d.channels), (44_100, 1));
     }
 
+    /// An HE-AAC file of 1.5 s of tone (440 Hz, then 880 Hz on a second
+    /// channel, amplitude 0.5) decodes at the full rate, not SBR's core rate
+    /// (the tone an octave low), with its channels, length, pitch and level.
+    pub(super) fn assert_he_aac(path: &std::path::Path, tag: &str, rate: u32, channels: u16) {
+        let d = decode_file(path).expect("decode HE-AAC");
+        let frames = d.samples.len() / d.channels as usize;
+        eprintln!(
+            "HE_AAC {tag}: rate {} channels {} frames {frames}",
+            d.sample_rate, d.channels
+        );
+        assert_eq!(d.sample_rate, rate, "{tag}: full rate, not the core rate");
+        assert_eq!(d.channels, channels, "{tag}: channels");
+        let secs = frames as f32 / rate as f32;
+        assert!((secs - 1.5).abs() <= 0.15, "{tag}: length {secs:.3} s");
+        for c in 0..channels as usize {
+            let hz = 440.0 * (c as f32 + 1.0);
+            let got = peak_hz(&channel(&d, c), rate);
+            assert!(
+                (got - hz).abs() <= FREQ_TOLERANCE_HZ,
+                "{tag}: channel {c} found {got:.2} Hz, encoded {hz} Hz"
+            );
+            let p = peak(&channel(&d, c));
+            assert!(
+                (p - 0.5).abs() <= 0.15,
+                "{tag}: channel {c} peak {p:.3}, encoded 0.5"
+            );
+        }
+        assert_eq!(probe_sample_rate(path).unwrap(), rate, "{tag}: probe");
+    }
+
+    // HE-AAC fixtures made with macOS's `afconvert` (commands and macOS
+    // version in tests/fixtures/README.md), so Windows, which has no stock
+    // HE-AAC encoder, decodes the same files macOS makes (#867).
+
+    #[test]
+    fn he_aac_v1_stereo_44100_fixture_decodes_at_full_rate() {
+        let path = fixture("he_aac_v1_stereo_44100.m4a");
+        assert_he_aac(&path, "fixture v1-stereo-44100", 44_100, 2);
+    }
+
+    #[test]
+    fn he_aac_v1_mono_48000_fixture_decodes_at_full_rate() {
+        let path = fixture("he_aac_v1_mono_48000.m4a");
+        assert_he_aac(&path, "fixture v1-mono-48000", 48_000, 1);
+    }
+
+    #[test]
+    fn he_aac_v2_stereo_44100_fixture_decodes_at_full_rate() {
+        let path = fixture("he_aac_v2_stereo_44100.m4a");
+        assert_he_aac(&path, "fixture v2-stereo-44100", 44_100, 2);
+    }
+
     /// Bytes that start like an M4A and stop short are an error, not a hang or
     /// a panic. The system decoder's answer is mapped, whichever it is.
     #[test]
@@ -288,17 +340,17 @@ mod os_aac {
     }
 }
 
-// --- HE-AAC on macOS ---------------------------------------------------------
+// --- HE-AAC made on the test's own Mac --------------------------------------
 //
-// ffmpeg has no HE-AAC encoder, but macOS ships `afconvert`, so these files are
-// made when the test runs, from a generated WAV, and skipped (loudly) if
-// `afconvert` is not there. HE-AAC doubles the rate with spectral band
+// ffmpeg has no HE-AAC encoder, but macOS ships `afconvert`, so besides the
+// committed fixtures (above, which Windows decodes too) these files are made
+// when the test runs, with the Mac's current encoder, from a generated WAV,
+// and skipped (loudly) if `afconvert` is not there. HE-AAC doubles the rate with spectral band
 // replication: the file may declare the core rate, and a client format that
 // took it would hand back a half-rate signal (the tone an octave low).
 
 #[cfg(target_os = "macos")]
 mod he_aac_macos {
-    use super::*;
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -361,30 +413,7 @@ mod he_aac_macos {
         let Some(path) = make(tag, codec, bps, rate, channels) else {
             return;
         };
-        let d = decode_file(&path).expect("decode HE-AAC");
-        let frames = d.samples.len() / d.channels as usize;
-        eprintln!(
-            "HE_AAC {tag}: rate {} channels {} frames {frames}",
-            d.sample_rate, d.channels
-        );
-        assert_eq!(d.sample_rate, rate, "{tag}: full rate, not the core rate");
-        assert_eq!(d.channels, channels, "{tag}: channels");
-        let secs = frames as f32 / rate as f32;
-        assert!((secs - 1.5).abs() <= 0.15, "{tag}: length {secs:.3} s");
-        for c in 0..channels as usize {
-            let hz = 440.0 * (c as f32 + 1.0);
-            let got = peak_hz(&channel(&d, c), rate);
-            assert!(
-                (got - hz).abs() <= FREQ_TOLERANCE_HZ,
-                "{tag}: channel {c} found {got:.2} Hz, encoded {hz} Hz"
-            );
-            let p = peak(&channel(&d, c));
-            assert!(
-                (p - 0.5).abs() <= 0.15,
-                "{tag}: channel {c} peak {p:.3}, encoded 0.5"
-            );
-        }
-        assert_eq!(probe_sample_rate(&path).unwrap(), rate, "{tag}: probe");
+        super::os_aac::assert_he_aac(&path, tag, rate, channels);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
