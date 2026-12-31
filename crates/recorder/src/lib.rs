@@ -6,6 +6,7 @@
 
 pub mod calibration;
 pub mod duplex;
+pub mod gaps;
 pub mod gate;
 pub mod identify;
 pub mod latency;
@@ -15,7 +16,7 @@ pub mod store;
 pub mod take;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
@@ -58,7 +59,7 @@ pub struct Recorder {
     stream: Option<cpal::Stream>,
     writer: Option<JoinHandle<Result<take::Written, hound::Error>>>,
     stop: Arc<AtomicBool>,
-    stream_failed: Arc<AtomicBool>,
+    events: Arc<StreamEvents>,
     lost: ring::LostFrames,
     sample_rate: u32,
     channels: u16,
@@ -74,9 +75,27 @@ pub struct Take {
     /// Frames the callback captured that did not reach the file, because the
     /// writer fell more than [`RING_SECONDS`] behind. Zero in a good take.
     pub lost_frames: u64,
-    /// The device reported an error while the take ran (it may have been
-    /// unplugged); what was captured is in the file.
+    /// The device reported an error while the take ran (it was unplugged,
+    /// the system moved the take to another input, or the stream broke);
+    /// what was captured is in the file. A dropout the stream recovered from
+    /// is [`xruns`](Self::xruns), not this.
     pub stream_failed: bool,
+    /// Frames the system never delivered: callbacks that started later than
+    /// the frames before them account for ([`gaps::GapCheck`], on the
+    /// platforms where [`gaps::ENABLED`]). They are not in the file, so what
+    /// follows each gap sits earlier than it was played. Zero in a good take.
+    pub dropped_frames: u64,
+    /// Where the first such gap is, if there was one: the frames the
+    /// callback had been handed before it, which is its place in the file
+    /// unless the writer also lost frames ([`lost_frames`](Self::lost_frames)).
+    pub first_drop_frame: Option<u64>,
+    /// Dropouts the system reported and recovered from (cpal's
+    /// `ErrorKind::Xrun`: a CoreAudio overload, a WASAPI data
+    /// discontinuity, an ALSA xrun).
+    pub xruns: u32,
+    /// Where the first reported dropout is, counted as for
+    /// [`first_drop_frame`](Self::first_drop_frame).
+    pub first_xrun_frame: Option<u64>,
     /// The take reached the longest a WAV file holds
     /// ([`take::MAX_DATA_BYTES`]); what came after is not in the file.
     pub too_long: bool,
@@ -85,7 +104,120 @@ pub struct Take {
 impl Take {
     /// Seconds of audio that were lost.
     pub fn lost_sec(&self) -> f64 {
-        self.lost_frames as f64 / f64::from(self.sample_rate.max(1))
+        self.secs(self.lost_frames)
+    }
+
+    /// Seconds of audio the system dropped before the take saw it.
+    pub fn dropped_sec(&self) -> f64 {
+        self.secs(self.dropped_frames)
+    }
+
+    /// Seconds into the file where the first trouble the system caused is:
+    /// the first dropped stretch or reported dropout, whichever is earlier.
+    pub fn first_trouble_sec(&self) -> Option<f64> {
+        let first = match (self.first_drop_frame, self.first_xrun_frame) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        first.map(|f| self.secs(f))
+    }
+
+    fn secs(&self, frames: u64) -> f64 {
+        frames as f64 / f64::from(self.sample_rate.max(1))
+    }
+}
+
+/// What the input stream's callbacks report about a take, shared with the
+/// audio thread: atomics only, so neither callback locks or allocates.
+#[derive(Debug)]
+struct StreamEvents {
+    /// Frames the data callback has been handed so far.
+    frames_seen: AtomicU64,
+    dropped_frames: AtomicU64,
+    first_drop_frame: AtomicU64,
+    xruns: AtomicU32,
+    first_xrun_frame: AtomicU64,
+    stream_failed: AtomicBool,
+    /// Set by the error callback when the stream moved to another device:
+    /// the data callback then starts its gap check over. (If the new
+    /// device's first buffer arrives before the flag is seen, CoreAudio's
+    /// host time is one clock for every device, so the gap reported is the
+    /// switch's real time without audio, not a false one.)
+    restart_gap_check: AtomicBool,
+}
+
+/// No frame position recorded yet.
+const NONE: u64 = u64::MAX;
+
+impl StreamEvents {
+    fn new() -> Self {
+        Self {
+            frames_seen: AtomicU64::new(0),
+            dropped_frames: AtomicU64::new(0),
+            first_drop_frame: AtomicU64::new(NONE),
+            xruns: AtomicU32::new(0),
+            first_xrun_frame: AtomicU64::new(NONE),
+            stream_failed: AtomicBool::new(false),
+            restart_gap_check: AtomicBool::new(false),
+        }
+    }
+
+    /// The data callback's bookkeeping for one buffer of `frames` frames
+    /// whose first frame was captured at `capture_ns`; `check_gaps` is
+    /// [`gaps::ENABLED`] (a parameter so the tests run it everywhere).
+    fn on_data(&self, gaps: &mut gaps::GapCheck, capture_ns: u128, frames: u64, check_gaps: bool) {
+        if self.restart_gap_check.swap(false, Ordering::Relaxed) {
+            gaps.reset();
+        }
+        let seen = self.frames_seen.load(Ordering::Relaxed);
+        if check_gaps {
+            let dropped = gaps.observe(capture_ns, frames);
+            if dropped > 0 {
+                self.dropped_frames.fetch_add(dropped, Ordering::Relaxed);
+                let _ = self.first_drop_frame.compare_exchange(
+                    NONE,
+                    seen,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+            }
+        }
+        self.frames_seen.store(seen + frames, Ordering::Relaxed);
+    }
+
+    /// The error callback: a dropout the stream recovers from is counted, a
+    /// move to another input restarts the gap check and is told like a
+    /// failure (the take now holds another microphone), anything else marks
+    /// the take as failed.
+    fn on_error(&self, kind: cpal::ErrorKind) {
+        match kind {
+            cpal::ErrorKind::Xrun => {
+                self.xruns.fetch_add(1, Ordering::Relaxed);
+                let at = self.frames_seen.load(Ordering::Relaxed);
+                let _ = self.first_xrun_frame.compare_exchange(
+                    NONE,
+                    at,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+            }
+            // Only raised when cpal's `realtime` feature asks for a
+            // real-time thread, which this crate does not: not a fault in
+            // the take either way.
+            cpal::ErrorKind::RealtimeDenied => {}
+            cpal::ErrorKind::DeviceChanged => {
+                self.restart_gap_check.store(true, Ordering::Relaxed);
+                self.stream_failed.store(true, Ordering::Relaxed);
+            }
+            _ => self.stream_failed.store(true, Ordering::Relaxed),
+        }
+    }
+
+    fn frame(cell: &AtomicU64) -> Option<u64> {
+        match cell.load(Ordering::Relaxed) {
+            NONE => None,
+            f => Some(f),
+        }
     }
 }
 
@@ -172,15 +304,28 @@ impl Recorder {
         let (mut producer, consumer) = ring::ring(sample_rate as usize * RING_SECONDS, channels);
         let lost = consumer.lost();
         let stop = Arc::new(AtomicBool::new(false));
-        let stream_failed = Arc::new(AtomicBool::new(false));
-        let failed = Arc::clone(&stream_failed);
+        let events = Arc::new(StreamEvents::new());
+        let on_data = Arc::clone(&events);
+        let on_error = Arc::clone(&events);
+        let mut gap_check = gaps::GapCheck::new(sample_rate);
+        let ch = u64::from(channels.max(1));
         let stream = device
             .build_input_stream(
                 stream_config(&config),
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                    let frames = data.len() as u64 / ch;
+                    on_data.on_data(
+                        &mut gap_check,
+                        // CoreAudio's `callback` is the cycle's `mHostTime`, the
+                        // time of its first frame (`gaps` docs); `capture` takes
+                        // a latency off it that follows the buffer's size.
+                        info.timestamp().callback.as_nanos(),
+                        frames,
+                        gaps::ENABLED,
+                    );
                     producer.push(data);
                 },
-                move |_| failed.store(true, Ordering::Relaxed),
+                move |e: cpal::Error| on_error.on_error(e.kind()),
                 None,
             )
             .map_err(|e| RecorderError::Stream(e.to_string()))?;
@@ -189,7 +334,7 @@ impl Recorder {
             stream: Some(stream),
             writer: Some(writer),
             stop,
-            stream_failed,
+            events,
             lost,
             sample_rate,
             channels,
@@ -224,17 +369,31 @@ impl Recorder {
                 too_long: false,
             },
         };
-        if self.stream_failed.load(Ordering::Relaxed) {
-            tracing::error!("the input device reported an error during the take");
-        }
+        let ev = &self.events;
         let take = Take {
             sample_rate: self.sample_rate,
             channels: self.channels,
             frames: written.frames,
             lost_frames: self.lost.get(),
-            stream_failed: self.stream_failed.load(Ordering::Relaxed),
+            stream_failed: ev.stream_failed.load(Ordering::Relaxed),
+            dropped_frames: ev.dropped_frames.load(Ordering::Relaxed),
+            first_drop_frame: StreamEvents::frame(&ev.first_drop_frame),
+            xruns: ev.xruns.load(Ordering::Relaxed),
+            first_xrun_frame: StreamEvents::frame(&ev.first_xrun_frame),
             too_long: written.too_long,
         };
+        if take.stream_failed {
+            tracing::error!("the input device reported an error during the take");
+        }
+        if take.dropped_frames > 0 || take.xruns > 0 {
+            tracing::warn!(
+                "the system dropped {} frames ({:.3} s) of the take and reported {} dropouts; first at {:?} s",
+                take.dropped_frames,
+                take.dropped_sec(),
+                take.xruns,
+                take.first_trouble_sec()
+            );
+        }
         if take.lost_frames > 0 {
             tracing::warn!(
                 "the take lost {} frames ({:.2} s): the writer fell behind",
@@ -264,7 +423,92 @@ pub fn format_seconds(secs: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_seconds;
+    use super::{format_seconds, gaps, StreamEvents};
+
+    /// Feeds `StreamEvents` 512-frame buffers at 48 kHz starting at the given
+    /// frame positions of the device's clock.
+    fn feed(ev: &StreamEvents, gaps: &mut gaps::GapCheck, starts: &[u64]) {
+        for &f in starts {
+            ev.on_data(
+                gaps,
+                3_000_000_000 + u128::from(f) * 1_000_000_000 / 48_000,
+                512,
+                true,
+            );
+        }
+    }
+
+    #[test]
+    fn a_dropped_stretch_is_counted_where_it_is_in_the_file() {
+        let ev = StreamEvents::new();
+        let mut g = gaps::GapCheck::new(48_000);
+        feed(
+            &ev,
+            &mut g,
+            &[0, 512, 1024 + 652, 1536 + 652, 2048 + 652 + 900],
+        );
+        assert_eq!(
+            ev.dropped_frames.load(std::sync::atomic::Ordering::Relaxed),
+            652 + 900
+        );
+        // The first gap comes after two buffers, so at frame 1,024 of the file.
+        assert_eq!(StreamEvents::frame(&ev.first_drop_frame), Some(1024));
+        assert!(!ev.stream_failed.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_reported_dropout_is_not_a_failed_device() {
+        let ev = StreamEvents::new();
+        let mut g = gaps::GapCheck::new(48_000);
+        feed(&ev, &mut g, &[0, 512]);
+        ev.on_error(cpal::ErrorKind::Xrun);
+        ev.on_error(cpal::ErrorKind::Xrun);
+        ev.on_error(cpal::ErrorKind::RealtimeDenied);
+        assert_eq!(ev.xruns.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(StreamEvents::frame(&ev.first_xrun_frame), Some(1024));
+        assert!(!ev.stream_failed.load(std::sync::atomic::Ordering::Relaxed));
+        ev.on_error(cpal::ErrorKind::DeviceNotAvailable);
+        assert!(ev.stream_failed.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    /// A move to another input is told (the take now holds another
+    /// microphone) but the jump in timestamps it brings is not dropped audio.
+    #[test]
+    fn a_device_change_restarts_the_gap_check() {
+        let ev = StreamEvents::new();
+        let mut g = gaps::GapCheck::new(48_000);
+        feed(&ev, &mut g, &[0, 512]);
+        ev.on_error(cpal::ErrorKind::DeviceChanged);
+        // The new device's clock is ten seconds on.
+        feed(&ev, &mut g, &[480_000, 480_512, 481_024]);
+        assert_eq!(
+            ev.dropped_frames.load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+        assert!(ev.stream_failed.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    #[test]
+    fn with_the_check_off_nothing_is_counted() {
+        let ev = StreamEvents::new();
+        let mut g = gaps::GapCheck::new(48_000);
+        for f in [0u64, 512, 5_000] {
+            ev.on_data(
+                &mut g,
+                1_000_000_000 + u128::from(f) * 1_000_000_000 / 48_000,
+                512,
+                false,
+            );
+        }
+        assert_eq!(
+            ev.dropped_frames.load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+        assert_eq!(
+            ev.frames_seen.load(std::sync::atomic::Ordering::Relaxed),
+            1536
+        );
+    }
 
     #[test]
     fn formats_duration() {

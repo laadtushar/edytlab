@@ -169,6 +169,32 @@ describe("a take with audio missing (#1203)", () => {
     expect(takeWarning({ device_error: true })).toContain("microphone reported an error");
   });
 
+  it("says how much the system dropped and where (#1422)", () => {
+    const w = takeWarning({ dropped_sec: 0.0136, dropouts: 0, trouble_at_sec: 15.6 });
+    expect(w).toContain("about 14 ms of audio never reached edytlab from 0:15 in");
+    expect(w).toContain("too busy");
+    expect(w).not.toContain("unplugged");
+    expect(takeWarning({ dropped_sec: 0.0001 })).toContain("about 1 ms");
+    // A machine that slept mid-take.
+    expect(takeWarning({ dropped_sec: 612.34, trouble_at_sec: 3725 })).toContain(
+      "about 612.3 s of audio never reached edytlab from 62:05 in",
+    );
+  });
+
+  it("names reported dropouts as dropouts, not as an unplugged microphone", () => {
+    expect(takeWarning({ dropouts: 1, trouble_at_sec: 75 })).toContain(
+      "the system reported a dropout from 1:15 in",
+    );
+    expect(takeWarning({ dropouts: 3 })).toContain("the system reported 3 dropouts (");
+    expect(takeWarning({ dropouts: 3 })).not.toContain("microphone reported an error");
+  });
+
+  it("says nothing when the system dropped nothing", () => {
+    expect(
+      takeWarning({ lost_sec: 0, dropped_sec: 0, dropouts: 0, trouble_at_sec: null, device_error: false }),
+    ).toBeUndefined();
+  });
+
   it("is loaded and warned about on Stop", async () => {
     load.mockClear();
     const stop = async () => ({ path: "/p/take.wav", lost_sec: 2, device_error: false });
