@@ -623,6 +623,67 @@ async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
     assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
 }
 
+/// One second of a 48 kHz mono sine as FLAC: about 21 KB sent, 96 KB once
+/// stored as a 16-bit WAV.
+const SINE_FLAC: &[u8] = include_bytes!("fixtures/sine_1s_48k_mono.flac");
+
+/// A compressed upload is stored decoded, so the space it holds grows to
+/// what it will write before anything is written: one that fits the quota
+/// as sent but not as stored is refused, and nothing is imported.
+#[tokio::test]
+async fn a_compressed_upload_that_fits_only_as_sent_is_refused() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(60_000),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-grow-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    assert!(SINE_FLAC.len() < 60_000, "fits as sent");
+    let res = send(
+        &app,
+        put("/api/uploads/sine.flac", &cookie).header(header::CONTENT_LENGTH, SINE_FLAC.len()),
+        Body::from(SINE_FLAC),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let derived = dir.path().join(".audiograph").join("derived");
+    assert!(files_in(&derived).is_empty(), "nothing imported");
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+
+    // With room for the decoded file it goes in, and its size is what the
+    // hold grew to cover.
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(200_000),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/sine.flac", &cookie).header(header::CONTENT_LENGTH, SINE_FLAC.len()),
+        Body::from(SINE_FLAC),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let stored = std::fs::metadata(body["path"].as_str().expect("a path"))
+        .unwrap()
+        .len();
+    assert!(
+        stored > SINE_FLAC.len() as u64 * 3,
+        "stored decoded: {stored}"
+    );
+}
+
 #[tokio::test]
 async fn an_upload_keeps_its_workspace_busy_until_the_import_is_in() {
     let dir = support::project();
