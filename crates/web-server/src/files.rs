@@ -121,6 +121,11 @@ pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
             .map(|rest| (root.clone(), rest.to_path_buf()))
     })?;
     let (root, rest) = under;
+    // A project's exports are downloads, charged to the daily allowance
+    // (`GET /api/exports/{name}`, #1389): not read here for nothing.
+    if rest.components().next().map(Component::as_os_str) == Some(std::ffi::OsStr::new("exports")) {
+        return None;
+    }
     // A `.audiograph` anywhere from the granted root down: only the
     // store's audio and the caches. A root granted inside it (a preview
     // cache) is already one of those.

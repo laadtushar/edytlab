@@ -587,6 +587,25 @@ async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
     }
 }
 
+/// An export is a download, charged to the daily allowance: the file route,
+/// which charges nothing, does not read it (#1389).
+#[tokio::test]
+async fn an_export_is_not_read_through_the_file_route() {
+    let (dir, app, cookie, _state) = app().await;
+    let exports = dir.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::write(exports.join("mix.wav"), "mix").unwrap();
+    let res = send(
+        &app,
+        get(&file_uri(&exports.join("mix.wav")), &cookie),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = send(&app, get("/api/exports/mix.wav", &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK, "downloaded the charged way");
+}
+
 /// An exports folder that is a link out of the project serves nothing, as
 /// an export refuses to write through one.
 #[tokio::test]
