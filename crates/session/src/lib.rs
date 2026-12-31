@@ -56,6 +56,15 @@ pub enum Error {
     #[error("node not found: {0}")]
     NodeNotFound(String),
 
+    /// The state would not read back after it was written, almost always
+    /// because a number in it is NaN or infinite (JSON has no such value,
+    /// so it would be stored as `null`). Nothing was written.
+    #[error(
+        "the edit was refused because the project could not read it back: a value in it is \
+         probably not a finite number ({0})"
+    )]
+    Unreadable(String),
+
     /// `merge(a, b)` failed because both branches modified at least one
     /// shared [`DiffTarget`] (e.g. both set `tracks[t].effects[e]`).
     /// `targets` lists every conflicting target as a debug string for
