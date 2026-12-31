@@ -1043,10 +1043,11 @@ pub struct StreamRead {
 pub(crate) async fn read_stream(resp: reqwest::Response) -> Result<StreamRead, StreamFailure> {
     let request_id = request_id_of(resp.headers());
     let mut parser = ResponsesStream::new();
-    let mut sse = resp
-        .bytes_stream()
-        .map(|chunk| chunk.map_err(std::io::Error::other))
-        .eventsource();
+    let mut sse = crate::sse_bom::without_leading_bom(
+        resp.bytes_stream()
+            .map(|chunk| chunk.map_err(std::io::Error::other)),
+    )
+    .eventsource();
     let mut read = StreamRead::default();
 
     while let Some(event) = sse.next().await {
