@@ -69,8 +69,8 @@ description: "Workspace layout, the AI subsystem, tool dispatch, the session gra
 
 | Invariant | Where Enforced |
 |-----------|---------------|
-| Audio bytes never leave the machine | Engine runs 100% in-process; ONNX models are local |
-| API keys never touch edytlab servers | Keys go directly to provider endpoints |
+| Desktop app: audio bytes never leave the machine | Engine runs 100% in-process; ONNX models are local |
+| Desktop app: API keys never touch edytlab servers | Keys go directly to provider endpoints |
 | Every edit is non-destructive | Session DAG — original files are read-only |
 | All tool calls are deterministic | Tools mutate `SessionState` only, no side effects outside the store |
 | Concurrent access is deadlock-free | Store lock dropped before a render takes its permit (ADR 0011) |

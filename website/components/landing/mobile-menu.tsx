@@ -132,7 +132,7 @@ export function MobileMenu() {
         </nav>
         <div className="container flex flex-col gap-2 border-t border-border/50 py-4 sm:flex-row">
           <Link
-            href={siteConfig.releases}
+            href={siteConfig.latestRelease}
             onClick={() => close(false)}
             className="btn-motion btn-lift inline-flex h-10 shrink-0 items-center sm:flex-1 justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
