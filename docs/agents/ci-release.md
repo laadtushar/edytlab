@@ -32,6 +32,9 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Audio read only through the media server; asset protocol off (#1370) | v0.12.0 |
 | Unreadable skills listed under "Couldn't read" (#1368) | v0.12.0 |
 | Measure waits for the devices to settle, about 15 s (#1421) | v0.12.0 |
+| Default model Claude Sonnet 5.6, Opus 5.6 in the list; saved models kept (#1401) | v0.13.0 |
+| Progress notes between steps on Anthropic's own API, not at a custom base URL (#1401, #1440) | v0.13.0 |
+| Conversation cached within a request (#1438) | v0.13.0 |
 
 ## CI
 
