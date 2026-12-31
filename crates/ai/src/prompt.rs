@@ -13,6 +13,11 @@
 /// (<https://platform.claude.com/docs/en/about-claude/models/overview>). It
 /// thinks by default, which is why [`DEFAULT_MAX_TOKENS`] is as large as it
 /// is. Its id is a pinned snapshot; there is no dated form.
+///
+/// With no effort chosen, none is sent and it works at its own default,
+/// `medium` (<https://platform.claude.com/docs/en/build-with-claude/effort>),
+/// which the live test of 31 Dec 2026 found as good as `high` for an edit
+/// and cheaper. Sending `medium` explicitly would change nothing.
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
 
 /// Default Anthropic API base URL. Tests substitute a `wiremock` server.

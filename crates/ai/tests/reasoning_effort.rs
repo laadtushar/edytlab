@@ -184,7 +184,9 @@ async fn a_turn_at_xhigh_sends_the_effort_and_replays_the_thinking() {
     let result = r
         .result
         .expect("the turn must not error on thinking blocks");
-    assert_eq!(result.text, "Reading it.Track 1 is fine.");
+    // The words before the call end their paragraph, so the reply starts on
+    // a line of its own; the stored block (below) is the model's own.
+    assert_eq!(result.text, "Reading it.\n\nTrack 1 is fine.");
 
     // Classifier, tool step, final step.
     assert_eq!(r.requests.len(), 3);

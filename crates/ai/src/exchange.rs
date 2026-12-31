@@ -211,9 +211,25 @@ pub(crate) async fn step_streaming(
     exchanged
 }
 
-/// What follows a progress update's text: a paragraph break, so the next
-/// update or the reply starts on a line of its own.
-const UPDATE_END: &str = "\n\n";
+/// What ends the paragraph that `shown` (the step's text so far) ends on, so
+/// what comes next starts on a line of its own: `None` when nothing has been
+/// shown or it already ends in a blank line.
+///
+/// A turn's text from all its steps is one stream, kept as one message
+/// (`useAgentStream`'s buffer, the turn's `TurnResult::text`, the hosted
+/// event stream), so a note written before a tool call ran straight into the
+/// reply written after it: "...then apply the fades.Track 0 was...". A step
+/// only follows a step that called a tool, so ending the words before every
+/// tool call, and after every progress update, covers each join.
+fn paragraph_end(shown: &str) -> Option<&'static str> {
+    if shown.is_empty() || shown.ends_with("\n\n") {
+        None
+    } else if shown.ends_with('\n') {
+        Some("\n")
+    } else {
+        Some("\n\n")
+    }
+}
 
 fn grow_to(v: &mut Vec<StepBlock>, idx: usize) -> Result<()> {
     if idx >= MAX_CONTENT_BLOCKS {
@@ -317,6 +333,14 @@ impl<'a> HttpExchange<'a> {
                                 blocks[index as usize] = StepBlock::Text(String::new());
                             }
                             ContentBlockStart::ToolUse { id, name, .. } => {
+                                // Words before a tool call end their
+                                // paragraph, so the next step's words, or
+                                // the reply, start on a line of their own
+                                // instead of running on from them.
+                                if let Some(end) = paragraph_end(&text_this_message) {
+                                    text_this_message.push_str(end);
+                                    let _ = events.send(AgentEvent::TextDelta(end.to_string()));
+                                }
                                 let _ = events.send(AgentEvent::ToolCallStart {
                                     name: name.clone(),
                                     id: id.clone(),
@@ -394,9 +418,11 @@ impl<'a> HttpExchange<'a> {
                                 blocks.get(index as usize),
                                 Some(StepBlock::Thinking { thinking, .. }) if !thinking.is_empty()
                             );
-                        if update_ended {
-                            text_this_message.push_str(UPDATE_END);
-                            let _ = events.send(AgentEvent::TextDelta(UPDATE_END.to_string()));
+                        if let Some(end) =
+                            paragraph_end(&text_this_message).filter(|_| update_ended)
+                        {
+                            text_this_message.push_str(end);
+                            let _ = events.send(AgentEvent::TextDelta(end.to_string()));
                         }
                     }
                     StreamEvent::MessageDelta { delta } => {
@@ -838,6 +864,65 @@ mod tests {
                 signature: "sig".into(),
             }]
         );
+    }
+
+    /// A note in a text block, then a tool call: what the 5.6 models sent on
+    /// every live step (31 Dec). The note ends its paragraph before the call,
+    /// so the reply the next step writes does not run on from it.
+    #[tokio::test]
+    async fn words_before_a_tool_call_end_their_paragraph() {
+        let stream = sse(&[
+            message_start(),
+            (
+                "content_block_start",
+                json!({ "type": "content_block_start", "index": 0,
+                        "content_block": { "type": "text", "text": "" } }),
+            ),
+            (
+                "content_block_delta",
+                json!({ "type": "content_block_delta", "index": 0,
+                        "delta": { "type": "text_delta", "text": "Then apply the fades." } }),
+            ),
+            (
+                "content_block_stop",
+                json!({ "type": "content_block_stop", "index": 0 }),
+            ),
+            (
+                "content_block_start",
+                json!({ "type": "content_block_start", "index": 1,
+                        "content_block": { "type": "tool_use", "id": "t1", "name": "fade", "input": {} } }),
+            ),
+            (
+                "content_block_stop",
+                json!({ "type": "content_block_stop", "index": 1 }),
+            ),
+            message_stop(),
+        ]);
+        let (result, events) = step_over(stream).await;
+        let Ok(Exchanged::Step(step)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(shown(&events), "Then apply the fades.\n\n");
+        assert_eq!(step.text, "Then apply the fades.\n\n");
+        // The break comes before the call's badge, and the stored text block
+        // is the model's own words, unchanged.
+        let first_call = events
+            .iter()
+            .position(|e| matches!(e, AgentEvent::ToolCallStart { .. }))
+            .expect("a call");
+        assert!(matches!(&events[first_call - 1], AgentEvent::TextDelta(t) if t == "\n\n"));
+        assert_eq!(
+            step.blocks[0],
+            StepBlock::Text("Then apply the fades.".into())
+        );
+    }
+
+    #[test]
+    fn a_paragraph_is_ended_once() {
+        assert_eq!(paragraph_end(""), None);
+        assert_eq!(paragraph_end("Done.\n\n"), None);
+        assert_eq!(paragraph_end("Done.\n"), Some("\n"));
+        assert_eq!(paragraph_end("Done."), Some("\n\n"));
     }
 
     /// Without it, thinking text is the model's reasoning (a summary, on a
