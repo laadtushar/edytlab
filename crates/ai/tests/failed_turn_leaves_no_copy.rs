@@ -87,7 +87,11 @@ async fn retry_after_an_unavailable_model_sends_the_user_message_once() {
     assert_eq!(
         sent["messages"],
         serde_json::json!([
-            {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+            {"role": "user", "content": [{
+                "type": "text",
+                "text": "hi",
+                "cache_control": {"type": "ephemeral"}
+            }]}
         ])
     );
     assert_eq!(agent.conversation().len(), 2);
