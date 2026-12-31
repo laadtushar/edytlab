@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.13.0",
+    date: "2026-12",
+    summary: "Claude Sonnet 5.6 is the new default model, with progress notes during longer edits and fixes for chat replies and Settings.",
+    bullets: [
+      "New: the default Claude model is Claude Sonnet 5.6, and Claude Opus 5.6 is in the model list. A model you saved in Settings is kept. On Anthropic's own API, Claude shows short progress notes between the steps of a longer edit.",
+      "Fixed: a note Claude writes before running a tool now ends its own paragraph instead of running into the reply; a gateway or proxy set as Anthropic's address is no longer asked for progress notes; saving a key in Settings after switching to a provider that had none no longer brings back the Welcome screen.",
+      "Faster: within one request, Anthropic caches the conversation so far as well as the instructions and tools, so later steps of a multi-step edit send less new text.",
+    ],
+  },
+  {
     version: "v0.12.0",
     date: "2026-12",
     summary: "Built on Tauri 2.13, with audio read only through edytlab's own media server, and fixes for 24-bit WAV, exports and MCP servers.",
@@ -45,15 +55,6 @@ const entries: Entry[] = [
       "New: if edytlab or your computer stops while you record, reopening the project offers the take back, to add to the project or discard. Takes stream to disk as you record and are saved inside the open project, never the app's working folder.",
       "Faster: long mixes play and seek without loading into memory, long multitrack projects draw, History refreshes faster on big projects, WAV files read about 35 times faster and Opus files import in about a second.",
       "Fixed: a recent project on an unplugged drive stays in Recent, marked as not found; installing a plugin no longer freezes the window; snapped cuts land on zero crossings; a click on the timeline while the mix loads is kept; track, bus and project names are capped at 120 characters, and label and marker names at one line of 200; with reduce motion on, a dialog reopened right after closing no longer vanishes; an MCP server command typed with spaces around it now starts. An edit whose result would run past 24 hours is refused before it starts. On Linux the .deb and AppImage now need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).",
-    ],
-  },
-  {
-    version: "v0.10.1",
-    date: "2026-12",
-    summary: "Open Apple Lossless files on Linux, and Play always plays the mix you just made.",
-    bullets: [
-      "Fixed: on Linux the file picker and the start screen now offer M4A, so Apple Lossless (ALAC) files open there. An AAC M4A on Linux, which has no system decoder, is refused with a message that names AAC and says what to convert it to.",
-      "Fixed: pressing Play right after Preview waits for the new mix to load instead of playing the mix from before the edit. When the player fails to load a mix, edytlab tries again and then says so, instead of leaving Play disabled.",
     ],
   },
 ];
