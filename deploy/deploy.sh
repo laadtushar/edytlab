@@ -270,6 +270,7 @@ ssh "$host" "before=\$(cat $caddy_files 2>/dev/null | sha256sum) \
   && after=\$(cat $caddy_files 2>/dev/null | sha256sum) \
   && cd /srv/edytlab/app \
   && sudo sed -i 's/^EDYTLAB_TAG=.*/EDYTLAB_TAG=$tag/' .env \
+  && { grep -qx 'EDYTLAB_TAG=$tag' .env || { echo 'refusing: .env has no EDYTLAB_TAG= line, so compose would run the latest tag instead of $tag' >&2; false; }; } \
   && { if [ \"\$before\" = \"\$after\" ]; then recreate=; else recreate=--force-recreate; fi; } \
   && sudo docker compose up -d \$recreate --no-deps -t 2 caddy \
   && sudo docker compose up -d --remove-orphans \

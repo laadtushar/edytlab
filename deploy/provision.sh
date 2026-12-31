@@ -4,6 +4,8 @@
 #
 #   curl/scp this file to the host, then: sudo bash provision.sh
 set -euo pipefail
+# The timers' files are found beside this one, wherever it is run from.
+cd "$(dirname "$0")"
 
 # Docker Engine and Compose from Docker's apt repository.
 if ! command -v docker >/dev/null; then
@@ -121,4 +123,7 @@ if [ -f ./backup/edytlab-backup.sh ]; then
   [ -f /etc/edytlab/backup.env ] && systemctl enable --now edytlab-backup.timer \
     || echo "write /etc/edytlab/backup.env, then: systemctl enable --now edytlab-backup.timer"
 fi
+for part in logs/edytlab-logs.sh alert/edytlab-alert.sh backup/edytlab-backup.sh; do
+  [ -f "$part" ] || echo "WARNING: $part is not beside provision.sh, so its timer was not set up: copy the whole deploy folder (scp -r deploy host:)"
+done
 echo "provisioned; next: models into /srv/edytlab/models, .env into /srv/edytlab/app, deploy.sh"
