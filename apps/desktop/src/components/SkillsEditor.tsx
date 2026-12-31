@@ -64,6 +64,15 @@ export function SkillsEditor() {
     newDraft: () => ({ ...DRAFT_DEFAULT }),
     nameOf: (c) => c.name,
     noun: "skill",
+    // The backend upsert is unconditional, as for profiles: a new skill
+    // under a taken name replaced the old one and said "Saved." A skill is
+    // a file named for it, and on Windows and macOS "Intro" and "intro"
+    // are one file, so names are compared without case. An unreadable file
+    // counts: it would be overwritten just the same.
+    validateSave: (draft, isNew, all) =>
+      isNew && all.some((s) => s.name.toLowerCase() === draft.name.toLowerCase())
+        ? `A skill named "${draft.name}" already exists. Choose another name, or open that skill to edit it.`
+        : null,
   });
   const { editor } = ed;
   const list = ed.list.filter((s) => s.unreadable === undefined);

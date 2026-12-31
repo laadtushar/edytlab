@@ -150,6 +150,23 @@ describe("SkillsEditor", () => {
     expect((calledContent as { name: string }).name).toBe("ducking");
   });
 
+  it("refuses to create a skill over an existing name, whatever its case", async () => {
+    const user = userEvent.setup();
+    render(<SkillsEditor />);
+    await waitFor(() => expect(listSkillsMock).toHaveBeenCalled());
+    await screen.findByTestId("skills-row-mix");
+
+    for (const taken of ["mix", "MIX"]) {
+      await user.click(screen.getByTestId("skills-new"));
+      await user.type(screen.getByTestId("skills-name"), taken);
+      await act(async () => {
+        await user.click(screen.getByTestId("skills-save"));
+      });
+      expect(await screen.findByText(/already exists/i)).toBeInTheDocument();
+    }
+    expect(upsertSkillMock, "the existing skill would be replaced by an empty draft").not.toHaveBeenCalled();
+  });
+
   it("deletes an existing skill after confirmation", async () => {
     const user = userEvent.setup();
     render(<SkillsEditor />);

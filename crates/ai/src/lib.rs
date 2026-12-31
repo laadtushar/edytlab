@@ -52,6 +52,7 @@ pub mod prompt;
 pub mod provider;
 pub mod responses;
 pub mod session_context;
+mod sse_bom;
 pub mod tool_selection;
 pub mod validate;
 mod wire;

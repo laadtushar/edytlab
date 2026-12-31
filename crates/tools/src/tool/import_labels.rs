@@ -22,6 +22,11 @@ pub(crate) fn parse_labels(text: &str) -> Vec<(f64, f64, String)> {
         .collect()
 }
 
+/// A label whose two times are the same instant is a marker.
+fn is_marker(start: f64, end: f64) -> bool {
+    (start - end).abs() < 1e-9
+}
+
 #[derive(Debug, Deserialize)]
 struct Args {
     labels_text: String,
@@ -60,8 +65,18 @@ impl Tool for ImportLabelsTool {
             ));
         }
         // Every name is checked before anything is added (#1280).
-        for (i, (_, _, name)) in parsed.iter().enumerate() {
+        // And every time: a NaN or infinite one would be stored as `null`,
+        // which no later read of the project accepts.
+        for (i, (start, end, name)) in parsed.iter().enumerate() {
             if let Err(e) = crate::tool::markers::check_name(name) {
+                return Ok(ToolResult::Error(format!("label {}: {e}", i + 1)));
+            }
+            let checked = if is_marker(*start, *end) {
+                session::annotation::check_marker_time(*start)
+            } else {
+                session::annotation::check_region(*start, *end)
+            };
+            if let Err(e) = checked {
                 return Ok(ToolResult::Error(format!("label {}: {e}", i + 1)));
             }
         }
@@ -72,7 +87,7 @@ impl Tool for ImportLabelsTool {
         let new_annotations: Vec<Annotation> = parsed
             .iter()
             .map(|(start, end, name)| {
-                let kind = if (start - end).abs() < 1e-9 {
+                let kind = if is_marker(*start, *end) {
                     AnnotationKind::Marker { time_sec: *start }
                 } else {
                     AnnotationKind::Region {

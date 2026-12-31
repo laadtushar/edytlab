@@ -55,22 +55,51 @@ pub struct Profile {
 #[derive(Debug)]
 pub struct ProfileLibrary {
     profiles: Vec<Profile>,
+    /// File stems of the profile files that could not be loaded.
+    unreadable: Vec<String>,
 }
 
 impl ProfileLibrary {
     pub fn load_from(dir: &Path) -> Result<Self> {
         if !dir.exists() {
-            return Ok(Self { profiles: vec![] });
+            return Ok(Self {
+                profiles: vec![],
+                unreadable: vec![],
+            });
         }
         let mut profiles = Vec::new();
+        let mut unreadable = Vec::new();
         for path in md_files(dir).map_err(|source| Error::Io {
             path: dir.to_path_buf(),
             source,
         })? {
-            profiles.push(load_profile(&path)?);
+            // One bad file is skipped, as `SkillLibrary` skips one. It used
+            // to fail the whole library, which then started empty, so a typo
+            // in any profile dropped the active one's tool list and prompt.
+            match load_profile(&path) {
+                Ok(p) => profiles.push(p),
+                Err(_) => unreadable.push(
+                    path.file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                ),
+            }
         }
         profiles.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Self { profiles })
+        Ok(Self {
+            profiles,
+            unreadable,
+        })
+    }
+
+    /// How many profile files could not be read and were skipped.
+    pub fn unreadable_count(&self) -> usize {
+        self.unreadable.len()
+    }
+
+    /// Whether a profile file of this name is there but could not be read.
+    pub fn is_unreadable(&self, name: &str) -> bool {
+        self.unreadable.iter().any(|n| n == name)
     }
 
     pub fn profiles(&self) -> &[Profile] {
@@ -257,24 +286,42 @@ mod tests {
     #[test]
     fn name_mismatch_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        write(
+        let path = write(
             tmp.path(),
             "real.md",
             "---\nname: imposter\ndescription: x\n---\nbody\n",
         );
-        let err = ProfileLibrary::load_from(tmp.path()).unwrap_err();
+        let err = load_profile(&path).unwrap_err();
         assert!(err.to_string().contains("imposter"));
+    }
+
+    /// One bad file used to fail the whole library, which then started
+    /// empty and took the active profile's tool list with it.
+    #[test]
+    fn a_bad_file_is_skipped_and_the_rest_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            "readonly.md",
+            "---\ndescription: x\ntools: [list_tracks]\n---\nbody\n",
+        );
+        write(tmp.path(), "typo.md", "no frontmatter at all");
+        let lib = ProfileLibrary::load_from(tmp.path()).unwrap();
+        let p = lib.find("readonly").expect("the good profile still loads");
+        assert_eq!(p.tools.as_deref(), Some(&["list_tracks".to_string()][..]));
+        assert!(lib.is_unreadable("typo"));
+        assert!(!lib.is_unreadable("readonly"));
     }
 
     #[test]
     fn model_must_be_both_or_neither() {
         let tmp = tempfile::tempdir().unwrap();
-        write(
+        let path = write(
             tmp.path(),
             "half.md",
             "---\ndescription: x\nmodel:\n  provider: anthropic\n---\nbody\n",
         );
-        let err = ProfileLibrary::load_from(tmp.path()).unwrap_err();
+        let err = load_profile(&path).unwrap_err();
         assert!(err.to_string().contains("provider and"), "{err}");
     }
 
