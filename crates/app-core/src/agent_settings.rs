@@ -325,10 +325,28 @@ impl AgentSettings {
     }
 
     /// The key a Model Context Protocol server's `<keychain:slot>` names, if
-    /// one is stored.
+    /// one is stored. Never a model provider's key: a slot that names a
+    /// provider reads as nothing ([`provider_slot`]).
     pub fn mcp_secret(&self, slot: &str) -> Option<String> {
+        if provider_slot(slot).is_some() {
+            return None;
+        }
         self.keychain.load_api_key(slot)
     }
+}
+
+/// The provider a `<keychain:slot>` would read the key of, if it names one.
+///
+/// An MCP server's slot reads the same keychain slots as the providers' keys
+/// (`<slot>_api_key`), so a server could otherwise be handed the key of the
+/// model provider. Matched without regard to case or surrounding spaces,
+/// because some credential stores (Windows') look names up that way.
+pub fn provider_slot(slot: &str) -> Option<&'static str> {
+    let slot = slot.trim();
+    ai::SUPPORTED_PROVIDER_IDS
+        .iter()
+        .copied()
+        .find(|id| id.eq_ignore_ascii_case(slot))
 }
 
 /// Why the keychain is not asked again, after a startup it refused; `None`
@@ -3933,9 +3951,12 @@ mod tests {
             catalogue_inputs(&state, "anthropic", None),
             Ok((Some("sk-ant".into()), None))
         );
+        keychain
+            .save_api_key("github_token", "ghp-test")
+            .expect("save");
         assert_eq!(
-            state.agent_settings.mcp_secret("anthropic").as_deref(),
-            Some("sk-ant")
+            state.agent_settings.mcp_secret("github_token").as_deref(),
+            Some("ghp-test")
         );
         keychain_readable_again(&state);
         let note = (state.agent_settings.refusal())();
