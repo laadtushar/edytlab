@@ -6,7 +6,6 @@
 //! that meant the tool promised an export it could not perform, which
 //! is worse than not offering it.
 
-
 use serde::Deserialize;
 use serde_json::{json, Value};
 

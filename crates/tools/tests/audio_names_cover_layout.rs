@@ -135,8 +135,8 @@ fn the_order_the_edits_are_made_in_changes_nothing() {
 /// depends on the number of samples and not on the rate; a tone does on the
 /// phase of each, which is `2π · frequency · i / rate`, so halving both the
 /// frequency and the rate leaves every one unchanged (a power of two scales
-/// a float exactly). The session rate is moved in between by resampling the
-/// loaded track, which is what changes it.
+/// a float exactly). The session rate is moved in between by resampling
+/// both tracks: it moves only once every track is at the new rate (#1452).
 fn same_samples_at_two_rates(tool: &str) {
     let mut p = Session::empty();
     let take = p.dir.path().join("take.wav");
@@ -148,10 +148,14 @@ fn same_samples_at_two_rates(tool: &str) {
         _ => json!({ "duration_sec": seconds }),
     };
     p.ok(tool, args(1.0, 440.0));
-    p.ok(
-        "resample_track",
-        json!({ "track": 0, "target_sample_rate": 24_000 }),
-    );
+    // The file the first call wrote, before resampling replaces its clip.
+    let first = p.clip_file(1);
+    for track in [0, 1] {
+        p.ok(
+            "resample_track",
+            json!({ "track": track, "target_sample_rate": 24_000 }),
+        );
+    }
     assert_eq!(
         p.head_state().sample_rate,
         24_000,
@@ -159,7 +163,7 @@ fn same_samples_at_two_rates(tool: &str) {
     );
     p.ok(tool, args(2.0, 220.0));
 
-    let (first, second) = (p.clip_file(1), p.clip_file(2));
+    let second = p.clip_file(2);
     assert_ne!(first, second, "{tool}: one file for two session rates");
     assert_eq!(spec_of(&first), (48_000, 1, 48_000), "{tool}, at 48 kHz");
     assert_eq!(spec_of(&second), (24_000, 1, 48_000), "{tool}, at 24 kHz");

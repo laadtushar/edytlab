@@ -436,6 +436,17 @@ fn run_one(
         session::Error::FolderReplaced { .. } => project_was_replaced(project),
         e => format!("could not open a session at {}: {e}", project.display()),
     })?;
+    // A project an earlier run already made (#1452): replaying the chain
+    // on it loaded the file again as a second track and ran the `track: 0`
+    // steps over the first track's edits a second time, then reported
+    // success. A re-run after a cancel leaves the finished files as they are.
+    if store.head().is_some() {
+        return Err(format!(
+            "{} already holds this file's edits from an earlier run, so it was left as it is; \
+             to run it again, delete that folder or choose another output_dir",
+            project.display()
+        ));
+    }
     let mut clipboard: Option<crate::Clipboard> = None;
 
     let mut applied = 0usize;

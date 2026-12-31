@@ -140,3 +140,122 @@ fn an_edit_wholly_past_the_end_changes_nothing_and_says_so() {
     }
     s.assert_history_unchanged(head, nodes, &state);
 }
+
+#[test]
+fn a_destructive_effect_keeps_each_clips_own_volume() {
+    // Split a 4 s take at 2 s and turn the second half down 12 dB: after a
+    // high-pass the first half must still be at 0 dB.
+    let mut s = Session::with_take(4.0);
+    ok(s.call(
+        "split_clip",
+        json!({ "track": 0, "clip_index": 0, "at_sec": 2.0 }),
+    ));
+    ok(s.call(
+        "set_clip_envelope",
+        json!({ "track_index": 0, "clip_index": 1, "points": [{ "time_sec": 0.0, "gain_db": -12.0 }] }),
+    ));
+    ok(s.call("high_pass_filter", json!({ "track": 0, "cutoff_hz": 40.0 })));
+    let clips = &s.state().tracks[0].clips;
+    assert_eq!(clips.len(), 1);
+    let env = &clips[0].volume_envelope;
+    let first = env.first().expect("the second half's curve is kept");
+    assert_eq!(first.time_samples, 0, "{env:?}");
+    assert!(
+        first.gain_db.abs() < 1e-9,
+        "the first half took the second's gain: {env:?}"
+    );
+    let last = env.last().unwrap();
+    assert!((last.gain_db + 12.0).abs() < 1e-9, "{env:?}");
+}
+
+fn tone(rate: u32, secs: f64) -> Vec<f32> {
+    (0..(rate as f64 * secs) as usize)
+        .map(|n| (n as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 0.25)
+        .collect()
+}
+
+#[test]
+fn resampling_one_of_two_tracks_keeps_the_sessions_rate() {
+    let mut s = Session::with_tracks(&[(48_000, tone(48_000, 1.0)), (48_000, tone(48_000, 1.0))]);
+    ok(s.call(
+        "resample_track",
+        json!({ "track": 1, "target_sample_rate": 8_000 }),
+    ));
+    assert_eq!(
+        s.state().sample_rate,
+        48_000,
+        "one voice track set the export rate"
+    );
+    // Resampling the other one too leaves every track at the new rate.
+    ok(s.call(
+        "resample_track",
+        json!({ "track": 0, "target_sample_rate": 8_000 }),
+    ));
+    assert_eq!(s.state().sample_rate, 8_000);
+}
+
+#[test]
+fn resampling_the_only_track_still_moves_the_sessions_rate() {
+    let mut s = Session::with_sine(48_000, 1);
+    ok(s.call(
+        "resample_track",
+        json!({ "track": 0, "target_sample_rate": 44_100 }),
+    ));
+    assert_eq!(s.state().sample_rate, 44_100);
+}
+
+fn recipe_from_a_fresh_session() -> (harness::Session, std::path::PathBuf) {
+    let mut a = Session::with_take(1.0);
+    ok(a.call("gain", json!({ "track": 0, "db": -6.0 })));
+    let path = a.dir.path().join("chain.json");
+    ok(a.call(
+        "export_recipe",
+        json!({ "out_path": path.to_string_lossy() }),
+    ));
+    (a, path)
+}
+
+#[test]
+fn a_recipe_that_loads_is_refused_on_a_session_that_has_tracks() {
+    let (_a, recipe) = recipe_from_a_fresh_session();
+    let mut s = Session::with_take(2.0);
+    let (head, nodes, state) = (s.head(), s.node_count(), s.state());
+    let msg = err(s.call("apply_recipe", json!({ "path": recipe.to_string_lossy() })));
+    assert!(msg.contains("already has 1 track"), "{msg}");
+    s.assert_history_unchanged(head, nodes, &state);
+
+    // On an empty session it replays as before.
+    let mut fresh = Session::empty();
+    ok(fresh.call("apply_recipe", json!({ "path": recipe.to_string_lossy() })));
+    assert_eq!(fresh.state().tracks.len(), 1);
+}
+
+#[test]
+fn a_batch_run_again_leaves_the_files_it_already_did() {
+    let (_a, recipe) = recipe_from_a_fresh_session();
+    let mut s = Session::empty();
+    let takes = s.dir.path().join("takes");
+    std::fs::create_dir_all(&takes).unwrap();
+    for i in 0..2 {
+        write_secs(&takes.join(format!("take-{i}.wav")), 1.0, 220.0);
+    }
+    let out = s.dir.path().join("out");
+    let args = json!({
+        "recipe_path": recipe.to_string_lossy(),
+        "input_dir": takes.to_string_lossy(),
+        "output_dir": out.to_string_lossy(),
+    });
+    let first = ok(s.call("batch_apply", args.clone()));
+    assert_eq!(first["succeeded"], json!(2), "{first}");
+    let again = ok(s.call("batch_apply", args));
+    assert_eq!(again["succeeded"], json!(0), "{again}");
+    assert_eq!(again["refused"], json!(2), "{again}");
+    for i in 0..2 {
+        let store = session::Store::open(&out.join(format!("take-{i}"))).expect("open");
+        assert_eq!(
+            store.list_nodes().expect("nodes").len(),
+            2,
+            "take-{i} was edited again"
+        );
+    }
+}

@@ -17,7 +17,7 @@
 //! Positions are counted in the frames of the clips' own source file (#234),
 //! so nothing here turns seconds into frames. The seconds in the answer are
 //! the first clip's own rate. In a merge the envelopes are closed at each
-//! clip's own ends ([`slice_envelope`]), merged through
+//! clip's own ends ([`slice_envelope`](crate::tool::util::slice_envelope)), merged through
 //! [`merge_clip_envelopes`] and set with [`Clip::set_envelope`] (#677).
 
 use serde::Deserialize;
@@ -28,7 +28,7 @@ use session::{Clip, EnvelopePoint, SessionState};
 use crate::schema::anthropic_tool;
 use crate::tool::util::{
     append_state, args_and_head, check_track_index, clip_frames_to_seconds, flatten_clips,
-    merge_clip_envelopes, set_session_length, slice_envelope, write_cas_wav,
+    merge_clip_envelopes, set_session_length, write_cas_wav,
 };
 use crate::{Tool, ToolContext, ToolResult};
 
@@ -52,31 +52,6 @@ fn continues(a: &Clip, b: &Clip) -> bool {
         && b.source_offset == a.source_offset.saturating_add(a.length)
 }
 
-/// One clip's curve, closed at both of its own ends: a clip with no curve
-/// is held at 0 dB, and points beyond the clip's length (which `set_clip_envelope`
-/// accepts, and the renderer never reaches) are dropped, with the gain the
-/// curve has at the clip's end written there.
-fn closed_curve(c: &Clip) -> Vec<EnvelopePoint> {
-    if c.length == 0 {
-        return Vec::new();
-    }
-    let mut points = slice_envelope(&c.volume_envelope, 0, c.length);
-    if points.is_empty() {
-        points.push(EnvelopePoint {
-            time_samples: 0,
-            gain_db: 0.0,
-        });
-    }
-    if points.len() == 1 {
-        // A flat curve is one point; it still has to be held to the end.
-        points.push(EnvelopePoint {
-            time_samples: c.length,
-            gain_db: points[0].gain_db,
-        });
-    }
-    points
-}
-
 /// The clips' automation as one curve for the joined clip, in its frames
 /// counted from `origin`, its start.
 ///
@@ -86,24 +61,24 @@ fn closed_curve(c: &Clip) -> Vec<EnvelopePoint> {
 /// clips beside it: a half with no automation would take the other half's
 /// first value, and a point past one clip's end would act inside the next.
 /// So when any clip is automated, every clip is closed at both of its own
-/// ends first ([`closed_curve`]), which leaves each stretch of the joined
+/// ends first ([`closed_curve`](crate::tool::util::closed_curve)), which leaves each stretch of the joined
 /// clip with the gain it had.
 fn joined_envelope(group: &[Clip], origin: u64, total: u64) -> Vec<EnvelopePoint> {
     if group.iter().all(|c| c.volume_envelope.is_empty()) {
         return Vec::new();
     }
-    let closed: Vec<Clip> = group
+    let rebased: Vec<Clip> = group
         .iter()
         .map(|c| {
             let mut clip = c.clone();
             // Counted from the joined clip's start, which is where
-            // `merge_clip_envelopes` expects the collapsed clip to be.
+            // `merge_clip_envelopes` expects the collapsed clip to be. It
+            // closes each clip's curve (`closed_curve`).
             clip.start_in_track = c.start_in_track - origin;
-            clip.set_envelope(closed_curve(c));
             clip
         })
         .collect();
-    merge_clip_envelopes(&closed, total, total)
+    merge_clip_envelopes(&rebased, total, total)
 }
 
 /// What [`join_run`] did.

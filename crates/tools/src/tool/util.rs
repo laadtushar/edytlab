@@ -1518,6 +1518,31 @@ where
     )
 }
 
+/// One clip's curve, closed at both of its own ends: a clip with no curve
+/// is held at 0 dB, and points beyond the clip's length (which `set_clip_envelope`
+/// accepts, and the renderer never reaches) are dropped, with the gain the
+/// curve has at the clip's end written there.
+pub(crate) fn closed_curve(c: &Clip) -> Vec<EnvelopePoint> {
+    if c.length == 0 {
+        return Vec::new();
+    }
+    let mut points = slice_envelope(&c.volume_envelope, 0, c.length);
+    if points.is_empty() {
+        points.push(EnvelopePoint {
+            time_samples: 0,
+            gain_db: 0.0,
+        });
+    }
+    if points.len() == 1 {
+        // A flat curve is one point; it still has to be held to the end.
+        points.push(EnvelopePoint {
+            time_samples: c.length,
+            gain_db: points[0].gain_db,
+        });
+    }
+    points
+}
+
 /// Fold every clip's automation into one curve for the collapsed clip
 /// (#240).
 ///
@@ -1556,10 +1581,20 @@ pub(crate) fn merge_clip_envelopes(
         new_len_frames as f64 / old_len_frames as f64
     };
 
+    // The renderer holds a curve's first value before its first point and
+    // its last after its last point, so one clip's points merged as they
+    // stand spread its gain over the clips beside it that have none
+    // (#1452: -12 dB on the second half of a split track reached the
+    // first half too after any destructive effect). When any clip is
+    // automated, each is closed at both its own ends first, a clip with
+    // no curve at 0 dB.
+    if clips.iter().all(|c| c.volume_envelope.is_empty()) {
+        return Vec::new();
+    }
     let mut points: Vec<EnvelopePoint> = clips
         .iter()
         .flat_map(|c| {
-            c.volume_envelope.iter().map(move |p| EnvelopePoint {
+            closed_curve(c).into_iter().map(move |p| EnvelopePoint {
                 time_samples: ((p.time_samples + c.start_in_track) as f64 * scale).round() as u64,
                 gain_db: p.gain_db,
             })
@@ -1677,8 +1712,23 @@ where
     // handed, which for a session whose tracks are not all at one rate is
     // that track's rate, not the session's. Assigning unconditionally
     // would let a gain change rewrite the session's declared rate.
+    //
+    // And only when every other track with audio is already at the new
+    // rate (#1452): the session's rate is the rate the mix renders and
+    // exports at, so resampling one voice track to 8 kHz in a music
+    // session made every later export 8 kHz. Edits on the other tracks
+    // read their own clips' rate, not this field, so leaving it is safe.
     if rate_out != sample_rate {
-        state.sample_rate = rate_out;
+        let fallback = state.sample_rate;
+        let all_at_new_rate = state
+            .tracks
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| *i != track_idx && !t.clips.is_empty())
+            .all(|(_, t)| track_clip_rate(t, fallback).is_ok_and(|r| r == f64::from(rate_out)));
+        if all_at_new_rate {
+            state.sample_rate = rate_out;
+        }
     }
 
     // CAS-address the result under `<project>/.audiograph/derived/`; the
