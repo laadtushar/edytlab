@@ -184,13 +184,7 @@ What stays on your machine, what leaves, and how to run it with Ollama: https://
 
 Angle: three specific invitations. About 170 words.
 
-**The image is out of date from v0.9.4: re-render it before posting.** Two of
-the old invitations were done: the good first issues #846 to #848 (wah-wah,
-fade curves, mute all tracks) are closed and ship in v0.9.4, and so does stem
-separation (#385, closed). The text below was rewritten on 2026-12-21 from the
-open issues (#867, M4A checks on Windows, in place of stem separation; #868,
-stem separation's memory, closed on 2026-12-20), but the image still shows the
-old cards (`linkedin/README.md`).
+The text and the image were rewritten on 2026-12-31 for v0.12.0 from the open issues: the old invitations (the good first issues #846 to #848, stem separation #385, the Mac microphone #464, the Linux keyring #497) are all closed. #866 (Measure and a punch-in still need checks on real sound cards; its render fix shipped on 19 Dec) and #867 (HE-AAC and the N editions on Windows; the priming-trim case was fixed by #1084) are open, and no issue is labelled `good first issue`. The image's four cards match the three invitations below plus effects on a chain.
 
 ```
 You find a project you like, you'd happily help, and you can't tell where to start. So here is where, in mine.
@@ -200,8 +194,8 @@ edytlab is a free audio editor you drive by chatting with an AI, MIT licensed, f
 Three places to start:
 
 - A small first change. Nothing is labelled "good first issue" right now, so open an issue saying what you'd like to try and I'll point you to where in the code to begin.
-- A Mac. Microphone recording on a signed macOS build still needs a proper check by someone who has one.
-- Windows. M4A import there has corners nobody has tested yet: HE-AAC files, a priming-trim edge case and the N editions of Windows (issue 867).
+- Recording on real gear. Latency measurement and punch-in have only been tested on virtual devices. Try them on your own audio interface, on any OS, and tell me how the take lands (issue 866).
+- Windows. M4A import there has corners nobody has tested yet: HE-AAC files and the N editions of Windows (issue 867).
 
 New audio tools and new AI providers are welcome too. docs/contributing.md walks through both.
 
