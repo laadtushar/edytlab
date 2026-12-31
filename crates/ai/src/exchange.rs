@@ -253,6 +253,31 @@ pub struct HttpExchange<'a> {
     http: &'a reqwest::Client,
     /// The wire format's codec, chosen once from the config.
     codec: Box<dyn WireCodec>,
+    /// How long the server may send nothing before the step is abandoned
+    /// ([`STREAM_IDLE_LIMIT`]).
+    idle_limit: std::time::Duration,
+}
+
+/// How long a provider may send nothing at all, before its first byte or
+/// between two events, before the step is given up as stalled (#1454).
+///
+/// Without a limit a connection that died without closing (the computer
+/// slept, the network changed, a local server hung) kept the chat busy, and
+/// the project locked, until the app was quit. The limit is long because a
+/// live reply can be silent for minutes: a reasoning model at high effort
+/// sends no frames while it thinks (one went 8.5 minutes,
+/// <https://github.com/openai/codex/issues/39771>), and a local server can
+/// spend minutes loading a model before it answers. A connection that died
+/// outright is found sooner, by TCP keepalive ([`crate::http_client`]).
+pub const STREAM_IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// A wait of `seconds`, in the words [`Error::Stalled`] says it in.
+pub(crate) fn silence(seconds: &u64) -> String {
+    match *seconds {
+        s if s >= 120 && s % 60 == 0 => format!("{} minutes", s / 60),
+        1 => "1 second".to_string(),
+        s => format!("{s} seconds"),
+    }
 }
 
 impl<'a> HttpExchange<'a> {
@@ -261,19 +286,39 @@ impl<'a> HttpExchange<'a> {
             cfg,
             http,
             codec: codec_for(cfg),
+            idle_limit: STREAM_IDLE_LIMIT,
+        }
+    }
+
+    /// The same, giving up after `limit` of silence instead of
+    /// [`STREAM_IDLE_LIMIT`].
+    pub fn with_idle_limit(mut self, limit: std::time::Duration) -> Self {
+        self.idle_limit = limit;
+        self
+    }
+
+    fn stalled(&self) -> Error {
+        Error::Stalled {
+            seconds: self.idle_limit.as_secs(),
         }
     }
 
     async fn exchange(&self, body: &Value, events: EventSink) -> Result<Exchanged> {
         let cfg = self.cfg;
-        let resp = cfg.post_json(self.http, body).await?;
+        let resp = tokio::time::timeout(self.idle_limit, cfg.post_json(self.http, body))
+            .await
+            .map_err(|_| self.stalled())??;
 
         if !resp.status().is_success() {
             let status = resp.status();
             // The route's errors page asks for the request ID to be kept with
             // the status and the code: it is what OpenAI is asked about.
             let request_id = responses::request_id_of(resp.headers());
-            let body = resp.text().await.unwrap_or_default();
+            // Bounded too: a refusal whose body never finishes is a stall.
+            let body = tokio::time::timeout(self.idle_limit, resp.text())
+                .await
+                .map_err(|_| self.stalled())?
+                .unwrap_or_default();
             return Ok(Exchanged::Refused(Refusal {
                 status: status.as_u16(),
                 body,
@@ -301,7 +346,13 @@ impl<'a> HttpExchange<'a> {
         // event sequence so we can break out of the SSE loop cleanly.
         let mut stream_finished = false;
 
-        while let Some(ev) = sse.next().await {
+        loop {
+            let next = tokio::time::timeout(self.idle_limit, sse.next())
+                .await
+                .map_err(|_| self.stalled())?;
+            let Some(ev) = next else {
+                break;
+            };
             let event = ev.map_err(Error::Sse)?;
             // `eventsource-stream` skips comment lines and reassembles
             // multi-line `data:` payloads automatically. An empty data
@@ -506,7 +557,17 @@ impl ModelExchange for HttpExchange<'_> {
     }
 
     fn one_shot<'a>(&'a self, request: &'a OneShotRequest) -> OneShotFuture<'a> {
-        Box::pin(crate::one_shot::send(self.cfg, self.http, request))
+        // One JSON reply, so the limit covers the whole of it: a provider
+        // that never answers the classifier would otherwise hold the turn
+        // before its first step.
+        Box::pin(async move {
+            tokio::time::timeout(
+                self.idle_limit,
+                crate::one_shot::send(self.cfg, self.http, request),
+            )
+            .await
+            .unwrap_or_else(|_| Err(OneShotError::Transport(self.stalled().to_string())))
+        })
     }
 
     fn adapt(&self, refusal: &Refusal) -> Option<Adaptation> {
@@ -805,6 +866,108 @@ mod tests {
         let mut events = Vec::new();
         let result = step_streaming(&exchange, &body, &mut |e| events.push(e)).await;
         (result, events)
+    }
+
+    /// A server that takes the request, writes `first` (nothing, or the
+    /// start of a streamed answer) and then goes quiet with the connection
+    /// open: a reply that stalled (#1454).
+    async fn stalls_after(first: &'static str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 8192];
+            let _ = socket.read(&mut request).await;
+            socket.write_all(first.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+            // Holds the connection open, sending nothing more.
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            drop(socket);
+        });
+        format!("http://{addr}")
+    }
+
+    async fn step_against_stall(first: &'static str) -> Result<Exchanged> {
+        let cfg = LlmConfig::new_anthropic("key").with_base_url(stalls_after(first).await);
+        let http = crate::http_client();
+        let exchange =
+            HttpExchange::new(&cfg, &http).with_idle_limit(std::time::Duration::from_millis(300));
+        step_streaming(&exchange, &json!({}), &mut |_| {}).await
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_goes_quiet_mid_reply_is_given_up() {
+        let started = std::time::Instant::now();
+        let result = step_against_stall(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+             transfer-encoding: chunked\r\n\r\n\
+             23\r\nevent: ping\ndata: {\"type\":\"ping\"}\n\n\r\n",
+        )
+        .await;
+        match result {
+            Err(Error::Stalled { .. }) => {}
+            other => panic!("expected a stall, got {other:?}"),
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_given_up() {
+        match step_against_stall("").await {
+            Err(e @ Error::Stalled { .. }) => {
+                assert!(e.to_string().contains("sent nothing"), "{e}");
+            }
+            other => panic!("expected a stall, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_whose_body_never_comes_is_given_up() {
+        let started = std::time::Instant::now();
+        let result = step_against_stall(
+            "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 1000\r\n\r\n",
+        )
+        .await;
+        match result {
+            Err(Error::Stalled { .. }) => {}
+            other => panic!("expected a stall, got {other:?}"),
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn a_one_shot_the_server_never_answers_is_given_up() {
+        let cfg = LlmConfig::new_anthropic("key").with_base_url(stalls_after("").await);
+        let http = crate::http_client();
+        let exchange =
+            HttpExchange::new(&cfg, &http).with_idle_limit(std::time::Duration::from_millis(300));
+        let request = OneShotRequest {
+            model: "m".into(),
+            max_tokens: 4,
+            system: vec![],
+            messages: vec![],
+            effort: None,
+            thinking_off: true,
+        };
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            exchange.one_shot(&request),
+        )
+        .await
+        .expect("the one-shot was not given up");
+        match reply {
+            Err(OneShotError::Transport(e)) => assert!(e.contains("sent nothing"), "{e}"),
+            other => panic!("expected a stall, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_limit_reads_in_minutes() {
+        let e = Error::Stalled {
+            seconds: STREAM_IDLE_LIMIT.as_secs(),
+        };
+        assert!(e.to_string().contains("sent nothing for 15 minutes"), "{e}");
     }
 
     /// A thinking block with text, then a tool call: what a progress update

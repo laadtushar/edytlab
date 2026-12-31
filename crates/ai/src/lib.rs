@@ -457,9 +457,32 @@ pub enum Error {
 
     #[error("plan approval timed out after 5 minutes; nothing was run")]
     PlanTimeout,
+
+    /// The provider sent nothing for [`exchange::STREAM_IDLE_LIMIT`] (#1454).
+    #[error("the model provider sent nothing for {}, so the reply was abandoned. Tools that already ran stay done; ask again to carry on.", exchange::silence(.seconds))]
+    Stalled { seconds: u64 },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The client a turn's requests go out on (#1454).
+///
+/// A connection that cannot be made in 30 seconds fails instead of waiting
+/// on the operating system's own limit, and TCP keepalive probes an idle
+/// connection, so one the network dropped without closing (the computer
+/// slept, Wi-Fi changed) fails within about two minutes instead of keeping
+/// the turn open. What a live server may take is bounded separately, by
+/// [`exchange::STREAM_IDLE_LIMIT`]: a reply can be silent for minutes, so
+/// there is no read timeout here.
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .tcp_keepalive_interval(std::time::Duration::from_secs(15))
+        .tcp_keepalive_retries(4)
+        .build()
+        .unwrap_or_default()
+}
 
 /// The agent. Owns the HTTP client and conversation history; takes
 /// shared references to the tool dispatcher, session store so multiple agents (or other callers) can share them.
@@ -541,7 +564,7 @@ impl Agent {
     ) -> Self {
         Self {
             cfg,
-            http: reqwest::Client::new(),
+            http: http_client(),
             exchange: None,
             dispatcher,
             store,
