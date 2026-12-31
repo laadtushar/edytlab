@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Loading files names each track after the file as the person chose it
  * (#1282). In the browser the picker hands over stored uploads, named by

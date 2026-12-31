@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The one axis every timeline row maps through (#344, #348).
  *

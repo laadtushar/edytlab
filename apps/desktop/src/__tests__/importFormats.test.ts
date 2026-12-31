@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Which files the picker offers (#764, #1120). M4A is offered on every
  * platform: ALAC (Apple Lossless) in it is decoded in the app everywhere, and

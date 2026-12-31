@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The words and outcomes behind Settings → Audio's recording latency row
  * (#203): what a measurement says about itself, and how a refusal reaches

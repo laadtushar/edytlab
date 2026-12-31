@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Only the user's click downloads a model (#383).
  *

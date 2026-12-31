@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Pure tests for `lib/graph.ts`. These don't require jsdom — but we
  * leave them in the default vitest environment because the rest of

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Every shortcut the overlay advertises must actually be bound.
  *

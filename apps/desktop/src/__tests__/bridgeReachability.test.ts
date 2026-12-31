@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Every bridge capability has a way to reach it (#225).
  *

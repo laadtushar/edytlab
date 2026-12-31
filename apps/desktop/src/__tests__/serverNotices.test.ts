@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The page-wide notices and what a caller still shows (#1374 follow-up). */
 
 import { describe, expect, it } from "vitest";
