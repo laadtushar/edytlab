@@ -52,6 +52,7 @@ pub mod prompt;
 pub mod provider;
 pub mod responses;
 pub mod session_context;
+mod sse_bom;
 pub mod tool_selection;
 pub mod validate;
 mod wire;
@@ -276,7 +277,7 @@ pub type AnthropicConfig = LlmConfig;
 // The window's typed view of a tool call, and its parts, live with the tools
 // that make them (`tools::view`, #1388); re-exported so `ai::ToolView` keeps
 // working for the app and the generated frontend types.
-pub use tools::{SpectrumPoint, SpeechProblem, ToolView};
+pub use tools::{SetupModel, SetupProblem, SpectrumPoint, ToolView};
 
 /// Events emitted to `on_event` during a [`Agent::turn`] call.
 #[derive(Debug, Clone)]
@@ -292,8 +293,9 @@ pub enum AgentEvent {
     ///
     /// `view` carries the drawable part of the result, for the few tools
     /// that produce one. It is `None` for every tool that returns only text
-    /// and numbers, and for every error path but one: a tool's error that
-    /// begins with a speech-setup marker carries [`ToolView::SpeechSetup`].
+    /// and numbers, and for every error path but one: an error that a tool
+    /// which runs a local model begins with one of its setup markers carries
+    /// [`ToolView::ModelSetup`].
     ToolCallEnd {
         id: String,
         ok: bool,

@@ -69,8 +69,8 @@ description: "Workspace layout, the AI subsystem, tool dispatch, the session gra
 
 | Invariant | Where Enforced |
 |-----------|---------------|
-| Audio bytes never leave the machine | Engine runs 100% in-process; ONNX models are local |
-| API keys never touch edytlab servers | Keys go directly to provider endpoints |
+| Desktop app: audio bytes never leave the machine | Engine runs 100% in-process; ONNX models are local |
+| Desktop app: API keys never touch edytlab servers | Keys go directly to provider endpoints |
 | Every edit is non-destructive | Session DAG — original files are read-only |
 | All tool calls are deterministic | Tools mutate `SessionState` only, no side effects outside the store |
 | Concurrent access is deadlock-free | Store lock dropped before a render takes its permit (ADR 0011) |
@@ -162,7 +162,7 @@ crates/web-server             (the `edytlab-server` binary; not a dependency of 
 | Build tool | Vite 7 |
 | Styling | Tailwind CSS 4 |
 | Waveform | WaveSurfer.js 7 |
-| Graph view | @xyflow/react 12 |
+| Graph view | @xyflow/react 13 |
 | Animations | CSS transitions on shared tokens (no animation library — see [motion-audit.md](./motion-audit.md)) |
 
 ### Component Tree
@@ -207,7 +207,7 @@ Local React state: `head`, `audioPath`, `rendering`, `leftView`, `compareMode`, 
 
 ### Tauri Bridge (`src/lib/tauri-bridge.ts`)
 
-Type-safe wrapper over the frontend's `Transport` (`src/lib/transport`, #1101), whose Tauri implementation (`transport/tauri.ts`) is the only module that imports `@tauri-apps/*` (`__tests__/transportImports.test.ts`); a hosted build would supply another transport (`docs/saas-evaluation.md`). Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
+Type-safe wrapper over the frontend's `Transport` (`src/lib/transport`, #1101), whose Tauri implementation (`transport/tauri.ts`) is the only module that imports `@tauri-apps/*` (`__tests__/transportImports.test.ts`); the hosted version's browser build supplies another, `transport/http.ts` (ADR 0013). Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
 
 ```typescript
 // All commands return Promise<T> and throw on Rust Err(_)
@@ -251,7 +251,7 @@ pub struct LlmConfig {
 pub enum AgentEvent {
     TextDelta(String),
     ToolCallStart { name: String, id: String },
-    ToolCallEnd   { id: String, ok: bool, view: Option<ToolView> },  // view: a result's chart/player, or the speech-setup card of a failed `transcribe`
+    ToolCallEnd   { id: String, ok: bool, view: Option<ToolView> },  // view: a result's chart/player, or the setup card of a failed `transcribe`, `diarize` or `separate_stems`
     ToolCallNotRun { id: String },   // announced, never dispatched: not a failure
     NodeCreated(NodeId),
     Done,
@@ -1130,7 +1130,7 @@ Measured by hand against the real model (`crates/ml-whisper/tests/transcribe_kno
 - It reports `kind: "transcribe"` progress, one event per 30 s window (`index` of an estimated `total` that can grow, `file` the track or file name), closed by a `done` from a drop guard however the run ends. Cancel is read before every window and every decoder step; a cancelled run appends nothing and is not cached. The three `progress` spellings it uses are the `ALLOWED` list of `tests/off_lock_tools.rs`.
 - It appends one node whose `state.transcript` has the words and a `source` (`Track { id }` or `File`, `session::TranscriptSource`), so an edit by words cuts that track: `cut_words` and `remove_fillers` default to it and refuse another, and the Transcript tab cuts only a track the transcript is of. No speech found appends nothing.
 - The result is a bounded listing (6,000 bytes): `[text, start_sec, end_sec]` per word if they fit, else sentence-sized segments with `from_word`/`to_word`, and it never carries a local path. It goes to the model provider like any tool result.
-- Four problems answer with a marker the window turns into a card (`[speech_model_not_downloaded]`, `[onnx_runtime_unavailable]`, `[speech_model_damaged]`, `[speech_model_path_invalid]`; `transcribe`'s `Tool::view` makes a `ToolView::SpeechSetup` from the start of its own error, since the window is never sent a tool's error text), each saying what the user does and that the agent does nothing itself.
+- Four problems answer with a marker the window turns into a card (`[speech_model_not_downloaded]`, `[onnx_runtime_unavailable]`, `[speech_model_damaged]`, `[speech_model_path_invalid]`; `transcribe`'s `Tool::view` makes a `ToolView::ModelSetup` (`model: speech`) from the start of its own error; `diarize` and `separate_stems` answer the same four with `[speaker_…]` and `[stem_…]` markers and their own model's card, #1398, since the window is never sent a tool's error text), each saying what the user does and that the agent does nothing itself.
 
 Measured through the tool on the real model (release build, a shared four-core machine; `transcribe_end_to_end.rs`): the twelve known words with 0 wrong and every start within 0.22 s; 7 s of audio in 2.1 to 3.3 s the first time, which includes loading the model, and 3 to 6 ms the second, from the cache; `models::cached` takes 0.7 to 0.9 s to hash the 139 MB and then remembers a verified model by each file's size and modified time, so a repeat call is free; a Cancel lands in 0.4 to 1.3 s. That is one synthetic voice: it says the path works, not how accurate Whisper base is on hard audio.
 
@@ -1320,7 +1320,7 @@ The agent turn emits events via Tauri's event system (names in `crates/app-core/
 |-----------|---------|-------------|
 | `agent://text-delta` | `{ text: string }` | Each text chunk streamed from the LLM |
 | `agent://tool-call` | `{ name: string, id: string }` | Tool execution starts |
-| `agent://tool-call-end` | `{ id: string, ok: boolean, not_run: boolean, view?: ToolView }` | Tool execution completes, or the call was announced and will never run (`ok: false`, `not_run: true`: declined, reworded, unanswered, over the tool budget, or in a step the model refused). `view` is a result's chart or player, or, for a failed `transcribe` whose problem the user fixes, `{ type: "speech_setup", problem }` (`model_not_downloaded`, `runtime_unavailable`, `model_damaged`, `model_path_invalid`): the window is never sent a tool's error text, so the loop makes this from the marker the tool's error begins with (`tools::tool::transcribe::MARKERS`, read back by that tool's own `Tool::view`; the loop asks the tool that ran, so no other tool's result or error can draw a view, #1388) and the window draws a card from it |
+| `agent://tool-call-end` | `{ id: string, ok: boolean, not_run: boolean, view?: ToolView }` | Tool execution completes, or the call was announced and will never run (`ok: false`, `not_run: true`: declined, reworded, unanswered, over the tool budget, or in a step the model refused). `view` is a result's chart or player, or, for a failed `transcribe`, `diarize` or `separate_stems` whose problem the user fixes, `{ type: "model_setup", model, problem }` (`model`: `speech`, `speaker`, `stem`; `problem`: `model_not_downloaded`, `runtime_unavailable`, `model_damaged`, `model_path_invalid`): the window is never sent a tool's error text, so the loop makes this from the marker the tool's error begins with (`MARKERS` in each of the three tools, read back by that tool's own `Tool::view`; the loop asks the tool that ran, so no other tool's result or error can draw a view, #1388) and the window draws a card from it |
 | `agent://node-created` | `{ node_id: string }` | An agent tool call moved the session's head, to a new node or one already there (`revert_to`); `node_id` is the store's head after the call. Not sent for a call that left the head where it was (`name_node`, a read) |
 | `agent://done` | `{}` | Turn complete (no more tool calls) |
 | `agent://plan` | `{ steps: object[] }` | A plan, or the held first edit, awaits approval; the turn is suspended (see [Plan first](#plan-first)) |

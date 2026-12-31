@@ -276,6 +276,53 @@ describe("where a take is written (#1201)", () => {
   });
 });
 
+describe("Stop on the header", () => {
+  it("cancels an armed timed take instead of stopping a take it does not have", async () => {
+    // Held until cancelled, as the backend's loop is.
+    const timer = held<unknown>();
+    backend.answers.set("timer_record", () => timer.promise);
+    backend.answers.set("cancel_long_running_tool", () => {
+      void timer.resolve({ path: null, cancelled: true, recorded: false });
+      return null;
+    });
+    await start();
+
+    fireEvent.click(screen.getByTestId("timer-record-btn"));
+    fireEvent.change(screen.getByTestId("timer-start-min"), { target: { value: "10" } });
+    fireEvent.click(screen.getByTestId("timer-record-arm"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    // Clicked again while the schedule winds down: one cancel, not two.
+    fireEvent.click(screen.getByTestId("record-btn"));
+
+    await waitFor(() => expect(backend.count("cancel_long_running_tool")).toBe(1));
+    expect(backend.count("stop_recording")).toBe(0);
+    await waitFor(() => expect(screen.getByTestId("record-btn")).not.toHaveTextContent("Stop"));
+    expect(screen.queryByTestId("render-error")).toBeNull();
+  });
+
+  it("sends one stop when clicked twice while the take is being saved", async () => {
+    const take = "/projects/p/.audiograph/clipboard/abc.wav";
+    const stop = held<unknown>();
+    backend.answers.set("start_recording", () => "recording");
+    backend.answers.set("stop_recording", () => stop.promise);
+    backend.answers.set("batch_load", () => ({ tracks_loaded: 1, last_node_id: null, failures: [] }));
+    await start();
+
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+    fireEvent.click(screen.getByTestId("record-btn"));
+    await waitFor(() => expect(backend.count("stop_recording")).toBe(1));
+    await stop.resolve({ path: take, sample_rate: 48000, channels: 1 });
+
+    await waitFor(() => expect(backend.count("batch_load")).toBe(1));
+    expect(backend.count("stop_recording")).toBe(1);
+    expect(screen.queryByTestId("render-error")).toBeNull();
+  });
+});
+
 describe("a take a crash cut off (#1240)", () => {
   const cut = {
     file: ".take-abc.wav.part",

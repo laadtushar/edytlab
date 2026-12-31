@@ -78,7 +78,7 @@ pub use provenance::{derived_dir, verify_chain, Problem};
 pub use recipe::{Recipe, RecipeStep};
 pub use shared::{Dispatched, Shared, OFF_LOCK_ATTEMPTS};
 pub use util::range_resolver::{resolve as resolve_range, Range, RangeError};
-pub use view::{SpectrumPoint, SpeechProblem, ToolView};
+pub use view::{SetupModel, SetupProblem, SpectrumPoint, ToolView};
 
 /// A track's audio as one file on the session's time axis, for callers
 /// outside this crate that need something to draw. Re-exported rather

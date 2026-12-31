@@ -133,6 +133,7 @@ pub fn upsert_mcp_server(
     }
     validate_mcp_id(&id)?;
     let config = entry_to_server_config(&entry)?;
+    state.check_mcp_config_writable()?;
     {
         let mut cfg = state
             .mcp_config
@@ -166,6 +167,7 @@ pub fn delete_mcp_server(
     id: String,
 ) -> Result<(), CommandError> {
     validate_mcp_id(&id)?;
+    state.check_mcp_config_writable()?;
     state.mcp.stop(&id);
     {
         let mut cfg = state
@@ -687,6 +689,48 @@ mod tests {
             .await
             .expect("list");
         assert_eq!(listed, json!([]));
+    }
+
+    /// With `mcp.json` unreadable, a change is refused before it touches
+    /// the servers in memory: nothing is shown or started that the file
+    /// does not hold, and a delete does not stop a server it then keeps.
+    #[test]
+    fn with_mcp_json_unreadable_a_change_leaves_the_servers_as_they_were() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("mcp.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        let state = Workspace::default();
+        state.install_mcp(path);
+        state
+            .mcp_config
+            .lock()
+            .unwrap()
+            .servers
+            .insert("kept".into(), stdio_server("node", &[]));
+        let host = crate::host::test_support::CollectingHost::default();
+        let entry = McpServerEntry {
+            id: "added".into(),
+            transport: "stdio".into(),
+            command: "node".into(),
+            args: vec![],
+            env: std::collections::HashMap::default(),
+            url: String::new(),
+            headers: std::collections::HashMap::default(),
+            enabled: true,
+        };
+
+        upsert_mcp_server(&state, &host, "added".into(), entry).expect_err("refused");
+        delete_mcp_server(&state, &host, "kept".into()).expect_err("refused");
+
+        let ids: Vec<String> = state
+            .mcp_config
+            .lock()
+            .unwrap()
+            .servers
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(ids, vec!["kept".to_string()]);
     }
 
     /// #1222: a command or URL is checked trimmed and so is stored trimmed:

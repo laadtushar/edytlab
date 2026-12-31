@@ -71,7 +71,7 @@ export function PageLinks() {
   return (
     <div className="mt-14 flex flex-col gap-3 border-t border-border/50 pt-8 sm:flex-row">
       <Button asChild>
-        <Link href={siteConfig.releases}>
+        <Link href={siteConfig.latestRelease}>
           <Download />
           Download edytlab
         </Link>

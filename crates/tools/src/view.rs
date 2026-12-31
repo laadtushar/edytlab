@@ -18,22 +18,48 @@ pub struct SpectrumPoint {
     pub db: f32,
 }
 
-/// What is wrong with the setup transcription needs: the four problems the
-/// user fixes (`crate::tool::transcribe` words each, starts its error with a
-/// marker, and reads that marker back in its own `Tool::view`). The window
-/// draws a card for each, under the tool's badge.
+/// Which model a setup card is about: the three a tool runs on this computer,
+/// each with its own row in Settings → Account (#384, #1398).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
-pub enum SpeechProblem {
-    /// The speech model is not downloaded: Settings → Account → Download.
+pub enum SetupModel {
+    /// `transcribe`'s speech model (Whisper).
+    Speech,
+    /// `diarize`'s speaker model (pyannote and WeSpeaker).
+    Speaker,
+    /// `separate_stems`' stem model (HT-Demucs).
+    Stem,
+}
+
+/// What is wrong with the setup a local model needs: the four problems the
+/// user fixes. Each tool that runs a model words each in its own answer,
+/// starts that answer with one of its own markers, and reads the marker back
+/// in its own `Tool::view` ([`setup_card`]). The window draws a card for each,
+/// under the tool's badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum SetupProblem {
+    /// The model is not downloaded: Settings → Account → Download.
     ModelNotDownloaded,
     /// There is no usable ONNX Runtime library: a build from source.
     RuntimeUnavailable,
     /// The downloaded model will not load: Remove it and download it again.
     ModelDamaged,
-    /// `WHISPER_MODEL_PATH` names something that is not the model.
+    /// The developer's `*_MODEL_PATH` names something that is not the model.
     ModelPathInvalid,
+}
+
+impl SetupProblem {
+    /// Every problem, in the order a tool lists its markers for
+    /// [`setup_card`].
+    pub const ALL: [SetupProblem; 4] = [
+        SetupProblem::ModelNotDownloaded,
+        SetupProblem::RuntimeUnavailable,
+        SetupProblem::ModelDamaged,
+        SetupProblem::ModelPathInvalid,
+    ];
 }
 
 /// The presentable projection of a tool result.
@@ -88,14 +114,38 @@ pub enum ToolView {
         #[serde(default)]
         summary: Option<String>,
     },
-    /// A tool's error that is the user's to fix: the speech model or the ONNX
-    /// Runtime transcription needs (#384).
+    /// A tool's error that is the user's to fix: a local model, or the ONNX
+    /// Runtime it needs, is missing or will not load (#384, #1398).
     ///
     /// Unlike the two above this is made from a failed call's error text,
-    /// which begins with a marker `transcribe` defines and reads back itself
-    /// (`crate::tool::transcribe::MARKERS`); the window never sees that text,
-    /// only this variant, and switches on it.
-    SpeechSetup { problem: SpeechProblem },
+    /// which begins with a marker the tool defines and reads back itself
+    /// (`MARKERS` in `transcribe`, `diarize` and `separate_stems`); the window
+    /// never sees that text, only this variant, and switches on it. On a
+    /// server the models are the operator's, the answers carry no marker, and
+    /// there is no card.
+    ModelSetup {
+        model: SetupModel,
+        problem: SetupProblem,
+    },
+}
+
+/// The setup card for `model` when `result` is an error that begins with one
+/// of `markers`, listed in [`SetupProblem::ALL`]'s order: how `transcribe`,
+/// `diarize` and `separate_stems` implement [`crate::Tool::view`]. Only the
+/// start counts: a marker quoted further in is not the tool saying it.
+pub(crate) fn setup_card(
+    model: SetupModel,
+    markers: &[&str; 4],
+    result: &crate::ToolResult,
+) -> Option<ToolView> {
+    let crate::ToolResult::Error(message) = result else {
+        return None;
+    };
+    markers
+        .iter()
+        .zip(SetupProblem::ALL)
+        .find(|(marker, _)| message.starts_with(**marker))
+        .map(|(_, problem)| ToolView::ModelSetup { model, problem })
 }
 
 /// The view a tool's own `Ok` result describes, when its `type` tag is

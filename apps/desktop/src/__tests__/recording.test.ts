@@ -79,6 +79,19 @@ describe("stopping a take", () => {
     expect(load, "nothing to import when nothing was written").not.toHaveBeenCalled();
   });
 
+  it("does not call a take lost when the backend says where it is kept", async () => {
+    const outcome = await stopTake(async () => {
+      throw new Error(
+        "could not save the take in the project (disk full); it is kept at /tmp/x/take.wav",
+      );
+    }, vi.fn());
+
+    expect(outcome.kind).toBe("saveFailed");
+    const message = outcome.kind === "saveFailed" ? outcome.message : "";
+    expect(message).not.toMatch(/lost/i);
+    expect(message).toMatch(/kept at \/tmp\/x\/take\.wav/);
+  });
+
   /**
    * The distinction worth having: the WAV exists, so telling the user
    * where it is beats telling them it was lost. Reporting both failures

@@ -33,10 +33,12 @@
 //! ## What a failure says
 //!
 //! The answers carry no local path and no loader reason (the reason is logged):
-//! tool results go to the model provider. They carry no setup marker either,
-//! because the setup card (`crate::ToolView::SpeechSetup`) speaks of the speech
-//! model; the answers name the Speaker model row in Settings → Account
-//! instead (#168 part 3).
+//! tool results go to the model provider. On the desktop, the four problems
+//! that are the user's to fix start with a marker ([`MARKERS`]), one stable
+//! code the window turns into a card (`crate::view::ToolView::ModelSetup`,
+//! made by this tool's `Tool::view`) that names the Speaker model row in
+//! Settings → Account (#168 part 3, #1398). On a server the model is the
+//! operator's: the answer says so and carries no marker, so there is no card.
 //!
 //! ## Testing without a model
 //!
@@ -74,6 +76,24 @@ pub const RESULT_BUDGET_BYTES: usize = 6_000;
 
 /// The variable a developer sets to use a folder of their own.
 const MODEL_PATH_VAR: &str = "DIARIZE_MODEL_PATH";
+
+/// The speaker model is not on this computer.
+pub const MARKER_MODEL_NOT_DOWNLOADED: &str = "[speaker_model_not_downloaded]";
+/// There is no usable ONNX Runtime library.
+pub const MARKER_RUNTIME_UNAVAILABLE: &str = "[speaker_onnx_runtime_unavailable]";
+/// The downloaded speaker model will not load.
+pub const MARKER_MODEL_DAMAGED: &str = "[speaker_model_damaged]";
+/// `DIARIZE_MODEL_PATH` names something that is not the speaker model.
+pub const MARKER_MODEL_PATH_INVALID: &str = "[speaker_model_path_invalid]";
+
+/// Every marker, in [`crate::view::SetupProblem::ALL`]'s order. Only this
+/// module writes them and only this module's `Tool::view` reads them.
+pub const MARKERS: [&str; 4] = [
+    MARKER_MODEL_NOT_DOWNLOADED,
+    MARKER_RUNTIME_UNAVAILABLE,
+    MARKER_MODEL_DAMAGED,
+    MARKER_MODEL_PATH_INVALID,
+];
 
 /// The most speakers a caller may ask for. A meeting has a dozen at the very
 /// most; the cap keeps a typo from reaching the clustering.
@@ -254,7 +274,8 @@ impl SpeakerModel for PyannoteSpeakers {
 // ---------------------------------------------------------------------
 
 /// The answer for a diarization that could not be made: the text of the
-/// `ToolResult::Error`. None starts with a setup marker (see the module docs).
+/// `ToolResult::Error`. On the desktop the four setup problems start with
+/// one of [`MARKERS`] (see the module docs).
 pub fn answer(failure: &DiarizeFailure) -> String {
     answer_for(failure, models_are_the_operators())
 }
@@ -273,23 +294,25 @@ pub fn answer_for(failure: &DiarizeFailure, operators: bool) -> String {
         }
         DiarizeFailure::Refused(refusal) => refusal.answer(MlJob::Diarize),
         DiarizeFailure::ModelNotDownloaded => format!(
-            "The speaker model (about {} MB) is not on this computer, so speakers cannot be told \
+            "{MARKER_MODEL_NOT_DOWNLOADED} The speaker model (about {} MB) is not on this computer, so speakers cannot be told \
              apart yet. Tell the user; only they can download it, with Download on the Speaker \
              model row in Settings → Account. Do not try to download, install or configure \
              anything yourself, and do not call diarize again until the user says the model is \
              there.",
             local_model::model_megabytes(ml_pipeline::models::SPEAKER_DIARIZATION_ID)
         ),
-        DiarizeFailure::RuntimeUnavailable(reason) => {
+        DiarizeFailure::RuntimeUnavailable(reason) => format!(
+            "{MARKER_RUNTIME_UNAVAILABLE} {}",
             local_model::runtime_unavailable_answer("Speaker diarization", reason)
-        }
-        DiarizeFailure::ModelDamaged => "The speaker model is on this computer but could not be \
+        ),
+        DiarizeFailure::ModelDamaged => format!(
+            "{MARKER_MODEL_DAMAGED} The speaker model is on this computer but could not be \
              loaded, so the download is damaged. Tell the user to press Remove and then \
              Download on the Speaker model row in Settings → Account. Do not try to repair or \
              replace files yourself."
-            .to_string(),
+        ),
         DiarizeFailure::ModelPathInvalid => format!(
-            "{MODEL_PATH_VAR} is set, and what it names is not the speaker model: the folder has \
+            "{MARKER_MODEL_PATH_INVALID} {MODEL_PATH_VAR} is set, and what it names is not the speaker model: the folder has \
              to hold segmentation/model.onnx and embedding/model.onnx. Tell the user to correct \
              it or to unset it."
         ),
@@ -361,6 +384,13 @@ fn label(speaker: usize) -> String {
 impl Tool for DiarizeTool {
     fn name(&self) -> &'static str {
         "diarize"
+    }
+
+    /// The setup card, for an error the user fixes: it begins with one of
+    /// [`MARKERS`], which this module writes and only this module reads
+    /// (#1398).
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        crate::view::setup_card(crate::view::SetupModel::Speaker, &MARKERS, result)
     }
 
     fn schema(&self) -> Value {
@@ -648,7 +678,7 @@ mod tests {
             for word in ["Settings", "Download", "ORT_DYLIB_PATH", "_MODEL_PATH"] {
                 assert!(!server.contains(word), "{f:?} names {word}: {server}");
             }
-            for m in crate::tool::transcribe::MARKERS {
+            for m in crate::tool::transcribe::MARKERS.iter().chain(&MARKERS) {
                 assert!(!server.contains(m), "{f:?}: {server}");
             }
         }
@@ -665,22 +695,67 @@ mod tests {
     }
 
     #[test]
-    fn no_answer_starts_with_a_setup_marker() {
-        // The setup card speaks of the speech model; see the module docs.
-        for f in [
-            DiarizeFailure::ModelNotDownloaded,
-            DiarizeFailure::ModelDamaged,
-            DiarizeFailure::ModelPathInvalid,
-            DiarizeFailure::RuntimeUnavailable("x".into()),
-            DiarizeFailure::BadSpeakerCount("x".into()),
-            DiarizeFailure::Cancelled,
-            DiarizeFailure::Failed("x".into()),
+    fn a_setup_problem_on_the_desktop_draws_this_models_card() {
+        use crate::view::{SetupModel, SetupProblem, ToolView};
+        let tool = DiarizeTool::new();
+        for (f, problem) in [
+            (
+                DiarizeFailure::ModelNotDownloaded,
+                SetupProblem::ModelNotDownloaded,
+            ),
+            (
+                DiarizeFailure::RuntimeUnavailable("no ONNX Runtime library was found".into()),
+                SetupProblem::RuntimeUnavailable,
+            ),
+            (DiarizeFailure::ModelDamaged, SetupProblem::ModelDamaged),
+            (
+                DiarizeFailure::ModelPathInvalid,
+                SetupProblem::ModelPathInvalid,
+            ),
         ] {
-            let text = answer(&f);
+            let text = answer_for(&f, false);
+            assert_eq!(
+                tool.view(&ToolResult::Error(text.clone())),
+                Some(ToolView::ModelSetup {
+                    model: SetupModel::Speaker,
+                    problem
+                }),
+                "{f:?}: {text}"
+            );
+            // Not the speech model's card.
             for m in crate::tool::transcribe::MARKERS {
                 assert!(!text.contains(m), "{f:?}: {text}");
             }
+            // On a server there is nothing for the user to set up.
+            let server = answer_for(&f, true);
+            assert_eq!(tool.view(&ToolResult::Error(server)), None, "{f:?}");
         }
+    }
+
+    #[test]
+    fn what_is_not_a_setup_problem_draws_no_card() {
+        let tool = DiarizeTool::new();
+        for f in [
+            DiarizeFailure::BadSpeakerCount("x".into()),
+            DiarizeFailure::Cancelled,
+            DiarizeFailure::Refused(Refusal::Cancelled),
+            DiarizeFailure::Failed("x".into()),
+        ] {
+            let text = answer_for(&f, false);
+            assert_eq!(
+                tool.view(&ToolResult::Error(text.clone())),
+                None,
+                "{f:?}: {text}"
+            );
+        }
+        // A marker quoted further in is not this tool saying it, and a
+        // success is never a card.
+        let quoted = format!("decode failed: {}", MARKERS[0]);
+        assert_eq!(tool.view(&ToolResult::Error(quoted)), None);
+        assert_eq!(
+            tool.view(&ToolResult::Ok(serde_json::json!({"ok": true}))),
+            None
+        );
     }
 
     #[test]

@@ -1,18 +1,18 @@
 /**
- * The card under a `transcribe` call that could not run (#384), in a real
- * browser.
+ * The card under a `transcribe`, `diarize` or `separate_stems` call that could
+ * not run because its model is not set up (#384, #1398), in a real browser.
  *
  * jsdom cannot see where the card is drawn or that its button takes the user
  * to the row that fixes it. The backend never sends the window a tool's error
  * text: it turns the marker that begins `transcribe`'s error into a view on
- * `agent://tool-call-end` (`ai::ToolView::SpeechSetup`, from
- * `transcribe`'s own `Tool::view`), so this raises that event as the backend
+ * `agent://tool-call-end` (`ai::ToolView::ModelSetup`, from
+ * the tool's own `Tool::view`), so this raises that event as the backend
  * does and checks what the window draws from it. The assistant's words,
  * whatever they are, draw nothing.
  *
  * Nothing here downloads: the card sends the user to Settings, and the only
- * thing that downloads is the button in the speech model's row, which this
- * spec does not press.
+ * thing that downloads is the button in a model's row, which this spec does
+ * not press.
  */
 
 import { fixturePath } from "./audio-fixtures";
@@ -31,6 +31,10 @@ test.use({ viewport: { width: 1280, height: 800 } });
 const HEAD = nodeId(2);
 
 async function askToTranscribe(app: App) {
+  await askFor(app, "transcribe", "transcribe track 0");
+}
+
+async function askFor(app: App, tool: string, message: string) {
   await app.boot({
     ...projectWith([toneTrack()], HEAD),
     ...speechModelCommands(),
@@ -41,10 +45,10 @@ async function askToTranscribe(app: App) {
   const page = app.page;
   await expect(page.getByTestId("ruler")).toContainText("0:03");
   const box = page.getByTestId("chat-form").locator("textarea");
-  await box.fill("transcribe track 0");
+  await box.fill(message);
   await box.press("Enter");
   await expect.poll(() => app.requestsFor("send_message")).toHaveLength(1);
-  await app.emit("agent://tool-call", { name: "transcribe", id: "t1" });
+  await app.emit("agent://tool-call", { name: tool, id: "t1" });
   await expect(page.getByTestId("tool-badge")).toHaveAttribute("data-status", "running");
 }
 
@@ -58,9 +62,9 @@ test("a speech model that is not downloaded is a card under the call, and Open S
     id: "t1",
     ok: false,
     not_run: false,
-    view: { type: "speech_setup", problem: "model_not_downloaded" },
+    view: { type: "model_setup", model: "speech", problem: "model_not_downloaded" },
   });
-  const card = page.getByTestId("speech-setup-card");
+  const card = page.getByTestId("model-setup-card");
   await expect(card).toBeVisible();
   await expect(card).toContainText("The speech model is not downloaded");
   await expect(card).toContainText("Settings → Account");
@@ -73,7 +77,7 @@ test("a speech model that is not downloaded is a card under the call, and Open S
   // Nothing has been asked for yet: the card downloads nothing.
   expect(await app.requestsFor("download_ml_model")).toEqual([]);
 
-  await page.getByTestId("speech-setup-open-settings").click();
+  await page.getByTestId("model-setup-open-settings").click();
   await expect(page.getByTestId("settings-card")).toBeVisible();
   const row = page.getByTestId("settings-speech-model");
   await expect(row).toBeVisible();
@@ -132,7 +136,7 @@ test("the assistant's words about the model draw no card", async ({ app }) => {
   await expect(
     page.getByTestId("message-bubble").filter({ hasText: "Whisper model not found" }),
   ).toBeVisible();
-  await expect(page.getByTestId("speech-setup-card")).toHaveCount(0);
+  await expect(page.getByTestId("model-setup-card")).toHaveCount(0);
   await expect(page.getByTestId("tool-badge")).toHaveAttribute("data-status", "error");
   await app.release("send", null);
 });
@@ -145,10 +149,58 @@ test("a build with no runtime gets its card without a Settings button", async ({
     id: "t1",
     ok: false,
     not_run: false,
-    view: { type: "speech_setup", problem: "runtime_unavailable" },
+    view: { type: "model_setup", model: "speech", problem: "runtime_unavailable" },
   });
-  const card = page.getByTestId("speech-setup-card");
+  const card = page.getByTestId("model-setup-card");
   await expect(card).toContainText("ORT_DYLIB_PATH");
-  await expect(page.getByTestId("speech-setup-open-settings")).toHaveCount(0);
+  await expect(page.getByTestId("model-setup-open-settings")).toHaveCount(0);
   await app.release("send", null);
 });
+
+for (const c of [
+  {
+    tool: "diarize",
+    ask: "who speaks when on track 0?",
+    model: "speaker",
+    row: "speaker-model",
+    title: "The speaker model is not downloaded",
+  },
+  {
+    tool: "separate_stems",
+    ask: "split track 0 into stems",
+    model: "stem",
+    row: "stem-model",
+    title: "The stem model is not downloaded",
+  },
+] as const) {
+  test(`a ${c.model} model that is not downloaded is a card under ${c.tool}, and Open Settings shows its own row (#1398)`, async ({
+    app,
+  }) => {
+    await askFor(app, c.tool, c.ask);
+    const page = app.page;
+
+    await app.emit("agent://tool-call-end", {
+      id: "t1",
+      ok: false,
+      not_run: false,
+      view: { type: "model_setup", model: c.model, problem: "model_not_downloaded" },
+    });
+    const card = page.getByTestId("model-setup-card");
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute("data-model", c.model);
+    await expect(card).toContainText(c.title);
+    await expect(card).not.toContainText(/speech|install/i);
+    expect(await app.requestsFor("download_ml_model")).toEqual([]);
+
+    await page.getByTestId("model-setup-open-settings").click();
+    await expect(page.getByTestId("settings-card")).toBeVisible();
+    const row = page.getByTestId(`settings-${c.row}`);
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-state", "not_downloaded");
+    // The stem row is the last model row on a tall tab: it must be scrolled
+    // to, not left below the fold.
+    await expectInView(page, `${c.row}-download`);
+    expect(await app.requestsFor("download_ml_model")).toEqual([]);
+    await app.release("send", null);
+  });
+}

@@ -583,3 +583,31 @@ fn a_wrong_key_file_is_found_at_start() {
     std::fs::write(cfg("alice").join(SECRETS_FILE), b"{ not json").unwrap();
     assert!(backend_for(false, Some(&right), Some(&root)).is_ok());
 }
+
+/// A file the server writes is one it can read back: a key or model too
+/// large for that is refused with the saved keys left as they were, where
+/// it once wrote a file past the read cap, after which the person could
+/// neither use nor replace their keys.
+#[test]
+fn a_value_too_large_to_read_back_is_refused_and_the_keys_still_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = sealed(&key_line("k1", 1)).for_user("alice", dir.path().join("cfg"));
+    assert_eq!(
+        store.save_api_key("anthropic", KEY),
+        Ok(Persistence::Durable)
+    );
+    let huge = "k".repeat(MAX_FILE_BYTES as usize);
+    assert!(store.save_api_key("openai", &huge).is_err());
+    assert!(store.save_model("openai", &huge).is_err());
+    let big = "k".repeat(MAX_VALUE_BYTES + 1);
+    assert!(store.save_api_key("openai", &big).is_err());
+    assert_eq!(
+        store.try_load_api_key("anthropic"),
+        Ok(Some(KEY.to_owned()))
+    );
+    assert_eq!(store.try_load_api_key("openai"), Ok(None));
+    assert_eq!(
+        store.save_api_key("openai", OTHER_KEY),
+        Ok(Persistence::Durable)
+    );
+}

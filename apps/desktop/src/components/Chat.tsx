@@ -78,8 +78,8 @@ import { ChatGptFirstUseNotice } from "./ChatGptFirstUseNotice";
 import { SpectrumChart } from "./SpectrumChart";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ToolBadge, toolLabel } from "./ToolBadge";
-import { SPEECH_SETUP } from "../lib/speechSetup";
-import type { SpeechProblem } from "../lib/tauri-bridge";
+import { MODEL_SETUP, SETUP_ROW, type SetupRow } from "../lib/modelSetup";
+import type { SetupModel, SetupProblem } from "../lib/tauri-bridge";
 import { focusOnMount } from "../lib/focusOnMount";
 
 export interface ChatProps {
@@ -114,7 +114,7 @@ export interface ChatProps {
    * it is a provider switch that left the app without a key — and when
    * the provider refused the key (#414). See `lib/chat-errors`.
    */
-  onOpenSettings?: (reveal?: "speech-model") => void;
+  onOpenSettings?: (reveal?: SetupRow) => void;
   /**
    * Changes when the active provider may have changed (Settings closed, a
    * provider chosen), so the "Using ChatGPT plan" line above the composer
@@ -624,8 +624,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                     caption={entry.view.summary ?? undefined}
                   />
                 ) : null}
-                {entry.view?.type === "speech_setup" ? (
-                  <SpeechSetupCard
+                {entry.view?.type === "model_setup" ? (
+                  <ModelSetupCard
+                    model={entry.view.model}
                     problem={entry.view.problem}
                     onOpenSettings={onOpenSettings}
                   />
@@ -1371,30 +1372,35 @@ function ChatEmptyHints({ onPick }: ChatEmptyHintsProps) {
 }
 
 /**
- * What to say when a transcription cannot run because of something the user
- * sets up (#384).
+ * What to say when a tool that runs a model on this computer cannot run
+ * because of something the user sets up (#384, #1398): the speech model for
+ * `transcribe`, the speaker model for `diarize`, the stem model for
+ * `separate_stems`.
  *
- * It is drawn from the failed call's own view (`speech_setup`, which the
- * backend makes from the marker that begins `transcribe`'s error), under that
+ * It is drawn from the failed call's own view (`model_setup`, which the
+ * backend makes from the marker that begins the tool's error), under that
  * call's badge. It used to be found by searching the assistant's reply for the
  * words of the tool's error, which the assistant rephrases, and which a
  * reply about anything else could contain.
  *
  * Each problem says what the user does. The two that Settings fixes get a
- * button to it; Settings opens on Account, where the speech model's row is.
+ * button to it; Settings opens on Account, at that model's row.
  */
-function SpeechSetupCard({
+function ModelSetupCard({
+  model,
   problem,
   onOpenSettings,
 }: {
-  problem: SpeechProblem;
-  onOpenSettings?: (reveal: "speech-model") => void;
+  model: SetupModel;
+  problem: SetupProblem;
+  onOpenSettings?: (reveal: SetupRow) => void;
 }) {
-  const text = SPEECH_SETUP[problem];
+  const text = MODEL_SETUP[model][problem];
   return (
     <div
       className="rounded-md border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 py-2.5 text-xs"
-      data-testid="speech-setup-card"
+      data-testid="model-setup-card"
+      data-model={model}
       data-problem={problem}
     >
       <p className="mb-1.5 font-medium text-[var(--warning)]">{text.title}</p>
@@ -1402,8 +1408,8 @@ function SpeechSetupCard({
       {text.inSettings && onOpenSettings ? (
         <button
           type="button"
-          data-testid="speech-setup-open-settings"
-          onClick={() => onOpenSettings("speech-model")}
+          data-testid="model-setup-open-settings"
+          onClick={() => onOpenSettings(SETUP_ROW[model])}
           className="
             btn-secondary mt-2 rounded
             px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider

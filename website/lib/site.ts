@@ -23,6 +23,10 @@ export const siteConfig = {
   // `/latest` skips prereleases, so it would hide every dev build newer
   // than the last versioned release.
   releases: "https://github.com/laadtushar/edytlab/releases",
+  // What a Download button opens: the newest versioned release. The list
+  // above shows dev and rc prereleases first, which is not what someone
+  // pressing Download wants; links that say "releases page" keep the list.
+  latestRelease: "https://github.com/laadtushar/edytlab/releases/latest",
   designSpec:
     "https://github.com/laadtushar/edytlab/blob/main/docs/specs/2026-05-05-conversational-audio-editor-design.md",
   // Search keywords are claims too: nothing here names a feature that
@@ -30,7 +34,6 @@ export const siteConfig = {
   keywords: [
     "audio editor",
     "AI audio editor",
-    "conversational DAW",
     "AI podcast editor",
     "pitch shift",
     "time stretch",
@@ -45,7 +48,6 @@ export const siteConfig = {
     "AI mixing software",
     "podcast editing software",
     "free audio editor",
-    "DAW alternative",
     "Tauri desktop app",
     "Rust DSP",
   ],

@@ -69,6 +69,7 @@ import { ProjectEditor } from "./ProjectEditor";
 import { SkillsEditor } from "./SkillsEditor";
 import { IDENTIFIER_INPUT } from "../lib/identifierInput";
 import { transportKind } from "../lib/transport";
+import type { SetupRow } from "../lib/modelSetup";
 
 /** The browser build, which offers less than the desktop (ADR 0013 §8, #1190). */
 const onWeb = transportKind === "http";
@@ -267,16 +268,17 @@ export interface SettingsProps {
   storageWarning?: string | null;
   /**
    * Open the Account tab scrolled so that this part of it is in view, for a
-   * caller that sends the user there to press a button (#384). The speech
-   * model's row is the last thing on a tall tab, so opening at the top left
-   * it below the fold, and the speech-setup card says "press Download beside
-   * it". Nothing is scrolled when this is absent, as for the gear.
+   * caller that sends the user there to press a button (#384, #1398): the
+   * speech, speaker or stem model's row. The model rows are the last things
+   * on a tall tab, so opening at the top left them below the fold, and the
+   * setup card says "press Download beside" the row. Nothing is scrolled when
+   * this is absent, as for the gear.
    *
    * `"recording-latency"` opens the Audio tab instead (#203): the punch-in
    * sends the person there to measure the delay or type it, and the row is
    * the whole tab.
    */
-  reveal?: "speech-model" | "recording-latency" | null;
+  reveal?: SetupRow | "recording-latency" | null;
 }
 
 export function Settings({
@@ -469,13 +471,13 @@ export function Settings({
   // placement is repeated when the content resizes, until the user takes the
   // scroll over (wheel, press or key) or a few seconds have passed.
   useEffect(() => {
-    if (reveal !== "speech-model" || mode !== "panel" || tab !== "account") return;
+    if (!reveal || reveal === "recording-latency" || mode !== "panel" || tab !== "account") return;
     const body = bodyRef.current;
     if (!body) return;
     let done = false;
     const place = () => {
       if (done) return;
-      const row = body.querySelector("[data-testid='settings-speech-model']");
+      const row = body.querySelector(`[data-testid='settings-${reveal}']`);
       if (!row) return;
       const delta = row.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
       if (delta !== 0) body.scrollTop += delta;
