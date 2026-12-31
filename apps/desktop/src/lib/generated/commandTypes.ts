@@ -50,9 +50,11 @@ export type ProbeReport = { model: string, toolsOk: boolean, detail: string | nu
 
 export type SpectrumPoint = { hz: number, db: number, };
 
-export type SpeechProblem = "model_not_downloaded" | "runtime_unavailable" | "model_damaged" | "model_path_invalid";
+export type SetupModel = "speech" | "speaker" | "stem";
 
-export type ToolView = { "type": "spectrum", points: Array<SpectrumPoint>, summary: string | null, } | { "type": "audition", path: string, kind: string, track?: number | null, target?: string | null, start_sec: number, end_sec: number, summary: string | null, } | { "type": "speech_setup", problem: SpeechProblem, };
+export type SetupProblem = "model_not_downloaded" | "runtime_unavailable" | "model_damaged" | "model_path_invalid";
+
+export type ToolView = { "type": "spectrum", points: Array<SpectrumPoint>, summary: string | null, } | { "type": "audition", path: string, kind: string, track?: number | null, target?: string | null, start_sec: number, end_sec: number, summary: string | null, } | { "type": "model_setup", model: SetupModel, problem: SetupProblem, };
 
 export type SkillSummary = { name: string, description: string, trigger: string, enabled: boolean, unreadable?: string, };
 

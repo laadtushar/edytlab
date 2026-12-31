@@ -35,6 +35,7 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Default model Claude Sonnet 5.6, Opus 5.6 in the list; saved models kept (#1401) | v0.13.0 |
 | Progress notes between steps on Anthropic's own API, not at a custom base URL (#1401, #1440) | v0.13.0 |
 | Conversation cached within a request (#1438) | v0.13.0 |
+| Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with this release (#1398) | pending |
 
 ## CI
 
