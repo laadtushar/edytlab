@@ -47,6 +47,9 @@ jobs:
         shell: pwsh
         run: |
           & ci-probe-1420/run-laptop.ps1 -SnapshotOnly
+          # Pass 1: the cable was installed minutes ago and never opened, so Windows writes its
+          # first-use format cache here. Pass 2 is the laptop's case (devices used before).
+          & ci-probe-1420/run-laptop.ps1 -OutDir out/pass1-first-open
           & ci-probe-1420/run-laptop.ps1 -OutDir out
           Copy-Item ci-probe-1420/target/release/probe-1420.exe out/
           Get-FileHash out/probe-1420.exe | Format-List | Out-String | Set-Content out/probe-1420.exe.sha256.txt
