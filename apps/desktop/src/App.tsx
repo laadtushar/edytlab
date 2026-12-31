@@ -1894,6 +1894,11 @@ function AppSession() {
           onClose={() => setSettingsOpen(false)}
           onSaved={() => {
             setSettingsOpen(false);
+            // A save went through, so the active provider is usable. Picking a
+            // provider with no key in this panel set `keyConfigured` false
+            // (#250); left so, closing the panel brought up the blocking
+            // welcome over a key that was just saved.
+            setKeyConfigured(true);
             // A save went through, so the keychain is readable now.
             setKeychainError(null);
             // The Rust side rebuilds the agent inside save_provider_settings,
