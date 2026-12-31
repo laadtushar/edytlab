@@ -143,8 +143,10 @@ pub(crate) struct AnthropicWire;
 
 impl StreamCodec for AnthropicWire {
     /// The request as the canonical [`MessagesRequest`] serialises: the
-    /// format's own shape, asking for the model's progress updates where
-    /// the provider shows them ([`LlmProvider::shows_progress_updates`]).
+    /// format's own shape, with the conversation marked for the cache
+    /// ([`mark_conversation_for_cache`]), asking for the model's progress
+    /// updates where the provider shows them
+    /// ([`LlmProvider::shows_progress_updates`]).
     ///
     /// `type: "adaptive"` is the only thinking type the 5.6 models take
     /// (a budget, or `disabled`, is a 400 there), and it is what they do
@@ -153,6 +155,7 @@ impl StreamCodec for AnthropicWire {
     fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
         let mut body =
             serde_json::to_value(req).expect("MessagesRequest serialisation must not fail");
+        mark_conversation_for_cache(&mut body);
         if provider.shows_progress_updates(req.model) {
             body["thinking"] = serde_json::json!({ "type": "adaptive", "display": "updates" });
         }
@@ -172,6 +175,54 @@ impl StreamCodec for AnthropicWire {
 
     fn needs_terminal_event(&self) -> bool {
         WireFormat::AnthropicMessages.needs_terminal_event()
+    }
+}
+
+/// Mark the last block of the last message `cache_control: ephemeral`, so
+/// the next request of the same turn reads the whole conversation so far
+/// from the cache instead of paying full price for it again.
+///
+/// The system prompt and the last tool already carry a marker
+/// (`build_request` in `agent_loop.rs`), which caches tools and system: the
+/// prefix every request shares. Without this one the conversation after
+/// them, which grows with every step of a tool-using turn, was sent uncached
+/// on every step. Anthropic's cache key runs from the start of the request
+/// to a marked block, and a later request finds the longest cached prefix
+/// within 20 blocks before its own marker, so marking the end of each
+/// request lets the next one read everything up to there:
+/// <https://docs.claude.com/en/docs/build-with-claude/prompt-caching>.
+/// That makes three markers of the four a request may carry.
+///
+/// Left unmarked: a `thinking` or `redacted_thinking` block, which the API
+/// refuses a marker on, and an empty text block, which it also refuses. A
+/// step's request ends on a user message (tool results, or the user's
+/// words), so neither normally comes last. Only this wire marks it: the
+/// chat-completions and Responses codecs translate the conversation and
+/// have no such field.
+fn mark_conversation_for_cache(body: &mut Value) {
+    let Some(block) = body
+        .get_mut("messages")
+        .and_then(Value::as_array_mut)
+        .and_then(|messages| messages.last_mut())
+        .and_then(|message| message.get_mut("content"))
+        .and_then(Value::as_array_mut)
+        .and_then(|content| content.last_mut())
+    else {
+        return;
+    };
+    let markable = match block.get("type").and_then(Value::as_str) {
+        Some("thinking" | "redacted_thinking") => false,
+        Some("text") => block
+            .get("text")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty()),
+        _ => true,
+    };
+    if let (true, Some(block)) = (markable, block.as_object_mut()) {
+        block.insert(
+            "cache_control".to_string(),
+            serde_json::json!({ "type": "ephemeral" }),
+        );
     }
 }
 
@@ -421,5 +472,59 @@ impl WireCodec for ResponsesWire {
     /// [`responses::collect_text`], so this finds nothing in one.
     fn reply_text(&self, _body: &Value) -> Option<String> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark_conversation_for_cache;
+    use serde_json::{json, Value};
+
+    fn marked(last_message: Value) -> Value {
+        let mut body = json!({ "messages": [
+            { "role": "user", "content": [{ "type": "text", "text": "hi" }] },
+            last_message,
+        ]});
+        mark_conversation_for_cache(&mut body);
+        body
+    }
+
+    #[test]
+    fn marks_only_the_last_block_of_the_last_message() {
+        let body = marked(json!({ "role": "user", "content": [
+            { "type": "tool_result", "tool_use_id": "a", "content": "ok" },
+            { "type": "tool_result", "tool_use_id": "b", "content": "ok" },
+        ]}));
+        assert!(body["messages"][0]["content"][0]
+            .get("cache_control")
+            .is_none());
+        assert!(body["messages"][1]["content"][0]
+            .get("cache_control")
+            .is_none());
+        assert_eq!(
+            body["messages"][1]["content"][1]["cache_control"],
+            json!({ "type": "ephemeral" })
+        );
+    }
+
+    /// The API refuses a marker on thinking and on an empty text block, so
+    /// those are left as they are rather than turned into a 400.
+    #[test]
+    fn leaves_blocks_the_api_refuses_a_marker_on() {
+        for block in [
+            json!({ "type": "thinking", "thinking": "t", "signature": "s" }),
+            json!({ "type": "redacted_thinking", "data": "d" }),
+            json!({ "type": "text", "text": "" }),
+        ] {
+            let body = marked(json!({ "role": "assistant", "content": [block.clone()] }));
+            assert_eq!(body["messages"][1]["content"][0], block);
+        }
+    }
+
+    #[test]
+    fn a_body_with_no_messages_is_left_alone() {
+        let mut body = json!({ "model": "m" });
+        mark_conversation_for_cache(&mut body);
+        assert_eq!(body, json!({ "model": "m" }));
     }
 }

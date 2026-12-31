@@ -393,6 +393,9 @@ async fn agent_dispatches_normalize_and_emits_node_created() {
     );
     // Stream flag.
     assert_eq!(body.get("stream").and_then(|v| v.as_bool()), Some(true));
+    // The conversation is marked for the cache at its end: the last block
+    // of the last message, and nowhere else in it.
+    assert_eq!(conversation_cache_marks(&body), vec![(0, 0)]);
 
     // Third request (index 2): messages now contains the assistant's tool_use
     // and the user-role tool_result we appended.
@@ -418,6 +421,44 @@ async fn agent_dispatches_normalize_and_emits_node_created() {
         .iter()
         .any(|b| b.get("type").and_then(|v| v.as_str()) == Some("tool_result"));
     assert!(has_tool_result);
+    // The second step marks its own end, the tool result, so it reads the
+    // first step's request from the cache and the next step reads it; the
+    // first step's marker is gone. Three markers in all: system, last
+    // tool, end of the conversation (the API allows four).
+    assert_eq!(
+        conversation_cache_marks(&body2),
+        vec![(2, user_blocks.len() - 1)]
+    );
+    let all_marks = serde_json::to_string(&body2)
+        .unwrap()
+        .matches("\"cache_control\"")
+        .count();
+    assert_eq!(all_marks, 3, "system, last tool and end of conversation");
+}
+
+/// Where a request body's messages carry `cache_control`, as
+/// (message index, block index).
+fn conversation_cache_marks(body: &Value) -> Vec<(usize, usize)> {
+    let mut marks = Vec::new();
+    for (m, message) in body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .enumerate()
+    {
+        for (b, block) in message["content"]
+            .as_array()
+            .expect("content")
+            .iter()
+            .enumerate()
+        {
+            if block.get("cache_control").is_some() {
+                assert_eq!(block["cache_control"]["type"], "ephemeral");
+                marks.push((m, b));
+            }
+        }
+    }
+    marks
 }
 
 // ---------------------------------------------------------------------
