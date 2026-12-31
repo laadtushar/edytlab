@@ -1400,7 +1400,11 @@ mod tests {
                 "model": "claude-sonnet-5-5",
                 "max_tokens": 16,
                 "system": [{ "type": "text", "text": "be helpful" }],
-                "messages": [{ "role": "user", "content": [{ "type": "text", "text": "hi" }] }],
+                "messages": [{ "role": "user", "content": [{
+                    "type": "text",
+                    "text": "hi",
+                    "cache_control": { "type": "ephemeral" }
+                }] }],
                 "stream": true
             })
         );
