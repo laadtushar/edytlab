@@ -32,6 +32,7 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Audio read only through the media server; asset protocol off (#1370) | v0.12.0 |
 | Unreadable skills listed under "Couldn't read" (#1368) | v0.12.0 |
 | Measure waits for the devices to settle, about 15 s (#1421) | v0.12.0 |
+| Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with this release (#1398) | pending |
 
 ## CI
 

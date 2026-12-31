@@ -381,7 +381,14 @@ fn every_setup_problem_tells_the_agent_to_stop_and_names_no_path() {
         assert!(!text.contains("/models"), "{text}");
         assert_eq!(fake.runs(), 0, "no run without a model");
         assert!(!p.stem_cache().exists(), "nothing was made");
-        // No marker: the setup card speaks of the speech model.
+        // The stem model's own marker starts it (#1398), never one of the
+        // speech model's.
+        assert!(
+            tools::tool::separate_stems::MARKERS
+                .iter()
+                .any(|m| text.starts_with(m)),
+            "{f:?}: {text}"
+        );
         for m in tools::tool::transcribe::MARKERS {
             assert!(!text.contains(m), "{f:?}: {text}");
         }

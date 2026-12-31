@@ -12,9 +12,9 @@
 //! Both tools must answer with a `ToolResult::Error` instead. Both run (#384,
 //! #385), so the error is the setup problem and says what the user does: point
 //! `ORT_DYLIB_PATH` at a copy (a build from source has none). `transcribe`'s
-//! comes under the marker the window turns into a card; `separate_stems`'s has
-//! none (the card speaks of the speech model) and tells the agent to leave it
-//! to the user, as `diarize`'s does.
+//! comes under the marker the window turns into a card, and `separate_stems`'s
+//! under a marker of its own that draws the stem model's card (#1398); it also
+//! tells the agent to leave it to the user, as `diarize`'s does.
 //!
 //! A single test in its own binary, because it edits the process
 //! environment and its watchdog ends the whole process.
@@ -120,8 +120,8 @@ fn model_tools_report_a_missing_runtime_instead_of_hanging() {
         );
         // Like `diarize`'s: the user is told how to point at a copy (a build
         // from source has none), the agent is told to leave it to them, and
-        // the answer names no local path and carries no setup marker (the
-        // card speaks of the speech model).
+        // the answer names no local path. It starts with the stem model's own
+        // runtime marker, never the speech model's (#1398).
         assert!(msg.contains("ORT_DYLIB_PATH"), "{name} {args}: {msg}");
         assert!(msg.contains("Tell the user"), "{name} {args}: {msg}");
         assert!(
@@ -131,6 +131,10 @@ fn model_tools_report_a_missing_runtime_instead_of_hanging() {
         assert!(
             !msg.contains(&s.dir.path().to_string_lossy().to_string()),
             "{name} {args}: the answer goes to the model provider, and names no local path: {msg}"
+        );
+        assert!(
+            msg.starts_with(tools::tool::separate_stems::MARKER_RUNTIME_UNAVAILABLE),
+            "{name} {args}: {msg}"
         );
         assert!(
             !msg.starts_with(tools::tool::transcribe::MARKER_RUNTIME_UNAVAILABLE),
