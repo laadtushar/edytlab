@@ -97,11 +97,23 @@ impl McpServerConfig {
     /// an unlock prompt, which is why a caller that knows the keychain
     /// just refused access asks this before starting the server.
     pub fn references_keychain(&self) -> bool {
+        !self.keychain_slots().is_empty()
+    }
+
+    /// The slots this server's `<keychain:slot>` placeholders name, in the
+    /// places they are resolved (see [`Self::references_keychain`]).
+    pub fn keychain_slots(&self) -> Vec<&str> {
         let (McpServerConfig::Stdio { env: values, .. }
         | McpServerConfig::Sse {
             headers: values, ..
         }) = self;
-        values.values().any(|v| SecretRef::parse(v).is_some())
+        let mut slots: Vec<&str> = values
+            .values()
+            .filter_map(|v| SecretRef::parse(v).map(|SecretRef(slot)| slot))
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        slots
     }
 
     /// The same server with `enabled` forced off.

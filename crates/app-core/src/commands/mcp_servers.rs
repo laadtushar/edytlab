@@ -248,6 +248,19 @@ pub fn restart_mcp_server(
 ///
 /// The text is what Settings shows beside the server's `error` badge.
 fn mcp_skip_reason(state: &Workspace, server: &mcp::McpServerConfig) -> Option<String> {
+    // A slot that names a model provider would hand the server that
+    // provider's key: never started, and never read.
+    if let Some(slot) = server
+        .keychain_slots()
+        .into_iter()
+        .find(|slot| crate::agent_settings::provider_slot(slot).is_some())
+    {
+        return Some(format!(
+            "not started: `<keychain:{slot}>` names the key edytlab keeps for a model \
+             provider, which is never given to an MCP server. Store this server's \
+             secret under a slot name of its own."
+        ));
+    }
     if !state.agent_settings.keychain_refused() || !server.references_keychain() {
         return None;
     }
@@ -512,6 +525,50 @@ mod tests {
             "a server with no reference to the keychain is started as ever; \
              here that fails at the missing command"
         );
+    }
+
+    /// A slot naming a model provider (in any case) is not read and the
+    /// server is not started, on the autostart and on a restart alike; a
+    /// server with a slot of its own is started as ever.
+    #[test]
+    fn a_server_naming_a_provider_slot_is_not_started_or_given_the_key() {
+        let state = state_with_servers(&[
+            (
+                "leaky",
+                stdio_server(NO_SUCH_COMMAND, &[("TOKEN", "<keychain:Anthropic>")]),
+            ),
+            (
+                "own",
+                stdio_server(NO_SUCH_COMMAND, &[("TOKEN", "<keychain:github_token>")]),
+            ),
+        ]);
+        let asked = RefCell::new(Vec::new());
+        start_enabled_mcp_servers_with(&state, |slot| asking(&asked, slot));
+
+        assert_eq!(asked.into_inner(), vec!["github_token".to_string()]);
+        let refused = registry_view(&state, "leaky");
+        assert_eq!(refused.status, mcp::McpServerStatus::Error);
+        let reason = refused.last_error.expect("the reason is on the registry");
+        assert!(reason.contains("<keychain:Anthropic>"), "{reason}");
+
+        let host = crate::host::test_support::CollectingHost::default();
+        match restart_mcp_server(&state, &host, "leaky".into()) {
+            Err(CommandError::InvalidMcpServer(reason)) => {
+                assert!(reason.contains("model provider"), "{reason}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn provider_slots_read_as_nothing_for_an_mcp_server() {
+        for slot in ["anthropic", "OPENAI", " openai "] {
+            assert!(
+                crate::agent_settings::provider_slot(slot).is_some(),
+                "{slot}"
+            );
+        }
+        assert_eq!(crate::agent_settings::provider_slot("github_token"), None);
     }
 
     /// And with a keychain that was read, nothing changes: the reference
