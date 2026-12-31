@@ -285,7 +285,7 @@ impl<'a> HttpExchange<'a> {
         let stream = resp
             .bytes_stream()
             .map(|chunk| chunk.map_err(std::io::Error::other));
-        let mut sse = stream.eventsource();
+        let mut sse = crate::sse_bom::without_leading_bom(stream).eventsource();
 
         // Per-message accumulators, indexed by content-block index.
         let mut blocks: Vec<StepBlock> = Vec::new();
