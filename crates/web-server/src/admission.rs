@@ -382,8 +382,15 @@ impl Admission {
     /// and the waitlist. The tombstone owes the sign-in record's deletion
     /// until [`Self::sign_in_deleted`]. Their folder stays until
     /// [`Self::finish_delete`].
-    pub fn begin_delete(&self, user: &str) -> io::Result<()> {
+    ///
+    /// `Ok(false)`, with nothing changed, while a deletion of `user` is
+    /// already being carried out: a second one would hand the first to the
+    /// sweep (or take its tombstone back) when it ended.
+    pub fn begin_delete(&self, user: &str) -> io::Result<bool> {
         let mut book = lock(&self.book);
+        if book.in_progress.contains(user) {
+            return Ok(false);
+        }
         let now = unix_now();
         if let Some(data) = &self.data {
             write_atomic(
@@ -394,7 +401,7 @@ impl Admission {
         book.deleted.insert(user.to_owned(), now);
         book.owes_sign_in.insert(user.to_owned());
         book.in_progress.insert(user.to_owned());
-        Ok(())
+        Ok(true)
     }
 
     /// Records that `user`'s sign-in record is deleted (or never existed):

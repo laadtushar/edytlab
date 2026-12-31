@@ -222,13 +222,25 @@ fn goes_ahead(state: &AppState, user: &str) -> Response {
 /// Steps 2 to 6 of the module documentation, in their own task.
 async fn carry_out(state: AppState, user: String) -> Response {
     let admission = state.registry.admission().clone();
-    if let Err(e) = admission.begin_delete(&user) {
-        tracing::error!(error = %e, "could not write a deletion tombstone");
-        return error_body(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "could not delete your account",
-        )
-        .into_response();
+    match admission.begin_delete(&user) {
+        Ok(true) => {}
+        // Another request is carrying the deletion out; this one leaves it
+        // to that one, without a `Release` that would end it early.
+        Ok(false) => {
+            return error_body(
+                StatusCode::CONFLICT,
+                "your account is already being deleted",
+            )
+            .into_response();
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "could not write a deletion tombstone");
+            return error_body(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "could not delete your account",
+            )
+            .into_response();
+        }
     }
     let _release = Release {
         admission: admission.clone(),
@@ -302,6 +314,19 @@ async fn carry_out(state: AppState, user: String) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second deletion while one is carried out changes nothing, so its
+    /// end can't hand the first to the sweep or take its tombstone back.
+    #[test]
+    fn a_second_deletion_leaves_the_first_alone() {
+        let admission = Admission::open();
+        assert!(admission.begin_delete("ann").expect("tombstone"));
+        assert!(!admission.begin_delete("ann").expect("no change"));
+        assert!(admission.owed_sign_ins().is_empty(), "still in progress");
+        admission.release("ann");
+        assert_eq!(admission.owed_sign_ins(), vec!["ann".to_owned()]);
+        assert!(admission.begin_delete("ann").expect("the sweep's turn"));
+    }
 
     /// A deletion task that panics hands the deletion to the sweep instead
     /// of leaving it "in progress" until the next start.
