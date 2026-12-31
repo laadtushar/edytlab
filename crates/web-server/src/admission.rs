@@ -661,9 +661,26 @@ fn remove_file_if_present(path: &Path) -> io::Result<()> {
 /// Writes `bytes` to `path` through a temporary file and a rename, so a
 /// crash leaves the old file or the new one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
     let tmp: PathBuf = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    // Synced before the rename, and the folder after it: a power cut could
+    // otherwise leave a new tombstone empty, which reads as one that owes
+    // nothing, so a sign-in record due for deletion would be kept.
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)?;
+    // The file is in place now, so a folder that can't be synced (some
+    // mounts refuse it) is only warned about: failing here would report a
+    // write that happened as one that did not.
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+            tracing::warn!(error = %e, "could not sync the folder of a file just written");
+        }
+    }
+    Ok(())
 }
 
 fn write_waitlist(path: &Path, waitlist: &[(String, u64)]) {
