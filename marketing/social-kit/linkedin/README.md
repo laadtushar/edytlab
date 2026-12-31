@@ -181,7 +181,7 @@ Chromium builds (the plan card wraps one word differently), so the files from
 ## What the slides claim, and where each claim comes from
 
 Under the rules in [`../../README.md`](../../README.md). No slide says anything
-about transcription or text editing; and none carries a user
+about transcription or text editing, and none carries a user
 count, a quote or a benchmark.
 
 | Claim on a slide | Source |
