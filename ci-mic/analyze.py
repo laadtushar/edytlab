@@ -5,41 +5,51 @@
   analyze.py fixtures <dir>        write beat.wav, silence.wav, sine40.wav, sine190.wav (48 kHz stereo 16-bit)
 Same maths as the Linux run of dev.951 (align.py, take.py).
 """
-import json, sys, wave
+import json, sys, wave  # wave: write() only
 import numpy as np
 
 
 def rd(f):
-    w = wave.open(f)
-    n, ch, sw, sr = w.getnframes(), w.getnchannels(), w.getsampwidth(), w.getframerate()
-    raw = w.readframes(n)
-    if sw == 2:
-        d = np.frombuffer(raw, "<i2").astype(float) / 32768
-    elif sw == 4:
-        try:
-            d = np.frombuffer(raw, "<f4").astype(float)
-            if np.abs(d).max() > 4:
-                raise ValueError
-        except ValueError:
-            d = np.frombuffer(raw, "<i4").astype(float) / 2**31
-    elif sw == 3:
-        b = np.frombuffer(raw, np.uint8).reshape(-1, 3)
-        d = (b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int8).astype(np.int32) << 16)).astype(float) / 2**23
-    else:
-        raise SystemExit(f"unsupported sample width {sw}")
-    return d.reshape(-1, ch).mean(1), sr
+    """Mono mix and rate of a WAV: 16/24/32-bit integer PCM or 32-bit float,
+    plain or WAVE_FORMAT_EXTENSIBLE. Reads the chunks itself: the `wave`
+    module refuses float files, and a 32-bit file's format tag, not its
+    values, says whether it is integer (sox writes int32) or float (the
+    app writes f32). Guessing from the values read sox's int32 references
+    as float, which gave NaN ("reference unreadable", #1422)."""
+    import struct
+    b = open(f, "rb").read()
+    if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
+        raise SystemExit(f"not a WAV: {f}")
+    i, fmt = 12, None
+    while i + 8 <= len(b):
+        cid, size = b[i:i + 4], struct.unpack("<I", b[i + 4:i + 8])[0]
+        body = b[i + 8:i + 8 + size]
+        if cid == b"fmt ":
+            tag, ch, sr, _, _, bits = struct.unpack("<HHIIHH", body[:16])
+            if tag == 0xFFFE:
+                tag = struct.unpack("<H", body[24:26])[0]
+            fmt = (tag, ch, sr, bits)
+        elif cid == b"data" and fmt:
+            tag, ch, sr, bits = fmt
+            if tag == 3 and bits == 32:
+                d = np.frombuffer(body[:len(body) // 4 * 4], "<f4").astype(float)
+            elif tag == 1 and bits == 32:
+                d = np.frombuffer(body[:len(body) // 4 * 4], "<i4").astype(float) / 2**31
+            elif tag == 1 and bits == 16:
+                d = np.frombuffer(body[:len(body) // 2 * 2], "<i2").astype(float) / 32768
+            elif tag == 1 and bits == 24:
+                u = np.frombuffer(body[:len(body) // 3 * 3], np.uint8).reshape(-1, 3)
+                d = (u[:, 0].astype(np.int32) | (u[:, 1].astype(np.int32) << 8) | (u[:, 2].astype(np.int8).astype(np.int32) << 16)).astype(float) / 2**23
+            else:
+                raise SystemExit(f"unsupported WAV format tag {tag}, {bits} bits: {f}")
+            d = d[:len(d) // ch * ch]
+            return d.reshape(-1, ch).mean(1), sr
+        i += 8 + size + (size & 1)
+    raise SystemExit(f"no data chunk: {f}")
 
 
 def rd_any(f):
-    try:
-        return rd(f)
-    except wave.Error:  # WAVE_FORMAT_EXTENSIBLE / float: fall back to scipy if present
-        from scipy.io import wavfile
-        sr, x = wavfile.read(f)
-        x = x.astype(float)
-        if np.abs(x).max() > 4:
-            x = x / (2**31 if np.abs(x).max() > 40000 else 32768)
-        return (x if x.ndim == 1 else x.mean(1)), sr
+    return rd(f)
 
 
 def take(f):
