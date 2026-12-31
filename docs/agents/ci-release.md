@@ -35,6 +35,10 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Default model Claude Sonnet 5.6, Opus 5.6 in the list; saved models kept (#1401) | v0.13.0 |
 | Progress notes between steps on Anthropic's own API, not at a custom base URL (#1401, #1440) | v0.13.0 |
 | Conversation cached within a request (#1438) | v0.13.0 |
+| A state with a NaN or infinity is refused, not stored unreadable (PR 1467) | v0.13.1 |
+| Header Stop cancels a timed take; skill and MCP server names can't clash; one bad profile or mcp.json no longer loses settings (PR 1467) | v0.13.1 |
+| MCP server env can't read a model provider's keychain slot; recipes only edit and load (PR 1469) | v0.13.1 |
+| Leading byte order mark dropped before the stream parser (PR 1465, RUSTSEC-2026-0733) | v0.13.1 |
 
 ## CI
 

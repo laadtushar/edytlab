@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.13.1",
+    date: "2026-12",
+    summary: "Fixes: a project can no longer be left with history that can't be read, plus fixes for timed takes, Settings, MCP servers and recipes.",
+    bullets: [
+      "Fixed: a value that isn't a real number (such as \"inf\" in an imported label file) is refused instead of leaving the project's history unreadable.",
+      "Fixed: Stop during a timed take cancels the timer; a new skill or MCP server no longer replaces one with the same name; one bad profile file or an unreadable mcp.json no longer loses your settings.",
+      "Fixed: an MCP server can't read a model provider's key slot, a recipe can only make edits and load files, and a reply stream that starts with a byte order mark no longer breaks the chat.",
+    ],
+  },
+  {
     version: "v0.13.0",
     date: "2026-12",
     summary: "Claude Sonnet 5.6 is the new default model, with progress notes during longer edits and fixes for chat replies and Settings.",
@@ -45,16 +55,6 @@ const entries: Entry[] = [
       "New: Settings > Skills lists a skill file you edited by hand that edytlab couldn't read, with the reason and a Delete button, instead of hiding it.",
       "Fixed: 24-bit WAV files stored in 4-byte samples no longer play as noise; a failed export no longer leaves a broken file or destroys the one it was replacing; opening a project from Recent no longer carries the last project's view; an MCP server command pasted with quote marks now starts, and a result from an MCP server can no longer open a player; Measure waits for the audio devices to settle before its sweeps.",
       "Changed: built on Tauri 2.13 (newer GTK and GLib on Linux). The window reads audio only through edytlab's local media server, which checks each file, and Tauri's general file protocol is off. Renders of projects with very many clips stay within the open-file limit.",
-    ],
-  },
-  {
-    version: "v0.11.0",
-    date: "2026-12",
-    summary: "Get back a recording a crash cut off, and play and draw long projects without running out of memory.",
-    bullets: [
-      "New: if edytlab or your computer stops while you record, reopening the project offers the take back, to add to the project or discard. Takes stream to disk as you record and are saved inside the open project, never the app's working folder.",
-      "Faster: long mixes play and seek without loading into memory, long multitrack projects draw, History refreshes faster on big projects, WAV files read about 35 times faster and Opus files import in about a second.",
-      "Fixed: a recent project on an unplugged drive stays in Recent, marked as not found; installing a plugin no longer freezes the window; snapped cuts land on zero crossings; a click on the timeline while the mix loads is kept; track, bus and project names are capped at 120 characters, and label and marker names at one line of 200; with reduce motion on, a dialog reopened right after closing no longer vanishes; an MCP server command typed with spaces around it now starts. An edit whose result would run past 24 hours is refused before it starts. On Linux the .deb and AppImage now need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).",
     ],
   },
 ];
