@@ -205,6 +205,92 @@ async fn deleting_a_project_removes_it_and_frees_the_quota_at_once() {
     assert_eq!(body, json!([]));
 }
 
+/// A download holds no lease, so a delete stops it before the folder goes,
+/// but only a download of the project being deleted, and only once the
+/// delete is admitted: deleting another project, or a delete that is
+/// refused, leaves it running (#1396).
+#[tokio::test]
+async fn deleting_a_project_stops_only_a_download_of_that_project() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let downloads = Arc::clone(&state.downloads);
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    let ticket = downloads
+        .start(support::OWNER, &folder(root.path(), support::OWNER, &a))
+        .expect("a place");
+
+    let (status, body) = call(&app, &dana, "delete_project", json!({ "id": b }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(ticket.why_stop().is_none(), "another project's delete");
+    let (status, _) = call(&app, &dana, "delete_project", json!({ "id": "x" }), None).await;
+    assert_ne!(status, StatusCode::OK);
+    assert!(ticket.why_stop().is_none(), "a refused delete");
+
+    let (status, body) = call(&app, &dana, "delete_project", json!({ "id": a }), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(ticket.why_stop().is_some(), "its own project's delete");
+}
+
+/// An upload, or an export link, from a tab whose project is no longer the
+/// open one would put the file in, or fetch it from, another project: it is
+/// refused as a command from that tab is, before anything is read.
+#[tokio::test]
+async fn an_upload_or_export_from_a_stale_tab_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": b }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let send = |req: axum::http::request::Builder, body: Body| {
+        let app = app.clone();
+        async move {
+            app.oneshot(req.body(body).expect("request"))
+                .await
+                .expect("response")
+        }
+    };
+
+    let res = send(
+        Request::put("/api/uploads/take.wav")
+            .header(header::COOKIE, &dana)
+            .header(PROJECT_HEADER, &a),
+        Body::from(vec![0u8; 64]),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT, "upload from A's tab");
+    let get = |uri: String| {
+        Request::get(uri)
+            .header(header::COOKIE, &dana)
+            .header("sec-fetch-site", "same-origin")
+    };
+    let res = send(
+        get(format!("/api/exports/mix.wav?project={a}")),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::CONFLICT,
+        "export link from A's tab"
+    );
+    let res = send(
+        get(format!("/api/exports/mix.wav?project={b}")),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::NOT_FOUND,
+        "B's tab: no such export"
+    );
+}
+
 #[tokio::test]
 async fn a_tab_whose_project_is_no_longer_open_is_refused() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -398,6 +484,50 @@ async fn save_as_copies_into_a_new_empty_project_and_keeps_its_name() {
     assert!(folder(root.path(), support::OWNER, &copy)
         .join(".audiograph")
         .is_dir());
+}
+
+/// A copy is as large as the project it copies: Save As holds that room
+/// before it starts, so a copy that would take the storage past the limit is
+/// refused (507) with nothing written, where it once only asked whether the
+/// storage was already over.
+#[tokio::test]
+async fn save_as_refuses_a_copy_that_would_not_fit() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let limits = Limits {
+        max_workspaces_per_process: 2,
+        quota_bytes: Some(300 * 1024),
+        ..Limits::default()
+    };
+    let state = AppState::new(Arc::new(WorkspaceRegistry::new(
+        limits,
+        Some(DataRoot::new(root.path())),
+    )));
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let src = create(&app, &dana, "Big").await;
+    std::fs::write(
+        folder(root.path(), support::OWNER, &src).join("take.wav"),
+        vec![0u8; 200 * 1024],
+    )
+    .expect("audio");
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": src }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let copy = create(&app, &dana, "Copy").await;
+    let (status, body) = call(
+        &app,
+        &dana,
+        "save_project_as",
+        json!({ "dest": copy }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE, "{body}");
+    assert!(
+        !folder(root.path(), support::OWNER, &copy)
+            .join("take.wav")
+            .exists(),
+        "nothing copied"
+    );
 }
 
 /// ADR 0013 §4 point 1: on the web no clip names a file outside the

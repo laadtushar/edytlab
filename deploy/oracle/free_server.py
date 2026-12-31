@@ -8,8 +8,8 @@ refuses (exit 2) if any total would go over, if the shape is not the free
 Arm shape, or if the account has anything it cannot count. --create does
 the same checks again and then creates: one VCN, one public subnet, an
 internet gateway, a route table, a security list (22, 80, 443/tcp,
-443/udp), and one VM.Standard.A1.Flex instance (2 OCPU, 12 GB, 150 GB
-boot volume, Ubuntu 24.04 aarch64, one ephemeral public IPv4). No block
+443/udp), and one VM.Standard.A1.Flex instance (2 OCPU, 12 GB, or with
+--ocpus 1 the half-size 1 OCPU, 6 GB; 150 GB boot volume, Ubuntu 24.04 aarch64, one ephemeral public IPv4). No block
 volumes, no backups, no reserved IPs, no load balancer.
 
 Out of host capacity (common in Mumbai): --create --retry-minutes N tries
@@ -22,7 +22,12 @@ import argparse, sys, time
 import oci
 
 SHAPE = "VM.Standard.A1.Flex"
-OCPUS, MEM_GB, BOOT_GB = 2, 12, 150
+BOOT_GB = 150
+# The two sizes this script may ask for: the whole free A1 allowance, or half
+# of it when Mumbai has no room for the whole (--ocpus 1). Both stay inside
+# FREE below; plan() still adds them to what exists and refuses past it.
+SIZES = {2: 12, 1: 6}
+OCPUS, MEM_GB = 2, SIZES[2]
 # Always Free limits (docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm,
 # checked 2026-12-22). Free Tier tenancies: 2 OCPU / 12 GB A1, 200 GB block
 # storage incl. boot volumes, 5 volume backups, 2 VCNs.
@@ -122,7 +127,11 @@ def main():
     ap.add_argument("--ssh-key")
     ap.add_argument("--retry-minutes", type=int, default=15)
     ap.add_argument("--retry-hours", type=float, default=48)
+    ap.add_argument("--ocpus", type=int, choices=sorted(SIZES), default=2,
+                    help="2 = 2 OCPU/12 GB (default); 1 = 1 OCPU/6 GB when 2 has no capacity")
     a = ap.parse_args()
+    global OCPUS, MEM_GB
+    OCPUS, MEM_GB = a.ocpus, SIZES[a.ocpus]
     cfg = oci.config.from_file()
     comp, ads = plan(cfg)
     if not a.create: return

@@ -301,3 +301,62 @@ fn a_track_that_solo_silences_does_not_lengthen_the_mix() {
         "cut at the soloed track's 2 s"
     );
 }
+
+/// The hosted server's storage check, as it counts: the folder as it was at
+/// the last count, plus what a tool says it is about to write. It does not
+/// see files written since, which is why a tool that writes many files must
+/// tell it what it has written so far.
+struct CountedAtStart {
+    used: u64,
+    limit: u64,
+}
+
+impl tools::write_gate::WriteGate for CountedAtStart {
+    fn admit(&self, bytes: u64) -> Result<(), String> {
+        if self.used + bytes > self.limit {
+            Err("your storage is full".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn written(&self) {}
+}
+
+/// One call writes a file per region, so the storage check asked before the
+/// call is not enough: before each next file the gate is asked for room for
+/// what the call already wrote, and the call stops at the file that crossed
+/// the limit instead of writing all of them.
+#[test]
+fn a_call_stops_at_the_storage_limit_instead_of_writing_every_file() {
+    let mut s = two_tracks_one_muted();
+    let names: Vec<String> = (0..10).map(|i| format!("r{i}")).collect();
+    s.plant_labels(
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| region(n, i as f64 * 0.3, i as f64 * 0.3 + 1.0))
+            .collect(),
+    );
+    // One second of the mix is about 96 KB here (48 kHz, 16-bit mono or
+    // more), so room for 250 KB fits two files and lets the third cross.
+    let gate: std::sync::Arc<dyn tools::write_gate::WriteGate> =
+        std::sync::Arc::new(CountedAtStart {
+            used: 0,
+            limit: 250_000,
+        });
+    s.dispatcher.set_write_gate(gate);
+    let refusal = harness::err(s.call(
+        "export_multiple",
+        json!({ "regions": true, "output_dir": "regions" }),
+    ));
+    assert!(refusal.contains("your storage is full"), "{refusal}");
+    let written = files_in(&s.out_dir("regions"));
+    assert!(
+        !written.is_empty() && written.len() < 10,
+        "stopped partway: {written:?}"
+    );
+    assert!(
+        refusal.contains(&format!("{} file", written.len())),
+        "says how many were written: {refusal}"
+    );
+}

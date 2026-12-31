@@ -62,7 +62,7 @@ const FLAT = flatPath();
  * tool that returns an error in a scene headed "It works". Held to the first by
  * `website_tool_docs.rs`, which now reads this file too.
  */
-const TOOLS = ["load", "silence_finder", "truncate_silence", "set_clip_envelope", "render_final"];
+const TOOLS = ["load", "silence_finder", "truncate_silence", "duck_under_speech", "render_final"];
 
 /** Only pin where there is room for a stage; narrow screens read the stack. */
 const STAGE = `${NO_PREFERENCE} and (min-width: 768px)`;

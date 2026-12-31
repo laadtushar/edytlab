@@ -102,6 +102,16 @@ impl Quota {
     /// the file is imported and [`Quota::recount`] has run; dropping it gives
     /// the space back. Two uploads racing cannot both take the last space.
     pub fn reserve(&self, bytes: u64) -> Result<Reservation, OverQuota> {
+        self.take(bytes)?;
+        Ok(Reservation {
+            reserved: Arc::clone(&self.reserved),
+            bytes: AtomicU64::new(bytes),
+        })
+    }
+
+    /// Adds `bytes` to what is reserved, if it fits beside what is used and
+    /// reserved already.
+    fn take(&self, bytes: u64) -> Result<(), OverQuota> {
         let mut held = self.reserved.load(Ordering::SeqCst);
         loop {
             if let Some(limit) = self.limit {
@@ -115,15 +125,26 @@ impl Quota {
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             ) {
-                Ok(_) => {
-                    return Ok(Reservation {
-                        reserved: Arc::clone(&self.reserved),
-                        bytes,
-                    })
-                }
+                Ok(_) => return Ok(()),
                 Err(now) => held = now,
             }
         }
+    }
+
+    /// Grows `held` (taken from this quota) to `total` bytes, if the rest
+    /// fits as [`Quota::reserve`] would check it: an upload reserved the
+    /// size it was sent at, and a compressed file is written decoded, which
+    /// can be many times larger. Never shrinks it.
+    pub fn grow(&self, held: &Reservation, total: u64) -> Result<(), OverQuota> {
+        let had = held.bytes.load(Ordering::SeqCst);
+        let more = total.saturating_sub(had);
+        if more == 0 {
+            return Ok(());
+        }
+        self.take(more)?;
+        // The extra space belongs to `held`, and goes back with it.
+        held.bytes.fetch_add(more, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -132,12 +153,13 @@ impl Quota {
 #[must_use = "dropping it gives the space back at once"]
 pub struct Reservation {
     reserved: Arc<AtomicU64>,
-    bytes: u64,
+    bytes: AtomicU64,
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        self.reserved.fetch_sub(self.bytes, Ordering::SeqCst);
+        self.reserved
+            .fetch_sub(self.bytes.load(Ordering::SeqCst), Ordering::SeqCst);
     }
 }
 
@@ -217,6 +239,21 @@ mod tests {
         drop((first, second));
         assert_eq!(quota.reserved(), 0);
         assert!(quota.reserve(1000).is_ok());
+    }
+
+    #[test]
+    fn an_upload_grows_its_hold_to_what_it_writes_or_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let quota = Quota::new(Some(dir.path().into()), Some(1000));
+        let held = quota.reserve(100).expect("room");
+        quota.grow(&held, 700).expect("the decoded size fits");
+        assert_eq!(quota.reserved(), 700);
+        assert_eq!(quota.grow(&held, 1001), Err(OverQuota), "past the limit");
+        assert_eq!(quota.reserved(), 700, "a refused grow holds nothing more");
+        quota.grow(&held, 50).expect("never shrinks");
+        assert_eq!(quota.reserved(), 700);
+        drop(held);
+        assert_eq!(quota.reserved(), 0, "all of it goes back");
     }
 
     fn write(dir: &Path, name: &str, bytes: usize) {

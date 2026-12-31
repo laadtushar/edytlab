@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 export const BUILD_NOTE = "Unsigned builds · Mac (universal) · Windows 10/11 · Linux";
 
 /**
- * The Mac and Windows download buttons, for the latest release.
+ * The Mac, Windows and Linux download buttons, for the latest release.
  *
  * The hero's last scene and the closing call to action both offer the
  * download. They used to be two copies of the same markup, and the
@@ -47,6 +47,14 @@ export function DownloadButtons({
           <Link href={release.winUrl ?? release.releaseUrl}>
             <Download className="size-4" />
             {release.winUrl ? "Download for Windows" : "Windows builds on GitHub"}
+          </Link>
+        </Button>
+      </Magnetic>
+      <Magnetic className="w-full sm:w-auto">
+        <Button asChild size="lg" variant="outline" className="w-full">
+          <Link href={release.linuxUrl ?? release.releaseUrl}>
+            <Download className="size-4" />
+            {release.linuxUrl ? "Download for Linux" : "Linux builds on GitHub"}
           </Link>
         </Button>
       </Magnetic>

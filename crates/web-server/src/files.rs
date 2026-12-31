@@ -121,6 +121,11 @@ pub fn readable(granted: &[PathBuf], path: &Path) -> Option<PathBuf> {
             .map(|rest| (root.clone(), rest.to_path_buf()))
     })?;
     let (root, rest) = under;
+    // A project's exports are downloads, charged to the daily allowance
+    // (`GET /api/exports/{name}`, #1389): not read here for nothing.
+    if rest.components().next().map(Component::as_os_str) == Some(std::ffi::OsStr::new("exports")) {
+        return None;
+    }
     // A `.audiograph` anywhere from the granted root down: only the
     // store's audio and the caches. A root granted inside it (a preview
     // cache) is already one of those.
@@ -286,6 +291,17 @@ pub async fn export(
     UrlPath(name): UrlPath<String>,
     req: Request,
 ) -> Response {
+    // Charged to the daily download allowance, and the session cookie rides
+    // a cross-site top-level navigation: only this site's page (or a typed
+    // address) may start one, as for the whole-project download.
+    if !crate::archive::same_site(&req) {
+        tools::counters::refused("export_cross_site");
+        return error_body(
+            StatusCode::FORBIDDEN,
+            "download the export from its own page",
+        )
+        .into_response();
+    }
     let entry = match entry_of(&state, &user) {
         Ok(entry) => entry,
         Err(refused) => return refused,
@@ -298,6 +314,15 @@ pub async fn export(
     let Some(project) = project else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
+    // A link from a tab whose project is no longer the open one would
+    // download another project's export of that name.
+    if let Some(sent) = tab_project(&req) {
+        if let Err(text) =
+            crate::projects::check_tab_id(state.registry.data(), &user, Some(&sent), Some(&project))
+        {
+            return stale_tab(text);
+        }
+    }
     let exports = project.join("exports");
     let wanted = exports.join(name);
     // Canonicalising touches the disk: off the async workers.
@@ -343,6 +368,24 @@ pub async fn export(
     let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
     let res = serve(&real, req, "no-cache", Some(disposition)).await;
     charged_download(&state, &user, res)
+}
+
+/// The `?project=` a tab puts on a link it opens, if any.
+fn tab_project(req: &Request) -> Option<String> {
+    let query = req.uri().query()?;
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "project")
+        .map(|(_, v)| v.into_owned())
+}
+
+/// The answer to a tab whose project is no longer the open one, as a
+/// command's (`reload` lets the page offer a reload).
+fn stale_tab(text: &str) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "error": text, "reload": true })),
+    )
+        .into_response()
 }
 
 /// `res`, a download's answer, counted against the user's daily download
@@ -540,6 +583,13 @@ async fn receive(
     let Some(project) = open_project_dir(&entry) else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
+    // From a tab whose project is no longer the open one, the file would
+    // land in another project.
+    if let Err(text) =
+        crate::projects::check_tab_project(state.registry.data(), &user, headers, Some(&project))
+    {
+        return stale_tab(text);
+    }
     let limit = state.max_upload_bytes;
     let too_big = || {
         tools::counters::refused("upload_too_big");
@@ -675,11 +725,41 @@ async fn receive(
     // The decode's memory is counted to the uploader on the shared budget,
     // so one user's uploads cannot crowd the rest out (#1309).
     let audio_user: std::sync::Arc<str> = std::sync::Arc::from(&*user);
+    // What the file takes once written may be far more than was sent (a
+    // compressed file is stored decoded), so the hold grows to it, and the
+    // disk mark is asked again, before a byte is written.
+    let held = std::sync::Arc::new(held);
+    let room = {
+        let held = std::sync::Arc::clone(&held);
+        let entry = std::sync::Arc::clone(&entry);
+        let admission = std::sync::Arc::clone(state.registry.admission());
+        move |bytes: u64| -> Result<(), Response> {
+            if !admission.disk_ok() {
+                tools::counters::refused("disk_mark");
+                return Err(error_body(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    crate::admission::DISK_FULL,
+                )
+                .into_response());
+            }
+            entry.quota().grow(&held, bytes).map_err(|_| {
+                tools::counters::refused("quota_full");
+                error_body(StatusCode::INSUFFICIENT_STORAGE, OVER_QUOTA).into_response()
+            })
+        }
+    };
     let finished = tokio::spawn(async move {
         let started = std::time::Instant::now();
         let imported = tokio::task::spawn_blocking(move || {
             tools::audio_budget::as_user(&audio_user, || {
-                import(&project, &staged, max_samples, max_decode_time, allowance)
+                import(
+                    &project,
+                    &staged,
+                    max_samples,
+                    max_decode_time,
+                    allowance,
+                    room,
+                )
             })
         })
         .await;
@@ -816,6 +896,10 @@ fn internal(text: &str) -> Response {
 /// this refuses.
 pub const SAMPLES_PER_BYTE: u64 = 256;
 
+/// The header of the WAV an import writes, with room for the chunks a
+/// writer may add.
+const WAV_HEADER_BYTES: u64 = 1024;
+
 /// The most samples an upload of `bytes` may decode to, when the limit is
 /// `max_bytes`: no more than `max_bytes` of 16-bit PCM holds, and no more
 /// than [`SAMPLES_PER_BYTE`] per byte sent. A compressed file of a few
@@ -872,6 +956,7 @@ fn import(
     max_samples: usize,
     max_decode_time: Duration,
     allowance: Option<Duration>,
+    room: impl FnOnce(u64) -> Result<(), Response>,
 ) -> Result<PathBuf, Refused> {
     let refuse = |text: String| -> Refused {
         Refused::Answer(error_body(StatusCode::BAD_REQUEST, &text).into_response())
@@ -954,6 +1039,13 @@ fn import(
         crate::counters::count_request_refusal("track_too_long");
         Refused::Answer(error_body(StatusCode::PAYLOAD_TOO_LARGE, &text).into_response())
     })?;
+    // The most the stored file can be: the bytes sent (kept as they are) or
+    // the audio written again as a 16-bit WAV with its header.
+    let sent = std::fs::metadata(staged).map_or(0, |m| m.len());
+    let written = (decoded.samples.len() as u64)
+        .saturating_mul(2)
+        .saturating_add(WAV_HEADER_BYTES);
+    room(sent.max(written)).map_err(Refused::Answer)?;
     tools::tool::load::import_into_project(project, staged, &decoded)
         .map_err(|e| Refused::Answer(internal(&format!("could not import the upload: {e}"))))
 }

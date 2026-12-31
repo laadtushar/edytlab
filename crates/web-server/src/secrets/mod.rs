@@ -93,6 +93,11 @@ pub const CHATGPT_NOT_OFFERED: &str = "the ChatGPT plan is not offered on the ho
 /// The longest secrets file read: a handful of keys is a few kilobytes.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
+/// The most bytes one saved value (a key, a model id) may hold. Real keys are
+/// a few hundred bytes; this keeps every slot together well under
+/// [`MAX_FILE_BYTES`] once sealed and encoded.
+const MAX_VALUE_BYTES: usize = 16 * 1024;
+
 /// Bytes in a data key.
 const DATA_KEY_BYTES: usize = 32;
 
@@ -522,6 +527,11 @@ impl UserSecrets {
                 serde_json::to_vec_pretty(&file).map_err(|_| failed("it could not be encoded"))?
             }
         });
+        // Never a file `load` would refuse: the person could then neither
+        // use nor replace their keys.
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Err(failed("it is too large"));
+        }
         write_atomic(&self.path(), &bytes).map_err(|e| {
             tracing::warn!(user = %self.user, error = %e, "a user's secrets file could not be written");
             failed("the server could not write its file")
@@ -559,6 +569,12 @@ impl UserSecrets {
     }
 
     fn put(&self, slot: String, value: &str) -> Result<Persistence, SecretError> {
+        if value.len() > MAX_VALUE_BYTES {
+            return Err(SecretError::Failed(format!(
+                "the value could not be saved: it is longer than {} KiB",
+                MAX_VALUE_BYTES / 1024
+            )));
+        }
         self.update(|map| {
             if let Some(mut old) = map.insert(slot, value.to_owned()) {
                 old.zeroize();
