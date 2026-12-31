@@ -263,7 +263,13 @@ Set in `.env`.
 
 ## Updating
 
-1. `deploy/deploy.sh <host> <audience>` from a checkout of the new main.
+1. `deploy/deploy.sh <host> <audience>` from a clean checkout of the new
+   main: it refuses a working tree with changes or untracked files (its
+   checks read the commit, its builds read the tree), and an `.env` line
+   that is not plain `KEY=value` (compose also reads `export KEY=`,
+   `KEY = value` and `KEY: value`, which its checks would not see). It
+   replaces the web build and resources only after the new image is loaded
+   and the Supabase project pin agrees.
 2. Once, on a server that has ever run edytlab-server from before a68bf2e
    (PR 1317, #1183, on main 23 Dec): delete the old shared recent-projects
    list. Older builds wrote every web user's renamed projects (name and

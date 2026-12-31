@@ -24,6 +24,10 @@ arch=${3:-$(ssh "$host" 'dpkg --print-architecture')}
 # Checked on the committed tree (HEAD), the same tree the image is built from.
 has() { git cat-file -e "HEAD:$1" 2>/dev/null; }
 refuse() { echo "deploy refused: $1" >&2; exit 1; }
+# The checks read HEAD, but the image and the web build are made from the
+# working tree, so the two must be the same tree.
+[ -z "$(git status --porcelain)" ] \
+  || refuse "the working tree has changes or untracked files; commit or stash them, so what is built is the commit checked here."
 if has crates/web-server/Cargo.toml; then
   has crates/web-server/src/policy.rs && has crates/web-server/tests/web_policy.rs \
     || refuse "this commit has the web server (1170) but not its allow list (1182: crates/web-server/src/policy.rs). Never deploy one without the other."
@@ -58,6 +62,14 @@ ssh "$host" "sudo test -s /etc/edytlab/supabase-secret.key && [ \$(sudo stat -c 
 # the check page, installs or removes Caddy's site for it, and compose turns
 # the same value into --frame-src.
 env_val() { ssh "$host" "grep -s ^$1= /srv/edytlab/app/.env | tail -1 | cut -d= -f2-"; }
+# Compose also reads `export KEY=`, `KEY = value`, `KEY: value` and keys
+# after spaces, which the checks below (which read ^KEY=) would not see: a
+# limit of 0 written so would pass them. Refuse every line that is not
+# KEY=value, a comment or blank. Only line numbers are shown: values can be
+# secrets.
+loose=$(ssh "$host" "grep -snvE '^([A-Za-z_][A-Za-z0-9_]*=.*|[[:space:]]*(#.*)?)\$' /srv/edytlab/app/.env | cut -d: -f1 | tr '\n' ' '" || true)
+[ -z "$loose" ] \
+  || refuse "$host:/srv/edytlab/app/.env has lines that are not KEY=value (line $loose); write each as KEY=value with no spaces or 'export', so these checks read what compose reads."
 site_host=$(env_val SITE_HOST)
 check_host=$(env_val CHECK_HOST)
 [ -n "$site_host" ] || refuse "set SITE_HOST in $host:/srv/edytlab/app/.env."
@@ -92,6 +104,9 @@ ssh "$host" 'systemctl is-enabled --quiet edytlab-logs.timer && ! dpkg -s rsyslo
 # server's default 20, not set in compose).
 mark=$(env_val DISK_HIGH_WATER); mark=${mark:-60}
 data_dir=$(env_val DATA_DIR); data_dir=${data_dir:-/srv/edytlab/data}
+# Goes into commands run on the host as root: a plain absolute path only.
+[[ "$data_dir" =~ ^/[A-Za-z0-9._/-]+$ ]] \
+  || refuse "DATA_DIR=$data_dir on $host must be a plain absolute path (letters, digits, . _ - /)."
 disk_bytes=$(ssh "$host" "df -B1 --output=size '$data_dir' | tail -1" | tr -d ' ')
 case "$mark$disk_bytes" in ''|*[!0-9]*) refuse "could not read DISK_HIGH_WATER or the size of $data_dir" ;; esac
 # 100 turns the disk mark off (the server's admission check skips it at 100
@@ -108,6 +123,10 @@ case "$user_share" in ''|*[!0-9]*) refuse "AUDIO_MEMORY_USER_PERCENT=$user_share
 [ $(( 10#$user_share )) -ge 1 ] && [ $(( 10#$user_share )) -le 99 ] \
   || refuse "AUDIO_MEMORY_USER_PERCENT=$user_share on $host is outside 1-99 (100 turns the per-user share off; the default is 50)."
 mem_limit=$(env_val MEM_LIMIT)
+# Digits only before the unit: the value goes into shell arithmetic, which
+# would run a command written into it.
+[[ "$mem_limit" =~ ^[1-9][0-9]{0,6}[gGmM]$ ]] \
+  || refuse "set MEM_LIMIT in $host:/srv/edytlab/app/.env as <n>g or <n>m (README, Per host)."
 case "$mem_limit" in
   *[gG]) mem_mib=$(( ${mem_limit%[gG]} * 1024 )) ;;
   *[mM]) mem_mib=${mem_limit%[mM]} ;;
@@ -189,16 +208,6 @@ push_root() { # <local dir> <host dir>
   rsync -rlt --delete --chown=root:root --chmod=D755,F644 -e ssh \
     --rsync-path="sudo rsync" "$1/" "$host:$2/"
 }
-push_root apps/desktop/dist /srv/edytlab/web
-push_root "$stage/resources" /srv/edytlab/resources
-# The check page's folder: its build, or empty while the check is off.
-mkdir -p "$stage/check"
-[ -z "$check_host" ] || cp -R apps/desktop/dist-check/. "$stage/check/"
-push_root "$stage/check" /srv/edytlab/check
-# Check before starting: anything not owned by root, or writable by anyone
-# but root, in these folders stops the deploy.
-bad=$(ssh "$host" "sudo find /srv/edytlab/web /srv/edytlab/resources /srv/edytlab/check \\( ! -user root -o -perm /022 \\) -print | head -5")
-[ -z "$bad" ] || refuse "operator folders must be root-owned and read-only to the server user; fix: $bad"
 
 tag=$(git rev-parse --short=12 HEAD)
 docker buildx build -f deploy/Dockerfile --platform "linux/$arch" \
@@ -209,6 +218,8 @@ docker save "edytlab-server:$tag" | gzip -1 | ssh "$host" 'gunzip | sudo docker 
 # restore/edytlab-forget-deleted.sh after a restore): a later deploy to
 # another project would make every account look deleted to it.
 supa_ref=${supa_url#https://}; supa_ref=${supa_ref%%.supabase.co*}
+[[ "$supa_ref" =~ ^[a-z0-9]+$ ]] \
+  || refuse "SUPABASE_URL on $host must be https://<project ref>.supabase.co (got project ref '$supa_ref')."
 pin_file="$data_dir/supabase-project"
 pin_state=$(ssh "$host" "sudo sh -c 'if [ ! -e \"$pin_file\" ] && [ ! -L \"$pin_file\" ]; then echo ABSENT; elif [ -f \"$pin_file\" ] && v=\$(cat \"$pin_file\"); then printf \"PIN:%s\\n\" \"\$v\"; else echo UNREADABLE; fi'") \
   || refuse "could not read the project pin $pin_file on $host"
@@ -223,6 +234,19 @@ case "$pin_state" in
   PIN:*) refuse "SUPABASE_URL names project $supa_ref, but $data_dir belongs to ${pin_state#PIN:}. Accounts live in one project; fix .env, or see README, Changing Supabase project." ;;
   *) refuse "could not read the project pin $pin_file on $host (${pin_state:-no answer})" ;;
 esac
+# The operator folders are replaced only now, once the image is on the host
+# and the project pin agrees: a refusal above leaves the running server's
+# web build and resources as they were.
+push_root apps/desktop/dist /srv/edytlab/web
+push_root "$stage/resources" /srv/edytlab/resources
+# The check page's folder: its build, or empty while the check is off.
+mkdir -p "$stage/check"
+[ -z "$check_host" ] || cp -R apps/desktop/dist-check/. "$stage/check/"
+push_root "$stage/check" /srv/edytlab/check
+# Check before starting: anything not owned by root, or writable by anyone
+# but root, in these folders stops the deploy.
+bad=$(ssh "$host" "sudo find /srv/edytlab/web /srv/edytlab/resources /srv/edytlab/check \\( ! -user root -o -perm /022 \\) -print | head -5")
+[ -z "$bad" ] || refuse "operator folders must be root-owned and read-only to the server user; fix: $bad"
 scp deploy/compose.yaml deploy/Caddyfile deploy/check.caddy "$host:/tmp/"
 # Caddy's site for the check page exists exactly when CHECK_HOST is set
 # (with CHECK_HOST empty the file would not parse, so Caddy would not start).
@@ -246,6 +270,7 @@ ssh "$host" "before=\$(cat $caddy_files 2>/dev/null | sha256sum) \
   && after=\$(cat $caddy_files 2>/dev/null | sha256sum) \
   && cd /srv/edytlab/app \
   && sudo sed -i 's/^EDYTLAB_TAG=.*/EDYTLAB_TAG=$tag/' .env \
+  && { grep -qx 'EDYTLAB_TAG=$tag' .env || { echo 'refusing: .env has no EDYTLAB_TAG= line, so compose would run the latest tag instead of $tag' >&2; false; }; } \
   && { if [ \"\$before\" = \"\$after\" ]; then recreate=; else recreate=--force-recreate; fi; } \
   && sudo docker compose up -d \$recreate --no-deps -t 2 caddy \
   && sudo docker compose up -d --remove-orphans \
@@ -300,6 +325,7 @@ render_line=$(ssh "$host" "cd /srv/edytlab/app && sudo docker compose logs --no-
 # server sees, at least 1. It must see the host's cores (no CPU limit hides
 # them) and keep one free for everything else.
 host_cores=$(ssh "$host" nproc || true)
+case "$host_cores" in ''|*[!0-9]*) host_cores= ;; esac
 want_slots=$(( ${host_cores:-0} - 1 )); [ "$want_slots" -ge 1 ] || want_slots=1
 slots_line=$(ssh "$host" "cd /srv/edytlab/app && sudo docker compose logs --no-log-prefix --since '$server_started' server" \
   | awk '/^edytlab-server: agent tools work on audio [0-9]+ at a time/ && !f { print; f = 1 }' || true)

@@ -421,6 +421,98 @@ async fn keys_that_cannot_be_fetched_answer_503() {
     assert!(set_cookie(&res).is_none());
 }
 
+/// Once the key set has been fetched, a Supabase that cannot answer does
+/// not stop sign-ins: the keys fetched before still verify. And while it
+/// cannot answer, the set is fetched at most once per interval, not once
+/// per sign-in.
+#[tokio::test]
+async fn keys_fetched_before_still_verify_while_supabase_is_down() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(JWKS_PATH))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "keys": [ec().jwk("ec1")] })),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(JWKS_PATH))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let fetches = || async { server.received_requests().await.expect("recorded").len() };
+    let good = claims(&server);
+
+    // Stale after 100 ms, and every sign-in may try again.
+    let age = Duration::from_millis(100);
+    let eager = verifier(&server)
+        .with_max_age(age)
+        .with_refetch_interval(Duration::ZERO);
+    eager.verify(&es256("ec1", &good)).await.expect("fetched");
+    tokio::time::sleep(age + Duration::from_millis(20)).await;
+    eager
+        .verify(&es256("ec1", &good))
+        .await
+        .expect("the fetch failed, the key fetched before still verifies");
+    assert_eq!(fetches().await, 2);
+    // But not for ever: past JWKS_MAX_STALE_FACTOR times the age, a set
+    // that still cannot be fetched no longer verifies.
+    tokio::time::sleep(age * web_server::supabase::JWKS_MAX_STALE_FACTOR).await;
+    assert!(matches!(
+        eager.verify(&es256("ec1", &good)).await,
+        Err(Refused::KeysUnavailable(_))
+    ));
+
+    // Fetched at most once per interval: a stale set is used as it is
+    // until the interval has passed.
+    let patient = |server: &MockServer| {
+        verifier(server)
+            .with_max_age(Duration::from_millis(100))
+            .with_refetch_interval(Duration::from_secs(3600))
+    };
+    let once = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(JWKS_PATH))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "keys": [ec().jwk("ec1")] })),
+        )
+        .mount(&once)
+        .await;
+    let verifies = patient(&once);
+    let good = claims(&once);
+    verifies
+        .verify(&es256("ec1", &good))
+        .await
+        .expect("fetched");
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    for _ in 0..5 {
+        verifies
+            .verify(&es256("ec1", &good))
+            .await
+            .expect("verified");
+    }
+    assert_eq!(once.received_requests().await.expect("recorded").len(), 1);
+
+    // With nothing fetched yet and Supabase down, each sign-in is refused
+    // at once instead of waiting on a fetch of its own.
+    let down = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(JWKS_PATH))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&down)
+        .await;
+    let refuses = patient(&down);
+    let good = claims(&down);
+    for _ in 0..5 {
+        assert!(matches!(
+            refuses.verify(&es256("ec1", &good)).await,
+            Err(Refused::KeysUnavailable(_))
+        ));
+    }
+    assert_eq!(down.received_requests().await.expect("recorded").len(), 1);
+}
+
 #[tokio::test]
 async fn an_oversized_key_set_is_not_read_and_answers_503() {
     // Past the 64 KiB cap: the server stops reading rather than buffer it.

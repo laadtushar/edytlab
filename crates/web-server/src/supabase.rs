@@ -32,8 +32,10 @@
 //! The key set is cached for [`JWKS_MAX_AGE`]. A token whose `kid` is not in
 //! the cache makes one refetch, unless the set was fetched less than
 //! [`JWKS_REFETCH_INTERVAL`] ago, so a stream of bad tokens cannot make the
-//! server hammer Supabase. A key set that cannot be fetched is
-//! [`Refused::KeysUnavailable`] (503), not a 401.
+//! server hammer Supabase. The set is fetched at most once per that interval
+//! whether the fetch works or not, and while it cannot be fetched the keys
+//! fetched before still verify. With none fetched yet, a key set that cannot
+//! be fetched is [`Refused::KeysUnavailable`] (503), not a 401.
 //!
 //! With the project's secret key ([`Supabase::with_secret_key`]) the server
 //! can also delete a user through the Auth Admin API, for account deletion
@@ -55,6 +57,11 @@ pub const CLOCK_SKEW: Duration = Duration::from_secs(60);
 /// How long a fetched key set is trusted. Supabase's own edge caches it for
 /// ten minutes, so a rotation reaches us within twenty.
 pub const JWKS_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// How many times [`JWKS_MAX_AGE`] a key set fetched before keeps verifying
+/// while it cannot be fetched again: an hour, as long as a Supabase access
+/// token lives.
+pub const JWKS_MAX_STALE_FACTOR: u32 = 6;
 /// The least time between refetches for an unknown `kid`.
 pub const JWKS_REFETCH_INTERVAL: Duration = Duration::from_secs(30);
 /// A longer token is refused unread. Supabase's are about 1 KiB.
@@ -199,6 +206,8 @@ impl Key {
 struct KeyCache {
     keys: Vec<Key>,
     fetched_at: Option<Instant>,
+    /// When a fetch was last tried, whatever came of it.
+    tried_at: Option<Instant>,
 }
 
 impl KeyCache {
@@ -221,6 +230,7 @@ pub struct Supabase {
     issuer: String,
     jwks_url: url::Url,
     keys: Mutex<KeyCache>,
+    max_age: Duration,
     refetch_interval: Duration,
     /// `<project>/auth/v1/admin/users/`.
     admin_users_url: url::Url,
@@ -302,6 +312,7 @@ impl Supabase {
             issuer,
             jwks_url,
             keys: Mutex::new(KeyCache::default()),
+            max_age: JWKS_MAX_AGE,
             refetch_interval: JWKS_REFETCH_INTERVAL,
             admin_users_url,
             secret_key: None,
@@ -370,9 +381,16 @@ impl Supabase {
         Err(AdminError::Failed(last))
     }
 
-    /// Sets the least time between refetches for an unknown `kid` (tests).
+    /// Sets the least time between fetches of the key set (tests).
     pub fn with_refetch_interval(mut self, interval: Duration) -> Self {
         self.refetch_interval = interval;
+        self
+    }
+
+    /// Sets how long a fetched key set is used before it is fetched again
+    /// (tests).
+    pub fn with_max_age(mut self, max_age: Duration) -> Self {
+        self.max_age = max_age;
         self
     }
 
@@ -404,21 +422,53 @@ impl Supabase {
 
     async fn key_for(&self, alg: &str, kid: Option<&str>) -> Result<Key, Refused> {
         let mut cache = self.keys.lock().await;
+        // At most one fetch per interval, whether the last one worked or
+        // not: while Supabase is down every sign-in would otherwise wait on
+        // its own fetch, one at a time behind this lock.
+        let may_fetch = cache
+            .tried_at
+            .is_none_or(|at| at.elapsed() >= self.refetch_interval);
         let stale = cache
             .fetched_at
-            .is_none_or(|at| at.elapsed() >= JWKS_MAX_AGE);
+            .is_none_or(|at| at.elapsed() >= self.max_age);
+        let mut fetched = false;
         if stale {
-            self.refresh(&mut cache).await?;
+            if !may_fetch && cache.keys.is_empty() {
+                return Err(Refused::KeysUnavailable(
+                    "the key set could not be fetched just now".into(),
+                ));
+            }
+            if may_fetch {
+                match self.refresh(&mut cache).await {
+                    Ok(()) => fetched = true,
+                    // Keys fetched before still verify while the set cannot
+                    // be fetched: Supabase signs with the same keys until it
+                    // rotates them, and a rotated-out key is kept published
+                    // for a while.
+                    Err(e) if !cache.keys.is_empty() => {
+                        tracing::warn!(error = %e, "could not refresh Supabase's key set; using the one fetched before");
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        // Not for ever: past [`JWKS_MAX_STALE_FACTOR`] times the cache's
+        // age the old set is not trusted, so a key Supabase revoked stops
+        // verifying even while its set cannot be fetched.
+        let too_old = cache
+            .fetched_at
+            .is_none_or(|at| at.elapsed() >= self.max_age * JWKS_MAX_STALE_FACTOR);
+        if !fetched && too_old {
+            return Err(Refused::KeysUnavailable(
+                "the key set could not be fetched for too long".into(),
+            ));
         }
         if let Some(key) = cache.find(alg, kid) {
             return Ok(key);
         }
         // An unknown key may be a rotation: refetch once, unless the set
-        // was just fetched.
-        let fresh = cache
-            .fetched_at
-            .is_some_and(|at| at.elapsed() < self.refetch_interval);
-        if stale || fresh {
+        // was just fetched or tried.
+        if fetched || !may_fetch || stale {
             return Err(Refused::UnknownKey);
         }
         self.refresh(&mut cache).await?;
@@ -426,6 +476,7 @@ impl Supabase {
     }
 
     async fn refresh(&self, cache: &mut KeyCache) -> Result<(), Refused> {
+        cache.tried_at = Some(Instant::now());
         let unavailable = |why: String| Refused::KeysUnavailable(why);
         let mut response = self
             .http
@@ -778,6 +829,7 @@ mod tests {
         let cache = KeyCache {
             keys: vec![usable_key(ec.clone()).expect("a P-256 key")],
             fetched_at: None,
+            tried_at: None,
         };
         assert!(cache.find("ES256", Some("k")).is_some());
         assert!(cache.find("RS256", Some("k")).is_none());
@@ -810,11 +862,13 @@ mod tests {
         let one = KeyCache {
             keys: vec![ec(1)],
             fetched_at: None,
+            tried_at: None,
         };
         assert!(one.find("ES256", None).is_some());
         let two = KeyCache {
             keys: vec![ec(1), ec(3)],
             fetched_at: None,
+            tried_at: None,
         };
         assert!(two.find("ES256", None).is_none());
     }
