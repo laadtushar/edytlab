@@ -30,6 +30,14 @@ impl NodeId {
     /// (and re-reviewing) those snapshots.
     pub fn from_state(state: &SessionState) -> Result<Self> {
         let value = serde_json::to_value(state)?;
+        // serde_json writes a NaN or infinite float as `null`, and a `null`
+        // where a number belongs fails every later read of the node: one
+        // such value appended as the head leaves the whole project
+        // unreadable. Refuse a state that does not read back, here, where
+        // every node gets its id, rather than trusting each writer to check.
+        if let Err(e) = SessionState::deserialize(&value) {
+            return Err(Error::Unreadable(e.to_string()));
+        }
         let canonical = canonicalize_value(value);
         // `to_string` on a sorted-keys `Value` is deterministic byte-for-byte.
         let bytes = serde_json::to_vec(&canonical)?;
@@ -465,5 +473,68 @@ mod canonical_hash_tests {
                 "canonical digest drift for fixture `{name}`: got {got}, want {want}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod unreadable_state_tests {
+    use super::*;
+    use crate::state::{BusGraph, TempoMap, Transcript, TranscriptWord};
+
+    fn with_transcript(words: Vec<TranscriptWord>) -> SessionState {
+        SessionState {
+            tracks: Vec::new(),
+            bus_routing: BusGraph::default(),
+            master_chain: Vec::new(),
+            tempo_map: TempoMap::default(),
+            key_map: None,
+            transcript: Some(Transcript {
+                words,
+                source: None,
+            }),
+            sample_rate: 48_000,
+            length_samples: 0,
+            annotations: Vec::new(),
+            sync_lock: false,
+        }
+    }
+
+    fn with_word(start_s: f32) -> SessionState {
+        with_transcript(vec![TranscriptWord {
+            text: "w".into(),
+            start_s,
+            end_s: 1.0,
+            confidence: 1.0,
+        }])
+    }
+
+    #[test]
+    fn a_state_holding_a_nan_or_infinity_gets_no_id() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let err = NodeId::from_state(&with_word(bad)).unwrap_err();
+            assert!(matches!(err, Error::Unreadable(_)), "{bad}: {err}");
+        }
+        NodeId::from_state(&with_word(0.5)).expect("a finite state is hashed");
+    }
+
+    /// The read-back costs one more pass over the state for each node.
+    /// `cargo test -p session --release -- --ignored --nocapture from_state_cost`
+    #[test]
+    #[ignore = "timing, run by hand"]
+    fn from_state_cost() {
+        let words = (0..20_000)
+            .map(|i| TranscriptWord {
+                text: format!("word{i}"),
+                start_s: i as f32 * 0.3,
+                end_s: i as f32 * 0.3 + 0.25,
+                confidence: 0.9,
+            })
+            .collect();
+        let state = with_transcript(words);
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            NodeId::from_state(&state).unwrap();
+        }
+        eprintln!("from_state, 20k words: {:?} each", t.elapsed() / 20);
     }
 }
