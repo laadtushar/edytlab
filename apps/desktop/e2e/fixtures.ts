@@ -28,6 +28,14 @@ import type { Backend } from "./backend";
  * times the longest of them.
  */
 const QUIET_MS = 1_500;
+/**
+ * How long the app must go without calling the backend when it also has
+ * nothing pending that could call it later: no timer or interval of up to
+ * `QUIET_MS` scheduled, no animation frame requested, no fetch or audio
+ * decode in flight (`watchPendingWork`). Long enough for an answer's
+ * promise chain to make its follow-up call; the backend answers at once.
+ */
+const PENDING_FREE_QUIET_MS = 250;
 const SETTLE_TIMEOUT_MS = 15_000;
 
 export interface App {
@@ -87,22 +95,98 @@ async function settle(page: Page): Promise<void> {
   let last = -1;
   let quietSince = Date.now();
   while (Date.now() < deadline) {
-    const n = await page.evaluate(() => window.__E2E_CALLS__.length);
-    if (n !== last) {
-      last = n;
+    const { calls, pending } = await page.evaluate(() => ({
+      calls: window.__E2E_CALLS__.length,
+      pending: window.__E2E_PENDING__?.() ?? Number.POSITIVE_INFINITY,
+    }));
+    const quiet = Date.now() - quietSince;
+    if (calls !== last) {
+      last = calls;
       quietSince = Date.now();
-    } else if (Date.now() - quietSince >= QUIET_MS) {
+    } else if (quiet >= QUIET_MS || (pending === 0 && quiet >= PENDING_FREE_QUIET_MS)) {
       return;
     }
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(50);
   }
   throw new Error(`the app was still calling the backend after ${SETTLE_TIMEOUT_MS} ms`);
+}
+
+/**
+ * Counts the work the page has pending that could still call the backend:
+ * timers and intervals of up to `limit` ms, animation frames, fetches and
+ * audio decodes. Installed before any page script runs, so the app's own
+ * imports see the wrapped functions. A timer longer than `limit` is not
+ * counted: the quiet window `settle` falls back to does not cover it either.
+ */
+function watchPendingWork(limit: number): void {
+  const timers = new Set<unknown>();
+  const frames = new Set<number>();
+  let inFlight = 0;
+  const w = window as unknown as Record<string, unknown> & typeof window;
+  const { setTimeout: st, clearTimeout: ct, setInterval: si, clearInterval: ci } = window;
+  const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = window;
+  w.setTimeout = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) => {
+    if (typeof fn !== "function" || (Number(ms) || 0) > limit) return st(fn, ms, ...rest);
+    const id = st(
+      (...a: unknown[]) => {
+        timers.delete(id);
+        (fn as (...b: unknown[]) => void)(...a);
+      },
+      ms,
+      ...rest,
+    ) as unknown as number;
+    timers.add(id);
+    return id;
+  }) as typeof window.setTimeout;
+  w.setInterval = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) => {
+    const id = si(fn, ms, ...rest);
+    if ((Number(ms) || 0) <= limit) timers.add(id);
+    return id;
+  }) as typeof window.setInterval;
+  // Timeout and interval ids share one pool, and either clear works on both.
+  w.clearTimeout = ((id?: number) => {
+    timers.delete(id);
+    ct(id);
+  }) as typeof window.clearTimeout;
+  w.clearInterval = ((id?: number) => {
+    timers.delete(id);
+    ci(id);
+  }) as typeof window.clearInterval;
+  w.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id: number = raf((t) => {
+      frames.delete(id);
+      cb(t);
+    });
+    frames.add(id);
+    return id;
+  };
+  w.cancelAnimationFrame = (id: number) => {
+    frames.delete(id);
+    caf(id);
+  };
+  const counted = <T>(p: Promise<T>): Promise<T> => {
+    inFlight += 1;
+    return p.finally(() => {
+      inFlight -= 1;
+    });
+  };
+  const fetch0 = window.fetch;
+  w.fetch = ((...a: Parameters<typeof fetch>) => counted(fetch0(...a))) as typeof fetch;
+  const decode0 = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = function (
+    this: BaseAudioContext,
+    ...a: Parameters<typeof decode0>
+  ) {
+    return counted(decode0.apply(this, a));
+  } as typeof decode0;
+  w.__E2E_PENDING__ = () => timers.size + frames.size + inFlight;
 }
 
 export const test = base.extend<{ app: App }>({
   app: async ({ page }, use) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
+    await page.addInitScript(watchPendingWork, QUIET_MS);
     // The harness page carries the CSP the app ships (#334). Recorded from
     // before any page script runs, so a violation during boot counts.
     await page.addInitScript(() => {
