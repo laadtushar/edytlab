@@ -78,7 +78,7 @@ describe("the phone menu", () => {
   it("has the bar's five links in the panel, then Download and GitHub", () => {
     expect(hrefsIn(menu, /<nav aria-label="Site"/, "</nav>")).toEqual(AGREED);
     const all = [...menu.matchAll(/<a [^>]*?href="([^"]+)"/g)].map((m) => m[1]);
-    expect(all).toEqual([...AGREED, siteConfig.releases, siteConfig.github]);
+    expect(all).toEqual([...AGREED, siteConfig.latestRelease, siteConfig.github]);
   });
 
   it("slides only for people who have not asked for less motion", () => {

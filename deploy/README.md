@@ -75,10 +75,9 @@ project by hand.
 - Never deploy the web server (1170) without its allow list (1182).
 - Before anyone but the owner signs in, the private test included: the
   agent's file guard (#1191) and the key store (#1185).
-- Before testers sign in, the fix for #1335 must be on main: after opening a
-  project (or Save As) the web never builds the agent, so chat answers "no
-  agent configured". Its PR is not open yet; `deploy.sh testers` gains a
-  check for it once the fix's code is known.
+- The fix for #1335 (the web never built the agent after opening a project or
+  Save As) is on main (463d43c, #1383); deploy that commit or a later one.
+  `deploy.sh` does not check for it.
 - `--proxy-hops N` is the exact number of proxies in front of the server:
   1 here (Caddy; Cloudflare is DNS only), 2 if Cloudflare proxies. The
   server port is reachable only from the proxy (8787 is not published), and

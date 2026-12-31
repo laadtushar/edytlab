@@ -5,6 +5,7 @@ export interface ReleaseAssets {
   /** Direct installer URL, or `null` when the release carries no such asset. */
   macUrl: string | null;
   winUrl: string | null;
+  linuxUrl: string | null;
   /** The release page. Always usable, even when an asset is missing. */
   releaseUrl: string;
   /** True when this is the hardcoded placeholder rather than a real answer. */
@@ -15,6 +16,7 @@ const FALLBACK: ReleaseAssets = {
   version: siteConfig.version,
   macUrl: null,
   winUrl: null,
+  linuxUrl: null,
   releaseUrl: siteConfig.releases,
   isFallback: true,
 };
@@ -47,6 +49,7 @@ export function pickLatestRelease(list: unknown): GitHubRelease | null {
 export function pickAssets(release: GitHubRelease): {
   macUrl: string | null;
   winUrl: string | null;
+  linuxUrl: string | null;
 } {
   const assets = release.assets ?? [];
   const find = (pred: (name: string) => boolean) =>
@@ -57,6 +60,11 @@ export function pickAssets(release: GitHubRelease): {
     // NSIS is the installer we point people at; the .msi is also built
     // but is the enterprise-deployment artifact.
     winUrl: find((n) => n.endsWith("-setup.exe")) ?? find((n) => n.endsWith(".msi")),
+    // The AppImage runs on any distribution new enough; the .deb is the
+    // fallback. Only the app's own files: the edytlab-mcp tarball is not one.
+    linuxUrl:
+      find((n) => n.startsWith("edytlab_") && n.endsWith(".AppImage")) ??
+      find((n) => n.startsWith("edytlab_") && n.endsWith(".deb")),
   };
 }
 
@@ -66,18 +74,19 @@ const LATEST_ENDPOINT = `${API}/releases/latest`;
 
 /** What the page needs from one release, logging a missing installer. */
 function toAssets(release: GitHubRelease): ReleaseAssets {
-  const { macUrl, winUrl } = pickAssets(release);
-  if (!macUrl || !winUrl) {
+  const { macUrl, winUrl, linuxUrl } = pickAssets(release);
+  if (!macUrl || !winUrl || !linuxUrl) {
     // Not fatal — the release page still works — but it means a build
     // leg failed to upload, which is worth seeing in the logs.
     console.error(
-      `[releases] ${release.tag_name} is missing installers (mac: ${macUrl ? "ok" : "none"}, windows: ${winUrl ? "ok" : "none"})`,
+      `[releases] ${release.tag_name} is missing installers (mac: ${macUrl ? "ok" : "none"}, windows: ${winUrl ? "ok" : "none"}, linux: ${linuxUrl ? "ok" : "none"})`,
     );
   }
   return {
     version: release.tag_name ?? siteConfig.version,
     macUrl,
     winUrl,
+    linuxUrl,
     releaseUrl: release.html_url ?? siteConfig.releases,
     isFallback: false,
   };
