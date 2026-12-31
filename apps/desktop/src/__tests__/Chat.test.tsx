@@ -6,7 +6,7 @@
  * can be driven directly from the test.
  */
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -86,7 +86,7 @@ vi.mock("../lib/tauri-bridge", () => ({
   onPlanRejected: vi.fn(() => Promise.resolve(() => undefined)),
 }));
 
-import { CUT_OFF_NOTE, Chat, wireTime } from "../components/Chat";
+import { CUT_OFF_NOTE, Chat, RETRY_CONTINUE_TEXT, wireTime } from "../components/Chat";
 import { RELOADED_FOR_RESTART_AT, TURN_IN_FLIGHT, setTabPerson } from "../lib/restartRecovery";
 import { MODEL_STORAGE_KEY_PREFIX } from "../lib/model-storage";
 
@@ -1143,4 +1143,93 @@ describe("Chat retry (#736)", () => {
     expect(wireTime(0)).toBe("0:00.000");
     expect(wireTime(3599.0005)).toBe("59:59.001");
   });
+  /**
+   * #1454. A turn that ran steps and then failed keeps those steps in the
+   * conversation, so Retry sending the message again would do them twice:
+   * "raise the gain 3 dB" becomes +6 dB.
+   */
+  describe("Retry after a failure (#1454)", () => {
+    async function sendThenFail(withStep: boolean) {
+      const user = userEvent.setup();
+      render(<Chat />);
+      await act(async () => {
+        await flush();
+      });
+      sendMessageMock.mockImplementation(async () => {
+        if (withStep) {
+          act(() => {
+            cbs.toolCall.forEach((cb) => cb("gain", "t1"));
+            cbs.toolCallEnd.forEach((cb) => cb("t1", true));
+          });
+        }
+        throw "ai error: provider overloaded (HTTP 529)";
+      });
+      await user.type(screen.getByLabelText("Message"), "raise the gain 3 dB");
+      await user.click(screen.getByRole("button", { name: /send/i }));
+      await screen.findByRole("button", { name: "Retry" });
+      return user;
+    }
+
+    it("asks the model to carry on once a step has run, and keeps asking", async () => {
+      const user = await sendThenFail(true);
+      sendMessageMock.mockReset().mockRejectedValue("ai error: provider overloaded (HTTP 529)");
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(sendMessageMock).toHaveBeenLastCalledWith(RETRY_CONTINUE_TEXT));
+
+      // That retry ran nothing and failed too: the steps are still in the
+      // conversation, so the next Retry carries on again.
+      await screen.findByRole("button", { name: "Retry" });
+      sendMessageMock.mockReset().mockResolvedValue(undefined);
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(sendMessageMock).toHaveBeenLastCalledWith(RETRY_CONTINUE_TEXT));
+      // One bubble for what the person typed, however many retries.
+      expect(screen.getAllByText("raise the gain 3 dB")).toHaveLength(1);
+    });
+
+    it("sends the message again when nothing had run", async () => {
+      const user = await sendThenFail(false);
+      sendMessageMock.mockReset().mockResolvedValue(undefined);
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(sendMessageMock).toHaveBeenLastCalledWith("raise the gain 3 dB"));
+    });
+  });
+
+  it("does not send while an input method is composing (#1454)", async () => {
+    render(<Chat />);
+    const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "にほん" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sendMessageMock).toHaveBeenCalledWith("にほん"));
+  });
+
+  it("leaves the person where they scrolled while a reply streams in (#1454)", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => undefined;
+    sendMessageMock.mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    await user.type(screen.getByLabelText("Message"), "describe the mix");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+
+    const scroller = screen.getByTestId("chat-scroller");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 400 });
+    // Scrolled up to read.
+    scroller.scrollTop = 100;
+    fireEvent.scroll(scroller);
+    act(() => cbs.textDelta.forEach((cb) => cb("More text arrives. ")));
+    expect(scroller.scrollTop).toBe(100);
+
+    // Back at the end, the text is followed again.
+    scroller.scrollTop = 1600;
+    fireEvent.scroll(scroller);
+    act(() => cbs.textDelta.forEach((cb) => cb("And more. ")));
+    expect(scroller.scrollTop).toBe(2000);
+    await act(async () => finish());
+  });
+
 });

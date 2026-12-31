@@ -173,6 +173,20 @@ export interface ChatHandle {
   fillInput(text: string): void;
 }
 
+/** Steps of the chat that ran, whether they succeeded or failed. */
+function stepsRan(entries: readonly { kind: string; status?: string }[]): number {
+  return entries.filter((e) => e.kind === "tool" && (e.status === "ok" || e.status === "error")).length;
+}
+
+/**
+ * What Retry sends when the failed turn had already run steps (#1454). The
+ * conversation holds those steps and their results, so sending the message
+ * again would do them a second time: +3 dB twice is +6 dB.
+ */
+export const RETRY_CONTINUE_TEXT =
+  "Please carry on with my last request from where you stopped. The last reply failed " +
+  "part-way: the steps that already ran are done, so do not repeat them.";
+
 export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   rendering,
   onRequestRenderPreview,
@@ -299,6 +313,16 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   const lastTypedRef = useRef<string>("");
   // The tools the last send switched off, so Retry sends with the same ones.
   const lastDisabledRef = useRef<string[]>([]);
+  // Steps that had run when the last message went out, and whether the turn
+  // Retry would repeat had run any (#1454): the conversation then holds them,
+  // and asking again would do them twice.
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const ranAtSendRef = useRef(0);
+  const retryContinuesRef = useRef(false);
+  // Whether the chat is scrolled to its end, so new text follows only then
+  // and a person reading back is not pulled down (#1454).
+  const atEndRef = useRef(true);
 
   const slashQuery = slashOpen ? input.slice(1).toLowerCase() : "";
   const slashFiltered = useMemo(() => {
@@ -354,10 +378,11 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     }
   }, [pendingPlan]);
 
-  // Auto-scroll to bottom on new entries / streaming deltas / awaiting state.
+  // Follow new entries, streaming text and the thinking row to the bottom,
+  // unless the person has scrolled up to read (#1454).
   useEffect(() => {
     const el = scrollerRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && atEndRef.current) el.scrollTop = el.scrollHeight;
   }, [entries.length, current, awaiting]);
 
   // Auto-grow the textarea up to ~4 lines.
@@ -373,13 +398,18 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   // for shaping the wire text (selection / marker prefix or not).
   const retryLast = () => {
     if (lastSentRef.current && !busy) {
+      // Steps that ran before the failure stay in the conversation, so
+      // the message is not sent again: the model is asked to carry on.
+      if (stepsRan(entriesRef.current) > ranAtSendRef.current) retryContinuesRef.current = true;
       // The message is already in the log from the first send: one thing
       // the person typed is one bubble (#736), so Retry takes the resumed
       // path (no new bubble) with the tools that send used.
-      void sendInternal(lastSentRef.current, {
-        disabledTools: lastDisabledRef.current,
-        note: null,
-      });
+      void sendInternal(
+        retryContinuesRef.current ? RETRY_CONTINUE_TEXT : lastSentRef.current,
+        { disabledTools: lastDisabledRef.current, note: null },
+        lastTypedRef.current,
+        lastSentRef.current,
+      );
     }
   };
 
@@ -449,9 +479,14 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     // that were switched off for that turn.
     resumed?: { disabledTools: string[]; note: string | null },
     typed: string = resumed ? lastTypedRef.current : wireText,
+    // What Retry sends again: the message itself, even when this send is
+    // the line asking the model to carry on with it.
+    retryText: string = wireText,
   ) => {
-    lastSentRef.current = wireText;
+    lastSentRef.current = retryText;
     lastTypedRef.current = typed;
+    ranAtSendRef.current = stepsRan(entriesRef.current);
+    if (!resumed) retryContinuesRef.current = false;
     setCutOff(false);
     const tab = sessionStorageIfAny();
     rememberTurn(tab, typed, { person: tabPerson(), project }, Date.now());
@@ -469,6 +504,8 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     } else {
       pushUserMessage(wireText);
     }
+    // A message the person sends is followed down, wherever they were.
+    atEndRef.current = true;
     setBusy(true);
     try {
       let disabledTools: string[] = [];
@@ -632,6 +669,10 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       <div
         ref={scrollerRef}
         data-testid="chat-scroller"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        }}
         className="
           flex-1 space-y-3 overflow-y-auto
           px-4 py-4
@@ -1263,7 +1304,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   return;
                 }
               }
-              if (e.key === "Enter" && !e.shiftKey) {
+              // Enter while an input method is composing picks the
+              // candidate; it does not send the half-typed message (#1454).
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void submit();
               }
