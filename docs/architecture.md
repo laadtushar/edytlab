@@ -162,7 +162,7 @@ crates/web-server             (the `edytlab-server` binary; not a dependency of 
 | Build tool | Vite 7 |
 | Styling | Tailwind CSS 4 |
 | Waveform | WaveSurfer.js 7 |
-| Graph view | @xyflow/react 12 |
+| Graph view | @xyflow/react 13 |
 | Animations | CSS transitions on shared tokens (no animation library — see [motion-audit.md](./motion-audit.md)) |
 
 ### Component Tree
@@ -207,7 +207,7 @@ Local React state: `head`, `audioPath`, `rendering`, `leftView`, `compareMode`, 
 
 ### Tauri Bridge (`src/lib/tauri-bridge.ts`)
 
-Type-safe wrapper over the frontend's `Transport` (`src/lib/transport`, #1101), whose Tauri implementation (`transport/tauri.ts`) is the only module that imports `@tauri-apps/*` (`__tests__/transportImports.test.ts`); a hosted build would supply another transport (`docs/saas-evaluation.md`). Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
+Type-safe wrapper over the frontend's `Transport` (`src/lib/transport`, #1101), whose Tauri implementation (`transport/tauri.ts`) is the only module that imports `@tauri-apps/*` (`__tests__/transportImports.test.ts`); the hosted version's browser build supplies another, `transport/http.ts` (ADR 0013). Every command and event has a TypeScript signature that mirrors the Rust return type. See [API Reference](./api-reference.md) for the full catalogue.
 
 ```typescript
 // All commands return Promise<T> and throw on Rust Err(_)

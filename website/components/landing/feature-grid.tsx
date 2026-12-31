@@ -44,7 +44,7 @@ const features = [
   {
     icon: Waves,
     title: "Pro-grade DSP",
-    body: "Time-stretch and pitch-shift keep formants. Warp a performance onto a beat grid.",
+    body: "Time-stretch keeps pitch; pitch-shift can keep a voice's formants. Warp a performance onto a beat grid.",
   },
   {
     icon: GitBranch,
