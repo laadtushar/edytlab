@@ -311,17 +311,29 @@ pub fn check_tab_project(
     headers: &HeaderMap,
     open: Option<&Path>,
 ) -> Result<(), &'static str> {
-    let Some(sent) = headers.get(PROJECT_HEADER) else {
-        return Ok(());
-    };
+    match headers.get(PROJECT_HEADER) {
+        None => Ok(()),
+        Some(sent) => check_tab_id(data, user, sent.to_str().ok(), open),
+    }
+}
+
+/// As [`check_tab_project`], for a tab that sends its project's id another
+/// way (`?project=` on a link it opens): `sent` is that id, `None` if it is
+/// not text.
+pub fn check_tab_id(
+    data: Option<&DataRoot>,
+    user: &str,
+    sent: Option<&str>,
+    open: Option<&Path>,
+) -> Result<(), &'static str> {
     let open_id = match (data, open) {
         (Some(data), Some(dir)) => id_of(data, user, dir),
         // Without a data root (local dev) a project is a folder path.
         (None, Some(dir)) => dir.to_str().map(str::to_owned),
         (_, None) => None,
     };
-    match (sent.to_str(), open_id) {
-        (Ok(sent), Some(open)) if sent == open => Ok(()),
+    match (sent, open_id) {
+        (Some(sent), Some(open)) if sent == open => Ok(()),
         _ => Err(STALE_TAB),
     }
 }

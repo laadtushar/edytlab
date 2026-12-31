@@ -303,6 +303,15 @@ pub async fn export(
     let Some(project) = project else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
+    // A link from a tab whose project is no longer the open one would
+    // download another project's export of that name.
+    if let Some(sent) = tab_project(&req) {
+        if let Err(text) =
+            crate::projects::check_tab_id(state.registry.data(), &user, Some(&sent), Some(&project))
+        {
+            return stale_tab(text);
+        }
+    }
     let exports = project.join("exports");
     let wanted = exports.join(name);
     // Canonicalising touches the disk: off the async workers.
@@ -348,6 +357,24 @@ pub async fn export(
     let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
     let res = serve(&real, req, "no-cache", Some(disposition)).await;
     charged_download(&state, &user, res)
+}
+
+/// The `?project=` a tab puts on a link it opens, if any.
+fn tab_project(req: &Request) -> Option<String> {
+    let query = req.uri().query()?;
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "project")
+        .map(|(_, v)| v.into_owned())
+}
+
+/// The answer to a tab whose project is no longer the open one, as a
+/// command's (`reload` lets the page offer a reload).
+fn stale_tab(text: &str) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "error": text, "reload": true })),
+    )
+        .into_response()
 }
 
 /// `res`, a download's answer, counted against the user's daily download
@@ -545,6 +572,13 @@ async fn receive(
     let Some(project) = open_project_dir(&entry) else {
         return error_body(StatusCode::CONFLICT, "open a project first").into_response();
     };
+    // From a tab whose project is no longer the open one, the file would
+    // land in another project.
+    if let Err(text) =
+        crate::projects::check_tab_project(state.registry.data(), &user, headers, Some(&project))
+    {
+        return stale_tab(text);
+    }
     let limit = state.max_upload_bytes;
     let too_big = || {
         tools::counters::refused("upload_too_big");

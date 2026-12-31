@@ -234,6 +234,63 @@ async fn deleting_a_project_stops_only_a_download_of_that_project() {
     assert!(ticket.why_stop().is_some(), "its own project's delete");
 }
 
+/// An upload, or an export link, from a tab whose project is no longer the
+/// open one would put the file in, or fetch it from, another project: it is
+/// refused as a command from that tab is, before anything is read.
+#[tokio::test]
+async fn an_upload_or_export_from_a_stale_tab_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    let dana = support::cookie_for(&state, support::OWNER);
+    let app = router(state);
+    let a = create(&app, &dana, "A").await;
+    let b = create(&app, &dana, "B").await;
+    let (status, _) = call(&app, &dana, "open_project", json!({ "path": b }), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let send = |req: axum::http::request::Builder, body: Body| {
+        let app = app.clone();
+        async move {
+            app.oneshot(req.body(body).expect("request"))
+                .await
+                .expect("response")
+        }
+    };
+
+    let res = send(
+        Request::put("/api/uploads/take.wav")
+            .header(header::COOKIE, &dana)
+            .header(PROJECT_HEADER, &a),
+        Body::from(vec![0u8; 64]),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT, "upload from A's tab");
+    let get = |uri: String| {
+        Request::get(uri)
+            .header(header::COOKIE, &dana)
+            .header("sec-fetch-site", "same-origin")
+    };
+    let res = send(
+        get(format!("/api/exports/mix.wav?project={a}")),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::CONFLICT,
+        "export link from A's tab"
+    );
+    let res = send(
+        get(format!("/api/exports/mix.wav?project={b}")),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::NOT_FOUND,
+        "B's tab: no such export"
+    );
+}
+
 #[tokio::test]
 async fn a_tab_whose_project_is_no_longer_open_is_refused() {
     let root = tempfile::tempdir().expect("tempdir");
