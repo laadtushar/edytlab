@@ -570,8 +570,8 @@ function providerCommands(): Backend {
     list_models_for: ok({
       models: [
         {
-          id: "claude-sonnet-5-5",
-          display_name: "Claude Sonnet 5.5 (default)",
+          id: "claude-sonnet-5-6",
+          display_name: "Claude Sonnet 5.6 (default)",
           context_length: 1_000_000,
           provider_hint: null,
           reasoning_levels: [],
@@ -584,8 +584,8 @@ function providerCommands(): Backend {
           reasoning_levels: [],
         },
         {
-          id: "claude-opus-5-5",
-          display_name: "Claude Opus 5.5",
+          id: "claude-opus-5-6",
+          display_name: "Claude Opus 5.6",
           context_length: 1_000_000,
           provider_hint: null,
           reasoning_levels: [],

@@ -136,8 +136,8 @@ pub(crate) async fn send(
 /// current Anthropic models think by default and what they write while
 /// thinking counts toward `max_tokens`, so a short cap can end before any
 /// text. The caller must be on a model that accepts `disabled`, which the
-/// Haiku models do at their default effort and Sonnet 5.5, Opus 5.5 and
-/// Fable 5.2 do not (400): that is why the plan, the main model's own work,
+/// Haiku models do at their default effort and the Sonnet, Opus and Fable
+/// 5.x models do not (400): that is why the plan, the main model's own work,
 /// never sets it. Chat completions bodies are built without it, as without
 /// an effort.
 ///

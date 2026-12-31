@@ -48,8 +48,8 @@ struct Args {
 
     /// Optional model id override; defaults to the provider's
     /// `default_model`. Use the provider's own id, e.g.
-    /// `claude-sonnet-5-5`; for OpenRouter, OpenRouter's own, e.g.
-    /// `anthropic/claude-sonnet-5.5`.
+    /// `claude-sonnet-5-6`; for OpenRouter, OpenRouter's own, e.g.
+    /// `anthropic/claude-sonnet-5.6`.
     #[arg(long)]
     model: Option<String>,
 }

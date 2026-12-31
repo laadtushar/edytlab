@@ -613,8 +613,8 @@ pub trait LlmProvider: Send + Sync + Debug {
 
 | ID | Base URL | Auth | Default Model | Notes |
 |----|----------|------|---------------|-------|
-| `anthropic` | `https://api.anthropic.com` | `x-api-key` header | `claude-sonnet-5-5` | Native Anthropic format. The classifier is `claude-haiku-5-5` |
-| `openrouter` | `https://openrouter.ai/api` | `Authorization: Bearer` | `anthropic/claude-sonnet-5.5` | Anthropic-compatible API. Its ids are its own and dotted (`anthropic/claude-haiku-5.5` is the classifier), so the defaults are consts of their own; an unqualified id is still prefixed with `"anthropic/"`, which is not guaranteed to resolve there |
+| `anthropic` | `https://api.anthropic.com` | `x-api-key` header | `claude-sonnet-5-6` | Native Anthropic format. The classifier is `claude-haiku-5-5` |
+| `openrouter` | `https://openrouter.ai/api` | `Authorization: Bearer` | `anthropic/claude-sonnet-5.6` | Anthropic-compatible API. Its ids are its own and dotted (`anthropic/claude-haiku-5.5` is the classifier), so the defaults are consts of their own; an unqualified id is still prefixed with `"anthropic/"`, which is not guaranteed to resolve there |
 | `openai` | `https://api.openai.com` | `Authorization: Bearer` | `gpt-6-luna` | Full translation: Anthropic shape → chat-completions → back. `gpt-6-luna` takes tools on Chat Completions only with `reasoning_effort: "none"`, which is sent for it (`openai_reasoning_effort`) |
 | `groq` | `https://api.groq.com/openai` | `Authorization: Bearer` | `llama-3.3-70b-versatile` | Chat-completions; the same codec as OpenAI |
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `Authorization: Bearer` | `gemini-3.8-flash` | Gemini's OpenAI-compatible endpoint; reuses the same translation. The classifier is `gemini-3.5-flash-lite` |
@@ -637,13 +637,17 @@ Anthropic's Messages API takes `output_config: {"effort": "low" | "medium" | "hi
 
 ### Thinking blocks and the request prefix
 
-On Anthropic's 5.x models (Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) a `thinking` block's signature is bound to the request that produced it: the top-level `system`, the `tools` set, and every message before it. Replayed under a different prefix it is a 400 `invalid_request_error` ("Invalid `signature` in `thinking` block. The block is bound to a different conversation"). The API enforces this by default for accounts created on or after 2026-08-31, and for any request that sets `thinking.block_binding.prefix_mismatch_behavior`.
+On Anthropic's 5.x models (Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5, and the 5.5 models before them) a `thinking` block's signature is bound to the request that produced it: the top-level `system`, the `tools` set, and every message before it. Replayed under a different prefix it is a 400 `invalid_request_error` ("Invalid `signature` in `thinking` block. The block is bound to a different conversation"). The API enforces this by default for accounts created on or after 2026-08-31, and for any request that sets `thinking.block_binding.prefix_mismatch_behavior`.
 
 edytlab changes the prefix between user turns: `system` is rebuilt every turn (the classifier's mode, matched skills, memory, the agent profile, and the session context: the head node id, the tracks, the buses and the master chain with their effects, the selection and the markers), and `tools` follows that turn's whitelist (the per-turn disabled-tools list) and, for a provider sent `ToolSet::Slim` (Ollama), the tools that turn's message names (see [Request size](#request-size-and-small-context-models)). So `run_turn` calls `Conversation::invalidate_thinking` (`crates/ai/src/conversation.rs`) once at the start of every turn, removing every `thinking` and `redacted_thinking` block from the history before the new user message is added. The docs list removing all of them as valid; the model only loses that reasoning. Text, `tool_use` and `tool_result` blocks, and their pairing, are untouched.
 
 Within a turn nothing changes: `system` and `tools` are built once before the request loop and sent unchanged on every step, so the thinking a step produced is replayed, signature intact, with the tool results that follow it. The slim tool set and the names line it adds to `system` are chosen at that same point, once per turn and after `invalidate_thinking`, so they sit inside this rule (and a local server keeps the prompt it has processed only while they stay put). That is the one case where replaying is valid, and it holds only while that stays true: **a change that rebuilds `system` or `tools` between a turn's steps must invalidate thinking there too, and so must one that edits or removes an earlier message** (client-side compaction, trimming old tool results, rewriting a stored `tool_use` or `tool_result`), because that changes the prefix of every block after it. Anthropic's server-side compaction and context editing are documented as valid, since the check compares the conversation as it was sent. `tests/prior_turn_thinking.rs` pins both halves with a mock provider (a changed `system`, a changed tool set, and a fixed prefix inside a turn), and `tests/live_thinking_binding.rs` is the `#[ignore]`d check against the real API with the strict check switched on (`ANTHROPIC_E2E_KEY`).
 
 Providers that do not keep thinking in the history (everything but Anthropic's own API, see `supports_effort`) have no such blocks, so this is a no-op for them. A follow-up would keep reasoning across turns with an append-only history and a frozen `system` (the session context sent in the user message or as a mid-conversation system message); it is not done.
+
+### Progress updates
+
+Sonnet 5.6, Opus 5.6, Sonnet 5.5 and Fable 5.2 write the short notes between tool calls ("Checking the track.") as progress updates: `thinking` blocks of their own, each with its own signature, placed just before the tool call they introduce. Their default display, `omitted`, sends those blocks empty, so on Anthropic's own API every step to one of these models asks for `thinking: {"type": "adaptive", "display": "updates"}` with the beta header `anthropic-beta: thinking-display-updates-2026-08-18` (`AnthropicWire::serialize_request`, `credential::post_json`). Under that display the reasoning blocks stay empty, so any thinking text is an update: the exchange shows it as the model's words (`TextDelta`, ending in a paragraph break) and keeps the block in the history like any other thinking block. Shorter remarks stay `text` blocks, and in the live test of 31 December every note the 5.6 models wrote was one sentence and came as text; the display is still asked for because a note longer than a sentence or two would otherwise reach the user as an empty block. Whichever block a note comes in, the words before a tool call end their paragraph (`exchange::paragraph_end`): a turn's text from all its steps is one stream and one message, so without the break the note ran straight into the reply the next step wrote ("...apply the fades.Track 0 was..."). The break is shown, not stored: the history keeps the model's own text blocks. Haiku 5.5 writes its notes as text and is not asked; OpenRouter is not asked either, since it is not documented to pass the beta header on. Reference: [progress updates](https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates/reference).
 
 ### OpenAI Translation Layer
 
@@ -732,10 +736,12 @@ The agent is built on the session only while it is signed in (`save_provider_set
 ### Constants
 
 ```rust
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
 pub const CLASSIFIER_MODEL: &str = "claude-haiku-5-5";
 pub const MAX_TOOL_CALLS_PER_TURN: usize = 20;
 ```
+
+No effort is sent until the user picks one, so the default model works at its own default, which is `medium` for Sonnet 5.6, Opus 5.6 and Haiku 5.5 ([effort](https://platform.claude.com/docs/en/build-with-claude/effort)). The live test of 31 December chose it on purpose: at medium Sonnet 5.6 made the same tool calls with the same result as at high, for about 8% less and 1.5 s sooner a turn.
 
 ---
 
