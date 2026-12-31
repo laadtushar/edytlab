@@ -95,6 +95,17 @@ pub fn set_selection_context<R: Runtime>(
     Ok(agent::set_selection_context(state, &host, range)?)
 }
 
+/// Stop the running chat turn at its next wait; answers whether one was
+/// running. See [`app_core::commands::agent::stop_chat_turn`].
+#[tauri::command]
+pub fn stop_chat_turn<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Workspace>,
+) -> CmdResult<bool> {
+    let host = TauriHost::new(app);
+    Ok(agent::stop_chat_turn(state.inner(), &host)?)
+}
+
 /// Ask a running long tool to stop at its next checkpoint. See
 /// [`app_core::commands::agent::cancel_long_running_tool`].
 #[tauri::command]

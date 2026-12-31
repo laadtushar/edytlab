@@ -23,12 +23,14 @@ const cbs = {
 };
 
 const sendMessageMock = vi.fn();
+const stopChatTurnMock = vi.fn();
 const getActiveProviderMock = vi.fn();
 const getActiveModelMock = vi.fn();
 const setActiveModelMock = vi.fn();
 
 vi.mock("../lib/tauri-bridge", () => ({
   sendMessage: (text: string) => sendMessageMock(text),
+  stopChatTurn: () => stopChatTurnMock(),
   getActiveProvider: () => getActiveProviderMock(),
   getActiveModel: (provider: string) => getActiveModelMock(provider),
   setActiveModel: (provider: string, model: string) =>
@@ -94,6 +96,7 @@ describe("Chat", () => {
   beforeEach(() => {
     sendMessageMock.mockReset();
     sendMessageMock.mockResolvedValue(undefined);
+    stopChatTurnMock.mockReset();
     getActiveProviderMock.mockReset().mockResolvedValue("anthropic");
     getActiveModelMock.mockReset().mockResolvedValue("");
     setActiveModelMock.mockReset().mockResolvedValue(undefined);
@@ -133,6 +136,105 @@ describe("Chat", () => {
     expect(bubbles[bubbles.length - 1].textContent).toContain(
       "normalize to -1 dBFS",
     );
+  });
+
+  it("offers Stop while a reply runs, and stops it once (#1454)", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    stopChatTurnMock.mockImplementation(() => {
+      // The backend ends the turn: the reply so far is done, and the send
+      // resolves.
+      act(() => {
+        cbs.done.forEach((cb) => cb());
+        endTurn();
+      });
+      return Promise.resolve(true);
+    });
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    const stop = await screen.findByRole("button", { name: "Stop the reply" });
+    await user.dblClick(stop);
+
+    await screen.findByTestId("chat-stopped");
+    expect(stopChatTurnMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("chat-stop")).toBeNull();
+    expect(screen.getByRole("button", { name: /send/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-error")).toBeNull();
+  });
+
+  it("leaves no Stopped note when the reply ends by itself as Stop is pressed", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    let answerStop: (stopped: boolean) => void = () => undefined;
+    stopChatTurnMock.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        answerStop = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
+    // The turn finishes first; then the Stop finds nothing to stop.
+    await act(async () => {
+      endTurn();
+      await flush();
+    });
+    await act(async () => {
+      answerStop(false);
+      await flush();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Stop the reply" })).toBeNull(),
+    );
+    expect(screen.queryByTestId("chat-stopped")).toBeNull();
+  });
+
+  it("leaves no Stopped note when no turn was running to stop", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    stopChatTurnMock.mockResolvedValue(false);
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
+    // Pressable again: nothing was stopped.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop the reply" })).toBeEnabled(),
+    );
+    await act(async () => {
+      endTurn();
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-stopped")).toBeNull();
   });
 
   it("renders streamed assistant deltas and a running tool badge", async () => {

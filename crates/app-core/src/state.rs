@@ -45,6 +45,10 @@ pub struct Workspace {
     /// `tool-progress` event, in `lib.rs` setup). Cancel is
     /// `progress.request_cancel()`.
     pub progress: Arc<tools::progress::Progress>,
+    /// The running chat turn's Stop, while one runs (#1454):
+    /// [`crate::commands::agent::stop_chat_turn`] notifies it, and
+    /// `send_message` ends the turn at its next wait.
+    pub chat_stop: Arc<Mutex<Option<Arc<tokio::sync::Notify>>>>,
     /// What counts this workspace's render time, on the hosted server
     /// (#1215): set with [`Workspace::set_render_meter`]; `None` on the
     /// desktop, where nothing is counted.
@@ -220,6 +224,7 @@ impl Workspace {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
             dispatcher: Arc::new(Mutex::new(dispatcher)),
             progress,
+            chat_stop: Arc::new(Mutex::new(None)),
             render_meter: Arc::new(Mutex::new(None)),
             store: Arc::new(Mutex::new(None)),
             project_dir: Arc::new(Mutex::new(None)),

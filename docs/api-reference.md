@@ -877,6 +877,23 @@ Send a user message to the agent. The agent turn runs asynchronously and emits e
 await bridge.sendMessage("cut the silence at the start and normalize to -14 LUFS");
 ```
 
+### `stopChatTurn() → boolean`
+
+Stop the chat turn that is running (#1454). It ends at its next wait: a model
+reply streaming in, or a plan or held step waiting for its card. The tools of a
+step that has started all run first, since nothing waits between them, and a
+long tool has its own Cancel (`cancelLongRunningTool`). The turn then ends as a
+finished one: `agent://done` is emitted, so what streamed in so far is the
+reply, and `sendMessage` resolves. A tool call that streamed in but never ran
+gets its `agent://tool-call-end` with `not_run: true`. What the model was in the
+middle of saying is not kept in its history, a held step that was waiting is
+told it did not run, and a message the model had not answered at all is taken
+back off the history, so it is not joined onto the next one.
+
+A Stop pressed as soon as the message is sent counts: it is kept until the turn
+reaches its first wait. Resolves `true` when a turn was running and `false` when
+none was. Not served on the web yet, so the web build's chat shows no Stop.
+
 ### `approvePlan(steps?: { tool: string; description: string }[]) → void`
 
 Approve what `onPlan` showed, so the suspended turn runs it: the agent's
