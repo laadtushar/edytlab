@@ -94,3 +94,22 @@ lto = true
 # compile time (`cfg!(panic = "unwind")`).
 panic = "unwind"
 strip = true
+
+# Test builds optimise the few dependencies whose hot loops the tests spend
+# most of their time in. Everything else, every workspace crate included,
+# stays unoptimised with debug assertions on, and `cargo build` / `tauri dev`
+# (the `dev` profile) are untouched. Measured on 31 Dec 2026 (4 cores):
+# - `num-bigint`: the ID-token and ChatGPT sign-in tests generate a fresh
+#   RSA-2048 test key in every test process (nextest runs one per test; no
+#   private key is committed, `crates/ai/tests/oauth_support`), seconds each
+#   unoptimised.
+# - `ebur128`, `rustfft`, `realfft`: the loudness meter and FFTs behind the
+#   EBU Tech 3341/3342 conformance cases and the measure tools.
+[profile.test.package.num-bigint]
+opt-level = 3
+[profile.test.package.ebur128]
+opt-level = 3
+[profile.test.package.rustfft]
+opt-level = 3
+[profile.test.package.realfft]
+opt-level = 3

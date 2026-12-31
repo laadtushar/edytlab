@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The app wears the site's brand, and keeps wearing it.
  *

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * A signed macOS build can record from the microphone (#464).
  *

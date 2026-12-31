@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Identifier fields switch the system's text assistance off (#735).
  *

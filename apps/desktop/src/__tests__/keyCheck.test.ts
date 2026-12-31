@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The launch-time key question: the web waits out a refusal the notice row
  * already shows instead of saying it again in a red banner (#1374); the

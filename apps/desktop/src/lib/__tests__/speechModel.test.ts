@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The numbers and sentences of the speech model row (#383).
  */

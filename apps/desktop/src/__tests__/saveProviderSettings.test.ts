@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Provider settings are saved in one call (ADR 0005, #716).
  *

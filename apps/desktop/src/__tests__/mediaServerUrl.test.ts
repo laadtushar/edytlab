@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The desktop's media server URLs (#1220): `commands/media.rs` decodes the
  * `p` query with `percent_decode_str`, which leaves `+` as it is, and refuses

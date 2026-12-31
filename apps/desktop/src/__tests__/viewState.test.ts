@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Reading `view.json` back (#156).
  *

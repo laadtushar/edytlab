@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * How finely a lane asks the backend for its outline (#1207): about one
  * bucket per 3 px bar, rounded up to a step so a zoom gesture asks again

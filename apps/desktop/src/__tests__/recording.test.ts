@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * A failed recording has to reach the user (#248).
  *
