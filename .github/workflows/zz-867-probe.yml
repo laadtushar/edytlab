@@ -1,0 +1,91 @@
+# TEMPORARY (#867): removed before the pull request opens.
+# 1. A macOS runner makes the three HE-AAC fixtures with afconvert.
+# 2. A Windows runner decodes them with the new fixture tests, then hides
+#    mfplat.dll and mfreadwrite.dll (no runner is an N edition) and runs the
+#    ignored without-Media-Foundation test, once before hiding (must fail)
+#    and once after (must pass).
+name: zz-867-probe
+on:
+  push:
+    branches: [vulcan/project-thread-43k4oi]
+    paths: [.github/workflows/zz-867-probe.yml]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Make the HE-AAC fixtures
+        run: |
+          set -euo pipefail
+          mkdir out && cd out
+          sw_vers | tee sw_vers.txt
+          # The same signal as he_aac_macos::write_wav in tests/formats.rs:
+          # 1.5 s, 16-bit, channel c at 440*(c+1) Hz, amplitude 0.5.
+          python3 - <<'PY'
+          import math, struct, wave
+          def write(name, rate, ch):
+              w = wave.open(name, "wb"); w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
+              frames = bytearray()
+              for i in range(int(rate * 1.5)):
+                  for c in range(ch):
+                      x = 0.5 * math.sin(2 * math.pi * 440.0 * (c + 1) * i / rate)
+                      frames += struct.pack("<h", int(x * 32767.0))
+              w.writeframes(bytes(frames)); w.close()
+          write("stereo_44100.wav", 44100, 2)
+          write("mono_48000.wav", 48000, 1)
+          PY
+          afconvert -f m4af -d aach -b 64000 stereo_44100.wav he_aac_v1_stereo_44100.m4a
+          afconvert -f m4af -d aach -b 32000 mono_48000.wav he_aac_v1_mono_48000.m4a
+          afconvert -f m4af -d aacp -b 32000 stereo_44100.wav he_aac_v2_stereo_44100.m4a
+          for f in he_aac_*.m4a; do afinfo "$f" | tee -a afinfo.txt; done
+          shasum -a 256 he_aac_*.m4a | tee sha256.txt
+          rm ./*.wav
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: he-aac-fixtures
+          path: out
+          retention-days: 7
+
+  windows:
+    needs: fixtures
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: he-aac-fixtures
+          path: crates/audio-decoder/tests/fixtures
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Which Windows
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, BuildNumber, OperatingSystemSKU
+          Get-WindowsFeature Server-Media-Foundation | Format-List Name, InstallState
+          Get-Item "$env:SystemRoot\System32\mfplat.dll", "$env:SystemRoot\System32\mfreadwrite.dll" | Format-List FullName, Length, VersionInfo
+      - name: Build the decoder tests
+        run: cargo test -p audio-decoder --tests --no-run
+      - name: HE-AAC fixtures through Media Foundation
+        run: cargo test -p audio-decoder --test formats -- he_aac --nocapture
+      - name: Control, Media Foundation present (the ignored test must fail)
+        shell: pwsh
+        run: |
+          cargo test -p audio-decoder --test windows_without_media_foundation -- --ignored --nocapture
+          if ($LASTEXITCODE -eq 0) { Write-Error "passed with Media Foundation present"; exit 1 }
+          Write-Host "failed as expected"; exit 0
+      - name: Hide mfplat.dll and mfreadwrite.dll
+        shell: pwsh
+        run: |
+          foreach ($d in "mfplat.dll", "mfreadwrite.dll") {
+            $p = "$env:SystemRoot\System32\$d"
+            takeown /f $p | Out-Host
+            icacls $p /grant "Administrators:F" | Out-Host
+            Rename-Item $p "$d.hidden-867"
+          }
+          Get-ChildItem "$env:SystemRoot\System32\mf*.hidden-867"
+      - name: Without Media Foundation (the ignored test must pass)
+        run: cargo test -p audio-decoder --test windows_without_media_foundation -- --ignored --nocapture
