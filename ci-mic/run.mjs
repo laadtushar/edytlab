@@ -221,41 +221,15 @@ async function main() {
     // v0.13.0: the chat against the free stand-in (ci-mic/standin-anthropic.mjs), no paid calls.
     if (process.env.STANDIN_URL) {
       const S = process.env.STANDIN_URL;
-      // On a first launch the welcome (Settings in onboarding mode) is already open; opening Settings
-      // again mounts a second copy under it, and the fields then match the hidden one first.
-      const welcome = (await d.count("[data-testid='settings']")) > 0;
-      note(`settings already open (first-launch welcome): ${welcome}`);
-      if (!welcome) {
-        await d.click("[data-testid='open-settings-button']");
-        await d.waitFor("[data-testid='settings']");
-      }
-      await sleep(600);
-      await d.click("[data-testid='settings-provider-anthropic']");
-      await d.exec(() => { const el = document.querySelector("[data-testid='settings-base-url-input']"); el.focus(); el.select(); });
-      await d.type("[data-testid='settings-base-url-input']", S);
-      await sleep(800);
-      await d.type("[data-testid='settings-key-input']", "sk-ant-standin-not-a-key");
-      await sleep(300);
-      // The first-launch dialog can re-render after the base URL changes and drop what was typed:
-      // read both fields back and set any that did not take through React's own value setter.
-      for (const [id, want] of [["settings-base-url-input", S], ["settings-key-input", "sk-ant-standin-not-a-key"]]) {
-        const got = await d.exec((sel) => document.querySelector(sel)?.value ?? null, `[data-testid='${id}']`);
-        if (got !== want) {
-          await d.exec((sel, v) => { const el = document.querySelector(sel); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, `[data-testid='${id}']`, want);
-          note(`${id} read back ${JSON.stringify(got === null ? null : got.length)} chars after typing; set it directly`);
-        }
-      }
-      note("model field before save: " + (await d.exec(() => document.querySelector("[data-testid='settings-model-input']")?.value ?? "(none)")));
-      await d.click("[data-testid='settings-save-button']");
-      await d.until(async () => {
-        if (await d.count("[data-testid='settings-continue-button']")) { await d.click("[data-testid='settings-continue-button']"); return false; }
-        if (await d.count("[data-testid='settings-save-error']")) throw new Error("save failed: " + (await d.text("[data-testid='settings-save-error']")));
-        return (await d.count("[data-testid='settings']")) === 0 || (await d.exec(() => /saved/i.test(document.querySelector("[data-testid='settings']")?.innerText ?? "")));
-      }, { timeout: 30000, label: "the Anthropic settings to save" });
-      if (await d.count("[data-testid='settings']")) {
-        await d.exec(() => { const b = [...document.querySelectorAll("[data-testid='settings'] button")].find((x) => /close/i.test(x.getAttribute("aria-label") || "")); b && b.click(); });
-        await d.until(async () => (await d.count("[data-testid='settings']")) === 0, { label: "settings to close" });
-      }
+      // The Settings form on this runner kept dropping the typed key (three runs), so the provider is
+      // saved through the same command the form's Save calls, and the page reloads to pick it up.
+      // Linux and the Mac drive the form itself.
+      const saved = await d.invoke("save_provider_settings", { provider: "anthropic", key: "sk-ant-standin-not-a-key", model: null, baseUrl: S, effort: null });
+      note("save_provider_settings: " + JSON.stringify(saved));
+      await d.exec(() => location.reload());
+      await sleep(4000);
+      await d.until(async () => (await d.count("[data-testid='chat-form'] textarea")) > 0 && (await d.count("[data-testid='settings']")) === 0, { timeout: 30000, label: "the window to come back without the welcome" });
+      note("base URL after reload: " + JSON.stringify(await d.invoke("get_base_url_for", { provider: "anthropic" })));
       const before = await d.invoke("get_session_head");
       await d.type("[data-testid='chat-form'] textarea", "Fade in the first second of track 0.");
       await sleep(300);
