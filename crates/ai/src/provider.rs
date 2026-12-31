@@ -428,9 +428,10 @@ pub trait LlmProvider: Send + Sync + Debug {
     /// Whether a step's request to `model` asks for its progress updates
     /// (`thinking.display: "updates"`, with its beta header), so the notes
     /// the model writes between tool calls reach the person instead of
-    /// arriving empty. Only Anthropic's own endpoint does: the field and
-    /// its beta are Anthropic's, and whether a proxy in front of the API
-    /// passes the header on is not documented.
+    /// arriving empty. Only Anthropic says yes: the field and its beta are
+    /// Anthropic's. The answer is for the provider's own address; a request
+    /// to a base URL set in its place (a gateway) is not asked
+    /// (`wire::serialize_to`, #1440).
     fn shows_progress_updates(&self, _model: &str) -> bool {
         false
     }
