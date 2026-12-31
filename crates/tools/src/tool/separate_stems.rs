@@ -41,11 +41,14 @@
 //! ## What a failure says
 //!
 //! The answers carry no local path and no loader reason (the reason is logged):
-//! tool results go to the model provider. They carry no setup marker either,
-//! because the setup card (`crate::ToolView::SpeechSetup`) speaks of the speech
-//! model; the answers tell the agent to tell the user and stop instead, and
-//! name the Stem model row in Settings → Account, where only the user's click
-//! downloads the model (as `diarize` names the Speaker model row).
+//! tool results go to the model provider. On the desktop, the four problems
+//! that are the user's to fix start with a marker ([`MARKERS`]), one stable
+//! code the window turns into a card (`crate::view::ToolView::ModelSetup`,
+//! made by this tool's `Tool::view`) that names the Stem model row in
+//! Settings → Account, where only the user's click downloads the model
+//! (#1398). On a server the model is the operator's: the answer says so and
+//! carries no marker, so there is no card. The answers also tell the agent to
+//! tell the user and stop.
 //! The paths in a *successful* answer are the point of it: the agent hands them
 //! to `load`.
 //!
@@ -80,6 +83,24 @@ pub const STEMS_FORMAT: u32 = 1;
 
 /// The variable a developer sets to use a folder of their own.
 const MODEL_PATH_VAR: &str = "DEMUCS_MODEL_PATH";
+
+/// The stem model is not on this computer.
+pub const MARKER_MODEL_NOT_DOWNLOADED: &str = "[stem_model_not_downloaded]";
+/// There is no usable ONNX Runtime library.
+pub const MARKER_RUNTIME_UNAVAILABLE: &str = "[stem_onnx_runtime_unavailable]";
+/// The downloaded stem model will not load.
+pub const MARKER_MODEL_DAMAGED: &str = "[stem_model_damaged]";
+/// `DEMUCS_MODEL_PATH` names something that is not the stem model.
+pub const MARKER_MODEL_PATH_INVALID: &str = "[stem_model_path_invalid]";
+
+/// Every marker, in [`crate::view::SetupProblem::ALL`]'s order. Only this
+/// module writes them and only this module's `Tool::view` reads them.
+pub const MARKERS: [&str; 4] = [
+    MARKER_MODEL_NOT_DOWNLOADED,
+    MARKER_RUNTIME_UNAVAILABLE,
+    MARKER_MODEL_DAMAGED,
+    MARKER_MODEL_PATH_INVALID,
+];
 
 // ---------------------------------------------------------------------
 // The seam
@@ -272,7 +293,8 @@ impl StemModel for DemucsStems {
 // ---------------------------------------------------------------------
 
 /// The answer for stems that could not be made: the text of the
-/// `ToolResult::Error`. None starts with a setup marker (see the module docs).
+/// `ToolResult::Error`. On the desktop the four setup problems start with
+/// one of [`MARKERS`] (see the module docs).
 pub fn answer(failure: &StemFailure) -> String {
     answer_for(failure, models_are_the_operators())
 }
@@ -291,23 +313,25 @@ pub fn answer_for(failure: &StemFailure, operators: bool) -> String {
         }
         StemFailure::Refused(refusal) => refusal.answer(MlJob::Stems),
         StemFailure::ModelNotDownloaded => format!(
-            "The stem model (about {} MB) is not on this computer, so audio cannot be split into \
+            "{MARKER_MODEL_NOT_DOWNLOADED} The stem model (about {} MB) is not on this computer, so audio cannot be split into \
              stems yet. Tell the user; only they can download it, with Download on the Stem \
              model row in Settings → Account. Do not try to download, install or configure \
              anything yourself, and do not call separate_stems again until the user says the \
              model is there.",
             local_model::model_megabytes(ml_pipeline::models::HTDEMUCS_ID)
         ),
-        StemFailure::RuntimeUnavailable(reason) => {
+        StemFailure::RuntimeUnavailable(reason) => format!(
+            "{MARKER_RUNTIME_UNAVAILABLE} {}",
             local_model::runtime_unavailable_answer("Stem separation", reason)
-        }
-        StemFailure::ModelDamaged => "The stem model is on this computer but could not be \
+        ),
+        StemFailure::ModelDamaged => format!(
+            "{MARKER_MODEL_DAMAGED} The stem model is on this computer but could not be \
              loaded, so the download is damaged. Tell the user to press Remove and then Download \
              on the Stem model row in Settings → Account. Do not try to repair or replace files \
              yourself."
-            .to_string(),
+        ),
         StemFailure::ModelPathInvalid => format!(
-            "{MODEL_PATH_VAR} is set, and what it names is not the stem model: the folder has \
+            "{MARKER_MODEL_PATH_INVALID} {MODEL_PATH_VAR} is set, and what it names is not the stem model: the folder has \
              to hold htdemucs_fwd.onnx and htdemucs_fwd.onnx.data. Tell the user to correct it \
              or to unset it."
         ),
@@ -374,6 +398,13 @@ impl Default for SeparateStemsTool {
 impl Tool for SeparateStemsTool {
     fn name(&self) -> &'static str {
         "separate_stems"
+    }
+
+    /// The setup card, for an error the user fixes: it begins with one of
+    /// [`MARKERS`], which this module writes and only this module reads
+    /// (#1398).
+    fn view(&self, result: &ToolResult) -> Option<crate::view::ToolView> {
+        crate::view::setup_card(crate::view::SetupModel::Stem, &MARKERS, result)
     }
 
     fn schema(&self) -> Value {
@@ -580,7 +611,7 @@ mod tests {
             for word in ["Settings", "Download", "ORT_DYLIB_PATH", "_MODEL_PATH"] {
                 assert!(!server.contains(word), "{f:?} names {word}: {server}");
             }
-            for m in crate::tool::transcribe::MARKERS {
+            for m in crate::tool::transcribe::MARKERS.iter().chain(&MARKERS) {
                 assert!(!server.contains(m), "{f:?}: {server}");
             }
         }
@@ -597,23 +628,67 @@ mod tests {
     }
 
     #[test]
-    fn no_answer_starts_with_a_setup_marker() {
-        // The setup card speaks of the speech model; see the module docs.
+    fn a_setup_problem_on_the_desktop_draws_this_models_card() {
+        use crate::view::{SetupModel, SetupProblem, ToolView};
+        let tool = SeparateStemsTool::new();
+        for (f, problem) in [
+            (
+                StemFailure::ModelNotDownloaded,
+                SetupProblem::ModelNotDownloaded,
+            ),
+            (
+                StemFailure::RuntimeUnavailable("no ONNX Runtime library was found".into()),
+                SetupProblem::RuntimeUnavailable,
+            ),
+            (StemFailure::ModelDamaged, SetupProblem::ModelDamaged),
+            (
+                StemFailure::ModelPathInvalid,
+                SetupProblem::ModelPathInvalid,
+            ),
+        ] {
+            let text = answer_for(&f, false);
+            assert_eq!(
+                tool.view(&ToolResult::Error(text.clone())),
+                Some(ToolView::ModelSetup {
+                    model: SetupModel::Stem,
+                    problem
+                }),
+                "{f:?}: {text}"
+            );
+            // Not the speech model's card.
+            for m in crate::tool::transcribe::MARKERS {
+                assert!(!text.contains(m), "{f:?}: {text}");
+            }
+            // On a server there is nothing for the user to set up.
+            let server = answer_for(&f, true);
+            assert_eq!(tool.view(&ToolResult::Error(server)), None, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_setup_problem_draws_no_card() {
+        let tool = SeparateStemsTool::new();
         for f in [
-            StemFailure::ModelNotDownloaded,
-            StemFailure::ModelDamaged,
-            StemFailure::ModelPathInvalid,
-            StemFailure::RuntimeUnavailable("x".into()),
             StemFailure::OutOfMemory,
             StemFailure::Cancelled,
             StemFailure::Refused(Refusal::Cancelled),
             StemFailure::Failed("x".into()),
         ] {
-            let text = answer(&f);
-            for m in crate::tool::transcribe::MARKERS {
-                assert!(!text.contains(m), "{f:?}: {text}");
-            }
+            let text = answer_for(&f, false);
+            assert_eq!(
+                tool.view(&ToolResult::Error(text.clone())),
+                None,
+                "{f:?}: {text}"
+            );
         }
+        // A marker quoted further in is not this tool saying it, and a
+        // success is never a card.
+        let quoted = format!("decode failed: {}", MARKERS[0]);
+        assert_eq!(tool.view(&ToolResult::Error(quoted)), None);
+        assert_eq!(
+            tool.view(&ToolResult::Ok(serde_json::json!({"ok": true}))),
+            None
+        );
     }
 
     #[test]

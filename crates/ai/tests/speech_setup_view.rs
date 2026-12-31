@@ -4,7 +4,7 @@
 //! `transcribe` answers "the speech model is not downloaded" with an error that
 //! starts with a marker the tool defines. The window is never sent a tool's
 //! error text, only `tool-call-end` with a view, so the loop turns the marker
-//! into `ToolView::SpeechSetup` and the window draws the card from that. What
+//! into `ToolView::ModelSetup` and the window draws the card from that. What
 //! the assistant then says about it, in whatever words, is text and nothing
 //! more: the old card matched the assistant's prose.
 //!
@@ -15,7 +15,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use ai::{AgentEvent, LlmConfig, SpeechProblem, ToolView};
+use ai::{AgentEvent, LlmConfig, SetupModel, SetupProblem, ToolView};
 use common::{classifier_json, ok, sse_text, sse_tool_step, Entry, SeqResponder};
 use serde_json::{json, Value};
 use tools::tool::transcribe::{
@@ -122,8 +122,9 @@ async fn a_missing_speech_model_is_a_view_on_the_tool_call_and_not_on_what_the_a
         vec![(
             "t1".to_string(),
             false,
-            Some(ToolView::SpeechSetup {
-                problem: SpeechProblem::ModelNotDownloaded
+            Some(ToolView::ModelSetup {
+                model: SetupModel::Speech,
+                problem: SetupProblem::ModelNotDownloaded
             })
         )],
         "one tool call, failed, carrying the card"
@@ -156,6 +157,6 @@ async fn a_missing_speech_model_is_a_view_on_the_tool_call_and_not_on_what_the_a
     let wire = serde_json::to_value(&ended[0].2).unwrap();
     assert_eq!(
         wire,
-        json!({ "type": "speech_setup", "problem": "model_not_downloaded" })
+        json!({ "type": "model_setup", "model": "speech", "problem": "model_not_downloaded" })
     );
 }

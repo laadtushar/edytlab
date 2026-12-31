@@ -89,9 +89,10 @@ the full set (`tool_selection.rs`, #395).
 namespace, slim namespace, `additional_tools`, flat), stepped down only when the route refuses the
 layout and kept once one works.
 
-**Setup marker.** The bracketed first words of a tool's error (`MARKERS` in `transcribe.rs`) that
-tell the window to draw a speech-setup card instead of showing text; the window is never sent the
-error itself.
+**Setup marker.** The bracketed first words of a tool's error (`MARKERS` in `transcribe.rs`,
+`diarize.rs` and `separate_stems.rs`, one set per tool) that tell the window to draw a setup card
+for that tool's model instead of showing text; the window is never sent the error itself. Desktop
+only: on a server the models are the operator's and the answers carry none.
 
 **Inference cache.** The project's content-hashed store of what a model produced
 (`.audiograph/inference-cache/`, `ml_pipeline::InferenceCache`), keyed by the input's hash, the

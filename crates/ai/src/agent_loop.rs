@@ -3951,8 +3951,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelNotDownloaded);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelNotDownloaded
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelNotDownloaded,
             })
         );
     }
@@ -3963,8 +3964,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::RuntimeUnavailable("none".into()));
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::RuntimeUnavailable
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::RuntimeUnavailable,
             })
         );
     }
@@ -3975,8 +3977,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelDamaged);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelDamaged
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelDamaged,
             })
         );
     }
@@ -3987,22 +3990,41 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelPathInvalid);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelPathInvalid
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelPathInvalid,
             })
         );
     }
 
-    /// A marker added to the tool and not handled here would be a card the
-    /// user never sees.
+    /// A marker added to a tool and not handled here would be a card the
+    /// user never sees. Each of the three tools that runs a local model draws
+    /// its own model's card, and only from its own markers (#1398).
     #[test]
-    fn every_marker_the_tool_defines_has_a_view_and_no_two_share_one() {
+    fn every_marker_a_tool_defines_has_a_view_and_no_two_share_one() {
+        let tools_and_markers = [
+            ("transcribe", tools::tool::transcribe::MARKERS),
+            ("diarize", tools::tool::diarize::MARKERS),
+            ("separate_stems", tools::tool::separate_stems::MARKERS),
+        ];
         let mut seen = Vec::new();
-        for marker in tools::tool::transcribe::MARKERS {
-            let view = transcribe_view(&format!("{marker} whatever follows"))
-                .unwrap_or_else(|| panic!("{marker} has no view"));
-            assert!(!seen.contains(&view), "{marker} repeats a view: {view:?}");
-            seen.push(view);
+        for (tool, markers) in tools_and_markers {
+            for marker in markers {
+                let message = format!("{marker} whatever follows");
+                let view = view_from(tool, ToolResult::Error(message.clone()))
+                    .unwrap_or_else(|| panic!("{tool}: {marker} has no view"));
+                assert!(!seen.contains(&view), "{marker} repeats a view: {view:?}");
+                seen.push(view);
+                // Another tool's marker is not this tool's card.
+                for (other, _) in tools_and_markers {
+                    if other != tool {
+                        assert!(
+                            view_from(other, ToolResult::Error(message.clone())).is_none(),
+                            "{other} drew a card for {tool}'s {marker}"
+                        );
+                    }
+                }
+            }
         }
     }
 

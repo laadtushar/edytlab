@@ -91,6 +91,7 @@ import { useHeadMove } from "./hooks/useHeadMove";
 import { useGraphPreview } from "./hooks/useGraphPreview";
 import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
+import type { SetupRow } from "./lib/modelSetup";
 
 /** How long the project download waits for the project's name before offering "project". */
 const DOWNLOAD_NAME_WAIT_MS = 1_000;
@@ -214,8 +215,8 @@ function AppSession() {
     setProviderEpoch((n) => n + 1);
   }, [settingsOpen, keyConfigured]);
   // Which part of Settings' Account tab to scroll to on opening, for a caller
-  // that sends the user to press a button there (the speech-setup card, #384).
-  const [settingsReveal, setSettingsReveal] = useState<"speech-model" | "recording-latency" | null>(null);
+  // that sends the user to press a button there (a model's setup card, #384, #1398).
+  const [settingsReveal, setSettingsReveal] = useState<SetupRow | "recording-latency" | null>(null);
   // Every other way in (the gear, an error's button) opens at the top, so a
   // request to reveal ends with the dialog it was for.
   useEffect(() => {
