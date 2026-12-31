@@ -144,6 +144,7 @@ async fn thinking_goes_back_only_when_the_model_replays_it_and_signed_it() {
                 signature: signature.into(),
             },
             StepBlock::ToolUse {
+                extra_content: None,
                 id: "t0".into(),
                 name: "edit".into(),
                 args_json: json!({ "track": 1 }).to_string(),
@@ -233,6 +234,7 @@ async fn an_unanswered_call_is_answered_before_the_next_message() {
     // and no call is left without its result.
     let bad = |id: &str| Step {
         blocks: vec![StepBlock::ToolUse {
+            extra_content: None,
             id: id.into(),
             name: "edit".into(),
             args_json: "{not json".into(),
@@ -308,6 +310,7 @@ async fn a_refusal_that_adapts_sends_the_changed_request_and_the_turn_goes_on() 
                 signature: "SIG".into(),
             },
             StepBlock::ToolUse {
+                extra_content: None,
                 id: "t0".into(),
                 name: "edit".into(),
                 args_json: json!({ "track": 1 }).to_string(),

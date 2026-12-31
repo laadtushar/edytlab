@@ -158,6 +158,7 @@ const FINE: &str = r#"{"track":0}"#;
 
 fn tool_use(id: &str, name: &str, args_json: &str) -> StepBlock {
     StepBlock::ToolUse {
+        extra_content: None,
         id: id.into(),
         name: name.into(),
         args_json: args_json.into(),

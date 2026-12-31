@@ -229,6 +229,12 @@ pub enum ContentBlock {
         id: String,
         name: String,
         input: Value,
+        /// What a chat-completions provider attached to the call and wants
+        /// back with it in the same turn: Gemini's
+        /// `extra_content.google.thought_signature` (#1450). Opaque, kept
+        /// only for the turn, and replayed only on the chat-completions wire.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extra_content: Option<Value>,
     },
     /// `is_error` differentiates a successful tool result from a failure
     /// the model should retry. The Anthropic schema accepts a string OR
@@ -362,6 +368,11 @@ pub enum ContentBlockDelta {
     SignatureDelta {
         #[serde(default)]
         signature: String,
+    },
+    /// A tool call's `extra_content`, from a chat-completions stream (#1450).
+    /// Anthropic never sends it.
+    ExtraContent {
+        extra_content: Value,
     },
     #[serde(other)]
     Other,

@@ -52,6 +52,7 @@ fn thinking_edit(id: &str, signature: &str, redacted: &str) -> Step {
             StepBlock::RedactedThinking(redacted.into()),
             StepBlock::Text("Working on it.".into()),
             StepBlock::ToolUse {
+                extra_content: None,
                 id: id.into(),
                 name: "edit".into(),
                 args_json: json!({ "track": 0 }).to_string(),

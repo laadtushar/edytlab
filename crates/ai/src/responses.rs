@@ -324,7 +324,11 @@ fn input_items(messages: &[Message], grouping: &ToolGrouping, reasoning: bool) -
                 for block in &message.content {
                     match block {
                         ContentBlock::Text { text: t } => text.push_str(t),
-                        ContentBlock::ToolUse { id, name, input } => {
+                        // `extra_content` belongs to the chat-completions
+                        // wire; the Responses API has no place for it.
+                        ContentBlock::ToolUse {
+                            id, name, input, ..
+                        } => {
                             if !text.is_empty() {
                                 items.push(message_item("assistant", &text));
                                 text.clear();
@@ -2001,6 +2005,7 @@ mod tests {
                         .to_string(),
                     },
                     ContentBlock::ToolUse {
+                        extra_content: None,
                         id: "call_1".into(),
                         name: "echo".into(),
                         input: json!({ "track": 1 }),

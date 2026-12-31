@@ -1109,6 +1109,7 @@ fn record_assistant(
                 id,
                 name,
                 args_json,
+                extra_content,
             } if !summarising => Some(ContentBlock::ToolUse {
                 id: id.clone(),
                 name: name.clone(),
@@ -1117,6 +1118,7 @@ fn record_assistant(
                 // of what the model streamed.
                 input: serde_json::from_str::<Value>(args_json)
                     .unwrap_or_else(|_| Value::Object(serde_json::Map::default())),
+                extra_content: extra_content.clone(),
             }),
             _ => None,
         })
@@ -1589,6 +1591,9 @@ where
     // stays valid under the prefix it was produced with: replayed under
     // this one it is a 400 on the 5.x models. See `Conversation::invalidate_thinking`.
     conversation.invalidate_thinking();
+    // And a provider's per-call extras (#1450): they are wanted back only
+    // within the turn that made them, and only by that provider.
+    conversation.drop_call_extras();
     // Save a copy before `user_message` is consumed by the ContentBlock move.
     let user_msg_saved = request.user_message.clone();
     // If the user edited the plan steps before approving, merge the override
@@ -1689,6 +1694,7 @@ where
                     id,
                     name,
                     args_json,
+                    ..
                 } => Some((id.clone(), name.clone(), args_json.clone())),
                 _ => None,
             })
@@ -3459,6 +3465,7 @@ mod tests {
             Message {
                 role: Role::Assistant,
                 content: vec![ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "t1".into(),
                     name: "gain".into(),
                     input: json!({}),
