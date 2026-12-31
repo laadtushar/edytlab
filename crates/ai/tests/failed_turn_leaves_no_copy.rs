@@ -73,7 +73,7 @@ async fn retry_after_an_unavailable_model_sends_the_user_message_once() {
     );
     assert!(agent.conversation().is_empty());
     assert!(
-        !agent.withdraw_unanswered_text("hi"),
+        !agent.withdraw_unanswered_message(),
         "automatic cleanup already withdrew it"
     );
     let result = agent

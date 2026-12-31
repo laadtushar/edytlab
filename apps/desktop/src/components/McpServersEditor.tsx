@@ -56,6 +56,13 @@ export function McpServersEditor() {
     newDraft: () => ({ ...DRAFT_DEFAULT }),
     nameOf: (e) => e.id,
     noun: "server",
+    // The backend upsert is unconditional: a new server under a taken id
+    // replaced the old one's command, environment and headers and said
+    // "Saved." Creating is the only place that can tell the two apart.
+    validateSave: (draft, isNew, all) =>
+      isNew && all.some((e) => e.id === draft.id)
+        ? `A server named "${draft.id}" already exists. Choose another name, or open that server to edit it.`
+        : null,
   });
   const { editor, list } = ed;
 

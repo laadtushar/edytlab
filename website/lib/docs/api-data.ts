@@ -640,6 +640,11 @@ export const apiAreas: ApiArea[] = [
             desc: "Send a user message. Agent runs async; emits events during processing. A failure on the ChatGPT plan rejects with text that starts [plan-usage code=usage_limit] (or not_eligible, plan_disabled, session_ended, unavailable, unsupported_request, refused), then the sentence to show; when the session ended the message is kept for chatgptTakePendingMessage.",
           },
           {
+            name: "stopChatTurn()",
+            returns: "boolean",
+            desc: "Stop the running chat turn at its next wait: a reply streaming in, or a plan or held step waiting for its card. A step whose tools have started finishes first (a long tool has cancelLongRunningTool). The turn ends as a finished one: agent://done is emitted and sendMessage resolves; a call that streamed in but never ran ends with not_run, and a message the model had not answered is taken back off the history. true when a turn was running, false when none was. Not served on the web yet.",
+          },
+          {
             name: "approvePlan(steps?)",
             returns: "void",
             desc: "Approve what onPlan showed (the agent's plan, or its first edit when Plan first is on and it wrote no plan). Pass the edited steps, each with its tool, to change it instead: a plan follows the revision, a held edit is not run and the agent proposes again.",

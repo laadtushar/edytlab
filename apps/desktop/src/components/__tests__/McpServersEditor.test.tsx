@@ -97,6 +97,20 @@ describe("McpServersEditor", () => {
    * pressing Enter to start a second argument was a no-op — the two
    * args collapsed into one and the user could never split them.
    */
+  it("refuses to create a server over an existing name", async () => {
+    const user = userEvent.setup();
+    render(<McpServersEditor />);
+    await screen.findByTestId("mcp-row-github");
+
+    await user.click(screen.getByTestId("mcp-new"));
+    await user.type(screen.getByTestId("mcp-id"), "github");
+    await user.type(screen.getByTestId("mcp-command"), "node");
+    await user.click(screen.getByTestId("mcp-save"));
+
+    expect(await screen.findByText(/already exists/i)).toBeInTheDocument();
+    expect(upsertMcpServerMock, "github's command, env and token would be replaced").not.toHaveBeenCalled();
+  });
+
   it("allows typing a multi-line args list", async () => {
     const user = userEvent.setup();
     render(<McpServersEditor />);

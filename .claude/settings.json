@@ -7,7 +7,17 @@
       }
     }
   },
-  "enabledPlugins": {
-    "mattpocock-skills@claude-plugins-official": true
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const f=((JSON.parse(d||'{}').tool_input)||{}).file_path||'';if(f.endsWith('.rs'))require('child_process').spawnSync('rustfmt',['--edition','2021',f],{stdio:'inherit'})})\""
+          }
+        ]
+      }
+    ]
   }
 }

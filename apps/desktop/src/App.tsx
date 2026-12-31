@@ -68,7 +68,14 @@ import {
   writeSessionOnlyDismissed,
 } from "./lib/keychainNotice";
 import { KeyringWaiting } from "./components/KeyringWaiting";
-import { listTemplates, punchRecord, startRecording, stopRecording, timerRecord } from "./lib/tauri-bridge";
+import {
+  cancelLongRunningTool,
+  listTemplates,
+  punchRecord,
+  startRecording,
+  stopRecording,
+  timerRecord,
+} from "./lib/tauri-bridge";
 import type { TemplateInfo } from "./components/TemplatePickerModal";
 import { listenToFileDrops, pickAudioFiles, trackNamesFor } from "./lib/file-open";
 import { pickProjectDirectory } from "./lib/projectPicker";
@@ -91,6 +98,7 @@ import { useHeadMove } from "./hooks/useHeadMove";
 import { useGraphPreview } from "./hooks/useGraphPreview";
 import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
+import type { SetupRow } from "./lib/modelSetup";
 
 /** How long the project download waits for the project's name before offering "project". */
 const DOWNLOAD_NAME_WAIT_MS = 1_000;
@@ -214,8 +222,8 @@ function AppSession() {
     setProviderEpoch((n) => n + 1);
   }, [settingsOpen, keyConfigured]);
   // Which part of Settings' Account tab to scroll to on opening, for a caller
-  // that sends the user to press a button there (the speech-setup card, #384).
-  const [settingsReveal, setSettingsReveal] = useState<"speech-model" | "recording-latency" | null>(null);
+  // that sends the user to press a button there (a model's setup card, #384, #1398).
+  const [settingsReveal, setSettingsReveal] = useState<SetupRow | "recording-latency" | null>(null);
   // Every other way in (the gear, an error's button) opens at the top, so a
   // request to reveal ends with the dialog it was for.
   useEffect(() => {
@@ -446,9 +454,9 @@ function AppSession() {
       if (e.key === "Escape" && selection && !showShortcuts && !showTemplatePicker) {
         e.preventDefault(); setSelection(null);
       } else if (e.key === "+" || e.key === "=") {
-        e.preventDefault(); setZoomPxPerSec((z) => Math.min(z + 40, 2000));
+        e.preventDefault(); t.zoomBy(1);
       } else if (e.key === "-") {
-        e.preventDefault(); setZoomPxPerSec((z) => Math.max(z - 40, 0));
+        e.preventDefault(); t.zoomBy(-1);
       } else if (e.key === "0") {
         e.preventDefault(); setZoomPxPerSec(0);
       } else if ((e.key === "e" || e.key === "E") && (e.metaKey || e.ctrlKey)) {
@@ -1339,7 +1347,7 @@ function AppSession() {
     }
   }, []);
 
-  const handleStopRecording = useCallback(async () => {
+  const stopAndLoadTake = useCallback(async () => {
     setRenderError(null);
     // The backend chooses where the take goes: into the open project
     // (#1201). A bare name here used to land in the process's working
@@ -1359,6 +1367,42 @@ function AppSession() {
     else if (outcome.warning) setRenderError(outcome.warning);
   }, [loadTake]);
 
+  // A stop already on its way. The button stays "Stop" until the take is
+  // saved and loaded, and a second click in that window asked the recorder
+  // to stop a take it no longer had, which read as "the take was lost".
+  const stoppingRef = useRef(false);
+
+  const handleStopRecording = useCallback(async () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
+    try {
+      await stopAndLoadTake();
+    } finally {
+      stoppingRef.current = false;
+    }
+  }, [stopAndLoadTake]);
+
+  /**
+   * Stop on the header while a timed take is armed ends the schedule, the
+   * same as the progress strip's Cancel: the timer owns that take, and
+   * `stop_recording` neither knew about the countdown (it answered "no
+   * active recording" and left the timer armed) nor told the timer it had
+   * taken its take. A take already under way is kept by the cancel.
+   */
+  // Sent once per arming: the button stays "Stop" while a kept take is
+  // finished and loaded, and a cancel sent then would land on whatever
+  // long-running tool the agent had started (the flag is shared).
+  const timerCancelSentRef = useRef(false);
+
+  const handleCancelTimer = useCallback(() => {
+    if (timerCancelSentRef.current) return;
+    timerCancelSentRef.current = true;
+    cancelLongRunningTool().catch((e: unknown) => {
+      timerCancelSentRef.current = false;
+      setRenderError(`Could not cancel the timed recording: ${String(e)}`);
+    });
+  }, []);
+
   /**
    * Arm an unattended take (#225 §4).
    *
@@ -1376,6 +1420,7 @@ function AppSession() {
       setRenderError(null);
       setIsRecording(true);
       setTimerArmed(true);
+      timerCancelSentRef.current = false;
       void scheduledTake(() => timerRecord(schedule), loadTake).then((outcome) => {
         setIsRecording(false);
         setTimerArmed(false);
@@ -1639,7 +1684,13 @@ function AppSession() {
         onOpen={handleOpenDialog}
         onSettings={() => setSettingsOpen(true)}
         isRecording={isRecording}
-        onRecord={isRecording ? handleStopRecording : handleStartRecording}
+        onRecord={
+          !isRecording
+            ? handleStartRecording
+            : timerArmed
+              ? handleCancelTimer
+              : handleStopRecording
+        }
         onTimerRecord={handleTimerRecord}
         punch={{
           tracks,

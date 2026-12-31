@@ -44,7 +44,7 @@ export function VideoActions({ className }: { className?: string }) {
   return (
     <div className={`flex flex-col gap-3 sm:flex-row ${className ?? ""}`}>
       <Button asChild size="lg">
-        <Link href={siteConfig.releases}>
+        <Link href={siteConfig.latestRelease}>
           <Download />
           Download edytlab
         </Link>

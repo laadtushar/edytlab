@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The path is saved without anything waiting for the save (#453), and the
  * file ends up holding the newest path however fast the user edits.

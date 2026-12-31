@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * What the command palette can find.
  *

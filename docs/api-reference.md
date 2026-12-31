@@ -877,6 +877,23 @@ Send a user message to the agent. The agent turn runs asynchronously and emits e
 await bridge.sendMessage("cut the silence at the start and normalize to -14 LUFS");
 ```
 
+### `stopChatTurn() → boolean`
+
+Stop the chat turn that is running (#1454). It ends at its next wait: a model
+reply streaming in, or a plan or held step waiting for its card. The tools of a
+step that has started all run first, since nothing waits between them, and a
+long tool has its own Cancel (`cancelLongRunningTool`). The turn then ends as a
+finished one: `agent://done` is emitted, so what streamed in so far is the
+reply, and `sendMessage` resolves. A tool call that streamed in but never ran
+gets its `agent://tool-call-end` with `not_run: true`. What the model was in the
+middle of saying is not kept in its history, a held step that was waiting is
+told it did not run, and a message the model had not answered at all is taken
+back off the history, so it is not joined onto the next one.
+
+A Stop pressed as soon as the message is sent counts: it is kept until the turn
+reaches its first wait. Resolves `true` when a turn was running and `false` when
+none was. Not served on the web yet, so the web build's chat shows no Stop.
+
 ### `approvePlan(steps?: { tool: string; description: string }[]) → void`
 
 Approve what `onPlan` showed, so the suspended turn runs it: the agent's
@@ -2197,7 +2214,7 @@ Emitted when the agent starts executing a tool. Use to show tool badge in the UI
 
 ### `onToolCallEnd(cb: (id: string, ok: boolean, view: ToolView | undefined, notRun: boolean) => void) → Promise<UnlistenFn>`
 
-Emitted when tool execution completes. `ok = false` if the tool returned an error. `view` is set for the few tools that return something to draw or play, such as `plot_spectrum`'s chart or `audition_effect`'s excerpt (`type: "audition"`, with `path`, `kind` and a `target` caption such as `track 1`, `the master bus` or `bus "Drums"`; `track` is there only for a track). A failed `transcribe` whose problem the user fixes carries `{ type: "speech_setup", problem }` (`"model_not_downloaded"`, `"runtime_unavailable"`, `"model_damaged"` or `"model_path_invalid"`): the window is never sent a tool's error text, so the backend makes this from the marker the error begins with, and the chat draws a card under the call's badge (Open Settings, for the two that Settings fixes).
+Emitted when tool execution completes. `ok = false` if the tool returned an error. `view` is set for the few tools that return something to draw or play, such as `plot_spectrum`'s chart or `audition_effect`'s excerpt (`type: "audition"`, with `path`, `kind` and a `target` caption such as `track 1`, `the master bus` or `bus "Drums"`; `track` is there only for a track). A failed `transcribe`, `diarize` or `separate_stems` whose problem the user fixes carries `{ type: "model_setup", model, problem }` (`model` is `"speech"`, `"speaker"` or `"stem"`; `problem` is `"model_not_downloaded"`, `"runtime_unavailable"`, `"model_damaged"` or `"model_path_invalid"`; desktop only): the window is never sent a tool's error text, so the backend makes this from the marker the error begins with, and the chat draws a card under the call's badge (Open Settings, for the two that Settings fixes).
 
 `notRun` is `true` (with `ok = false`) when the call was announced but never
 dispatched: the user declined or reworded the held step, did not answer within

@@ -41,6 +41,16 @@ export function Chat() {
         is always sent when a list was cut.
       </p>
 
+      <h3>Stopping a reply</h3>
+      <p>
+        While the assistant works, the send button becomes{" "}
+        <strong>Stop</strong>. It ends the reply at the next pause: an edit the
+        assistant has already started finishes first, and edits that ran stay
+        done, so undo them as usual if you do not want them. A long tool such
+        as stem separation has its own Cancel on its progress bar. If a plan
+        card is waiting, Stop discards it.
+      </p>
+
       <h3>Plan first</h3>
       <p>
         With the <strong>Plan</strong> toggle above the chat box on,{" "}

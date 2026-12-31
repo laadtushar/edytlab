@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Which failed sends the chat banner routes to Settings, and what it
  * says about them (#414).

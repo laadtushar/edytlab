@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The path is kept with the project, so it survives a restart (#453).
  *

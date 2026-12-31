@@ -38,7 +38,7 @@ Neither network contains its pre- or post-processing, so the crate does it, each
 
 **It returns turns only and writes nothing**: no node, no markers, no label track, so `mutates()` is `false` (it is on `READ_ONLY`; the one thing it leaves is an inference-cache entry, which `read_only_tools.rs` allows) and the agent hands the turns to `split_by_speaker` (`[start_sec, end_sec, "speaker_N"]`, counted from 1 in the order they first speak), which is held for approval as an edit.
 
-It runs off the store lock with `progress` (`kind: "diarize"`, segmentation windows then voiceprints, the stage in the `file` label; `ToolProgressBar`'s allow-list has it), reads the cancel switch before every window and voiceprint, and bounds the listing to `RESULT_BUDGET_BYTES` (6,000; a longer conversation is cut off and the summary says not to split from the cut list). Its failure answers carry **no setup marker** (the setup card speaks of the speech model): they tell the agent to tell the user and stop. Tests run it against a `SpeakerModel` fake (`tests/diarize_tool.rs`).
+It runs off the store lock with `progress` (`kind: "diarize"`, segmentation windows then voiceprints, the stage in the `file` label; `ToolProgressBar`'s allow-list has it), reads the cancel switch before every window and voiceprint, and bounds the listing to `RESULT_BUDGET_BYTES` (6,000; a longer conversation is cut off and the summary says not to split from the cut list). On the desktop its four setup failures start with a **setup marker** of its own (`MARKERS` in `diarize.rs`, `[speaker_…]`), which its `Tool::view` reads into the Speaker model's setup card (#1398); every answer tells the agent to tell the user and stop. On a server they carry none. Tests run it against a `SpeakerModel` fake (`tests/diarize_tool.rs`).
 
 ### The Speaker model row
 
@@ -72,7 +72,7 @@ Tests: everything but ONNX Runtime and the model runs in CI against fakes; `test
 
 ### The `separate_stems` tool and the Stem model row
 
-PR 2 wired the `separate_stems` tool (`crates/tools/src/tool/separate_stems.rs`: `track` xor `path`, off the store lock with progress and Cancel, four stem WAVs in `<project>/.audiograph/stem-cache/`, a node-free answer the agent `load`s from; its failure answers name the Stem model row in Settings → Account, as `diarize`'s name the Speaker model row). **PR 3 is the Settings row** (`apps/desktop/src/components/StemModelRow.tsx`, words in `lib/stemModel.ts`, beside the speech and speaker rows, all three `ModelRow`): `htdemucs` is in `OFFERED_ML_MODELS` in `commands/ml.rs`, and `only_the_user_downloads.rs` and `speechModelOnlyOnClick.test.ts` pin that the list names exactly the three models and that only Settings mounts the rows. The row's words credit the MIT licence (Demucs, © Meta Platforms, Inc. and affiliates; Intel's ONNX export, marked MIT) and the Terms page carries the same credit.
+PR 2 wired the `separate_stems` tool (`crates/tools/src/tool/separate_stems.rs`: `track` xor `path`, off the store lock with progress and Cancel, four stem WAVs in `<project>/.audiograph/stem-cache/`, a node-free answer the agent `load`s from; its failure answers name the Stem model row in Settings → Account, as `diarize`'s name the Speaker model row, and on the desktop start with its own `[stem_…]` markers, which draw the Stem model's setup card, #1398). **PR 3 is the Settings row** (`apps/desktop/src/components/StemModelRow.tsx`, words in `lib/stemModel.ts`, beside the speech and speaker rows, all three `ModelRow`): `htdemucs` is in `OFFERED_ML_MODELS` in `commands/ml.rs`, and `only_the_user_downloads.rs` and `speechModelOnlyOnClick.test.ts` pin that the list names exactly the three models and that only Settings mounts the rows. The row's words credit the MIT licence (Demucs, © Meta Platforms, Inc. and affiliates; Intel's ONNX export, marked MIT) and the Terms page carries the same credit.
 
 ### Site and press copy
 
@@ -106,7 +106,7 @@ The words are cached in the project's inference cache under `ContentHash::combin
 
 ### Setup markers and results
 
-Four setup problems answer with a **marker** (`MARKERS` in `transcribe.rs`, defined once): `transcribe`'s own `Tool::view` reads a marker at the start of its error into `ToolView::SpeechSetup` (no other tool's error can draw the card, #1388), because the window is never sent a tool's error text, and `Chat.tsx` draws the card from the view, never from the assistant's words. No result or answer carries a local path (it goes to the provider); the result is a bounded listing (`RESULT_BUDGET_BYTES`, 6,000), and no speech found is an `Ok` that appends no node.
+Four setup problems answer with a **marker** (`MARKERS` in `transcribe.rs`, defined once): `transcribe`'s own `Tool::view` reads a marker at the start of its error into `ToolView::ModelSetup` with `model: speech` (no other tool's error can draw the card, #1388; `diarize` and `separate_stems` do the same for their models, #1398, through the shared `view::setup_card`), because the window is never sent a tool's error text, and `Chat.tsx` draws the card from the view, never from the assistant's words. No result or answer carries a local path (it goes to the provider); the result is a bounded listing (`RESULT_BUDGET_BYTES`, 6,000), and no speech found is an `Ok` that appends no node.
 
 ### Tests and measurements
 

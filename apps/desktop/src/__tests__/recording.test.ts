@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * A failed recording has to reach the user (#248).
  *
@@ -76,6 +77,19 @@ describe("stopping a take", () => {
       /disk full/,
     );
     expect(load, "nothing to import when nothing was written").not.toHaveBeenCalled();
+  });
+
+  it("does not call a take lost when the backend says where it is kept", async () => {
+    const outcome = await stopTake(async () => {
+      throw new Error(
+        "could not save the take in the project (disk full); it is kept at /tmp/x/take.wav",
+      );
+    }, vi.fn());
+
+    expect(outcome.kind).toBe("saveFailed");
+    const message = outcome.kind === "saveFailed" ? outcome.message : "";
+    expect(message).not.toMatch(/lost/i);
+    expect(message).toMatch(/kept at \/tmp\/x\/take\.wav/);
   });
 
   /**

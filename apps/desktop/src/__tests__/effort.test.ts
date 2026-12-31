@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The levels the ChatGPT plan's picker offers follow the model's list (#474 PR 6). */
 import { describe, expect, it } from "vitest";
 

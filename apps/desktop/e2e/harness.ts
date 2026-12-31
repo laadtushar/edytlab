@@ -38,6 +38,8 @@ declare global {
     /** Raise a backend event, as the Rust side would. */
     __E2E_EMIT__: (event: string, payload?: unknown) => Promise<void>;
     __E2E_READY__: boolean;
+    /** Work pending that could still call the backend (`e2e/fixtures.ts`). */
+    __E2E_PENDING__?: () => number;
   }
 }
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The webview's two security settings may not drift back (#334).
  *

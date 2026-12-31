@@ -296,9 +296,11 @@ const REACHABLE: &[&str] = &[
     "tool::generated_audio",
     "util::range_resolver",
     // #1388: the typed card a tool's own `Tool::view` builds from its result
-    // (`ToolView`, `SpectrumPoint`, `SpeechProblem`, `tagged`). Read for this
-    // entry: it imports only `serde`, `serde_json` and `crate::ToolResult`,
-    // opens no store, reads no file and builds no dispatcher.
+    // (`ToolView`, `SpectrumPoint`, `SetupModel`, `SetupProblem`, `tagged`,
+    // `setup_card`; the setup types were renamed and widened to three models
+    // in #1398). Read for this entry: it imports only `serde`, `serde_json`
+    // and `crate::ToolResult`, opens no store, reads no file and builds no
+    // dispatcher.
     "view",
     // ADR 0013 §9 row 9 (#1188): the heavy-job permit `transcribe`, `diarize`
     // and `separate_stems` take before their model runs. Read for this entry:

@@ -10,7 +10,8 @@
 # The account must never be upgraded: Oracle charges nothing unless it is.
 # This script also stops itself before the bucket would pass BACKUP_MAX_GB
 # (default 15, at most 17, so a prune's temporary copies still fit under 20):
-# it then sends nothing, says why, and exits 3, which fails the unit and
+# it then sends nothing, says why, and exits 10 (not 3: restic exits 3 for a
+# snapshot saved without files it could not read), which fails the unit and
 # sends the alert (edytlab-alert.sh).
 #
 # Keeps nothing older than 30 days (deletion is immediate, the owner 21 Dec):
@@ -109,7 +110,7 @@ new=$(r backup --dry-run --json "$DATA_DIR" "${excl[@]}" \
 need=$(( stored + new + stored / 50 + 2000000000 ))
 gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }
 if [ "$need" -gt "$cap" ]; then
-  fail "not backing up: the bucket holds $(gb "$stored"), tonight would add up to $(gb "$new"), and with room for a prune that is $(gb "$need"), over BACKUP_MAX_GB=$max_gb (Oracle's free limit is 20 GB). Nothing was sent. Move backups to a bigger target before more users arrive." 3
+  fail "not backing up: the bucket holds $(gb "$stored"), tonight would add up to $(gb "$new"), and with room for a prune that is $(gb "$need"), over BACKUP_MAX_GB=$max_gb (Oracle's free limit is 20 GB). Nothing was sent. Move backups to a bigger target before more users arrive." 10
 fi
 
 r backup "$DATA_DIR" --tag nightly "${excl[@]}"

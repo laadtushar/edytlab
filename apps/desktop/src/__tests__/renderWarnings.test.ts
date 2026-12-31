@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The words the window uses for an effect a render leaves out (#532).
  *

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * `docs/api-reference.md` has to cover the whole bridge (#260).
  *

@@ -224,7 +224,7 @@ Unlisted parameters are rejected: the dispatcher validates against this schema b
 
 ## `apply_recipe`
 
-Replay an exported edit chain. Every step is checked before any of them runs: if a step cannot be replayed the whole recipe is refused, naming the step, rather than half-applying it. Pass `source` to run the chain against different audio instead of the file it was recorded from. Pass `dry_run` to see what would happen without touching the session.
+Replay an exported edit chain. Every step is checked first: a step that cannot be replayed, or is not an edit or a load, refuses the whole recipe, naming the step. Pass `source` to run the chain on other audio than it was recorded from. Pass `dry_run` to see what would happen without touching the session.
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
@@ -255,7 +255,7 @@ Unlisted parameters are rejected: the dispatcher validates against this schema b
 
 ## `batch_apply`
 
-Run an exported edit chain across every audio file in a folder. Each file becomes its own project with its own history — a batch is not one giant session. Every file is attempted even if an earlier one fails, and the report says what succeeded, what refused, and why. Optionally renders each result. output_dir (default: input_dir, beside the originals) holds the projects and renders; a render that would land on an input file refuses the batch up front, so set output_dir to another folder.
+Run an exported edit chain across every audio file in a folder. Each file becomes its own project with its own history — a batch is not one giant session. Every file is attempted even if an earlier one fails, and the report says what succeeded, what refused, and why. Optionally renders each result. output_dir (default: input_dir, beside the originals) holds the projects and renders; a render that would land on an input file refuses the batch up front, so set output_dir to another folder. Steps must be edits or loads.
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|

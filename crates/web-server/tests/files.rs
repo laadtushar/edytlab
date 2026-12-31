@@ -31,8 +31,11 @@ async fn app() -> (tempfile::TempDir, Router, String, AppState) {
     (dir, app, cookie, state)
 }
 
+/// A GET from the site's own page, as the browser marks one.
 fn get(uri: &str, cookie: &str) -> axum::http::request::Builder {
-    Request::get(uri).header(header::COOKIE, cookie)
+    Request::get(uri)
+        .header(header::COOKIE, cookie)
+        .header("sec-fetch-site", "same-origin")
 }
 
 fn file_uri(path: &Path) -> String {
@@ -587,6 +590,25 @@ async fn an_export_downloads_as_an_attachment_and_only_from_exports() {
     }
 }
 
+/// An export is a download, charged to the daily allowance: the file route,
+/// which charges nothing, does not read it (#1389).
+#[tokio::test]
+async fn an_export_is_not_read_through_the_file_route() {
+    let (dir, app, cookie, _state) = app().await;
+    let exports = dir.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::write(exports.join("mix.wav"), "mix").unwrap();
+    let res = send(
+        &app,
+        get(&file_uri(&exports.join("mix.wav")), &cookie),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = send(&app, get("/api/exports/mix.wav", &cookie), Body::empty()).await;
+    assert_eq!(res.status(), StatusCode::OK, "downloaded the charged way");
+}
+
 /// An exports folder that is a link out of the project serves nothing, as
 /// an export refuses to write through one.
 #[tokio::test]
@@ -621,6 +643,67 @@ async fn an_upload_past_the_storage_quota_is_refused_before_it_is_read() {
     let res = send(&app, put("/api/uploads/big.wav", &cookie), Body::from(body)).await;
     assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
     assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+}
+
+/// One second of a 48 kHz mono sine as FLAC: about 21 KB sent, 96 KB once
+/// stored as a 16-bit WAV.
+const SINE_FLAC: &[u8] = include_bytes!("fixtures/sine_1s_48k_mono.flac");
+
+/// A compressed upload is stored decoded, so the space it holds grows to
+/// what it will write before anything is written: one that fits the quota
+/// as sent but not as stored is refused, and nothing is imported.
+#[tokio::test]
+async fn a_compressed_upload_that_fits_only_as_sent_is_refused() {
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(60_000),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let mut state = state;
+    state.uploads_dir = dir.path().parent().unwrap().join(format!(
+        "uploads-grow-{}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    ));
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    assert!(SINE_FLAC.len() < 60_000, "fits as sent");
+    let res = send(
+        &app,
+        put("/api/uploads/sine.flac", &cookie).header(header::CONTENT_LENGTH, SINE_FLAC.len()),
+        Body::from(SINE_FLAC),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let derived = dir.path().join(".audiograph").join("derived");
+    assert!(files_in(&derived).is_empty(), "nothing imported");
+    assert!(files_in(&state.uploads_dir.join(support::OWNER)).is_empty());
+
+    // With room for the decoded file it goes in, and its size is what the
+    // hold grew to cover.
+    let dir = support::project();
+    let state = support::state(web_server::registry::Limits {
+        quota_bytes: Some(200_000),
+        ..Default::default()
+    });
+    support::open(&state, support::OWNER, dir.path());
+    let app = router(state.clone());
+    let cookie = support::sign_in(&app).await;
+    let res = send(
+        &app,
+        put("/api/uploads/sine.flac", &cookie).header(header::CONTENT_LENGTH, SINE_FLAC.len()),
+        Body::from(SINE_FLAC),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let body: serde_json::Value = serde_json::from_slice(&bytes(res).await).unwrap();
+    let stored = std::fs::metadata(body["path"].as_str().expect("a path"))
+        .unwrap()
+        .len();
+    assert!(
+        stored > SINE_FLAC.len() as u64 * 3,
+        "stored decoded: {stored}"
+    );
 }
 
 #[tokio::test]
@@ -1020,4 +1103,30 @@ async fn a_refused_upload_answer_survives_a_large_body_on_a_real_connection() {
     );
     assert!(text.contains("an upload is at most"), "{text}");
     assert!(wrote.is_ok(), "the body could not be sent whole: {wrote:?}");
+}
+
+/// An export is charged to the daily download allowance, and the session
+/// cookie rides a cross-site top-level navigation: a link on another site
+/// would spend the person's allowance, so only the site's own page (or a
+/// typed address) starts one.
+#[tokio::test]
+async fn an_export_link_from_another_site_is_refused() {
+    let (dir, app, cookie, _state) = app().await;
+    std::fs::create_dir_all(dir.path().join("exports")).unwrap();
+    std::fs::write(dir.path().join("exports").join("mix.wav"), b"RIFF").unwrap();
+    for site in [Some("cross-site"), Some("same-site"), None] {
+        let mut req = Request::get("/api/exports/mix.wav").header(header::COOKIE, &cookie);
+        if let Some(site) = site {
+            req = req.header("sec-fetch-site", site);
+        }
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{site:?}");
+    }
+    for site in ["same-origin", "none"] {
+        let req = Request::get("/api/exports/mix.wav")
+            .header(header::COOKIE, &cookie)
+            .header("sec-fetch-site", site);
+        let res = send(&app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::OK, "{site}");
+    }
 }

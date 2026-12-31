@@ -128,16 +128,29 @@ impl Tool for CompactSessionTool {
         }
 
         if !args.apply {
+            // The oldest step kept loses its parent, so audio the history
+            // sweep took from it is rebuilt before anything goes (#1451).
+            let rebuilds_first = plan
+                .new_root
+                .is_some_and(|root| !crate::rederive::missing_paths(ctx.store, root).is_empty());
+            let rebuild_note = if rebuilds_first {
+                " The oldest step kept has audio the background sweep removed: applying rebuilds \
+                 it first, which can take a while, and is refused with nothing changed if it \
+                 cannot be rebuilt."
+            } else {
+                ""
+            };
             return Ok(ToolResult::Ok(json!({
                 "applied": false,
                 "prunable_nodes": plan.nodes.len(),
                 "reclaimable_bytes": plan.bytes,
                 "reclaimable_files": plan.files.len(),
                 "keep_last": keep_last,
+                "rebuilds_first": rebuilds_first,
                 "summary": format!(
                     "Would remove {} node(s) of history and {:.1} MB of audio, keeping the last \
                      {keep_last} on the current chain. Those undo steps would be gone for good — \
-                     call again with apply: true to do it.",
+                     call again with apply: true to do it.{rebuild_note}",
                     plan.nodes.len(),
                     plan.bytes as f64 / (1024.0 * 1024.0),
                 ),

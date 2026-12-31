@@ -725,12 +725,30 @@ pub fn plan_compaction(
         }
     }
 
+    let doomed_set: HashSet<_> = doomed.iter().copied().collect();
+    let (files, bytes) = reclaimable_files(store, &all, &doomed_set);
+
+    Ok(CompactionPlan {
+        nodes: doomed,
+        new_root,
+        files,
+        bytes,
+        total_nodes: all.len(),
+    })
+}
+
+/// The project's own files only `doomed` nodes name, with their total
+/// size: what removing those nodes lets a compaction delete.
+fn reclaimable_files(
+    store: &session::Store,
+    all: &[session::SessionNode],
+    doomed_set: &HashSet<session::NodeId>,
+) -> (Vec<PathBuf>, u64) {
     // Which files survive: named by any node that is *not* being
     // removed. A file is only reclaimable when nothing kept wants it.
-    let doomed_set: HashSet<_> = doomed.iter().copied().collect();
     let mut kept_refs: BTreeSet<PathBuf> = BTreeSet::new();
     let mut doomed_refs: BTreeSet<PathBuf> = BTreeSet::new();
-    for node in &all {
+    for node in all {
         let target = if doomed_set.contains(&node.id) {
             &mut doomed_refs
         } else {
@@ -766,20 +784,61 @@ pub fn plan_compaction(
         }
     }
 
-    Ok(CompactionPlan {
-        nodes: doomed,
-        new_root,
-        files,
-        bytes,
-        total_nodes: all.len(),
-    })
+    (files, bytes)
+}
+
+/// Put back the audio a history sweep took from the nodes a compaction
+/// keeps, where the history it is about to remove is the only way back
+/// (#1451). Returns whether any kept node was missing audio.
+///
+/// The new root loses its parent, so a replay of it would start from an
+/// empty project: its audio is rebuilt now, while its ancestors are still
+/// there. A node above it comes back later by replaying its own step on
+/// the kept chain, so its audio stays swept, unless no kept node records
+/// a step that writes it ([`rebuildable_paths`] over the kept nodes);
+/// then it was proved through a node that is going, and is rebuilt now
+/// too.
+fn put_back_kept_audio(
+    store: &session::Store,
+    plan: &CompactionPlan,
+    root: session::NodeId,
+) -> Result<bool, String> {
+    let doomed: HashSet<_> = plan.nodes.iter().copied().collect();
+    let kept: Vec<_> = store
+        .list_nodes()
+        .map_err(|e| format!("failed to list nodes: {e}"))?
+        .into_iter()
+        .filter(|n| !doomed.contains(&n.id))
+        .collect();
+    let rebuildable = rebuildable_paths(&kept);
+    let order = std::iter::once(root).chain(kept.iter().map(|n| n.id).filter(|id| *id != root));
+    let mut any = false;
+    for id in order {
+        let missing = crate::rederive::missing_paths(store, id);
+        if missing.is_empty() {
+            continue;
+        }
+        any = true;
+        if id != root && missing.iter().all(|p| rebuildable.contains(&key(p))) {
+            continue;
+        }
+        crate::rederive::materialize(store, id).map_err(|e| {
+            format!(
+                "nothing was compacted: a step it would keep has audio a history sweep removed, \
+                 and it can only be rebuilt from the history this would delete, which failed \
+                 ({e}). Put the missing source back and try again"
+            )
+        })?;
+    }
+    Ok(any)
 }
 
 /// Carry out a plan.
 ///
-/// Nodes first, audio second. A compaction interrupted between the two
-/// leaves a session whose history is shorter and whose audio is intact
-/// — which still works. The other order would leave nodes pointing at
+/// The new root's audio first, put back if a history sweep took it, then
+/// the root's link cut, then nodes, then audio. A compaction interrupted
+/// between nodes and audio leaves a session whose history is shorter and
+/// whose audio is intact — which still works. The other order would leave nodes pointing at
 /// files that are gone.
 ///
 /// A file in the plan is removed only if the audio store owns it in this
@@ -810,6 +869,31 @@ pub fn apply_compaction(
     }
     let mut report = CompactionReport::default();
 
+    let mut files = plan.files.clone();
+    if let Some(root) = plan.new_root {
+        // Nothing has changed yet if this fails.
+        if put_back_kept_audio(store, plan, root)? {
+            // Rebuilding the root replays its ancestors too, and writes
+            // their swept audio back. Only the nodes going name it, so it
+            // goes with them rather than waiting for the orphan sweep.
+            let all = store
+                .list_nodes()
+                .map_err(|e| format!("failed to list nodes: {e}"))?;
+            let doomed: HashSet<_> = plan.nodes.iter().copied().collect();
+            for path in reclaimable_files(store, &all, &doomed).0 {
+                if !files.contains(&path) {
+                    files.push(path);
+                }
+            }
+        }
+        // Cut the link before any node goes, so an interruption leaves a
+        // walkable chain and the old tail off it, which a second
+        // compaction removes as an abandoned branch.
+        store
+            .detach_parent(root)
+            .map_err(|e| format!("failed to make {} a root: {e}", root.to_hex()))?;
+    }
+
     for id in &plan.nodes {
         match store.remove_node(*id) {
             Ok(true) => report.removed_nodes += 1,
@@ -818,27 +902,18 @@ pub fn apply_compaction(
         }
     }
 
-    // Cut the dangling link before the audio goes, so an interruption
-    // still leaves a walkable chain.
-    if let Some(root) = plan.new_root {
-        store
-            .detach_parent(root)
-            .map_err(|e| format!("failed to make {} a root: {e}", root.to_hex()))?;
-    }
-
     // A handle staged since the check above (from another `Store` on the
     // folder) leaves the audio for the orphan sweep: the nodes are gone, so
     // nothing names it any more. Counted as kept, so the report does not
     // read as "nothing to free".
     let Some(deleter) = store.audio_deleter() else {
-        report.kept_files = plan
-            .files
+        report.kept_files = files
             .iter()
             .filter(|path| std::fs::symlink_metadata(path).is_ok())
             .count();
         return Ok(report);
     };
-    for path in &plan.files {
+    for path in &files {
         // Already gone: nothing to remove, and nothing refused.
         if std::fs::symlink_metadata(path).is_err() {
             continue;

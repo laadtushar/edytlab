@@ -319,10 +319,17 @@ impl Tool for ExportMultipleTool {
         }
 
         let mut exported: Vec<String> = Vec::with_capacity(track_indices.len());
+        let mut written = Written::default();
 
         for &idx in &track_indices {
             let track = &state.tracks[idx];
             let out_path = out_dir.join(file_name(idx, &track.name));
+            if let Err(e) = written.admit_next() {
+                return Ok(ToolResult::Error(format!(
+                    "{e}; {} written before it",
+                    count(exported.len(), "file")
+                )));
+            }
 
             // Build a single-track state: one track, unmuted, unsoloed.
             let mut single_state = state.clone();
@@ -337,6 +344,7 @@ impl Tool for ExportMultipleTool {
                 crate::render::render_to_wav(&single_state, staged, None)
             }) {
                 Ok(_report) => {
+                    written.add(&out_path);
                     exported.push(out_path.to_string_lossy().into_owned());
                 }
                 Err(e) => {
@@ -366,6 +374,26 @@ impl Tool for ExportMultipleTool {
             &render_warnings_for_tracks(&state, &track_indices),
         );
         Ok(ToolResult::Ok(out))
+    }
+}
+
+/// The bytes this call has written so far. The storage check before a tool
+/// (`write_gate`) sees the user's folder as it was when the call began, and
+/// one call writes up to a file per track or region, so before each next
+/// file the gate in scope is asked for room for all that this call wrote:
+/// a call past the quota or the disk mark stops at the file that crossed it,
+/// instead of writing every file.
+#[derive(Default)]
+struct Written(u64);
+
+impl Written {
+    fn admit_next(&self) -> Result<(), String> {
+        crate::write_gate::admit(self.0)
+    }
+
+    fn add(&mut self, path: &std::path::Path) {
+        let len = std::fs::metadata(path).map_or(0, |m| m.len());
+        self.0 = self.0.saturating_add(len);
     }
 }
 
@@ -401,7 +429,14 @@ fn export_regions(
     }
 
     let mut exported: Vec<String> = Vec::with_capacity(planned.len());
+    let mut written = Written::default();
     for (span, out_path) in plan.spans.iter().zip(&planned) {
+        if let Err(e) = written.admit_next() {
+            return ToolResult::Error(format!(
+                "{e}; {} written before it",
+                count(exported.len(), "file")
+            ));
+        }
         if let Err(e) = crate::whole_file::write_whole(out_path, |staged| {
             crate::render::render_to_wav(state, staged, Some(span.range))
         }) {
@@ -411,6 +446,7 @@ fn export_regions(
                 count(exported.len(), "file"),
             ));
         }
+        written.add(out_path);
         exported.push(out_path.to_string_lossy().into_owned());
     }
 

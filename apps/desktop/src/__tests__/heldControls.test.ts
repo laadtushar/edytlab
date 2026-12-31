@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The overlay of the controls a user holds over the session's track list
  * (`lib/heldControls.ts`, #596): the pure part. When a hold begins and ends

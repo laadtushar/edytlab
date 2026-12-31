@@ -84,7 +84,8 @@ fn declarations() -> Vec<String> {
         app_core::commands::settings::ModelCatalogueDto,
         app_core::commands::settings::ProbeReportDto,
         ai::SpectrumPoint,
-        ai::SpeechProblem,
+        ai::SetupModel,
+        ai::SetupProblem,
         ai::ToolView,
         // Skills, agent profiles and capabilities.
         app_core::commands::skill_library::SkillSummary,

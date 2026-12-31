@@ -45,6 +45,10 @@ pub struct Workspace {
     /// `tool-progress` event, in `lib.rs` setup). Cancel is
     /// `progress.request_cancel()`.
     pub progress: Arc<tools::progress::Progress>,
+    /// The running chat turn's Stop, while one runs (#1454):
+    /// [`crate::commands::agent::stop_chat_turn`] notifies it, and
+    /// `send_message` ends the turn at its next wait.
+    pub chat_stop: Arc<Mutex<Option<Arc<tokio::sync::Notify>>>>,
     /// What counts this workspace's render time, on the hosted server
     /// (#1215): set with [`Workspace::set_render_meter`]; `None` on the
     /// desktop, where nothing is counted.
@@ -153,6 +157,11 @@ pub struct Workspace {
     /// `install_mcp` is called.
     pub mcp_config: Arc<Mutex<McpConfig>>,
     pub mcp_config_path: Arc<Mutex<PathBuf>>,
+    /// Why `mcp.json` could not be read at startup, if it could not. The
+    /// config then starts empty, and saving that empty config over the
+    /// file would delete every server it lists (a typo in a hand edit was
+    /// enough), so [`Workspace::save_mcp_config`] refuses while this is set.
+    pub mcp_config_unreadable: Arc<Mutex<Option<String>>>,
     /// Runtime registry — owns running stdio clients and their
     /// last-known tool lists. `Arc` so the agent-loop (future
     /// follow-up) can hold a clone without going through `Workspace`.
@@ -215,6 +224,7 @@ impl Workspace {
             agent: Arc::new(tokio::sync::Mutex::new(None)),
             dispatcher: Arc::new(Mutex::new(dispatcher)),
             progress,
+            chat_stop: Arc::new(Mutex::new(None)),
             render_meter: Arc::new(Mutex::new(None)),
             store: Arc::new(Mutex::new(None)),
             project_dir: Arc::new(Mutex::new(None)),
@@ -241,6 +251,7 @@ impl Workspace {
             active_agent_profile_name: Arc::new(Mutex::new(None)),
             mcp_config: Arc::new(Mutex::new(McpConfig::default())),
             mcp_config_path: Arc::new(Mutex::new(PathBuf::new())),
+            mcp_config_unreadable: Arc::new(Mutex::new(None)),
             mcp: Arc::new(McpRegistry::new()),
             chatgpt: crate::chatgpt::ChatGptHandle::default(),
             crash_reports: Arc::new(crate::crash_reports::CrashReporter::default()),
@@ -417,18 +428,25 @@ impl Workspace {
             .mcp_config_path
             .lock()
             .expect("mcp_config_path mutex poisoned") = path.clone();
-        match mcp::load_config(&path) {
+        let unreadable = match mcp::load_config(&path) {
             Ok(cfg) => {
                 *self.mcp_config.lock().expect("mcp_config mutex poisoned") = cfg;
+                None
             }
             Err(e) => {
                 tracing::warn!(error = ?e, "MCP config load failed; starting empty");
+                Some(e.to_string())
             }
-        }
+        };
+        *self
+            .mcp_config_unreadable
+            .lock()
+            .expect("mcp_config_unreadable mutex poisoned") = unreadable;
     }
 
     /// Save the current `mcp_config` back to disk.
     pub fn save_mcp_config(&self) -> mcp::Result<()> {
+        self.check_mcp_config_writable()?;
         let path = self
             .mcp_config_path
             .lock()
@@ -440,6 +458,34 @@ impl Workspace {
             .expect("mcp_config mutex poisoned")
             .clone();
         mcp::save_config(&path, &cfg)
+    }
+
+    /// Refused while `mcp.json` could not be read at startup: see
+    /// [`Workspace::mcp_config_unreadable`]. A command that changes the
+    /// servers asks this before it touches the in-memory config, so a
+    /// refused change leaves nothing behind that the file does not hold.
+    pub fn check_mcp_config_writable(&self) -> mcp::Result<()> {
+        let path = self
+            .mcp_config_path
+            .lock()
+            .expect("mcp_config_path mutex poisoned")
+            .clone();
+        if let Some(why) = self
+            .mcp_config_unreadable
+            .lock()
+            .expect("mcp_config_unreadable mutex poisoned")
+            .clone()
+        {
+            return Err(mcp::McpError::Parse {
+                path: path.clone(),
+                message: format!(
+                    "not saved: this file could not be read when edytlab started ({why}), and \
+                     saving now would replace the servers it lists. Fix or remove the file, \
+                     then restart edytlab"
+                ),
+            });
+        }
+        Ok(())
     }
 
     /// Install the memory store. Called once at startup from
@@ -498,6 +544,13 @@ impl Workspace {
             ProfileLibrary::load_from(std::path::Path::new(""))
                 .expect("empty-dir profile library cannot fail")
         });
+        // A count only: a file name is the user's own words (#1361).
+        if lib.unreadable_count() > 0 {
+            tracing::warn!(
+                malformed = lib.unreadable_count(),
+                "agent-profile files skipped: they could not be read"
+            );
+        }
         *self
             .agent_profiles
             .lock()
@@ -610,6 +663,25 @@ impl Workspace {
                 p.tools.clone(),
                 p.model.as_ref().map(|m| (m.provider.clone(), m.id.clone())),
             ),
+            // The active profile's own file is there but unreadable: fail
+            // closed. Running with every tool would quietly lift the limit
+            // the person chose; no tools until the file is fixed does not.
+            // The note is what tells the person: the model says it when
+            // asked to edit, rather than refusing with no reason.
+            None if lib.is_unreadable(&name) => {
+                tracing::warn!("the active agent profile could not be read; offering no tools");
+                (
+                    Some(format!(
+                        "The active agent profile, \"{name}\", could not be read, so no tools \
+                         are available until it is fixed. If the user asks for anything that \
+                         needs a tool, tell them this, and that they can fix or delete the \
+                         file {name}.md in the agent profiles folder, or choose another \
+                         profile in Settings."
+                    )),
+                    Some(Vec::new()),
+                    None,
+                )
+            }
             None => (None, None, None),
         }
     }
@@ -1039,5 +1111,83 @@ mod progress_tests {
         assert!(!b.progress.cancelled(), "a's cancel reached b");
         // A clone is the same workspace, so the same flag.
         assert!(a.clone().progress.cancelled());
+    }
+}
+
+#[cfg(test)]
+mod unreadable_mcp_config_tests {
+    //! A hand-edited `mcp.json` with a typo loaded as no servers, and the
+    //! next change in Settings saved that empty list over it.
+
+    use super::*;
+
+    #[test]
+    fn an_unreadable_mcp_json_is_never_overwritten() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("mcp.json");
+        let typo = r#"{ "servers": { "github": { "command": "npx", } } }"#;
+        std::fs::write(&path, typo).unwrap();
+
+        let state = Workspace::new();
+        state.install_mcp(path.clone());
+        let err = state
+            .save_mcp_config()
+            .expect_err("refused while unreadable");
+        assert!(err.to_string().contains("Fix or remove the file"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), typo);
+    }
+
+    #[test]
+    fn a_readable_or_missing_mcp_json_saves() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("mcp.json");
+        let state = Workspace::new();
+        state.install_mcp(path.clone());
+        state
+            .save_mcp_config()
+            .expect("a missing file is a fresh install");
+        state.install_mcp(path.clone());
+        state
+            .save_mcp_config()
+            .expect("the file it just wrote reads back");
+    }
+}
+
+#[cfg(test)]
+mod unreadable_profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_typo_in_another_profile_keeps_the_active_ones_tool_list() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("readonly.md"),
+            "---\ndescription: x\ntools: [list_tracks]\n---\nbody\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("typo.md"), "no frontmatter").unwrap();
+        std::fs::write(dir.path().join(".active"), "readonly").unwrap();
+
+        let state = Workspace::new();
+        state.install_agent_profile_library(dir.path().to_path_buf());
+        let (_, tools, _) = state.active_profile_overrides();
+        assert_eq!(tools, Some(vec!["list_tracks".to_string()]));
+    }
+
+    #[test]
+    fn an_unreadable_active_profile_offers_no_tools_rather_than_all() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("readonly.md"),
+            "tools: [list_tracks] but no frontmatter",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(".active"), "readonly").unwrap();
+
+        let state = Workspace::new();
+        state.install_agent_profile_library(dir.path().to_path_buf());
+        let (note, tools, _) = state.active_profile_overrides();
+        assert_eq!(tools, Some(Vec::new()));
+        assert!(note.unwrap().contains("could not be read"));
     }
 }

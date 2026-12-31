@@ -75,10 +75,9 @@ project by hand.
 - Never deploy the web server (1170) without its allow list (1182).
 - Before anyone but the owner signs in, the private test included: the
   agent's file guard (#1191) and the key store (#1185).
-- Before testers sign in, the fix for #1335 must be on main: after opening a
-  project (or Save As) the web never builds the agent, so chat answers "no
-  agent configured". Its PR is not open yet; `deploy.sh testers` gains a
-  check for it once the fix's code is known.
+- The fix for #1335 (the web never built the agent after opening a project or
+  Save As) is on main (463d43c, #1383); deploy that commit or a later one.
+  `deploy.sh` does not check for it.
 - `--proxy-hops N` is the exact number of proxies in front of the server:
   1 here (Caddy; Cloudflare is DNS only), 2 if Cloudflare proxies. The
   server port is reachable only from the proxy (8787 is not published), and
@@ -264,7 +263,13 @@ Set in `.env`.
 
 ## Updating
 
-1. `deploy/deploy.sh <host> <audience>` from a checkout of the new main.
+1. `deploy/deploy.sh <host> <audience>` from a clean checkout of the new
+   main: it refuses a working tree with changes or untracked files (its
+   checks read the commit, its builds read the tree), and an `.env` line
+   that is not plain `KEY=value` (compose also reads `export KEY=`,
+   `KEY = value` and `KEY: value`, which its checks would not see). It
+   replaces the web build and resources only after the new image is loaded
+   and the Supabase project pin agrees.
 2. Once, on a server that has ever run edytlab-server from before a68bf2e
    (PR 1317, #1183, on main 23 Dec): delete the old shared recent-projects
    list. Older builds wrote every web user's renamed projects (name and

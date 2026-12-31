@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Dropping several files loads several files (#156).
  *

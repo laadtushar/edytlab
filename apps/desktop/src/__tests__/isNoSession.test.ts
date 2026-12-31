@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * `isNoSession` recognises the backend's own `NoSession` text (#341).
  *
