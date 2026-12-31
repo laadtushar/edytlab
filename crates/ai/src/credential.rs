@@ -185,8 +185,24 @@ impl LlmConfig {
         body: &serde_json::Value,
     ) -> Result<reqwest::Response> {
         let url = format!("{}{}", self.base_url(), self.provider.endpoint_path());
-        self.send_with(|| http.post(&url).json(body)).await
+        // The beta goes with the field it enables, so neither is ever sent
+        // without the other (`AnthropicWire::serialize_request`).
+        let asks_for_updates = asks_for_progress_updates(body);
+        self.send_with(|| {
+            let request = http.post(&url).json(body);
+            if asks_for_updates {
+                request.header("anthropic-beta", crate::anthropic::PROGRESS_UPDATES_BETA)
+            } else {
+                request
+            }
+        })
+        .await
     }
+}
+
+/// Whether a request body asks for the model's progress updates.
+pub(crate) fn asks_for_progress_updates(body: &serde_json::Value) -> bool {
+    body["thinking"]["display"] == "updates"
 }
 
 fn plan_usage(error: crate::chatgpt::BearerError) -> Error {

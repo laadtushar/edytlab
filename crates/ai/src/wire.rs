@@ -143,9 +143,20 @@ pub(crate) struct AnthropicWire;
 
 impl StreamCodec for AnthropicWire {
     /// The request as the canonical [`MessagesRequest`] serialises: the
-    /// format's own shape.
-    fn serialize_request(&self, _provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
-        serde_json::to_value(req).expect("MessagesRequest serialisation must not fail")
+    /// format's own shape, asking for the model's progress updates where
+    /// the provider shows them ([`LlmProvider::shows_progress_updates`]).
+    ///
+    /// `type: "adaptive"` is the only thinking type the 5.6 models take
+    /// (a budget, or `disabled`, is a 400 there), and it is what they do
+    /// with no field at all, so naming it changes nothing but the display.
+    /// [`crate::credential`] adds the beta header to a body that asks.
+    fn serialize_request(&self, provider: &dyn LlmProvider, req: &MessagesRequest<'_>) -> Value {
+        let mut body =
+            serde_json::to_value(req).expect("MessagesRequest serialisation must not fail");
+        if provider.shows_progress_updates(req.model) {
+            body["thinking"] = serde_json::json!({ "type": "adaptive", "display": "updates" });
+        }
+        body
     }
 
     /// A chunk is the canonical event, deserialised as it stands.

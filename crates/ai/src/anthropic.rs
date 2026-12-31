@@ -146,6 +146,36 @@ pub struct SystemBlock<'a> {
     pub cache_control: Option<CacheControl>,
 }
 
+/// The beta that lets `thinking.display` be `"updates"`: Claude's short notes
+/// between tool calls arrive as their own `thinking` blocks, with text, and
+/// its reasoning stays hidden. Without the beta that value is a 400, "the
+/// same 400 `invalid_request_error` as an unknown value"
+/// (<https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates/reference>).
+pub const PROGRESS_UPDATES_BETA: &str = "thinking-display-updates-2026-08-18";
+
+/// Whether `model` writes its notes between tool calls as progress updates,
+/// which arrive hidden unless the request asks for `display: "updates"`.
+///
+/// Opus 5.6, Sonnet 5.6, Sonnet 5.5 and Fable 5.2 (with Mythos) do: on them
+/// "notes longer than a sentence or two are progress updates", and the
+/// default display, `"omitted"`, "leaves progress update blocks empty", so
+/// without the field the person sees nothing between tool calls. Opus 5.5
+/// and the other Fable 5.x take the value too. Haiku 5.5 is not on the list:
+/// it writes such notes as `text`, and asking it for `"updates"` would be an
+/// unknown value. Matched by prefix, so a dated snapshot of the same model
+/// counts.
+pub fn writes_progress_updates(model: &str) -> bool {
+    const MODELS: [&str; 6] = [
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-fable-5",
+        "claude-mythos-5",
+    ];
+    MODELS.iter().any(|m| model.starts_with(m))
+}
+
 #[derive(Debug, Serialize, Clone, Copy)]
 pub struct CacheControl {
     #[serde(rename = "type")]

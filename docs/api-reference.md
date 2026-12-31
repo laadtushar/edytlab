@@ -343,7 +343,7 @@ interface ProviderSettingsChange {
 const { persistent, reason } = await bridge.saveProviderSettings({
   provider: "openrouter",
   key: "sk-or-...",
-  model: "anthropic/claude-sonnet-5.5",
+  model: "anthropic/claude-sonnet-5.6",
 });
 ```
 
@@ -632,7 +632,7 @@ Set the active model for a provider: `saveProviderSettings({ provider, model })`
 **Throws:** If the settings could not be written, `"model selected for this session, but could not be saved: …"`: the choice applies until the app closes.
 
 ```typescript
-await bridge.setActiveModel("anthropic", "claude-opus-5-5");
+await bridge.setActiveModel("anthropic", "claude-opus-5-6");
 ```
 
 ---

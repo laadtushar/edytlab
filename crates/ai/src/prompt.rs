@@ -13,7 +13,7 @@
 /// (<https://platform.claude.com/docs/en/about-claude/models/overview>). It
 /// thinks by default, which is why [`DEFAULT_MAX_TOKENS`] is as large as it
 /// is. Its id is a pinned snapshot; there is no dated form.
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
 
 /// Default Anthropic API base URL. Tests substitute a `wiremock` server.
 pub const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
@@ -49,15 +49,15 @@ pub(crate) fn tool_budget_line() -> String {
 /// `max_tokens` for one model step of a turn, whichever provider it goes to.
 ///
 /// It caps everything the model writes in the step, *thinking included*.
-/// Anthropic's 5.x models (Sonnet 5.5, Opus 5.5, Haiku 5.5, Fable 5.2) think
+/// Anthropic's 5.x models (Sonnet 5.6, Opus 5.6, Haiku 5.5, Fable 5.2) think
 /// by default, whether or not the request asks, and OpenAI counts reasoning
 /// tokens against `max_completion_tokens` too
 /// (<https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>).
 /// A cap sized for a model that answers straight away (this was 4096) is
 /// spent on reasoning before the first word of the reply, or before the tool
 /// call the step was for. 8192 is what [`crate::anthropic::Effort::High`]
-/// raises the cap to for an explicit `high`, and Sonnet 5.5 defaults to
-/// `high`. `max_tokens` is a ceiling and not a charge: a step that needs
+/// raises the cap to for an explicit `high`, which Sonnet 5.5 defaulted
+/// to (Sonnet 5.6 defaults to `medium`). `max_tokens` is a ceiling and not a charge: a step that needs
 /// less pays for less.
 ///
 /// The one number goes to every provider, and not every model can write that

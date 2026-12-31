@@ -62,7 +62,8 @@ pub enum StepBlock {
         args_json: String,
     },
     /// Streamed as thinking deltas and one signature delta. Kept for the
-    /// history, never shown.
+    /// history. Shown only when the request asked for progress updates,
+    /// which are the only thinking blocks with text under that display.
     Thinking {
         thinking: String,
         signature: String,
@@ -210,6 +211,10 @@ pub(crate) async fn step_streaming(
     exchanged
 }
 
+/// What follows a progress update's text: a paragraph break, so the next
+/// update or the reply starts on a line of its own.
+const UPDATE_END: &str = "\n\n";
+
 fn grow_to(v: &mut Vec<StepBlock>, idx: usize) -> Result<()> {
     if idx >= MAX_CONTENT_BLOCKS {
         return Err(Error::Protocol(format!(
@@ -270,6 +275,12 @@ impl<'a> HttpExchange<'a> {
         let mut blocks: Vec<StepBlock> = Vec::new();
         let mut stop_reason: Option<String> = None;
         let mut text_this_message = String::new();
+        // A request that asked for progress updates gets the model's notes
+        // between tool calls as `thinking` blocks with text; those are shown
+        // as the model's words, like a text block. Its reasoning blocks stay
+        // empty under that display, and any thinking text under another
+        // display is reasoning, which is never shown.
+        let shows_updates = crate::credential::asks_for_progress_updates(body);
         // Flag flipped by `MessageStop` inside the (provider-translated)
         // event sequence so we can break out of the SSE loop cleanly.
         let mut stream_finished = false;
@@ -320,6 +331,10 @@ impl<'a> HttpExchange<'a> {
                                 thinking,
                                 signature,
                             } => {
+                                if shows_updates && !thinking.is_empty() {
+                                    text_this_message.push_str(&thinking);
+                                    let _ = events.send(AgentEvent::TextDelta(thinking.clone()));
+                                }
                                 blocks[index as usize] = StepBlock::Thinking {
                                     thinking,
                                     signature,
@@ -352,7 +367,13 @@ impl<'a> HttpExchange<'a> {
                             (
                                 StepBlock::Thinking { thinking, .. },
                                 ContentBlockDelta::ThinkingDelta { thinking: more },
-                            ) => thinking.push_str(&more),
+                            ) => {
+                                thinking.push_str(&more);
+                                if shows_updates && !more.is_empty() {
+                                    text_this_message.push_str(&more);
+                                    let _ = events.send(AgentEvent::TextDelta(more));
+                                }
+                            }
                             (
                                 StepBlock::Thinking { signature, .. },
                                 ContentBlockDelta::SignatureDelta { signature: more },
@@ -363,8 +384,20 @@ impl<'a> HttpExchange<'a> {
                             _ => {}
                         }
                     }
-                    StreamEvent::ContentBlockStop { .. } => {
-                        // Nothing to do; we'll consume `blocks` after stop.
+                    StreamEvent::ContentBlockStop { index } => {
+                        // A progress update is a sentence or two that the
+                        // tool call after it carries on from, so it ends its
+                        // own paragraph. Otherwise nothing to do; `blocks`
+                        // is consumed after the stream stops.
+                        let update_ended = shows_updates
+                            && matches!(
+                                blocks.get(index as usize),
+                                Some(StepBlock::Thinking { thinking, .. }) if !thinking.is_empty()
+                            );
+                        if update_ended {
+                            text_this_message.push_str(UPDATE_END);
+                            let _ = events.send(AgentEvent::TextDelta(UPDATE_END.to_string()));
+                        }
                     }
                     StreamEvent::MessageDelta { delta } => {
                         if let Some(reason) = delta.stop_reason {
@@ -721,6 +754,11 @@ mod tests {
 
     /// Run one HTTP step against a server that answers with `stream`.
     async fn step_over(stream: String) -> (Result<Exchanged>, Vec<AgentEvent>) {
+        step_over_with(stream, json!({})).await
+    }
+
+    /// [`step_over`] for a request body of the test's own.
+    async fn step_over_with(stream: String, body: Value) -> (Result<Exchanged>, Vec<AgentEvent>) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .respond_with(
@@ -734,8 +772,85 @@ mod tests {
         let http = reqwest::Client::new();
         let exchange = HttpExchange::new(&cfg, &http);
         let mut events = Vec::new();
-        let result = step_streaming(&exchange, &json!({}), &mut |e| events.push(e)).await;
+        let result = step_streaming(&exchange, &body, &mut |e| events.push(e)).await;
         (result, events)
+    }
+
+    /// A thinking block with text, then a tool call: what a progress update
+    /// looks like on the wire.
+    fn update_then_tool() -> String {
+        sse(&[
+            message_start(),
+            (
+                "content_block_start",
+                json!({ "type": "content_block_start", "index": 0,
+                        "content_block": { "type": "thinking", "thinking": "", "signature": "" } }),
+            ),
+            (
+                "content_block_delta",
+                json!({ "type": "content_block_delta", "index": 0,
+                        "delta": { "type": "thinking_delta", "thinking": "Checking " } }),
+            ),
+            (
+                "content_block_delta",
+                json!({ "type": "content_block_delta", "index": 0,
+                        "delta": { "type": "thinking_delta", "thinking": "the track." } }),
+            ),
+            (
+                "content_block_delta",
+                json!({ "type": "content_block_delta", "index": 0,
+                        "delta": { "type": "signature_delta", "signature": "sig" } }),
+            ),
+            (
+                "content_block_stop",
+                json!({ "type": "content_block_stop", "index": 0 }),
+            ),
+            message_stop(),
+        ])
+    }
+
+    fn shown(events: &[AgentEvent]) -> String {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::TextDelta(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Under `display: "updates"` the only thinking text is a progress
+    /// update, which is the model talking to the person: it is shown, ends
+    /// its paragraph, and the block is still kept for the history.
+    #[tokio::test]
+    async fn a_progress_update_is_shown_when_the_request_asked_for_updates() {
+        let body = json!({ "thinking": { "type": "adaptive", "display": "updates" } });
+        let (result, events) = step_over_with(update_then_tool(), body).await;
+        let Ok(Exchanged::Step(step)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(shown(&events), "Checking the track.\n\n");
+        assert_eq!(step.text, "Checking the track.\n\n");
+        assert_eq!(
+            step.blocks,
+            vec![StepBlock::Thinking {
+                thinking: "Checking the track.".into(),
+                signature: "sig".into(),
+            }]
+        );
+    }
+
+    /// Without it, thinking text is the model's reasoning (a summary, on a
+    /// request that asked for one), which is kept and never shown.
+    #[tokio::test]
+    async fn thinking_text_is_not_shown_when_the_request_did_not_ask_for_updates() {
+        let (result, events) = step_over(update_then_tool()).await;
+        let Ok(Exchanged::Step(step)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(shown(&events), "");
+        assert_eq!(step.text, "");
+        assert_eq!(step.blocks.len(), 1);
     }
 
     #[test]

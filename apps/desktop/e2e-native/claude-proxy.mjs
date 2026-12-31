@@ -47,7 +47,7 @@ function upstreamUrl(target) {
 // Fable at half its cost, which let a Fable run spend twice its budget.
 const RATES = [
   [/^claude-(fable|mythos)-5/, 10, 50],
-  [/^claude-opus-5-5/, 4, 20],
+  [/^claude-opus-5-[56]/, 4, 20],
   [/^claude-opus-[45]/, 5, 25],
   [/^claude-sonnet-5/, 2, 10],
   [/^claude-sonnet-4/, 3, 15],

@@ -104,8 +104,8 @@ export const OLLAMA_DOCS_URL = "https://ollama.com/download";
 // `translate_model`), and `crates/ai/tests/settings_default_models.rs`
 // fails if the two drift.
 const DEFAULT_MODEL_BY_PROVIDER: Record<ProviderId, string> = {
-  anthropic: "claude-sonnet-5-5",
-  openrouter: "anthropic/claude-sonnet-5.5",
+  anthropic: "claude-sonnet-5-6",
+  openrouter: "anthropic/claude-sonnet-5.6",
   openai: "gpt-6-luna",
   groq: "llama-3.3-70b-versatile",
   gemini: "gemini-3.8-flash",

@@ -173,7 +173,14 @@ fn block_types(message: &Value) -> Vec<&str> {
 /// The whole thing on Anthropic at `xhigh`.
 #[tokio::test]
 async fn a_turn_at_xhigh_sends_the_effort_and_replays_the_thinking() {
-    let r = run(LlmConfig::new_anthropic("k").with_effort(Effort::XHigh)).await;
+    // A model that does not write progress updates, so the request does not
+    // ask for them and the thinking text below is reasoning, never shown. On
+    // one that does (the default), reasoning arrives empty and any thinking
+    // text is an update, which is shown: `claude_56_rules.rs`.
+    let r = run(LlmConfig::new_anthropic("k")
+        .with_model("claude-sonnet-4-6")
+        .with_effort(Effort::XHigh))
+    .await;
     let result = r
         .result
         .expect("the turn must not error on thinking blocks");

@@ -16,9 +16,9 @@ import { expect, test, type App } from "./fixtures";
 
 /** The built-in list, in the order `anthropic_fallback_models()` has it. */
 const FALLBACK_IDS = [
-  "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
   "claude-haiku-5-5",
-  "claude-opus-5-5",
+  "claude-opus-5-6",
   "claude-fable-5-2",
 ];
 
@@ -67,8 +67,8 @@ test("a list the provider answered with is described by its size, with no fallba
     list_models_for: ok({
       models: [
         {
-          id: "claude-sonnet-5-5",
-          display_name: "Claude Sonnet 5.5 (default)",
+          id: "claude-sonnet-5-6",
+          display_name: "Claude Sonnet 5.6 (default)",
           context_length: 1_000_000,
           provider_hint: null,
           reasoning_levels: [],
@@ -106,8 +106,8 @@ test("a saved model missing from Anthropic's list is flagged, and the default is
     list_models_for: ok({
       models: [
         {
-          id: "claude-sonnet-5-5",
-          display_name: "Claude Sonnet 5.5 (default)",
+          id: "claude-sonnet-5-6",
+          display_name: "Claude Sonnet 5.6 (default)",
           context_length: 1_000_000,
           provider_hint: null,
           reasoning_levels: [],
@@ -131,14 +131,14 @@ test("a saved model missing from Anthropic's list is flagged, and the default is
   const warning = page.getByTestId("settings-model-unlisted");
   await expect(warning).toBeVisible();
   await expect(warning).toContainText("claude-opus-4-1-20250805");
-  await expect(warning).toContainText("claude-sonnet-5-5");
+  await expect(warning).toContainText("claude-sonnet-5-6");
   expect(await app.requestsFor("save_provider_settings")).toEqual([]);
 
   await page.getByTestId("settings-model-use-default").click();
 
-  await expect(page.getByTestId("settings-model-input")).toHaveValue("claude-sonnet-5-5");
+  await expect(page.getByTestId("settings-model-input")).toHaveValue("claude-sonnet-5-6");
   await expect(warning).toHaveCount(0);
   expect(await app.requestsFor("save_provider_settings")).toEqual([
-    providerSave({ provider: "anthropic", model: "claude-sonnet-5-5" }),
+    providerSave({ provider: "anthropic", model: "claude-sonnet-5-6" }),
   ]);
 });

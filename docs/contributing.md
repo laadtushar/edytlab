@@ -46,7 +46,7 @@ A good bug report includes:
 ```markdown
 **edytlab version:** v0.9.2
 **OS:** macOS 14.3 (arm64)
-**Provider:** Anthropic / claude-sonnet-5-5
+**Provider:** Anthropic / claude-sonnet-5-6
 
 **Steps to reproduce:**
 1. Load a WAV file
