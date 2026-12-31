@@ -14,7 +14,6 @@
 //! contains `apply_recipe` would recurse. That is refused by name in
 //! the pre-flight check rather than left to blow the stack.
 
-use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -79,7 +78,7 @@ impl Tool for ExportRecipeTool {
             Ok(t) => t,
             Err(e) => return Ok(ToolResult::Error(format!("failed to serialise: {e}"))),
         };
-        let path = PathBuf::from(&args.out_path);
+        let path = crate::tool::util::path_in_project(ctx, &args.out_path);
         // A recipe is text; it is not to replace audio the project reads (#653).
         if let Err(e) = crate::destination::refuse_project_audio(ctx.store, [&path]) {
             return Ok(ToolResult::Error(e));
@@ -94,7 +93,11 @@ impl Tool for ExportRecipeTool {
                 }
             }
         }
-        if let Err(e) = std::fs::write(&path, &text) {
+        // Whole or not at all: a full disk mid-write left a cut-off copy in
+        // place of a good recipe (#1452).
+        if let Err(e) =
+            crate::whole_file::write_whole(&path, |staged| std::fs::write(staged, &text))
+        {
             return Ok(ToolResult::Error(format!(
                 "failed to write {}: {e}",
                 path.display()

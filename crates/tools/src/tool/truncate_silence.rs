@@ -115,6 +115,16 @@ impl Tool for TruncateSilenceTool {
             Ok(a) => a,
             Err(r) => return Ok(r),
         };
+        // A level at or above full scale marks every frame silent and
+        // empties the track: a sign slip (40 for -40) is the usual cause
+        // (#1452).
+        if !(args.threshold_db.is_finite() && args.threshold_db < 0.0) {
+            return Ok(ToolResult::Error(format!(
+                "threshold_db must be below 0 dBFS (e.g. -60); {} would mark the whole track \
+                 as silence",
+                args.threshold_db
+            )));
+        }
         let min_ms = args.min_silence_ms.unwrap_or(500.0).max(1.0);
         let channels = match source_channels(ctx, args.track) {
             Ok(c) => c,
@@ -147,6 +157,12 @@ impl Tool for TruncateSilenceTool {
                 *removed_edit.borrow_mut() =
                     find_silent_regions(samples, sr, channels, thresh, min);
                 let result = apply_truncate_silence(samples.clone(), sr, channels, thresh, min);
+                if result.is_empty() && !samples.is_empty() {
+                    return Err(format!(
+                        "nothing kept: the whole track is below {thresh} dBFS, so removing \
+                         its silence would leave no audio"
+                    ));
+                }
                 *samples = result;
                 Ok((sr, chans))
             },

@@ -236,6 +236,9 @@ impl Tool for FadeTool {
 
         let kind: Kind = parsed.kind.into();
         let track = parsed.track;
+        if let Err(e) = crate::tool::util::refuse_start_past_end(ctx, track, range.start_sec) {
+            return Ok(ToolResult::Error(e));
+        }
         let channels = match track_channels(ctx, track) {
             Ok(c) => c,
             Err(e) => return Ok(ToolResult::Error(e)),

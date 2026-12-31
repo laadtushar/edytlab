@@ -6,7 +6,6 @@
 //! that meant the tool promised an export it could not perform, which
 //! is worse than not offering it.
 
-use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -199,7 +198,7 @@ impl Tool for RenderFinalTool {
             }
         };
 
-        let out_path = PathBuf::from(&args.out_path);
+        let out_path = crate::tool::util::path_in_project(ctx, &args.out_path);
 
         // Both compressed formats render via WAV and transcode rather
         // than through a second render path. `render_streaming` writes

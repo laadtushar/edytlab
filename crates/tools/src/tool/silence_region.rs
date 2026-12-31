@@ -87,6 +87,9 @@ impl Tool for SilenceRegionTool {
             )));
         }
 
+        if let Err(e) = crate::tool::util::refuse_start_past_end(ctx, args.track, args.start_sec) {
+            return Ok(ToolResult::Error(e));
+        }
         Ok(silence_spans(
             ctx,
             args.track,

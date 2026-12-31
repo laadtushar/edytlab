@@ -120,6 +120,9 @@ impl Tool for MixToNewTrackTool {
                 t
             })
             .collect();
+        // The new track still plays through the master chain on export, so
+        // baking the master in here too applied it twice (#1452).
+        filtered_state.master_chain.clear();
 
         // Rendered straight into the audio store (#719) and named after the
         // render by the WAV's bytes, header included (the header holds the

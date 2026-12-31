@@ -434,6 +434,42 @@ pub(crate) fn write_track_timeline(
     writer.finalize().map_err(|e| e.to_string())
 }
 
+/// A path the model gave for a file to write: an absolute one as given, a
+/// relative one inside the project folder (#1452), as `export_transcript`
+/// and `export_multiple` already read theirs. Relative to the process's
+/// working directory, an export landed wherever the app happened to start.
+pub(crate) fn path_in_project(ctx: &ToolContext, raw: &str) -> std::path::PathBuf {
+    let path = std::path::Path::new(raw);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        ctx.store.project_dir().join(path)
+    }
+}
+
+/// Refuse a range that starts at or after the end of `track` (#1452): the
+/// edit would change nothing and still append a node, and a tool that
+/// reports what it did would report work that never happened. A track index
+/// out of range is left to the tool's own check.
+pub(crate) fn refuse_start_past_end(
+    ctx: &ToolContext,
+    track: usize,
+    start_sec: f64,
+) -> Result<(), String> {
+    let state = load_head_state(ctx)?;
+    let Some(t) = state.tracks.get(track) else {
+        return Ok(());
+    };
+    let len_sec = timeline_end(&t.clips) as f64 / track_clip_rate(t, state.sample_rate)?;
+    if start_sec >= len_sec {
+        return Err(format!(
+            "nothing changed: {start_sec:.2}s is past the end of track {track}, which is \
+             {len_sec:.2}s long"
+        ));
+    }
+    Ok(())
+}
+
 /// Where a track's timeline ends: the furthest point any clip reaches.
 ///
 /// Not `max(clip.length)`, which is what `cut_range` and `trim` used to
