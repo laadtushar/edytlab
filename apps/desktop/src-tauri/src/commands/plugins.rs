@@ -304,6 +304,13 @@ fn install_plugin_body(
     }
 
     let manifest = skills::plugin::PluginManifest::load(&manifest_path)?;
+    // Asked before anything is installed, so a refusal leaves no half
+    // installed plugin (its skills and agents written, its servers not).
+    if !manifest.mcp_servers.is_empty() {
+        state
+            .check_mcp_config_writable()
+            .map_err(CommandError::from)?;
+    }
 
     let skills_installed = manifest.install_skills(&plugin_dir, &edytlab_skills_dir(app)?)?;
     let agents_installed = manifest.install_agents(&plugin_dir, &edytlab_agents_dir(app)?)?;
