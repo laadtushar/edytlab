@@ -445,7 +445,7 @@ async fn the_stand_in_rejects_thinking_under_a_changed_system() {
     let m1 = json!({"role":"user","content":[{"type":"text","text":"hi"}]});
     let sys1 = json!([{"type":"text","text":"base\n<session>head aaaa</session>"}]);
     let sys2 = json!([{"type":"text","text":"base\n<session>head bbbb</session>"}]);
-    let fp = fingerprint(&sys1, &tools, &[m1.clone()]);
+    let fp = fingerprint(&sys1, &tools, std::slice::from_ref(&m1));
     let asst = json!({"role":"assistant","content":[
         {"type":"thinking","thinking":"","signature":format!("SIG:{fp}:-:1")},
         {"type":"text","text":"ok"}]});
