@@ -221,8 +221,14 @@ async function main() {
     // v0.13.0: the chat against the free stand-in (ci-mic/standin-anthropic.mjs), no paid calls.
     if (process.env.STANDIN_URL) {
       const S = process.env.STANDIN_URL;
-      await d.click("[data-testid='open-settings-button']");
-      await d.waitFor("[data-testid='settings']");
+      // On a first launch the welcome (Settings in onboarding mode) is already open; opening Settings
+      // again mounts a second copy under it, and the fields then match the hidden one first.
+      const welcome = (await d.count("[data-testid='settings']")) > 0;
+      note(`settings already open (first-launch welcome): ${welcome}`);
+      if (!welcome) {
+        await d.click("[data-testid='open-settings-button']");
+        await d.waitFor("[data-testid='settings']");
+      }
       await sleep(600);
       await d.click("[data-testid='settings-provider-anthropic']");
       await d.exec(() => { const el = document.querySelector("[data-testid='settings-base-url-input']"); el.focus(); el.select(); });
