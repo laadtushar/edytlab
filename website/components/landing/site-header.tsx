@@ -163,7 +163,7 @@ export function SiteHeader() {
               action reachable from anywhere on the page rather than
               only at the end of the sequence. */}
           <Button asChild size="sm" className="hidden md:inline-flex">
-            <Link href={siteConfig.releases}>
+            <Link href={siteConfig.latestRelease}>
               <Download className="size-4" />
               Download
             </Link>

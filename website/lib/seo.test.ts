@@ -251,10 +251,10 @@ describe("structured data on the home page", () => {
     expect(new URL(pageAlternates("/").canonical, siteConfig.url).origin).toBe(new URL(ld.url).origin);
   });
 
-  it("is free and MIT-licensed, with the releases page to download from", () => {
+  it("is free and MIT-licensed, with the latest release to download from", () => {
     expect(ld.offers).toEqual({ "@type": "Offer", price: "0", priceCurrency: "USD" });
     expect(ld.license).toBe("https://opensource.org/licenses/MIT");
-    expect(ld.downloadUrl).toBe("https://github.com/laadtushar/edytlab/releases");
+    expect(ld.downloadUrl).toBe("https://github.com/laadtushar/edytlab/releases/latest");
   });
 
   it("is published by LabyNator and authored by Tushar Laad", () => {

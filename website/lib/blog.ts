@@ -74,7 +74,7 @@ const earlierPosts: BlogPost[] = [
       },
       {
         type: "p",
-        text: "When you drag a file into a cloud-based AI audio tool, that file travels to a data center, gets processed by shared compute, and the result is streamed back to you. For a short voice memo this is fine. For a 48-track session with stems, stems, and pre-master busses, this is a privacy, latency, and reliability problem.",
+        text: "When you drag a file into a cloud-based AI audio tool, that file travels to a data center, gets processed by shared compute, and the result is streamed back to you. For a short voice memo this is fine. For a 48-track session with stems and pre-master busses, this is a privacy, latency, and reliability problem.",
       },
       {
         type: "ul",
@@ -369,7 +369,7 @@ const earlierPosts: BlogPost[] = [
       },
       {
         type: "p",
-        text: "Modern AI audio editors work by giving a large language model a set of tools — functions it can call to manipulate the audio session. These tools correspond to discrete audio operations: load a file, cut a region, adjust gain, apply a plugin, normalize loudness, render to disk.",
+        text: "Modern AI audio editors work by giving a large language model a set of tools — functions it can call to manipulate the audio session. These tools correspond to discrete audio operations: load a file, cut a region, adjust gain, apply an effect, normalize loudness, render to disk.",
       },
       {
         type: "p",
