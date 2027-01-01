@@ -82,6 +82,41 @@ fn session_context_for(
     }
 }
 
+/// The running turn's Stop in [`Workspace::chat_stop`], for as long as
+/// this lives (#1454).
+struct StopSlot<'a> {
+    ws: &'a Workspace,
+    stop: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl<'a> StopSlot<'a> {
+    fn arm(ws: &'a Workspace) -> Self {
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Ok(mut slot) = ws.chat_stop.lock() {
+            *slot = Some(std::sync::Arc::clone(&stop));
+        }
+        Self { ws, stop }
+    }
+
+    /// Resolves once Stop is pressed, including before this was awaited.
+    async fn notified(&self) {
+        self.stop.notified().await;
+    }
+}
+
+impl Drop for StopSlot<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.ws.chat_stop.lock() {
+            if slot
+                .as_ref()
+                .is_some_and(|s| std::sync::Arc::ptr_eq(s, &self.stop))
+            {
+                *slot = None;
+            }
+        }
+    }
+}
+
 /// Run one chat turn with `text`, with `disabled_tools` left out of the
 /// tools the model may call for this turn. The turn's events (text, tool
 /// calls, the plan card) go out through `host` as they happen; the answer is
@@ -102,6 +137,11 @@ pub async fn send_message(
     // annotations on the store head, and the head's tracks (#408), buses
     // (#552) and master chain (#460). We snapshot these before acquiring
     // the agent lock to minimise the lock hold time.
+    // Stop (#1454) is armed before anything waits, so a Stop pressed while
+    // the context is read or the agent's lock is awaited still lands: the
+    // notification is kept until the turn below waits on it. The guard
+    // disarms it however this returns.
+    let stop = StopSlot::arm(ws);
     let selection = ws.selection_snapshot();
     // On the blocking pool: a message sent while a tool holds the store
     // would otherwise park a worker here for as long as the tool runs, and
@@ -148,7 +188,21 @@ pub async fn send_message(
     // Nothing here tracks whether the plan gate is open (#251): the gate
     // (`Workspace::plan_gate`) is open exactly while the turn waits on a
     // card, and a turn that ends, times out or is dropped closes it.
-    let on_event = move |event: ai::AgentEvent| events::forward_agent_event(host, event);
+    // The calls announced as they streamed and not yet ended, so a stopped
+    // turn can end their badges.
+    let open_calls = std::sync::Mutex::new(Vec::<String>::new());
+    let on_event = |event: ai::AgentEvent| {
+        if let Ok(mut open) = open_calls.lock() {
+            match &event {
+                ai::AgentEvent::ToolCallStart { id, .. } => open.push(id.clone()),
+                ai::AgentEvent::ToolCallEnd { id, .. } | ai::AgentEvent::ToolCallNotRun { id } => {
+                    open.retain(|o| o != id);
+                }
+                _ => {}
+            }
+        }
+        events::forward_agent_event(host, event);
+    };
 
     // Apply the per-turn disabled-tools blacklist. We snapshot the
     // agent's current whitelist, compute an effective whitelist that
@@ -185,9 +239,29 @@ pub async fn send_message(
     let kept_text = text.clone();
     let history_before = agent.conversation().len();
 
-    let turn_result = agent
-        .turn_with_context(text, session_ctx.as_ref(), on_event)
-        .await;
+    // Stop (#1454): the turn is dropped at its next wait (a model reply
+    // streaming in, a plan or a held step waiting for an answer). A step's
+    // tools run without a wait between them, so a step that has started
+    // finishes, and the history stays whole: what the model said is kept
+    // only once its reply is complete, and a held step dropped mid-wait is
+    // answered "not run" (`ApprovalWait`).
+    let turn_result = tokio::select! {
+        result = agent.turn_with_context(text, session_ctx.as_ref(), on_event) => Some(result),
+        () = stop.notified() => None,
+    };
+    let stopped = turn_result.is_none();
+    if stopped {
+        // A message the model had not answered is taken back, so it is not
+        // joined onto the next one and done after all.
+        agent.withdraw_unanswered_message();
+        // Calls that streamed in but never ran end as "not run", and what
+        // streamed in before the Stop is shown as the reply.
+        for id in open_calls.lock().map(|o| o.clone()).unwrap_or_default() {
+            events::forward_agent_event(host, ai::AgentEvent::ToolCallNotRun { id });
+        }
+        events::forward_agent_event(host, ai::AgentEvent::Done);
+    }
+    let turn_result = turn_result.unwrap_or_else(|| Ok(ai::TurnResult::default()));
 
     // Restore the original whitelist regardless of turn success/failure.
     // Restore happens before the `?` propagation so it is guaranteed even
@@ -240,7 +314,7 @@ fn keep_message_for_a_new_sign_in(
     disabled_tools: Vec<String>,
     history_before: usize,
 ) {
-    let withdrawn = agent.withdraw_unanswered_text(&text);
+    let withdrawn = agent.withdraw_unanswered_message();
     let progressed = !withdrawn && agent.conversation().len() > history_before;
     // Not kept if the person signed out, started over or changed account
     // while the turn ran: it would be offered to whoever signs in next.
@@ -409,6 +483,21 @@ pub fn set_selection_context(
 ) -> Result<(), CommandError> {
     ws.set_selection(range);
     Ok(())
+}
+
+/// Stop the chat turn that is running, if one is (#1454). It ends at its
+/// next wait: a step whose tools have started finishes first, and a long
+/// tool has its own Cancel ([`cancel_long_running_tool`]). Answers whether a
+/// turn was running.
+pub fn stop_chat_turn(ws: &Workspace, _host: &dyn Host) -> Result<bool, CommandError> {
+    let stop = lock_std(&ws.chat_stop, "chat stop")?.take();
+    Ok(match stop {
+        Some(stop) => {
+            stop.notify_one();
+            true
+        }
+        None => false,
+    })
 }
 
 /// Ask a running long tool to stop at its next checkpoint (#169 §1).
@@ -714,5 +803,169 @@ mod tests {
 
         // The filtered list length should equal all_names minus the blacklist.
         assert_eq!(filtered.len(), all_names.len() - blacklist.len());
+    }
+
+    /// A model server that takes each request, answers with `first` (the
+    /// start of a streamed reply, or nothing) and then goes quiet with the
+    /// connection open.
+    async fn silent_server(
+        first: &'static str,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let streamed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&streamed);
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                // The whole request, so its body says what it is.
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 16384];
+                while let Ok(Ok(n)) = tokio::time::timeout(
+                    std::time::Duration::from_millis(200),
+                    socket.read(&mut chunk),
+                )
+                .await
+                {
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                if String::from_utf8_lossy(&request).contains("\"stream\":true") {
+                    let _ = socket.write_all(first.as_bytes()).await;
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    held.push(socket);
+                } else {
+                    // The classifier's one-shot request: refused, so the
+                    // turn goes on as a general one.
+                    let _ = socket
+                        .write_all(
+                            b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n",
+                        )
+                        .await;
+                }
+            }
+        });
+        (format!("http://{addr}"), streamed)
+    }
+
+    /// A reply that has announced a tool call and stops there.
+    fn a_tool_call_streaming_in() -> &'static str {
+        concat!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n",
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",",
+            "\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"m\",",
+            "\"stop_reason\":null,\"stop_sequence\":null,",
+            "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n",
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,",
+            "\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"gain\",",
+            "\"input\":{}}}\n\n",
+        )
+    }
+
+    /// A workspace whose agent talks to `server`.
+    async fn workspace_on(server: String) -> (Workspace, tempfile::TempDir) {
+        let ws = Workspace::new();
+        let dir = tempfile::tempdir().unwrap();
+        let store = session::Store::open_private(dir.path()).unwrap();
+        let cfg = ai::LlmConfig::new_anthropic("key").with_base_url(server);
+        let agent = ai::Agent::new(
+            cfg,
+            std::sync::Arc::clone(&ws.dispatcher),
+            std::sync::Arc::new(std::sync::Mutex::new(store)),
+            ws.plan_gate.clone(),
+            std::sync::Arc::clone(&ws.clipboard),
+        );
+        *ws.agent.lock().await = Some(agent);
+        (ws, dir)
+    }
+
+    /// Send `text`, wait until `ready` holds of what the chat was told, then
+    /// press Stop. Answers what the turn returned.
+    async fn send_then_stop(
+        ws: &Workspace,
+        host: &std::sync::Arc<crate::host::test_support::CollectingHost>,
+        text: &str,
+        ready: impl Fn(&[(String, serde_json::Value)]) -> bool,
+    ) -> Result<(), CommandError> {
+        let turn = {
+            let (ws, host, text) = (ws.clone(), std::sync::Arc::clone(host), text.to_string());
+            tokio::spawn(async move { send_message(&ws, &*host, text, Vec::new()).await })
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while ws.chat_stop.lock().unwrap().is_none() || !ready(&host.events()) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the turn never got there"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(stop_chat_turn(ws, &**host).unwrap(), "a turn was running");
+        tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+            .await
+            .expect("the turn ended after Stop")
+            .unwrap()
+    }
+
+    /// Stop ends a turn that waits on the model (#1454): `send_message`
+    /// returns, the chat is told the reply is done, the agent is free for
+    /// the next message, and the stopped message is not left in the history
+    /// to be joined onto the next one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stop_ends_a_turn_waiting_on_the_model() {
+        let (server, streamed) = silent_server("").await;
+        let (ws, _dir) = workspace_on(server).await;
+        let host = std::sync::Arc::new(crate::host::test_support::CollectingHost::default());
+        assert!(
+            !stop_chat_turn(&ws, &*host).unwrap(),
+            "nothing to stop before a turn"
+        );
+
+        // Stopped once the message has gone to the model, so it is in the
+        // history.
+        let sent = move |_: &[(String, serde_json::Value)]| {
+            streamed.load(std::sync::atomic::Ordering::SeqCst) > 0
+        };
+        let ended = send_then_stop(&ws, &host, "delete every track", sent).await;
+
+        assert!(ended.is_ok(), "a stopped turn is not an error: {ended:?}");
+        assert!(
+            host.events().iter().any(|(name, _)| name == events::DONE),
+            "the chat is told the reply is done"
+        );
+        assert!(ws.chat_stop.lock().unwrap().is_none());
+        let agent = ws.agent.try_lock().expect("the agent is free again");
+        assert!(
+            agent.as_ref().unwrap().conversation().is_empty(),
+            "the stopped message was taken back: {:?}",
+            agent.as_ref().unwrap().conversation()
+        );
+    }
+
+    /// A call that streamed in before the Stop never runs, and its badge is
+    /// ended as "not run" rather than left running.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_announced_before_stop_ends_as_not_run() {
+        let (ws, _dir) = workspace_on(silent_server(a_tool_call_streaming_in()).await.0).await;
+        let host = std::sync::Arc::new(crate::host::test_support::CollectingHost::default());
+
+        let announced = |events: &[(String, serde_json::Value)]| {
+            events.iter().any(|(name, _)| name == events::TOOL_CALL)
+        };
+        send_then_stop(&ws, &host, "raise the gain", announced)
+            .await
+            .unwrap();
+
+        let ended: Vec<_> = host
+            .events()
+            .into_iter()
+            .filter(|(name, _)| name == events::TOOL_CALL_END)
+            .map(|(_, payload)| payload)
+            .collect();
+        assert_eq!(ended.len(), 1, "{ended:?}");
+        assert_eq!(ended[0]["id"], "call_1");
+        assert_eq!(ended[0]["not_run"], true);
     }
 }

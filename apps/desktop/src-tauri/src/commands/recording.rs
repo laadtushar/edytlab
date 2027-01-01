@@ -893,15 +893,21 @@ struct SavedTake {
 
 impl SavedTake {
     /// What `stop_recording` and `timer_record` answer: where the take is,
-    /// its format, and how much of it was lost (`lost_sec`, 0 in a good
-    /// take: audio the writer fell too far behind to keep) and whether the
-    /// device reported an error during it.
+    /// its format, how much of it was lost (`lost_sec`, 0 in a good take:
+    /// audio the writer fell too far behind to keep), how much the system
+    /// dropped before the take saw it (`dropped_sec`, #1422) and how many
+    /// dropouts it reported (`dropouts`), where the first of those is
+    /// (`trouble_at_sec`, seconds into the file, `null` in a good take), and
+    /// whether the device reported an error during it.
     fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
             "path": self.path.to_string_lossy(),
             "sample_rate": self.take.sample_rate,
             "channels": self.take.channels,
             "lost_sec": self.take.lost_sec(),
+            "dropped_sec": self.take.dropped_sec(),
+            "dropouts": self.take.xruns,
+            "trouble_at_sec": self.take.first_trouble_sec(),
             "device_error": self.take.stream_failed,
             "too_long": self.take.too_long,
         })
@@ -927,6 +933,10 @@ mod save_take_tests {
             frames: 4_800,
             lost_frames: 0,
             stream_failed: false,
+            dropped_frames: 0,
+            first_drop_frame: None,
+            xruns: 0,
+            first_xrun_frame: None,
             too_long: false,
         }
     }
@@ -1219,11 +1229,33 @@ mod save_take_tests {
         };
         let v = saved.to_json();
         assert_eq!(v["lost_sec"], 0.5);
+        assert_eq!(v["dropped_sec"], 0.0);
+        assert_eq!(v["dropouts"], 0);
+        assert!(v["trouble_at_sec"].is_null());
         assert_eq!(v["device_error"], true);
         assert_eq!(v["too_long"], false);
         assert_eq!(v["sample_rate"], 48_000);
         assert_eq!(v["channels"], 1);
         assert_eq!(v["path"], "/p/.audiograph/clipboard/x.wav");
+
+        // What the system dropped before the take saw it (#1422): 652
+        // frames at 15.6 s, as on the test rig, and one reported dropout
+        // later.
+        let saved = SavedTake {
+            path: "/p/x.wav".into(),
+            take: recorder::Take {
+                dropped_frames: 652,
+                first_drop_frame: Some(749_056),
+                xruns: 1,
+                first_xrun_frame: Some(800_000),
+                ..take()
+            },
+        };
+        let v = saved.to_json();
+        assert!((v["dropped_sec"].as_f64().unwrap() - 0.013_583).abs() < 1e-5);
+        assert_eq!(v["dropouts"], 1);
+        assert!((v["trouble_at_sec"].as_f64().unwrap() - 15.605_33).abs() < 1e-4);
+        assert_eq!(v["device_error"], false);
     }
 }
 

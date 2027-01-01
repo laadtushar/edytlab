@@ -214,6 +214,9 @@ test.describe("whatever brings a session's audio in, the timeline follows", () =
         sample_rate: 44_100,
         channels: 1,
         lost_sec: 0,
+        dropped_sec: 0,
+        dropouts: 0,
+        trouble_at_sec: null,
         device_error: false,
         too_long: false,
       }),
@@ -455,16 +458,24 @@ test.describe("a returning user's view", () => {
     const page = app.page;
     await expect(page.getByTestId("ruler")).toContainText("0:03");
 
-    // `=` zooms in 40 px/s from auto-fit.
+    // `=` zooms in one step from auto-fit: 1.5 times the fitted density
+    // (#1453), whatever that is in this window, and never the saved 200.
     await page.keyboard.press("=");
     await app.release("saved view", { head, zoom_px_per_sec: 200, selection: [0.5, 1.5] });
 
     // The selection was never touched, so it is still restored.
     await expect(page.getByTestId("timeline-selection-overlay")).toBeVisible();
     await expect
-      .poll(async () => (await app.requestsFor("save_view_state")).at(-1), {
-        message: "the view saved after the read",
-      })
-      .toMatchObject({ view: { zoom_px_per_sec: 40, selection: [0.5, 1.5] } });
+      .poll(
+        async () => {
+          const view = ((await app.requestsFor("save_view_state")).at(-1) as
+            | { view?: { zoom_px_per_sec?: number; selection?: number[] } }
+            | undefined)?.view;
+          const zoom = view?.zoom_px_per_sec ?? 0;
+          return { userZoomKept: zoom > 0 && zoom !== 200, selection: view?.selection };
+        },
+        { message: "the view saved after the read" },
+      )
+      .toEqual({ userZoomKept: true, selection: [0.5, 1.5] });
   });
 });

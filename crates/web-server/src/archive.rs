@@ -22,9 +22,9 @@
 //!   [`crate::files::MIN_UPLOAD_RATE`] (the upload rules in reverse; faster
 //!   if the archive could not otherwise finish in time), after
 //!   [`MAX_DOWNLOAD_TIME`], and
-//!   at once when the user's project or account is deleted
-//!   ([`Downloads::stop`]), even while it is blocked on a client that
-//!   stopped reading.
+//!   at once when the project it reads, or the user's account, is deleted
+//!   ([`Downloads::stop_project`], [`Downloads::stop`]), even while it is
+//!   blocked on a client that stopped reading.
 //! - **Holds nothing.** No registry lease, no lock: the plan's staged
 //!   handle keeps the deleters of the project's audio away, and nothing
 //!   that settles or evicts a workspace waits on a download.
@@ -35,6 +35,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -84,8 +85,9 @@ pub struct Downloads {
 }
 
 struct Inner {
-    /// The stop flag of each user's running download.
-    running: HashMap<String, Arc<AtomicBool>>,
+    /// Each user's running download: its stop flag and the project folder
+    /// it reads.
+    running: HashMap<String, (Arc<AtomicBool>, PathBuf)>,
     /// The UTC day `sent` counts.
     day: Option<NaiveDate>,
     /// Bytes sent as downloads today, all users.
@@ -142,8 +144,9 @@ impl Downloads {
         inner
     }
 
-    /// A place for `user`'s download, held until the ticket is dropped.
-    pub fn start(self: &Arc<Self>, user: &str) -> Result<Ticket, Busy> {
+    /// A place for `user`'s download of the project in `project`, held until
+    /// the ticket is dropped.
+    pub fn start(self: &Arc<Self>, user: &str, project: &Path) -> Result<Ticket, Busy> {
         let mut inner = self.lock();
         if inner.running.contains_key(user) {
             return Err(Busy::Mine);
@@ -152,7 +155,9 @@ impl Downloads {
             return Err(Busy::Server);
         }
         let stop = Arc::new(AtomicBool::new(false));
-        inner.running.insert(user.to_owned(), Arc::clone(&stop));
+        inner
+            .running
+            .insert(user.to_owned(), (Arc::clone(&stop), project.to_owned()));
         Ok(Ticket {
             downloads: Arc::clone(self),
             user: user.to_owned(),
@@ -162,10 +167,23 @@ impl Downloads {
         })
     }
 
-    /// Stop `user`'s running download, if any: their project or account is
-    /// being deleted.
+    /// Stop `user`'s running download, if any: their account is being
+    /// deleted.
     pub fn stop(&self, user: &str) {
-        if let Some(stop) = self.lock().running.get(user) {
+        if let Some((stop, _)) = self.lock().running.get(user) {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Stop `user`'s running download if it reads the project in `project`,
+    /// which is being deleted; a download of another project goes on (#1396).
+    pub fn stop_project(&self, user: &str, project: &Path) {
+        if let Some((stop, _)) = self
+            .lock()
+            .running
+            .get(user)
+            .filter(|(_, reading)| reading == project)
+        {
             stop.store(true, Ordering::SeqCst);
         }
     }
@@ -216,7 +234,7 @@ pub struct Ticket {
 
 impl Ticket {
     /// Why the download must end now, if it must.
-    fn why_stop(&self) -> Option<&'static str> {
+    pub fn why_stop(&self) -> Option<&'static str> {
         if self.stop.load(Ordering::SeqCst) {
             Some("the download was stopped: the project or account is being deleted")
         } else if Instant::now() >= self.deadline {
@@ -235,7 +253,7 @@ impl Drop for Ticket {
         if inner
             .running
             .get(&self.user)
-            .is_some_and(|s| Arc::ptr_eq(s, &self.stop))
+            .is_some_and(|(s, _)| Arc::ptr_eq(s, &self.stop))
         {
             inner.running.remove(&self.user);
         }
@@ -345,7 +363,7 @@ pub async fn download(
     if let Err(over) = state.usage.check(&user, Meter::Download) {
         return over_allowance(&state, &user, &over);
     }
-    let ticket = match state.downloads.start(&user) {
+    let ticket = match state.downloads.start(&user, &dir) {
         Ok(ticket) => ticket,
         Err(Busy::Mine) => {
             tools::counters::refused("archive_running");
@@ -581,30 +599,45 @@ mod tests {
     #[test]
     fn one_per_user_and_four_on_the_server() {
         let d = Arc::new(Downloads::default());
-        let a = d.start("ann").unwrap();
-        assert_eq!(d.start("ann").err(), Some(Busy::Mine));
-        let _b = d.start("bo").unwrap();
-        let _c = d.start("cy").unwrap();
-        let _e = d.start("di").unwrap();
-        assert_eq!(d.start("ed").err(), Some(Busy::Server));
+        let a = d.start("ann", Path::new("/p")).unwrap();
+        assert_eq!(d.start("ann", Path::new("/p")).err(), Some(Busy::Mine));
+        let _b = d.start("bo", Path::new("/p")).unwrap();
+        let _c = d.start("cy", Path::new("/p")).unwrap();
+        let _e = d.start("di", Path::new("/p")).unwrap();
+        assert_eq!(d.start("ed", Path::new("/p")).err(), Some(Busy::Server));
         drop(a);
-        assert!(d.start("ed").is_ok(), "a finished download frees its place");
+        assert!(
+            d.start("ed", Path::new("/p")).is_ok(),
+            "a finished download frees its place"
+        );
     }
 
     #[test]
     fn stop_ends_only_that_users_download() {
         let d = Arc::new(Downloads::default());
-        let a = d.start("ann").unwrap();
-        let b = d.start("bo").unwrap();
+        let a = d.start("ann", Path::new("/p")).unwrap();
+        let b = d.start("bo", Path::new("/p")).unwrap();
         d.stop("ann");
         assert!(a.why_stop().is_some());
         assert!(b.why_stop().is_none());
     }
 
     #[test]
+    fn deleting_a_project_stops_only_a_download_of_that_project() {
+        let d = Arc::new(Downloads::default());
+        let a = d.start("ann", Path::new("/u/ann/p/one")).unwrap();
+        let b = d.start("bo", Path::new("/u/ann/p/two")).unwrap();
+        d.stop_project("ann", Path::new("/u/ann/p/two"));
+        assert!(a.why_stop().is_none(), "another project of hers goes on");
+        assert!(b.why_stop().is_none(), "another user's goes on");
+        d.stop_project("ann", Path::new("/u/ann/p/one"));
+        assert!(a.why_stop().is_some());
+    }
+
+    #[test]
     fn a_download_ends_at_its_time_limit() {
         let d = Arc::new(Downloads::new(None, Duration::ZERO));
-        let a = d.start("ann").unwrap();
+        let a = d.start("ann", Path::new("/p")).unwrap();
         assert_eq!(a.why_stop(), Some("the download ran past its time limit"));
     }
 

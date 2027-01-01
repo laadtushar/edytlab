@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The window reads files only through the media server (#1370). When the
  * server cannot start, the address it would have had is an error, not an

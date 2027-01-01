@@ -11,7 +11,7 @@
  * look like it worked.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -133,6 +133,36 @@ describe("Timeline zoom verbs", () => {
     expect(onZoomChange).toHaveBeenCalledWith(20);
 
     ref.current?.fitToWindow();
+    expect(onZoomChange).toHaveBeenLastCalledWith(0);
+  });
+
+  /**
+   * ± step from the density on screen, bounded by fit (#1453). A minute in
+   * a 300 px pane fits at 5 px/s: − used to ask for 10 (a fixed floor),
+   * which zooms in. The keys go through the handle and step the same way.
+   */
+  it("steps ± from fit the right way, by button and by the handle", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 300 });
+    const onZoomChange = vi.fn();
+    const ref = createRef<TimelineHandle>();
+    const minute = [
+      {
+        ...TRACKS[0],
+        clips: [{ start_sec: 0, length_sec: 60, source_path: "/tmp/voice.wav", volume_envelope: [] }],
+      },
+    ];
+    render(<Timeline ref={ref} tracks={minute} zoom={0} onZoomChange={onZoomChange} />);
+    await waitFor(() => expect(screen.getByTestId("zoom-in-btn")).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId("zoom-in-btn"));
+    expect(onZoomChange).toHaveBeenLastCalledWith(8);
+
+    fireEvent.click(screen.getByTestId("zoom-out-btn"));
+    expect(onZoomChange).toHaveBeenLastCalledWith(0);
+
+    ref.current?.zoomBy(1);
+    expect(onZoomChange).toHaveBeenLastCalledWith(8);
+    ref.current?.zoomBy(-1);
     expect(onZoomChange).toHaveBeenLastCalledWith(0);
   });
 });

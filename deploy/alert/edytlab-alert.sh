@@ -60,7 +60,9 @@ alert() {
     logger -t edytlab-alert -p user.err -- "could not mail the alert above through Resend (check $env_file)"
   fi
 }
-clear_alert() { rm -f "$motd/edytlab-$1" "$state/$1.mailed"; }
+# The day's mail stamp stays: a check that flaps across its threshold mails
+# once a day, not on every run (Resend's free plan sends 100 a day).
+clear_alert() { rm -f "$motd/edytlab-$1"; }
 
 case "${1:-}" in
   disk)
@@ -88,7 +90,10 @@ case "${1:-}" in
     case "$unit" in *[!A-Za-z0-9@._-]*) unit=unknown ;; esac
     status=$(systemctl show -p ExecMainStatus --value "$unit" 2>/dev/null || true)
     case "$unit:$status" in
-      edytlab-backup.service:3) why="stopped at its size cap; nothing was sent" ;;
+      # 10 is the script's own size cap; restic's 3 is a snapshot saved
+      # without some files it could not read.
+      edytlab-backup.service:10) why="stopped at its size cap; nothing was sent" ;;
+      edytlab-backup.service:3) why="saved a snapshot without some files it could not read" ;;
       *) why="exited with status ${status:-unknown}" ;;
     esac
     alert "failed-$unit" "$unit failed" "$why. Details: journalctl -u $unit on $(hostname)." ;;

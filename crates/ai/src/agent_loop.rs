@@ -1342,6 +1342,23 @@ async fn hold_first_edit<'h>(
     }
 }
 
+/// Runs `f`, a tool call, telling tokio first that this thread will block:
+/// a tool may render, decode or stretch for minutes, and the turn runs as an
+/// async task, so without this it would hold one of the runtime's few worker
+/// threads the whole time, and on a hosted server two users' heavy tools
+/// could stall every request. The call stays on this thread, so the scopes
+/// the dispatcher sets per thread (storage gate, meters, path guard) hold.
+/// A current-thread runtime, or none, cannot hand its work on: there `f`
+/// just runs.
+fn off_the_async_workers<R>(f: impl FnOnce() -> R) -> R {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(f)
+        }
+        _ => f(),
+    }
+}
+
 /// Dispatch the calls of a step in order, answering each one, then finish
 /// the step. Explicit completion preserves actual results before any
 /// unreached calls.
@@ -1393,12 +1410,14 @@ fn dispatch_step(
         // is published only if the session did not change meanwhile
         // (#421); every other tool runs under the store and
         // clipboard locks as before. See `tools::shared`.
-        let tools::Dispatched { result, moved_head } = tools::Shared {
-            dispatcher: ctx.dispatcher.as_ref(),
-            store: ctx.store.as_ref(),
-            clipboard: ctx.clipboard.as_ref(),
-        }
-        .dispatch(name, args, user_message, allowed_tools);
+        let tools::Dispatched { result, moved_head } = off_the_async_workers(|| {
+            tools::Shared {
+                dispatcher: ctx.dispatcher.as_ref(),
+                store: ctx.store.as_ref(),
+                clipboard: ctx.clipboard.as_ref(),
+            }
+            .dispatch(name, args, user_message, allowed_tools)
+        });
 
         // The window moves its head, and the path undo walks, on this
         // event, so it names the head the store is on after the call,
@@ -1909,6 +1928,41 @@ fn strip_view_only_fields(value: &mut Value, fields: &[&str]) {
 
 #[cfg(test)]
 mod tests {
+    /// A tool call that blocks does not hold the runtime's only worker: a
+    /// task waiting on that worker still runs while the call blocks.
+    #[test]
+    fn a_blocking_tool_call_leaves_the_async_workers_free() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            let tool = tokio::spawn(async move {
+                super::off_the_async_workers(|| {
+                    rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok()
+                })
+            });
+            // Lets the tool's task start and block first.
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let other = tokio::spawn(async move {
+                let _ = tx.send(());
+            });
+            other.await.expect("the other task ran");
+            assert!(
+                tool.await.expect("the tool's task"),
+                "unblocked by the other task"
+            );
+        });
+        // With no runtime, or a current-thread one, it just runs.
+        assert_eq!(super::off_the_async_workers(|| 7), 7);
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+            .block_on(async { assert_eq!(super::off_the_async_workers(|| 8), 8) });
+    }
+
     use super::*;
     use crate::exchange::HttpExchange;
     use crate::one_shot::{extract_response_text, one_shot_body};
@@ -3951,8 +4005,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelNotDownloaded);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelNotDownloaded
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelNotDownloaded,
             })
         );
     }
@@ -3963,8 +4018,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::RuntimeUnavailable("none".into()));
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::RuntimeUnavailable
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::RuntimeUnavailable,
             })
         );
     }
@@ -3975,8 +4031,9 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelDamaged);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelDamaged
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelDamaged,
             })
         );
     }
@@ -3987,22 +4044,41 @@ mod tests {
         let msg = transcribe_error_for(SpeechError::ModelPathInvalid);
         assert_eq!(
             transcribe_view(&msg),
-            Some(crate::ToolView::SpeechSetup {
-                problem: crate::SpeechProblem::ModelPathInvalid
+            Some(crate::ToolView::ModelSetup {
+                model: crate::SetupModel::Speech,
+                problem: crate::SetupProblem::ModelPathInvalid,
             })
         );
     }
 
-    /// A marker added to the tool and not handled here would be a card the
-    /// user never sees.
+    /// A marker added to a tool and not handled here would be a card the
+    /// user never sees. Each of the three tools that runs a local model draws
+    /// its own model's card, and only from its own markers (#1398).
     #[test]
-    fn every_marker_the_tool_defines_has_a_view_and_no_two_share_one() {
+    fn every_marker_a_tool_defines_has_a_view_and_no_two_share_one() {
+        let tools_and_markers = [
+            ("transcribe", tools::tool::transcribe::MARKERS),
+            ("diarize", tools::tool::diarize::MARKERS),
+            ("separate_stems", tools::tool::separate_stems::MARKERS),
+        ];
         let mut seen = Vec::new();
-        for marker in tools::tool::transcribe::MARKERS {
-            let view = transcribe_view(&format!("{marker} whatever follows"))
-                .unwrap_or_else(|| panic!("{marker} has no view"));
-            assert!(!seen.contains(&view), "{marker} repeats a view: {view:?}");
-            seen.push(view);
+        for (tool, markers) in tools_and_markers {
+            for marker in markers {
+                let message = format!("{marker} whatever follows");
+                let view = view_from(tool, ToolResult::Error(message.clone()))
+                    .unwrap_or_else(|| panic!("{tool}: {marker} has no view"));
+                assert!(!seen.contains(&view), "{marker} repeats a view: {view:?}");
+                seen.push(view);
+                // Another tool's marker is not this tool's card.
+                for (other, _) in tools_and_markers {
+                    if other != tool {
+                        assert!(
+                            view_from(other, ToolResult::Error(message.clone())).is_none(),
+                            "{other} drew a card for {tool}'s {marker}"
+                        );
+                    }
+                }
+            }
         }
     }
 

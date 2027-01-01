@@ -272,3 +272,81 @@ fn a_revert_that_cannot_rebuild_leaves_the_head_where_it_was() {
     }
     assert_eq!(s.head(), head);
 }
+
+/// The chain from the head down to `keep` nodes, newest first.
+fn chain(s: &Session, keep: usize) -> Vec<NodeId> {
+    let mut out = vec![s.head()];
+    while out.len() < keep {
+        let last = *out.last().unwrap();
+        out.push(s.store.get(last).unwrap().parent.expect("long enough"));
+    }
+    out
+}
+
+/// Compaction makes the oldest node it keeps a root, so nothing is left
+/// to replay that node's audio from. After a sweep took that audio, the
+/// compaction has to put it back before the history it came from goes
+/// (#1451), or every undo step it says it keeps is lost.
+#[test]
+fn compacting_after_a_sweep_keeps_every_kept_undo_step_playable() {
+    let mut s = Session::with_history();
+    let kept = chain(&s, 3);
+    let before: Vec<_> = kept.iter().map(|n| s.audio_of(*n)).collect();
+    s.sweep_away(kept[2]);
+
+    let dry = ok(s.call("compact_session", json!({ "keep_last": 3 })));
+    assert_eq!(dry["rebuilds_first"], true, "the dry run says so: {dry}");
+
+    let out = ok(s.call("compact_session", json!({ "keep_last": 3, "apply": true })));
+    assert_eq!(out["applied"], true, "{out}");
+
+    // Rebuilding the root replayed history that then went: none of that
+    // audio is left behind with nothing naming it.
+    let named: std::collections::HashSet<PathBuf> = s
+        .store
+        .list_nodes()
+        .unwrap()
+        .iter()
+        .flat_map(|n| n.state.tracks.iter().flat_map(|t| t.clips.iter()))
+        .map(|c| c.source_path.clone())
+        .collect();
+    let derived = s.dir.path().join(".audiograph").join("derived");
+    for entry in std::fs::read_dir(&derived).unwrap().flatten() {
+        assert!(
+            named.contains(&entry.path()),
+            "{} is left with nothing naming it",
+            entry.path().display()
+        );
+    }
+
+    let root = s
+        .store
+        .get(kept[2])
+        .expect("the oldest kept node is still there");
+    assert_eq!(root.parent, None, "and is the root now");
+    for (node, audio) in kept.iter().zip(&before).rev() {
+        ok(s.call("revert_to", json!({ "target": node.to_hex() })));
+        s.assert_back(audio);
+    }
+}
+
+/// When the oldest kept node's audio cannot be rebuilt, the compaction
+/// is refused and nothing is removed: no nodes, no files.
+#[test]
+fn a_compaction_that_cannot_rebuild_what_it_keeps_changes_nothing() {
+    let mut s = Session::with_history();
+    let kept = chain(&s, 3);
+    s.sweep_away(kept[2]);
+    s.strand();
+    let nodes = s.store.list_nodes().unwrap().len();
+    let derived = s.dir.path().join(".audiograph").join("derived");
+    let files = std::fs::read_dir(&derived).unwrap().count();
+
+    match s.call("compact_session", json!({ "keep_last": 3, "apply": true })) {
+        ToolResult::Error(msg) => assert!(msg.contains("rebuild"), "says why: {msg}"),
+        ToolResult::Ok(v) => panic!("compacted away the only way back: {v}"),
+    }
+    assert_eq!(s.store.list_nodes().unwrap().len(), nodes);
+    assert_eq!(std::fs::read_dir(&derived).unwrap().count(), files);
+    assert!(s.store.get(kept[2]).unwrap().parent.is_some());
+}

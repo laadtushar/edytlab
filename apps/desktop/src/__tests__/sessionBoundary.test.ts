@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The window changes the session through `useSession` and nothing else
  * (ADR 0001, #713).

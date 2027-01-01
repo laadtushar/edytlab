@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Export Selection, tested against the path it actually takes (#262).
  *

@@ -235,7 +235,7 @@ export function softwareJsonLd(version?: string) {
     description: siteConfig.description,
     applicationCategory: "MultimediaApplication",
     operatingSystem: "macOS, Windows, Linux",
-    downloadUrl: siteConfig.releases,
+    downloadUrl: siteConfig.latestRelease,
     ...(version ? { softwareVersion: version.replace(/^v/, "") } : {}),
     license: LICENSE_URL,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

@@ -159,6 +159,19 @@ fn write_agent_profile(
             "saved but reload failed: {e}"
         )));
     }
+    // The library skips a file it cannot read rather than failing, so a
+    // save it then could not read is asked about here, not left to vanish
+    // from the list.
+    let unreadable = state
+        .agent_profiles
+        .lock()
+        .map_err(|_| CommandError::Poisoned("agent_profiles"))?
+        .is_unreadable(name);
+    if unreadable {
+        return Err(CommandError::InvalidAgentProfile(format!(
+            "saved, but the profile `{name}` could not be read back"
+        )));
+    }
     Ok(())
 }
 

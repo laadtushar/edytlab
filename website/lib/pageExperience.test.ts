@@ -71,6 +71,7 @@ describe("the hero paints from the server HTML", () => {
     version: "v0.0.0",
     macUrl: null,
     winUrl: null,
+    linuxUrl: null,
     releaseUrl: "https://github.com/laadtushar/edytlab/releases",
     isFallback: true,
   };

@@ -54,7 +54,7 @@ export const guidePages: GuidePage[] = [
   {
     slug: "chat",
     title: "The Chat Interface",
-    summary: "How to direct the agent in plain English: prompts, big sessions and Plan first.",
+    summary: "How to direct the agent in plain English: prompts, big sessions, stopping a reply and Plan first.",
     headings: [],
   },
   {

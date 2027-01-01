@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * One version, everywhere it is written.
  *

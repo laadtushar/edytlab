@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The one axis every timeline row maps through (#344, #348).
  *
@@ -9,12 +10,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   clampScrollSec,
+  MAX_ZOOM_PX_PER_SEC,
   maxScrollSec,
   pctOf,
   pxPerSecFor,
   pxToSec,
   secToPx,
   visibleSpan,
+  zoomStep,
   type Viewport,
 } from "../lib/timelineViewport";
 
@@ -116,5 +119,37 @@ describe("mapping", () => {
     expect(pctOf(1, { start: 0.75, end: 1.35 })).toBeCloseTo((0.25 / 0.6) * 100, 10);
     expect(pctOf(0.5, { start: 0.75, end: 1.35 })).toBeLessThan(0);
     expect(pctOf(1, { start: 1, end: 1 })).toBe(0);
+  });
+});
+
+describe("zoomStep (#1453)", () => {
+  const at = (durationSec: number, widthPx: number, zoom = 0) => ({
+    durationSec,
+    widthPx,
+    pxPerSec: pxPerSecFor(zoom, widthPx, durationSec),
+  });
+
+  it("zooms out from fit to fit, not in to a fixed floor, on a long file", () => {
+    // Five minutes in 1000 px fits at 3.3 px/s; the old floor was 10.
+    expect(zoomStep(at(300, 1000), 1 / 1.5)).toBe(0);
+  });
+
+  it("zooms in from fit on an hour-long file, above fit and never back to 0", () => {
+    // An hour in 1000 px fits at 0.28 px/s; 0.42 used to round to 0 (fit).
+    const fit = 1000 / 3600;
+    const next = zoomStep(at(3600, 1000), 1.5);
+    expect(next).toBeGreaterThan(fit);
+    // And the step after that is further in still.
+    expect(zoomStep(at(3600, 1000, next), 1.5)).toBeGreaterThan(next);
+  });
+
+  it("steps out to fit once the step would reach it, and in up to the ceiling", () => {
+    expect(zoomStep(at(300, 1000, 4), 1 / 1.5)).toBe(0);
+    expect(zoomStep(at(300, 1000, 100), 1 / 1.5)).toBe(67);
+    expect(zoomStep(at(300, 1000, 1900), 1.5)).toBe(MAX_ZOOM_PX_PER_SEC);
+  });
+
+  it("starts from 50 px/s when there is nothing to measure", () => {
+    expect(zoomStep({ durationSec: 0, widthPx: 0, pxPerSec: 0 }, 1.5)).toBe(75);
   });
 });

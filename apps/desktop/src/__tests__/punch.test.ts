@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The rules and words behind the Punch control (#203): when it is on, what
  * the latency line says, what became of a punch, and what the progress

@@ -23,12 +23,14 @@ const cbs = {
 };
 
 const sendMessageMock = vi.fn();
+const stopChatTurnMock = vi.fn();
 const getActiveProviderMock = vi.fn();
 const getActiveModelMock = vi.fn();
 const setActiveModelMock = vi.fn();
 
 vi.mock("../lib/tauri-bridge", () => ({
   sendMessage: (text: string) => sendMessageMock(text),
+  stopChatTurn: () => stopChatTurnMock(),
   getActiveProvider: () => getActiveProviderMock(),
   getActiveModel: (provider: string) => getActiveModelMock(provider),
   setActiveModel: (provider: string, model: string) =>
@@ -94,6 +96,7 @@ describe("Chat", () => {
   beforeEach(() => {
     sendMessageMock.mockReset();
     sendMessageMock.mockResolvedValue(undefined);
+    stopChatTurnMock.mockReset();
     getActiveProviderMock.mockReset().mockResolvedValue("anthropic");
     getActiveModelMock.mockReset().mockResolvedValue("");
     setActiveModelMock.mockReset().mockResolvedValue(undefined);
@@ -135,6 +138,105 @@ describe("Chat", () => {
     );
   });
 
+  it("offers Stop while a reply runs, and stops it once (#1454)", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    stopChatTurnMock.mockImplementation(() => {
+      // The backend ends the turn: the reply so far is done, and the send
+      // resolves.
+      act(() => {
+        cbs.done.forEach((cb) => cb());
+        endTurn();
+      });
+      return Promise.resolve(true);
+    });
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    const stop = await screen.findByRole("button", { name: "Stop the reply" });
+    await user.dblClick(stop);
+
+    await screen.findByTestId("chat-stopped");
+    expect(stopChatTurnMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("chat-stop")).toBeNull();
+    expect(screen.getByRole("button", { name: /send/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-error")).toBeNull();
+  });
+
+  it("leaves no Stopped note when the reply ends by itself as Stop is pressed", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    let answerStop: (stopped: boolean) => void = () => undefined;
+    stopChatTurnMock.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        answerStop = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
+    // The turn finishes first; then the Stop finds nothing to stop.
+    await act(async () => {
+      endTurn();
+      await flush();
+    });
+    await act(async () => {
+      answerStop(false);
+      await flush();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Stop the reply" })).toBeNull(),
+    );
+    expect(screen.queryByTestId("chat-stopped")).toBeNull();
+  });
+
+  it("leaves no Stopped note when no turn was running to stop", async () => {
+    let endTurn: () => void = () => undefined;
+    sendMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTurn = resolve;
+      }),
+    );
+    stopChatTurnMock.mockResolvedValue(false);
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
+    // Pressable again: nothing was stopped.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop the reply" })).toBeEnabled(),
+    );
+    await act(async () => {
+      endTurn();
+      await flush();
+    });
+    expect(screen.queryByTestId("chat-stopped")).toBeNull();
+  });
+
   it("renders streamed assistant deltas and a running tool badge", async () => {
     render(<Chat />);
     await act(async () => {
@@ -159,7 +261,7 @@ describe("Chat", () => {
    * assistant rephrases the error, and a reply about anything else can
    * contain the words. It is drawn from the failed call's own view now (the
    * backend turns the marker that begins `transcribe`'s error into a
-   * `speech_setup` view), under that call's badge, so these tests send a view
+   * `model_setup` view), under that call's badge, so these tests send a view
    * and never any of the tool's words.
    */
   describe("the speech-setup card", () => {
@@ -188,8 +290,8 @@ describe("Chat", () => {
 
     for (const problem of PROBLEMS) {
       it(`appears under the call for ${problem}`, async () => {
-        await failedTranscribe({ type: "speech_setup", problem });
-        const card = screen.getByTestId("speech-setup-card");
+        await failedTranscribe({ type: "model_setup", model: "speech", problem });
+        const card = screen.getByTestId("model-setup-card");
         expect(card).toHaveAttribute("data-problem", problem);
         // It is under that call's badge, not in a message of its own.
         expect(card.previousElementSibling).toBe(screen.getByTestId("tool-badge"));
@@ -200,14 +302,14 @@ describe("Chat", () => {
     it("sends the user to Settings to download the model, and says nothing to install", async () => {
       const onOpenSettings = vi.fn();
       await failedTranscribe(
-        { type: "speech_setup", problem: "model_not_downloaded" },
+        { type: "model_setup", model: "speech", problem: "model_not_downloaded" },
         onOpenSettings,
       );
-      const card = screen.getByTestId("speech-setup-card");
+      const card = screen.getByTestId("model-setup-card");
       expect(card.textContent).toContain("Settings → Account");
       expect(card.textContent).toContain("Download");
       expect(card.textContent).not.toMatch(/fetch-models|install/i);
-      await userEvent.click(screen.getByTestId("speech-setup-open-settings"));
+      await userEvent.click(screen.getByTestId("model-setup-open-settings"));
       expect(onOpenSettings).toHaveBeenCalledTimes(1);
       // It says which row to show: Account is a tall tab and the row is last.
       expect(onOpenSettings).toHaveBeenCalledWith("speech-model");
@@ -215,37 +317,37 @@ describe("Chat", () => {
 
     it("sends a damaged model to Remove and Download again", async () => {
       const onOpenSettings = vi.fn();
-      await failedTranscribe({ type: "speech_setup", problem: "model_damaged" }, onOpenSettings);
-      const card = screen.getByTestId("speech-setup-card");
+      await failedTranscribe({ type: "model_setup", model: "speech", problem: "model_damaged" }, onOpenSettings);
+      const card = screen.getByTestId("model-setup-card");
       expect(card.textContent).toContain("Remove");
       expect(card.textContent).toContain("Download it again");
-      await userEvent.click(screen.getByTestId("speech-setup-open-settings"));
+      await userEvent.click(screen.getByTestId("model-setup-open-settings"));
       expect(onOpenSettings).toHaveBeenCalledTimes(1);
     });
 
     it("names ORT_DYLIB_PATH for a build with no runtime, with no Settings button: Settings cannot fix it", async () => {
-      await failedTranscribe({ type: "speech_setup", problem: "runtime_unavailable" }, vi.fn());
-      const card = screen.getByTestId("speech-setup-card");
+      await failedTranscribe({ type: "model_setup", model: "speech", problem: "runtime_unavailable" }, vi.fn());
+      const card = screen.getByTestId("model-setup-card");
       expect(card.textContent).toContain("ORT_DYLIB_PATH");
-      expect(screen.queryByTestId("speech-setup-open-settings")).toBeNull();
+      expect(screen.queryByTestId("model-setup-open-settings")).toBeNull();
     });
 
     it("names WHISPER_MODEL_PATH for a wrong folder, with no Settings button", async () => {
-      await failedTranscribe({ type: "speech_setup", problem: "model_path_invalid" }, vi.fn());
-      const card = screen.getByTestId("speech-setup-card");
+      await failedTranscribe({ type: "model_setup", model: "speech", problem: "model_path_invalid" }, vi.fn());
+      const card = screen.getByTestId("model-setup-card");
       expect(card.textContent).toContain("WHISPER_MODEL_PATH");
-      expect(screen.queryByTestId("speech-setup-open-settings")).toBeNull();
+      expect(screen.queryByTestId("model-setup-open-settings")).toBeNull();
     });
 
     it("has no button when there is no Settings to open", async () => {
-      await failedTranscribe({ type: "speech_setup", problem: "model_not_downloaded" });
-      expect(screen.getByTestId("speech-setup-card")).toBeInTheDocument();
-      expect(screen.queryByTestId("speech-setup-open-settings")).toBeNull();
+      await failedTranscribe({ type: "model_setup", model: "speech", problem: "model_not_downloaded" });
+      expect(screen.getByTestId("model-setup-card")).toBeInTheDocument();
+      expect(screen.queryByTestId("model-setup-open-settings")).toBeNull();
     });
 
     it("does not appear for a transcribe that failed for any other reason", async () => {
       await failedTranscribe(undefined);
-      expect(screen.queryByTestId("speech-setup-card")).toBeNull();
+      expect(screen.queryByTestId("model-setup-card")).toBeNull();
       expect(screen.getByTestId("tool-badge")).toHaveAttribute("data-status", "error");
     });
 
@@ -270,7 +372,7 @@ describe("Chat", () => {
           cbs.done.forEach((cb) => cb());
         });
       }
-      expect(screen.queryByTestId("speech-setup-card")).toBeNull();
+      expect(screen.queryByTestId("model-setup-card")).toBeNull();
       expect(screen.queryByTestId("whisper-unavailable-card")).toBeNull();
       expect(screen.getAllByTestId("message-bubble").length).toBeGreaterThan(0);
     });
@@ -284,7 +386,111 @@ describe("Chat", () => {
         cbs.textDelta[0]("normalized track 1 to -1 dBFS");
         cbs.done.forEach((cb) => cb());
       });
-      expect(screen.queryByTestId("speech-setup-card")).toBeNull();
+      expect(screen.queryByTestId("model-setup-card")).toBeNull();
+    });
+  });
+
+  /**
+   * The speaker and stem models' cards (#1398): `diarize` and
+   * `separate_stems` answer the same four setup problems with markers of
+   * their own, and the backend sends the same view with their `model`. Each
+   * card names its own model and row, never the speech model's.
+   */
+  describe("the speaker and stem setup cards", () => {
+    const CASES = [
+      {
+        tool: "diarize",
+        model: "speaker",
+        row: "speaker-model",
+        name: "speaker model",
+        row_label: "Speaker model",
+        size: "33 MB",
+        variable: "DIARIZE_MODEL_PATH",
+      },
+      {
+        tool: "separate_stems",
+        model: "stem",
+        row: "stem-model",
+        name: "stem model",
+        row_label: "Stem model",
+        size: "171 MB",
+        variable: "DEMUCS_MODEL_PATH",
+      },
+    ] as const;
+
+    async function failed(tool: string, view: ToolView | undefined, onOpenSettings?: () => void) {
+      render(<Chat onOpenSettings={onOpenSettings} />);
+      await act(async () => {
+        await flush();
+      });
+      await act(async () => {
+        cbs.toolCall[0](tool, "t1");
+      });
+      await act(async () => {
+        cbs.toolCallEnd[0]("t1", false, view);
+      });
+    }
+
+    for (const c of CASES) {
+      it(`sends a missing ${c.name} to Download on its own row`, async () => {
+        const onOpenSettings = vi.fn();
+        await failed(
+          c.tool,
+          { type: "model_setup", model: c.model, problem: "model_not_downloaded" },
+          onOpenSettings,
+        );
+        const card = screen.getByTestId("model-setup-card");
+        expect(card).toHaveAttribute("data-model", c.model);
+        expect(card.previousElementSibling).toBe(screen.getByTestId("tool-badge"));
+        expect(card.textContent).toContain(`The ${c.name} is not downloaded`);
+        expect(card.textContent).toContain(`Download beside ${c.row_label}`);
+        expect(card.textContent).toContain(c.size);
+        expect(card.textContent).not.toMatch(/speech|transcri|install/i);
+        await userEvent.click(screen.getByTestId("model-setup-open-settings"));
+        expect(onOpenSettings).toHaveBeenCalledWith(c.row);
+      });
+
+      it(`sends a damaged ${c.name} to Remove and Download again`, async () => {
+        const onOpenSettings = vi.fn();
+        await failed(
+          c.tool,
+          { type: "model_setup", model: c.model, problem: "model_damaged" },
+          onOpenSettings,
+        );
+        const card = screen.getByTestId("model-setup-card");
+        expect(card.textContent).toContain(`Remove beside ${c.row_label}`);
+        expect(card.textContent).toContain("Download it again");
+        await userEvent.click(screen.getByTestId("model-setup-open-settings"));
+        expect(onOpenSettings).toHaveBeenCalledWith(c.row);
+      });
+
+      it(`names ${c.variable} for a wrong folder, without a Settings button`, async () => {
+        await failed(
+          c.tool,
+          { type: "model_setup", model: c.model, problem: "model_path_invalid" },
+          vi.fn(),
+        );
+        expect(screen.getByTestId("model-setup-card").textContent).toContain(c.variable);
+        expect(screen.queryByTestId("model-setup-open-settings")).toBeNull();
+      });
+
+      it(`names ORT_DYLIB_PATH for ${c.tool} with no runtime, without a Settings button`, async () => {
+        await failed(
+          c.tool,
+          { type: "model_setup", model: c.model, problem: "runtime_unavailable" },
+          vi.fn(),
+        );
+        const card = screen.getByTestId("model-setup-card");
+        expect(card.textContent).toContain("ORT_DYLIB_PATH");
+        expect(card.textContent).not.toMatch(/transcri/i);
+        expect(screen.queryByTestId("model-setup-open-settings")).toBeNull();
+      });
+    }
+
+    it("draws no card for a diarize that failed for any other reason", async () => {
+      await failed("diarize", undefined);
+      expect(screen.queryByTestId("model-setup-card")).toBeNull();
+      expect(screen.getByTestId("tool-badge")).toHaveAttribute("data-status", "error");
     });
   });
 

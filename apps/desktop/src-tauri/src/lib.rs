@@ -41,7 +41,7 @@ use crate::commands::{
     save_provider_settings, save_view_state, send_message, set_active_agent_profile,
     set_clip_envelope, set_crash_reports, set_head_to, set_plan_first, set_project_meta,
     set_recording_latency, set_selection_context, set_sync_lock, set_track_gain, set_track_muted,
-    set_track_pan, set_track_soloed, start_recording, stop_recording, test_api_key,
+    set_track_pan, set_track_soloed, start_recording, stop_chat_turn, stop_recording, test_api_key,
     test_api_key_for, third_party_notices, timer_record, update_marker, upsert_agent_profile,
     upsert_mcp_server, upsert_skill, write_memory, RecorderState,
 };
@@ -451,6 +451,7 @@ pub fn run() {
             remove_marker,
             update_marker,
             cancel_long_running_tool,
+            stop_chat_turn,
             list_markers,
             media_server_url,
             get_transcript,

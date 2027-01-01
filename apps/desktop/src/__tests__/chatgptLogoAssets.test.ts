@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The ChatGPT logo files are OpenAI's approved Sign in with ChatGPT assets,
  * unmodified (#474). Nobody edits, recolours, redraws or re-exports them: this

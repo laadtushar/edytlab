@@ -32,6 +32,9 @@ const published = {
     asset("edytlab_0.1.0_aarch64.dmg"),
     asset("edytlab_0.1.0_x64-setup.exe"),
     asset("edytlab_0.1.0_x64_en-US.msi"),
+    asset("edytlab_0.1.0_amd64.AppImage"),
+    asset("edytlab_0.1.0_amd64.deb"),
+    asset("edytlab-mcp-0.1.0-linux-x86_64.tar.gz"),
   ],
 };
 
@@ -64,7 +67,14 @@ describe("pickAssets", () => {
     expect(pickAssets(published)).toEqual({
       macUrl: asset("edytlab_0.1.0_aarch64.dmg").browser_download_url,
       winUrl: asset("edytlab_0.1.0_x64-setup.exe").browser_download_url,
+      linuxUrl: asset("edytlab_0.1.0_amd64.AppImage").browser_download_url,
     });
+  });
+
+  it("falls back to the .deb when there is no AppImage, and never offers the MCP tarball", () => {
+    const debOnly = { assets: [asset("edytlab-mcp-0.1.0-linux-x86_64.tar.gz"), asset("edytlab_0.1.0_amd64.deb")] };
+    expect(pickAssets(debOnly).linuxUrl).toBe(asset("edytlab_0.1.0_amd64.deb").browser_download_url);
+    expect(pickAssets({ assets: [asset("edytlab-mcp-0.1.0-linux-x86_64.tar.gz")] }).linuxUrl).toBeNull();
   });
 
   it("falls back to the .msi when there is no NSIS installer", () => {
@@ -78,7 +88,7 @@ describe("pickAssets", () => {
   });
 
   it("answers null for both when the release has no assets at all", () => {
-    expect(pickAssets({})).toEqual({ macUrl: null, winUrl: null });
+    expect(pickAssets({})).toEqual({ macUrl: null, winUrl: null, linuxUrl: null });
   });
 });
 
@@ -93,7 +103,7 @@ describe("getLatestRelease", () => {
     html_url: "https://github.com/laadtushar/edytlab/releases/tag/v0.4.0",
     draft: false,
     prerelease: false,
-    assets: [asset("edytlab_0.4.0_universal.dmg"), asset("edytlab_0.4.0_x64-setup.exe")],
+    assets: [asset("edytlab_0.4.0_universal.dmg"), asset("edytlab_0.4.0_x64-setup.exe"), asset("edytlab_0.4.0_amd64.AppImage")],
   };
 
   /** Answer `/releases/latest` and the list endpoint separately. */
@@ -113,6 +123,7 @@ describe("getLatestRelease", () => {
       version: "v0.4.0",
       macUrl: asset("edytlab_0.4.0_universal.dmg").browser_download_url,
       winUrl: asset("edytlab_0.4.0_x64-setup.exe").browser_download_url,
+      linuxUrl: asset("edytlab_0.4.0_amd64.AppImage").browser_download_url,
       releaseUrl: stable.html_url,
       isFallback: false,
     });
@@ -124,6 +135,7 @@ describe("getLatestRelease", () => {
       version: "v0.1.0-dev.412",
       macUrl: asset("edytlab_0.1.0_aarch64.dmg").browser_download_url,
       winUrl: asset("edytlab_0.1.0_x64-setup.exe").browser_download_url,
+      linuxUrl: asset("edytlab_0.1.0_amd64.AppImage").browser_download_url,
       releaseUrl: published.html_url,
       isFallback: false,
     });

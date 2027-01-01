@@ -432,12 +432,21 @@ mod tests {
         std::fs::copy(&exe, &copy).unwrap();
         let path = copy.to_str().unwrap();
         let registry = McpRegistry::new();
+        // The failed handshake kills the launched copy, sometimes while a
+        // coverage build of it is still writing its profile at exit. Point
+        // that profile into the temporary folder, so a cut-off one never
+        // reaches the coverage report (#1417).
+        let profile = dir.path().join("child-%p.profraw");
+        let env = HashMap::from([(
+            "LLVM_PROFILE_FILE".to_owned(),
+            profile.to_str().unwrap().to_owned(),
+        )]);
         for quoted in [format!("\"{path}\""), format!(" '{path}' ")] {
             let cfg = McpServerConfig::Stdio {
                 command: quoted.clone(),
                 // Lists this binary's tests and exits: launched, not an MCP server.
                 args: vec!["--list".into()],
-                env: HashMap::default(),
+                env: env.clone(),
                 enabled: true,
             };
             let err = registry.start("local", &cfg, |_| None).unwrap_err();

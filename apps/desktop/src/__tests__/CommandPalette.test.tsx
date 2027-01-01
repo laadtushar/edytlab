@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The palette is a set of promises to the user.
  *

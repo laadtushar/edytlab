@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * What a plan step says (#481, #482).
  *

@@ -424,7 +424,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "stopRecording()",
             returns: "RecordingResult",
-            desc: "Stop capture and write the take. It takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep) is 0 and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with either is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
+            desc: "Stop capture and write the take. It takes no argument and writes into the open project: its .audiograph/clipboard/ folder, under the name of the file's bytes (the system's temporary folder when no project is open). Resolves with { path, sample_rate, channels, lost_sec, dropped_sec, dropouts, trouble_at_sec, device_error, too_long }, path absolute; lost_sec (seconds the writer fell too far behind to keep), dropped_sec (seconds the system dropped before the take saw them, checked on macOS) and dropouts (dropouts the system reported) are 0, trouble_at_sec (where the first of those is, in seconds) null, and device_error and too_long (the take reached the 4 GiB a WAV holds, about 3 h of 48 kHz stereo) false in a good take, and a take with any of them is still written and should still be loaded. The take is not added to the session: load it with batchLoad([path]). A failed write means the take is gone; a failed import means it is on disk at the path this returned.",
           },
           {
             name: "interruptedTakes()",
@@ -638,6 +638,11 @@ export const apiAreas: ApiArea[] = [
             name: "sendMessage(text, disabledTools?)",
             returns: "void",
             desc: "Send a user message. Agent runs async; emits events during processing. A failure on the ChatGPT plan rejects with text that starts [plan-usage code=usage_limit] (or not_eligible, plan_disabled, session_ended, unavailable, unsupported_request, refused), then the sentence to show; when the session ended the message is kept for chatgptTakePendingMessage.",
+          },
+          {
+            name: "stopChatTurn()",
+            returns: "boolean",
+            desc: "Stop the running chat turn at its next wait: a reply streaming in, or a plan or held step waiting for its card. A step whose tools have started finishes first (a long tool has cancelLongRunningTool). The turn ends as a finished one: agent://done is emitted and sendMessage resolves; a call that streamed in but never ran ends with not_run, and a message the model had not answered is taken back off the history. true when a turn was running, false when none was. Not served on the web yet.",
           },
           {
             name: "approvePlan(steps?)",

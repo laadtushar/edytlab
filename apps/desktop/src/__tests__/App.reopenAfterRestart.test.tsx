@@ -14,7 +14,7 @@ vi.mock("wavesurfer.js", async () => (await import("./wavesurferMock")).wavesurf
 
 import { type Args, appAnswer, bootIpc, node, settle, voiceTrack } from "./appHarness";
 import App from "../App";
-import { REOPEN_AFTER_RESTART } from "../lib/restartRecovery";
+import { REOPEN_AFTER_RESTART, REOPEN_WAITS_MS } from "../lib/restartRecovery";
 
 const LATEST = "/projects/demo-song";
 
@@ -116,21 +116,30 @@ describe("after a reload for a server restart", () => {
     ]);
     backend.alwaysBusy = LATEST;
     backend.picked = other;
-    bootIpc(backend);
-    render(<App />);
-    await waitFor(() => expect(backend.named("open_project")).toEqual([{ path: LATEST }]));
-    await act(async () => {
-      (await screen.findByTestId("open-project-button")).click();
-    });
-    await waitFor(() => expect(backend.named("open_project")).toContainEqual({ path: other }));
-    // Longer than every wait of the reopen together (about four seconds).
-    await new Promise((r) => setTimeout(r, 4_500));
-    await settle();
-    const opens = backend.named("open_project");
-    expect(opens[opens.length - 1]).toEqual({ path: other });
-    expect(opens.filter((a) => a.path === LATEST).length).toBeLessThan(5);
-    expect(screen.queryByTestId("render-error")).toBeNull();
-  }, 10_000);
+    // Fake time, still advancing on its own so `waitFor` polls as usual: the
+    // reopen's waits pass in one jump instead of four real seconds.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      bootIpc(backend);
+      render(<App />);
+      await waitFor(() => expect(backend.named("open_project")).toEqual([{ path: LATEST }]));
+      await act(async () => {
+        (await screen.findByTestId("open-project-button")).click();
+      });
+      await waitFor(() => expect(backend.named("open_project")).toContainEqual({ path: other }));
+      // Longer than every wait of the reopen together (`REOPEN_WAITS_MS`).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REOPEN_WAITS_MS.reduce((a, b) => a + b, 0) + 750);
+      });
+      await settle();
+      const opens = backend.named("open_project");
+      expect(opens[opens.length - 1]).toEqual({ path: other });
+      expect(opens.filter((a) => a.path === LATEST).length).toBeLessThan(5);
+      expect(screen.queryByTestId("render-error")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("opens nothing on an ordinary start", async () => {
     const backend = await start([{ path: LATEST, name: "Demo song" }]);

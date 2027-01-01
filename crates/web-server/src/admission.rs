@@ -382,8 +382,15 @@ impl Admission {
     /// and the waitlist. The tombstone owes the sign-in record's deletion
     /// until [`Self::sign_in_deleted`]. Their folder stays until
     /// [`Self::finish_delete`].
-    pub fn begin_delete(&self, user: &str) -> io::Result<()> {
+    ///
+    /// `Ok(false)`, with nothing changed, while a deletion of `user` is
+    /// already being carried out: a second one would hand the first to the
+    /// sweep (or take its tombstone back) when it ended.
+    pub fn begin_delete(&self, user: &str) -> io::Result<bool> {
         let mut book = lock(&self.book);
+        if book.in_progress.contains(user) {
+            return Ok(false);
+        }
         let now = unix_now();
         if let Some(data) = &self.data {
             write_atomic(
@@ -394,7 +401,7 @@ impl Admission {
         book.deleted.insert(user.to_owned(), now);
         book.owes_sign_in.insert(user.to_owned());
         book.in_progress.insert(user.to_owned());
-        Ok(())
+        Ok(true)
     }
 
     /// Records that `user`'s sign-in record is deleted (or never existed):
@@ -468,18 +475,26 @@ impl Admission {
     /// stays for [`TOMBSTONE_KEEP`]. If the folder cannot be removed now,
     /// the next sweep tries again.
     pub fn finish_delete(&self, user: &str) -> io::Result<()> {
-        let mut book = lock(&self.book);
-        if book.accounts.remove(user) {
-            tools::counters::bump("accounts", "deleted");
+        {
+            let mut book = lock(&self.book);
+            if book.accounts.remove(user) {
+                tools::counters::bump("accounts", "deleted");
+            }
+            let Some(data) = &self.data else {
+                return Ok(());
+            };
+            if book.waitlist.iter().any(|(u, _)| u == user) {
+                book.waitlist.retain(|(u, _)| u != user);
+                write_waitlist(&data.waitlist_file(), &book.waitlist);
+            }
         }
-        let Some(data) = &self.data else {
-            return Ok(());
-        };
-        if book.waitlist.iter().any(|(u, _)| u == user) {
-            book.waitlist.retain(|(u, _)| u != user);
-            write_waitlist(&data.waitlist_file(), &book.waitlist);
+        // Outside the book's lock, which every request's admission takes: a
+        // folder of gigabytes takes a while to remove. The tombstone keeps
+        // the id refused meanwhile, so nothing makes the folder again.
+        match &self.data {
+            Some(data) => remove_leftovers(data, user),
+            None => Ok(()),
         }
-        remove_leftovers(data, user)
     }
 
     /// Removes the files of deleted accounts that are still on disk, their
@@ -503,13 +518,34 @@ impl Admission {
             Ok(_) => {}
             Err(e) => tracing::error!(error = %e, "could not read the waitlist"),
         }
+        // A deletion a request is carrying out is left to it: the request
+        // may still take it back ([`Self::cancel_delete`]), and then the
+        // account must be there as it was.
+        let deleted: Vec<(String, u64)> = book
+            .deleted
+            .iter()
+            .filter(|(user, _)| !book.in_progress.contains(*user))
+            .map(|(user, at)| (user.clone(), *at))
+            .collect();
+        // The files go outside the book's lock, which every request's
+        // admission takes. A deleted id stays refused, so nothing makes
+        // its folder again meanwhile, and only a request's own deletion
+        // marks an id in progress, which a deleted id cannot start.
+        drop(book);
+        let removed: Vec<(String, u64)> = deleted
+            .into_iter()
+            .filter(|(user, _)| match remove_leftovers(data, user) {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::error!(error = %e, "could not remove a deleted account's files");
+                    false
+                }
+            })
+            .collect();
+        let mut book = lock(&self.book);
         let mut expired = Vec::new();
-        for (user, at) in &book.deleted {
-            if let Err(e) = remove_leftovers(data, user) {
-                tracing::error!(error = %e, "could not remove a deleted account's files");
-                continue;
-            }
-            if book.owes_sign_in.contains(user) {
+        for (user, at) in &removed {
+            if book.owes_sign_in.contains(user) || book.in_progress.contains(user) {
                 // Kept until the sign-in record is gone, so the id stays
                 // refused while it can still sign in.
                 continue;
@@ -625,9 +661,26 @@ fn remove_file_if_present(path: &Path) -> io::Result<()> {
 /// Writes `bytes` to `path` through a temporary file and a rename, so a
 /// crash leaves the old file or the new one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
     let tmp: PathBuf = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    // Synced before the rename, and the folder after it: a power cut could
+    // otherwise leave a new tombstone empty, which reads as one that owes
+    // nothing, so a sign-in record due for deletion would be kept.
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)?;
+    // The file is in place now, so a folder that can't be synced (some
+    // mounts refuse it) is only warned about: failing here would report a
+    // write that happened as one that did not.
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+            tracing::warn!(error = %e, "could not sync the folder of a file just written");
+        }
+    }
+    Ok(())
 }
 
 fn write_waitlist(path: &Path, waitlist: &[(String, u64)]) {
@@ -936,6 +989,33 @@ mod tests {
         assert_eq!(adm.admit("ann"), Ok(()));
         assert!(rig.data().user_dir("ann").is_dir());
         assert!(!rig.data().tombstone("ann").exists());
+    }
+
+    /// The sweep leaves a deletion a request is carrying out to it: run while
+    /// the request still waits on the workspace or on Supabase, it must not
+    /// take the files of an account the request may yet give back.
+    #[test]
+    fn the_sweep_leaves_a_deletion_in_progress_alone() {
+        let rig = Rig::new();
+        let adm = rig.admission(1);
+        adm.admit("ann").expect("room");
+        let take = rig.data().user_dir("ann").join("take.wav");
+        std::fs::write(&take, b"audio").expect("a file");
+        adm.begin_delete("ann").expect("tombstone");
+        adm.finish_deletions();
+        assert!(
+            take.is_file(),
+            "the sweep took an account still being deleted"
+        );
+        assert!(adm.cancel_delete("ann"));
+        assert_eq!(adm.admit("ann"), Ok(()));
+        assert!(take.is_file(), "given back whole");
+
+        // Once the request lets go, the sweep finishes it.
+        adm.begin_delete("ann").expect("tombstone");
+        adm.release("ann");
+        adm.finish_deletions();
+        assert!(!rig.data().user_dir("ann").exists());
     }
 
     #[test]

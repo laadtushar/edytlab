@@ -42,6 +42,35 @@ export function pxPerSecFor(zoom: number, widthPx: number, durationSec: number):
   return 0;
 }
 
+/** The densest zoom the timeline offers, in pixels per second. */
+export const MAX_ZOOM_PX_PER_SEC = 2000;
+
+/** The density zoom starts from when there is nothing to measure. */
+const UNMEASURED_PX_PER_SEC = 50;
+
+/**
+ * The zoom one step from `v` by `factor` (above 1 zooms in, below 1 out),
+ * as `onZoomChange` takes it: a density, or 0 for fit (#1453).
+ *
+ * Bounded by the fit density, not by fixed numbers: a step out that would
+ * reach it or go past it is fit, so on a long file that fits at 3 px/s a
+ * step out never jumps in to 10, and a step in from fit is above it however
+ * small fit is (an hour fits at 0.28 px/s), never rounded back to 0.
+ */
+export function zoomStep(
+  v: Pick<Viewport, "durationSec" | "widthPx" | "pxPerSec">,
+  factor: number,
+): number {
+  const fit = pxPerSecFor(0, v.widthPx, v.durationSec);
+  const current = v.pxPerSec > 0 ? v.pxPerSec : UNMEASURED_PX_PER_SEC;
+  const raw = Math.min(current * factor, MAX_ZOOM_PX_PER_SEC);
+  // Whole pixels per second where that is fine; finer below one, where
+  // rounding would land on 0 (fit) or on the level it started from.
+  const next = raw >= 1 ? Math.round(raw) : Math.round(raw * 100) / 100;
+  if (fit > 0 && next <= fit) return factor > 1 ? Math.max(raw, fit * factor) : 0;
+  return next;
+}
+
 /** The latest left-edge time that still keeps the surface on the session. */
 export function maxScrollSec(v: Pick<Viewport, "durationSec" | "widthPx" | "pxPerSec">): number {
   if (!(v.pxPerSec > 0)) return 0;
