@@ -25,6 +25,10 @@ test("compare the head with the load from the graph, hear side B, and accept it"
   await page.getByTestId("tab-graph").click();
   await expect(page.getByTestId("graph-bubble")).toHaveCount(graph.nodes.length);
   const prepared = page.waitForResponse((r) => r.url().endsWith("/api/cmd/prepare_compare"));
+  // The comparison streams from the server's own file route. The timeline
+  // stays mounted behind the Graph tab (#1458), so it loads side A as soon as
+  // the compare is prepared, before the switch back: wait from here.
+  const streamed = page.waitForResponse((r) => r.url().includes("/api/file") && [200, 206].includes(r.status()));
   await page.locator('[data-testid="graph-bubble"][data-is-head="false"]').first().click({ button: "right" });
   await page.getByTestId("graph-context-menu").getByText("Compare with…").click();
   const answer = await prepared;
@@ -33,9 +37,7 @@ test("compare the head with the load from the graph, hear side B, and accept it"
   await expect(page.getByTestId("ab-error")).toHaveCount(0);
   await expect(page.getByTestId("ab-accept-b")).toBeEnabled();
 
-  // On the timeline the comparison plays, streamed from the server's own
-  // file route.
-  const streamed = page.waitForResponse((r) => r.url().includes("/api/file") && [200, 206].includes(r.status()));
+  // On the timeline the comparison plays.
   await page.getByTestId("tab-timeline").click();
   await streamed;
   await page.getByTestId("ab-side-b").click();
