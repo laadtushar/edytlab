@@ -68,6 +68,9 @@ function keyToken(keys: string): string | null {
     "Ctrl/Cmd + F": "f",
     L: "l",
     "?": "?",
+    I: "i",
+    O: "o",
+    "Ctrl/Cmd + /": "/",
     // Toolbar buttons, not keys — the overlay says so in the label.
     "↕+ / ↕−": null,
   };

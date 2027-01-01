@@ -36,6 +36,7 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Progress notes between steps on Anthropic's own API, not at a custom base URL (#1401, #1440) | v0.13.0 |
 | Conversation cached within a request (#1438) | v0.13.0 |
 | Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with this release (#1398) | pending |
+| I and O set the selection at the playhead; single-key shortcuts can be turned off in the shortcuts overlay, and Ctrl/Cmd+/ opens it; the site's getting-started shortcuts table and user guide (Playback) gain them with this release (#1456) | pending |
 
 ## CI
 
