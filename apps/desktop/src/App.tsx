@@ -472,17 +472,24 @@ function AppSession() {
         e.preventDefault(); t.zoomToSelection();
       } else if ((e.key === "f" || e.key === "F") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault(); t.fitToWindow();
-      } else if ((e.key === "i" || e.key === "I") && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        // I and O set the selection's start and end at the playhead, so a
-        // range can be made without a mouse (#1456).
-        e.preventDefault();
-        const next = selectionWithStart(selection, t.getCurrentTime(), t.getDuration());
-        if (next) handleSelectionChange(next);
-      } else if ((e.key === "o" || e.key === "O") && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        const next = selectionWithEnd(selection, t.getCurrentTime());
-        if (next) handleSelectionChange(next);
+      } else {
+        handleSelectionKey(e, t);
       }
+    };
+    // I and O set the selection's start and end at the playhead, so a
+    // range can be made without a mouse (#1456).
+    const handleSelectionKey = (e: KeyboardEvent, t: NonNullable<typeof timelineRef.current>) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      let next: Selection | null;
+      if (e.key === "i" || e.key === "I") {
+        next = selectionWithStart(selection, t.getCurrentTime(), t.getDuration());
+      } else if (e.key === "o" || e.key === "O") {
+        next = selectionWithEnd(selection, t.getCurrentTime());
+      } else {
+        return;
+      }
+      e.preventDefault();
+      if (next) handleSelectionChange(next);
     };
     const onKey = (e: KeyboardEvent) => {
       // Ctrl/Cmd+K closes the palette as well as opening it, so it is

@@ -10,8 +10,8 @@ describe("single-key shortcuts switch (#1456)", () => {
   const load = () => import("../singleKeyShortcuts");
 
   it("is on by default", async () => {
-    const m = await load();
-    expect(m.singleKeyShortcutsOn()).toBe(true);
+    const mod = await load();
+    expect(mod.singleKeyShortcutsOn()).toBe(true);
   });
 
   it("is kept off across a reload of the app", async () => {
@@ -21,10 +21,10 @@ describe("single-key shortcuts switch (#1456)", () => {
   });
 
   it("turned back on, leaves nothing stored", async () => {
-    const m = await load();
-    m.setSingleKeyShortcutsOn(false);
-    m.setSingleKeyShortcutsOn(true);
-    expect(m.singleKeyShortcutsOn()).toBe(true);
+    const mod = await load();
+    mod.setSingleKeyShortcutsOn(false);
+    mod.setSingleKeyShortcutsOn(true);
+    expect(mod.singleKeyShortcutsOn()).toBe(true);
     expect(localStorage.length).toBe(0);
   });
 
@@ -35,10 +35,10 @@ describe("single-key shortcuts switch (#1456)", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");
     });
-    const m = await load();
-    expect(m.singleKeyShortcutsOn()).toBe(true);
-    m.setSingleKeyShortcutsOn(false);
-    expect(m.singleKeyShortcutsOn()).toBe(false);
+    const mod = await load();
+    expect(mod.singleKeyShortcutsOn()).toBe(true);
+    mod.setSingleKeyShortcutsOn(false);
+    expect(mod.singleKeyShortcutsOn()).toBe(false);
   });
 
   it("counts one printable character with no Ctrl, Cmd or Alt", async () => {
