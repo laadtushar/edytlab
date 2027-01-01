@@ -77,11 +77,11 @@ const NO_AGENT = /\bno agent configured\b|\bno AI provider is set up\b/i;
 
 /**
  * Failures the backend already words with what to do: no provider, and a
- * server that could not be reached (`crates/ai/src/network.rs`). The web
+ * server that could not be reached or did not answer in time (`crates/ai/src/network.rs`). The web
  * server answers with its `ai error: ` prefix on (#1365).
  */
 const PLAIN_FAILURE =
-  /^(?:ai error: )?(?=No AI provider is set up|Couldn't reach |Ollama isn't running)/;
+  /^(?:ai error: )?(?=No AI provider is set up|Couldn't reach |Ollama isn't running|\S+ didn't answer in time\.|The local server on port \d+ didn't answer in time\.)/;
 
 /**
  * Where a message states the HTTP status the provider answered with.

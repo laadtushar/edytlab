@@ -194,6 +194,9 @@ describe("describeChatError", () => {
     "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
     "Ollama isn't running. Start it with `ollama serve`, then Retry.",
     "Couldn't reach api.openai.com. Check your internet connection, then Retry.",
+    "Ollama didn't answer in time. It may still be loading the model; Retry.",
+    "The local server on port 8080 didn't answer in time. Retry.",
+    "api.openai.com didn't answer in time. Retry.",
   ])("shows a plain failure as it is: %s", (plain) => {
     expect(describeChatError(plain)).toBe(plain);
     expect(describeChatError(`ai error: ${plain}`)).toBe(plain);
