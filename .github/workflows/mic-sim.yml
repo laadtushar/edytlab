@@ -1,11 +1,11 @@
-# THROWAWAY: v0.13.0 candidate check of the v0.12.0-rc.1 build (main 7dbffff5) on Windows and Mac,
+# THROWAWAY (#1422, PR 1471): Mac check of the dropped-audio warning in main's first dev build after PR 1471,
 # the v0.11.0 microphone rig plus the release checks (RELEASE=1) on GitHub-hosted Windows and macOS. Lives only on
 # this push branch; never merged. VB-CABLE (donationware) is downloaded at run
 # time for this test only and is not committed or redistributed.
 name: mic-sim
 on:
   push:
-    branches: [vulcan/project-thread-iqthu3]
+    branches: [vulcan/project-thread-gc6f1y]
     paths: [".github/workflows/mic-sim.yml", "ci-mic/**"]
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # [build v0.11.0] in the commit message runs the public v0.11.0 instead, to tell a regression from an old bug.
-  BUILD_TAG: ${{ contains(github.event.head_commit.message, '[build v0.11.0]') && 'v0.11.0' || 'v0.12.0-rc.2' }}
+  BUILD_TAG: __DEV_TAG__
 jobs:
   # [keycheck]: does the Settings form keep a typed key on Windows? Public v0.12.0 against the candidate,
   # on a first launch (welcome) and after switching from Ollama in Settings. Made-up key, free stand-in.

@@ -56,6 +56,9 @@ const launch = async () => {
   await sleep(1500);
 };
 const RECORD = "^\\s*(⏺\\s*)?Record\\s*$", STOP = "Stop\\s*$";
+// #1422 / PR 1471: the warning the app shows when the system dropped audio from a take (or "none").
+results.warnings = {};
+const warning = (label) => { const l = texts().split("\n").find((x) => /never reached edytlab|reported a dropout|\d+ dropouts/i.test(x)); results.warnings[label] = l ? l.trim() : "none"; note(`${label}: dropped-audio warning: ${results.warnings[label]}`); };
 
 let micPromptNoted = false;
 async function measure(label) {
@@ -226,6 +229,7 @@ async function main() {
     pl.stop();
     const f = await newTake(proj, before, "take");
     await sleep(1500);
+    warning("take-start");
     const info = analyze("take", join(store(proj), f));
     const wall = (s0 - c0) / 1000;
     check("take-start", info.seconds >= wall - 0.3 && info.onset != null && info.onset >= 0.7, `take ${info.seconds.toFixed(3)} s for ${wall.toFixed(3)} s between clicks; tone (started ${((p0 - c0) / 1000).toFixed(2)} s after Record, plus player start-up) at ${info.onset} s in the take`);
@@ -243,6 +247,7 @@ async function main() {
     pl.stop();
     const f = await newTake(proj, before, "warm take");
     await sleep(1500);
+    warning("take-head");
     const info = analyze("take", join(store(proj), f));
     const wall = (s0 - c0) / 1000;
     check("take-head", info.onset != null && info.onset <= 0.05 && info.seconds >= wall - 0.3, `tone playing before Record: take ${info.seconds.toFixed(3)} s for ${wall.toFixed(3)} s between clicks; tone present from ${info.onset} s (peak ${info.peak?.toFixed(3)}, dropouts ${info.glitches})`);
@@ -343,6 +348,7 @@ async function main() {
     pl.stop();
     const f = await newTake(proj, before, "long take");
     await sleep(1500);
+    warning("long-take");
     const info = analyze("take", join(store(proj), f));
     const wall = (s0 - c0) / 1000;
     const lost = /lost/i.test(texts());
