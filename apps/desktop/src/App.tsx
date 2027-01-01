@@ -81,7 +81,7 @@ import { listenToFileDrops, pickAudioFiles, trackNamesFor } from "./lib/file-ope
 import { pickProjectDirectory } from "./lib/projectPicker";
 import { isSessionValue } from "./lib/controlValue";
 import { cutBlockedReason, cutTrack } from "./lib/transcriptSource";
-import { describeLoadFailures } from "./lib/load-failures";
+import { describeLoadFailures, describeLoadWarnings } from "./lib/load-failures";
 import {
   forgetRecentProject,
   getHeadTrail,
@@ -99,6 +99,7 @@ import { useGraphPreview } from "./hooks/useGraphPreview";
 import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
 import type { SetupRow } from "./lib/modelSetup";
+import { needsSettings } from "./lib/chat-errors";
 
 /** How long the project download waits for the project's name before offering "project". */
 const DOWNLOAD_NAME_WAIT_MS = 1_000;
@@ -106,22 +107,6 @@ const DOWNLOAD_NAME_WAIT_MS = 1_000;
 interface CompareMode {
   a: string;
   b: string;
-}
-
-/**
- * Decide whether an error message should surface an "Open Settings"
- * CTA. The Rust side uses these exact substrings for the
- * agent-not-configured / api-key family of errors; keep the heuristic
- * loose so future variants still trigger the same recovery flow.
- */
-function isApiKeyError(message: string): boolean {
-  const m = message.toLowerCase();
-  return (
-    m.includes("set_api_key") ||
-    m.includes("api key") ||
-    m.includes("agent") ||
-    m.includes("no agent")
-  );
 }
 
 function App() {
@@ -625,7 +610,10 @@ function AppSession() {
       if (paths.length === 0) return;
       try {
         const result = await loadInOrder(paths, trackNamesFor(paths));
-        setRenderError(describeLoadFailures(result.failures));
+        const said = [describeLoadFailures(result.failures), describeLoadWarnings(result.warnings)]
+          .filter((line): line is string => line !== null)
+          .join(" ");
+        setRenderError(said === "" ? null : said);
       } catch (err) {
         const what = paths.length === 1 ? trimPath(paths[0]) : `${paths.length} files`;
         setRenderError(`Could not load ${what}: ${String(err)}`);
@@ -1663,7 +1651,8 @@ function AppSession() {
         },
       };
     }
-    if (!isApiKeyError(renderError)) return undefined;
+    // The chat banner's own rule: no agent, a refused key, a model that is gone.
+    if (!needsSettings(renderError)) return undefined;
     return {
       label: "Open Settings",
       onClick: () => {

@@ -27,7 +27,7 @@ test.describe("opening one audio file", () => {
       // "Open Audio…" asks for several files, so the picker answers a list.
       "plugin:dialog|open": ok([TONE]),
       // `batch_load` answers `BatchLoadResult`.
-      batch_load: ok({ tracks_loaded: 1, last_node_id: loaded, failures: [] }),
+      batch_load: ok({ tracks_loaded: 1, last_node_id: loaded, failures: [], warnings: [] }),
       render_preview: ok(TONE),
     });
     const page = app.page;
@@ -79,6 +79,7 @@ test.describe("a file the load tool refuses", () => {
         tracks_loaded: 0,
         last_node_id: null,
         failures: [{ path: notAudio, error: "decode failed: unsupported format" }],
+        warnings: [],
       }),
     });
     const page = app.page;
@@ -100,6 +101,7 @@ test.describe("a file the load tool refuses", () => {
         tracks_loaded: 1,
         last_node_id: nodeId(6),
         failures: [{ path: bad, error: "decode failed: unsupported format" }],
+        warnings: [],
       }),
     });
     const page = app.page;
@@ -109,6 +111,26 @@ test.describe("a file the load tool refuses", () => {
     await expect(page.getByTestId("ruler")).toContainText("0:03");
     await expect(page.getByTestId("render-error")).toContainText("notes.wav");
   });
+
+  test("loads a file it could read only in part, and says what was left out (#1460)", async ({ app }) => {
+    await app.boot({
+      ...readyToLoad(),
+      "plugin:dialog|open": ok([TONE]),
+      batch_load: ok({
+        tracks_loaded: 1,
+        last_node_id: nodeId(6),
+        failures: [],
+        warnings: ["tone.wav: 2 damaged packet(s) could not be decoded and were left out."],
+      }),
+    });
+    const page = app.page;
+    await app.become(sessionWith([toneTrack()]));
+    await page.getByTestId("empty-state-open-button").click();
+
+    await expect(page.getByTestId("ruler")).toContainText("0:03");
+    await expect(page.getByTestId("render-error")).toContainText("Loaded, but not all of it");
+    await expect(page.getByTestId("render-error")).toContainText("damaged packet");
+  });
 });
 
 test.describe("opening several files", () => {
@@ -117,7 +139,7 @@ test.describe("opening several files", () => {
     await app.boot({
       ...readyToLoad(),
       "plugin:dialog|open": ok([TONE, second]),
-      batch_load: ok({ tracks_loaded: 2, last_node_id: nodeId(6), failures: [] }),
+      batch_load: ok({ tracks_loaded: 2, last_node_id: nodeId(6), failures: [], warnings: [] }),
     });
     const page = app.page;
     await app.become(sessionWith([toneTrack()]));

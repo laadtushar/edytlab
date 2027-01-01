@@ -808,47 +808,109 @@ mod tests {
     /// A model server that takes each request, answers with `first` (the
     /// start of a streamed reply, or nothing) and then goes quiet with the
     /// connection open.
+    /// One HTTP request off `socket`: the head up to the blank line, then
+    /// exactly as much body as its `content-length` says, however slowly the
+    /// pieces arrive (#1475: reading until the socket went quiet for 200 ms
+    /// cut a large request short on a loaded runner).
+    async fn read_request(socket: &mut tokio::net::TcpStream) -> String {
+        use tokio::io::AsyncReadExt;
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 16384];
+        let body_at = loop {
+            if let Some(i) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i + 4;
+            }
+            match socket.read(&mut chunk).await {
+                Ok(0) | Err(_) => return String::from_utf8_lossy(&request).into_owned(),
+                Ok(n) => request.extend_from_slice(&chunk[..n]),
+            }
+        };
+        let head = String::from_utf8_lossy(&request[..body_at]).to_ascii_lowercase();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .and_then(|n| n.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        while request.len() < body_at + length {
+            match socket.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => request.extend_from_slice(&chunk[..n]),
+            }
+        }
+        String::from_utf8_lossy(&request).into_owned()
+    }
+
+    /// A model server that answers the classifier's one-shot request with a
+    /// 500 and never finishes a streamed reply: it sends `first` and holds
+    /// the connection open. Answers its URL and how many streamed requests
+    /// reached it.
     async fn silent_server(
         first: &'static str,
     ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         let streamed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = std::sync::Arc::clone(&streamed);
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            let mut held = Vec::new();
             while let Ok((mut socket, _)) = listener.accept().await {
-                // The whole request, so its body says what it is.
-                let mut request = Vec::new();
-                let mut chunk = [0u8; 16384];
-                while let Ok(Ok(n)) = tokio::time::timeout(
-                    std::time::Duration::from_millis(200),
-                    socket.read(&mut chunk),
-                )
-                .await
-                {
-                    if n == 0 {
-                        break;
+                // Each connection on its own task, so a slow one never holds
+                // up the next.
+                let counter = std::sync::Arc::clone(&counter);
+                tokio::spawn(async move {
+                    use tokio::io::AsyncWriteExt;
+                    let request = read_request(&mut socket).await;
+                    if request.contains("\"stream\":true") {
+                        let _ = socket.write_all(first.as_bytes()).await;
+                        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        // Held until the client lets go.
+                        let mut rest = [0u8; 1024];
+                        use tokio::io::AsyncReadExt;
+                        while matches!(socket.read(&mut rest).await, Ok(n) if n > 0) {}
+                    } else {
+                        // The classifier's one-shot request: refused, so the
+                        // turn goes on as a general one. `connection: close`,
+                        // so the client does not put this connection back in
+                        // its pool and send the streamed request down it
+                        // after this side has closed it (#1475).
+                        let _ = socket
+                            .write_all(
+                                b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                            )
+                            .await;
                     }
-                    request.extend_from_slice(&chunk[..n]);
-                }
-                if String::from_utf8_lossy(&request).contains("\"stream\":true") {
-                    let _ = socket.write_all(first.as_bytes()).await;
-                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    held.push(socket);
-                } else {
-                    // The classifier's one-shot request: refused, so the
-                    // turn goes on as a general one.
-                    let _ = socket
-                        .write_all(
-                            b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n",
-                        )
-                        .await;
-                }
+                });
             }
         });
         (format!("http://{addr}"), streamed)
+    }
+
+    /// The test server reads a request that arrives in pieces with pauses
+    /// between them as one request (#1475).
+    #[tokio::test]
+    async fn the_test_server_reads_a_request_sent_in_slow_pieces() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (server, streamed) = silent_server("HTTP/1.1 200 OK\r\n\r\n").await;
+        let body = format!("{{\"pad\":\"{}\",\"stream\":true}}", "x".repeat(40_000));
+        let head = format!(
+            "POST /v1/messages HTTP/1.1\r\nhost: x\r\ncontent-length: {}\r\n\r\n",
+            body.len()
+        );
+        let mut socket = tokio::net::TcpStream::connect(server.trim_start_matches("http://"))
+            .await
+            .unwrap();
+        socket.write_all(head.as_bytes()).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        socket.write_all(&body.as_bytes()[..20_000]).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        socket.write_all(&body.as_bytes()[20_000..]).await.unwrap();
+        let mut answer = [0u8; 64];
+        let n = socket.read(&mut answer).await.unwrap();
+        assert!(
+            String::from_utf8_lossy(&answer[..n]).starts_with("HTTP/1.1 200"),
+            "a streamed request, not the classifier's: {:?}",
+            String::from_utf8_lossy(&answer[..n])
+        );
+        assert_eq!(streamed.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     /// A reply that has announced a tool call and stops there.

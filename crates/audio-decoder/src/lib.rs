@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
-use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
@@ -81,6 +81,9 @@ pub struct DecodedAudio {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
     pub channels: u16,
+    /// Audio of the file that is not in `samples`, one sentence each for the
+    /// person; empty when the whole file decoded.
+    pub warnings: Vec<String>,
 }
 
 /// Errors returned by [`decode_file`] / [`decode_bytes`].
@@ -438,8 +441,9 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
     let deadline = bounds.deadline;
     // What the decode holds besides its samples: the file, read whole.
     let file_bytes = bytes.len() as u64;
-    // An Ogg Opus file says how long it is in its last page (RFC 7845 §4.4).
-    let opus_end = opus::head_in_ogg(&bytes).and_then(|_| opus::last_granule(&bytes));
+    // An Ogg Opus file says how long each of its streams is in that stream's
+    // last page (RFC 7845 §4.4).
+    let mut opus_ends = opus::link_granules(&bytes).unwrap_or_default().into_iter();
     let source: Box<dyn MediaSource> = if compat::read_forward_only(&bytes) {
         Box::new(ReadOnlySource::new(Cursor::new(bytes)))
     } else {
@@ -456,26 +460,12 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
         )
         .map_err(map_probe_err)?;
 
-    let (track_id, codec_params) = first_audio_track(format.as_ref())
-        .map(|(id, params)| (id, params.clone()))
-        .ok_or(DecodeError::NoAudioTrack)?;
-
-    // Opus: say why a layout is refused, which the codec registry cannot.
-    let opus_head = if codec_params.codec == CODEC_ID_OPUS {
-        let extra = codec_params.extra_data.as_deref().unwrap_or_default();
-        Some(opus::parse_head(extra)?)
-    } else {
-        None
-    };
-
-    let mut decoder = codecs()
-        .make_audio_decoder(&codec_params, &decoder_options())
-        .map_err(|e| match e {
-            SymphoniaError::Unsupported(_) => DecodeError::UnsupportedCodec,
-            other => map_runtime_err(other),
-        })?;
-
-    let mut output = compat::Output::for_codec(codec_params.codec);
+    let mut link = Link::open(format.as_ref(), 0)?;
+    // Streams after the first in a chained Ogg file, and packets that did not
+    // decode, for the warnings.
+    let mut links = 1_usize;
+    let mut skipped = 0_usize;
+    let mut warnings = Vec::new();
     let mut samples_out: Vec<f32> = Vec::new();
     let mut sample_rate: u32 = 0;
     let mut channels: u16 = 0;
@@ -497,15 +487,33 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
             {
                 break;
             }
-            Err(SymphoniaError::ResetRequired) => break,
+            // A chained Ogg file: another stream starts here (a recording of
+            // several tracks, or two files joined end to end).
+            Err(SymphoniaError::ResetRequired) => {
+                link.trim(opus_ends.next(), &mut samples_out, channels);
+                links += 1;
+                match Link::open(format.as_ref(), samples_out.len()) {
+                    Ok(next) => link = next,
+                    Err(_) => {
+                        warnings.push(chain_left_out(links));
+                        break;
+                    }
+                }
+                continue;
+            }
+            // What came before a later stream that cannot be read is kept.
+            Err(_) if links > 1 => {
+                warnings.push(chain_left_out(links));
+                break;
+            }
             Err(e) => return Err(map_runtime_err(e)),
         };
 
-        if packet.track_id != track_id {
+        if packet.track_id != link.track_id {
             continue;
         }
 
-        match decoder.decode(&packet) {
+        match link.decoder.decode(&packet) {
             Ok(audio_buf) => {
                 if !have_spec {
                     // First-packet spec is held for the entire decode; mid-stream
@@ -515,7 +523,13 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
                     channels = spec.channels().count() as u16;
                     have_spec = true;
                 }
-                if !output.keep() {
+                // Audio of another rate or layout cannot be appended.
+                let spec = audio_buf.spec();
+                if spec.rate() != sample_rate || spec.channels().count() != usize::from(channels) {
+                    warnings.push(chain_left_out(links));
+                    break;
+                }
+                if !link.output.keep() {
                     continue;
                 }
                 // Planar -> interleaved and any native sample format -> f32
@@ -528,7 +542,7 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
                 bounds.take(file_bytes + 4 * end as u64)?;
                 samples_out.resize(end, 0.0);
                 audio_buf.copy_to_slice_interleaved(&mut samples_out[start..]);
-                output.shape(&mut samples_out[start..]);
+                link.output.shape(&mut samples_out[start..]);
             }
             // Per symphonia docs, decode errors on a single packet are
             // recoverable; skip the packet and continue. An Opus packet that
@@ -537,7 +551,9 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
             // the packet's whole length: 0.6's `dur` leaves out any frames a
             // gapless decoder would trim, and 0.5's (gapless off) did not.
             Err(SymphoniaError::DecodeError(_)) => {
-                if opus_head.is_some() && channels > 0 {
+                if link.opus_head.is_none() {
+                    skipped += 1;
+                } else if channels > 0 {
                     let frames = (packet.block_dur().get() as usize).min(5_760);
                     let end = samples_out.len() + frames * channels as usize;
                     if end > max_samples {
@@ -556,18 +572,80 @@ fn decode_inner(bytes: Vec<u8>, hint: Hint, bounds: &mut Bounds<'_>) -> Result<D
         return Err(DecodeError::Corrupt);
     }
 
-    // Cut the last packet to the length the last page states.
-    if let (Some(head), Some(granule)) = (&opus_head, opus_end) {
-        let frames = granule.saturating_sub(u64::from(head.pre_skip));
-        let keep = (frames as usize).saturating_mul(channels as usize);
-        samples_out.truncate(keep);
+    link.trim(opus_ends.next(), &mut samples_out, channels);
+    if skipped > 0 {
+        warnings.push(format!(
+            "{skipped} damaged packet(s) could not be decoded and were left out, so the audio \
+             is shorter than the file says."
+        ));
     }
 
     Ok(DecodedAudio {
         samples: samples_out,
         sample_rate,
         channels,
+        warnings,
     })
+}
+
+/// The warning for a chained file whose stream number `link` was not added.
+fn chain_left_out(link: usize) -> String {
+    format!(
+        "This file holds several recordings joined end to end. Number {link} and any after it \
+         were left out: it could not be read, or its sample rate or channel count differs from \
+         the first."
+    )
+}
+
+/// What decodes one stream of a file: the whole of most files, one link of a
+/// chained Ogg.
+struct Link {
+    track_id: u32,
+    decoder: Box<dyn AudioDecoder>,
+    output: compat::Output,
+    opus_head: Option<opus::OpusHead>,
+    /// Where its audio starts in the output.
+    start: usize,
+}
+
+impl Link {
+    fn open(format: &dyn FormatReader, start: usize) -> Result<Self> {
+        let (track_id, codec_params) =
+            first_audio_track(format).ok_or(DecodeError::NoAudioTrack)?;
+
+        // Opus: say why a layout is refused, which the codec registry cannot.
+        let opus_head = if codec_params.codec == CODEC_ID_OPUS {
+            let extra = codec_params.extra_data.as_deref().unwrap_or_default();
+            Some(opus::parse_head(extra)?)
+        } else {
+            None
+        };
+
+        let decoder = codecs()
+            .make_audio_decoder(codec_params, &decoder_options())
+            .map_err(|e| match e {
+                SymphoniaError::Unsupported(_) => DecodeError::UnsupportedCodec,
+                other => map_runtime_err(other),
+            })?;
+
+        Ok(Self {
+            track_id,
+            decoder,
+            output: compat::Output::for_codec(codec_params.codec),
+            opus_head,
+            start,
+        })
+    }
+
+    /// Cut an Opus stream's last packet to the length its last page states.
+    fn trim(&mut self, granule: Option<u64>, samples: &mut Vec<f32>, channels: u16) {
+        // Once: a later stream's granule must not cut this one.
+        if let (Some(head), Some(granule)) = (self.opus_head.take(), granule) {
+            let frames = granule.saturating_sub(u64::from(head.pre_skip));
+            let keep = (frames as usize).saturating_mul(usize::from(channels));
+            samples.truncate(self.start.saturating_add(keep));
+        }
+    }
 }
 
 /// How much of the start of a file is read to name a format the decoder does

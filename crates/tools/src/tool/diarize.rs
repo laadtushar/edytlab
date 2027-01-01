@@ -110,6 +110,8 @@ pub enum DiarizeFailure {
     ModelNotDownloaded,
     /// The downloaded model is on disk and verified, and still will not load.
     ModelDamaged,
+    /// The computer ran out of memory loading the model.
+    OutOfMemory,
     /// `DIARIZE_MODEL_PATH` is set to something that is not the model folder.
     ModelPathInvalid,
     /// No usable ONNX Runtime. The reason is short and carries no path.
@@ -204,16 +206,22 @@ impl PyannoteSpeakers {
                 L::RuntimeUnavailable(reason) => {
                     DiarizeFailure::RuntimeUnavailable(local_model::runtime_load_reason(&reason))
                 }
-                other => {
-                    // The reason names files and paths: logged, not handed on.
-                    tracing::warn!(error = %other, "the speaker model could not be loaded");
-                    if model.downloaded {
-                        DiarizeFailure::ModelDamaged
-                    } else {
-                        DiarizeFailure::ModelPathInvalid
-                    }
-                }
+                other => load_failure(&other, model.downloaded),
             })
+    }
+}
+
+/// What a model that would not load is reported as. Running out of memory is
+/// the computer's, not the download's, so it is checked first.
+fn load_failure(error: &ml_diarize::LoadError, downloaded: bool) -> DiarizeFailure {
+    // The reason names files and paths: logged, not handed on.
+    tracing::warn!(%error, "the speaker model could not be loaded");
+    if ml_pipeline::is_out_of_memory(&error.to_string()) {
+        DiarizeFailure::OutOfMemory
+    } else if downloaded {
+        DiarizeFailure::ModelDamaged
+    } else {
+        DiarizeFailure::ModelPathInvalid
     }
 }
 
@@ -305,6 +313,10 @@ pub fn answer_for(failure: &DiarizeFailure, operators: bool) -> String {
             "{MARKER_RUNTIME_UNAVAILABLE} {}",
             local_model::runtime_unavailable_answer("Speaker diarization", reason)
         ),
+        DiarizeFailure::OutOfMemory => "Speaker diarization ran out of memory loading the speaker \
+             model. Closing other programs, or a computer with more memory, is what helps. Tell \
+             the user; do not try again on your own."
+            .to_string(),
         DiarizeFailure::ModelDamaged => format!(
             "{MARKER_MODEL_DAMAGED} The speaker model is on this computer but could not be \
              loaded, so the download is damaged. Tell the user to press Remove and then \
@@ -692,6 +704,21 @@ mod tests {
         });
         assert_eq!(answer_for(&refused, true), answer_for(&refused, false));
         assert!(answer(&refused).contains("try again in a few minutes"));
+    }
+
+    #[test]
+    fn running_out_of_memory_loading_is_not_called_a_damaged_download() {
+        use ml_diarize::LoadError as L;
+        for downloaded in [true, false] {
+            let oom = L::ModelLoad("std::bad_alloc".into());
+            assert_eq!(load_failure(&oom, downloaded), DiarizeFailure::OutOfMemory);
+        }
+        let other = L::ModelLoad("invalid protobuf".into());
+        assert_eq!(load_failure(&other, true), DiarizeFailure::ModelDamaged);
+        assert_eq!(
+            load_failure(&other, false),
+            DiarizeFailure::ModelPathInvalid
+        );
     }
 
     #[test]

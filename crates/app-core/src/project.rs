@@ -577,7 +577,8 @@ fn write_recents(config: &Path, list: &[RecentProject]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(list)?)
+    let text = serde_json::to_string_pretty(list)?;
+    session::store::write_atomic(&path, text.as_bytes())
 }
 
 #[cfg(test)]
@@ -705,6 +706,17 @@ mod tests {
             format!("/p{}", MAX_RECENTS + 4),
             "the newest must survive the cap"
         );
+    }
+
+    #[test]
+    fn a_recents_write_replaces_the_file_rather_than_rewriting_it() {
+        let home = TempDir::new().unwrap();
+        push_recent(home.path(), recent("/a", "first")).unwrap();
+        let old = home.path().join("old.json");
+        std::fs::hard_link(recents_path(home.path()), &old).unwrap();
+        push_recent(home.path(), recent("/b", "second")).unwrap();
+        assert!(!std::fs::read_to_string(old).unwrap().contains("second"));
+        assert_eq!(read_recents(home.path()).len(), 2);
     }
 
     #[test]

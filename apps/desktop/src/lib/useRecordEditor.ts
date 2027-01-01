@@ -51,6 +51,11 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<EditorStatus>(IDLE);
   const draftSeq = useRef(0);
+  // Whether the open draft holds typing no save has taken, and how many
+  // changes have been made, to tell whether one came during a save. Not
+  // `dirty`: an untouched new draft is dirty and holds nothing to lose.
+  const unsaved = useRef(false);
+  const changes = useRef(0);
   // Always call the newest config: handlers are re-created each render.
   const c = useRef(cfg);
   c.current = cfg;
@@ -73,7 +78,28 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
     void refresh();
   }, []);
 
-  const open = async (name: string) => {
+  /**
+   * Run `go`, which replaces the open draft, asking first when the draft
+   * holds unsaved typing. With nothing to lose it runs at once.
+   */
+  const discarding = (go: () => void) => {
+    if (editor.kind !== "draft" || !unsaved.current) {
+      go();
+      return;
+    }
+    const name = c.current.nameOf(editor.content);
+    const which = name ? `${c.current.noun} "${name}"` : `the new ${c.current.noun}`;
+    confirmAction(`Discard the unsaved changes to ${which}?`).then(
+      (yes) => {
+        if (!yes) return;
+        unsaved.current = false;
+        go();
+      },
+      (err) => setStatus({ kind: "err", message: String(err) }),
+    );
+  };
+
+  const load = async (name: string) => {
     setEditor({ kind: "loading", name });
     setStatus(IDLE);
     try {
@@ -91,7 +117,7 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
     }
   };
 
-  const startNew = () => {
+  const blank = () => {
     setEditor({
       kind: "draft",
       content: c.current.newDraft(),
@@ -105,6 +131,9 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
     setStatus(IDLE);
   };
 
+  const open = (name: string) => discarding(() => void load(name));
+  const startNew = () => discarding(blank);
+
   const save = async () => {
     if (editor.kind !== "draft") return;
     const refusal = c.current.validateSave?.(editor.content, editor.isNew, list);
@@ -114,20 +143,27 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
     }
     setSaving(true);
     setStatus(IDLE);
+    const { content: sent, formKey } = editor;
+    const changesSent = changes.current;
     try {
-      await c.current.upsert(c.current.nameOf(editor.content), editor.content);
+      await c.current.upsert(c.current.nameOf(sent), sent);
       await refresh();
-      // After a successful save the file exists on disk; the draft is no
-      // longer "new" and matches what's persisted. Keep the same
-      // `formKey`: the content is unchanged, so remounting would only
-      // cost the user their cursor position.
-      setEditor({
-        kind: "draft",
-        content: editor.content,
-        isNew: false,
-        dirty: false,
-        formKey: editor.formKey,
-      });
+      if (changes.current === changesSent) unsaved.current = false;
+      // After a successful save the file exists on disk, so the draft is no
+      // longer "new". It is the draft as it is now: one typed in during the
+      // save stays dirty, and one opened in the meantime is left alone.
+      // Keep the same `formKey`: remounting would only cost the user their
+      // cursor position.
+      setEditor((now) =>
+        now.kind === "draft" && now.formKey === formKey
+          ? {
+              ...now,
+              // Renamed during the save: that name is not on disk.
+              isNew: c.current.nameOf(now.content) !== c.current.nameOf(sent),
+              dirty: now.content !== sent,
+            }
+          : now,
+      );
       setStatus({ kind: "ok", message: "Saved." });
     } catch (err) {
       setStatus({ kind: "err", message: String(err) });
@@ -154,7 +190,10 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
       )
         return;
       await c.current.remove(name);
-      if (wasOpen) setEditor({ kind: "empty" });
+      if (wasOpen) {
+        unsaved.current = false;
+        setEditor({ kind: "empty" });
+      }
       await refresh();
       setStatus({ kind: "ok", message: "Deleted." });
     } catch (err) {
@@ -164,7 +203,10 @@ export function useRecordEditor<C, L>(cfg: RecordEditorConfig<C, L>) {
 
   /** Edit the open draft's content and mark it dirty. */
   const change = (content: C) => {
-    if (editor.kind === "draft") setEditor({ ...editor, content, dirty: true });
+    if (editor.kind !== "draft") return;
+    unsaved.current = true;
+    changes.current += 1;
+    setEditor({ ...editor, content, dirty: true });
   };
 
   return {

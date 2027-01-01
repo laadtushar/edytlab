@@ -17,7 +17,7 @@
  * Anthropic as the default selection.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1127,5 +1127,45 @@ describe("Settings", () => {
     );
     expect(screen.queryByTestId("settings-save-session-only")).toBeNull();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("Settings as a modal dialog (#1459)", () => {
+  it("closes on Escape as a panel, and not as the first-run screen", () => {
+    getActiveProviderMock.mockReturnValue(new Promise(() => undefined));
+    getActiveModelMock.mockReturnValue(new Promise(() => undefined));
+    getBaseUrlForMock.mockReturnValue(new Promise(() => undefined));
+    defaultBaseUrlForMock.mockReturnValue(new Promise(() => undefined));
+    getEffortForMock.mockReturnValue(new Promise(() => undefined));
+    listModelsForMock.mockReturnValue(new Promise(() => undefined));
+    mlRuntimeStatusMock.mockReturnValue(new Promise(() => undefined));
+    const onClose = vi.fn();
+
+    const first = render(<Settings mode="blocking" onSaved={vi.fn()} onClose={onClose} />);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    first.unmount();
+
+    render(<Settings mode="panel" onSaved={vi.fn()} onClose={onClose} />);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab inside, with the providers as one stop", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">behind</button>
+        <Settings mode="panel" onSaved={vi.fn()} onClose={vi.fn()} />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const stops = new Set<Element>();
+    for (let i = 0; i < 30; i += 1) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      stops.add(document.activeElement!);
+    }
+    expect([...stops].filter((el) => (el as HTMLInputElement).type === "radio")).toHaveLength(1);
   });
 });

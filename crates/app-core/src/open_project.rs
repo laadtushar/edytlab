@@ -842,6 +842,7 @@ pub fn load_files_named(
     let store_handle = open_store(state)?;
     let mut loaded = 0usize;
     let mut failures = Vec::new();
+    let mut warnings = Vec::new();
 
     for (i, path) in paths.iter().enumerate() {
         let args = match names.map(|n| n[i].trim()).filter(|n| !n.is_empty()) {
@@ -872,7 +873,18 @@ pub fn load_files_named(
         };
 
         match outcome {
-            tools::ToolResult::Ok(_) => loaded += 1,
+            tools::ToolResult::Ok(out) => {
+                loaded += 1;
+                // Audio of the file the decoder had to leave out (#1460).
+                let name = Path::new(path)
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                for w in out["warnings"].as_array().into_iter().flatten() {
+                    if let Some(w) = w.as_str() {
+                        warnings.push(format!("{name}: {w}"));
+                    }
+                }
+            }
             tools::ToolResult::Error(error) => failures.push(BatchLoadFailure {
                 path: path.clone(),
                 error,
@@ -891,6 +903,7 @@ pub fn load_files_named(
         tracks_loaded: loaded,
         last_node_id,
         failures,
+        warnings,
     })
 }
 

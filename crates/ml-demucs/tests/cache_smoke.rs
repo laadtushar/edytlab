@@ -58,7 +58,15 @@ fn read_cached_stems_returns_some_only_when_all_present() {
     // pending directory is published.
     let pending = Pending::create(&dir).unwrap();
     for file in StemPaths::for_dir(pending.dir()).iter() {
-        std::fs::write(file, b"RIFF").unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(file, spec).unwrap();
+        wav.write_sample(1_i16).unwrap();
+        wav.finalize().unwrap();
     }
     assert!(read_cached_stems(&dir).is_none(), "not yet published");
     pending.publish().unwrap();

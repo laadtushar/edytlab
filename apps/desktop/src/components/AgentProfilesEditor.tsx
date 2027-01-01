@@ -9,7 +9,7 @@
  *    `setActiveAgentProfile`; toggling off clears the selection.
  */
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import {
   deleteAgentProfile,
@@ -102,7 +102,7 @@ export function AgentProfilesEditor() {
                 <button
                   type="button"
                   data-testid={`profiles-row-${p.name}`}
-                  onClick={() => void ed.open(p.name)}
+                  onClick={() => ed.open(p.name)}
                   className={
                     "block w-full truncate px-2 py-1.5 text-left text-xs transition " +
                     (isEditingRow
@@ -140,6 +140,8 @@ export function AgentProfilesEditor() {
         empty='Select a profile or click "New" to create one.'
         form={(d) => (
           <ProfileForm
+            // The form holds text as typed, so each editing session has its own.
+            key={d.formKey}
             content={d.content}
             isNew={d.isNew}
             isActive={!d.isNew && active === d.content.name}
@@ -195,9 +197,7 @@ function ProfileForm({
   onToggleActive,
 }: ProfileFormProps) {
   // The whitelist field holds raw text so a half-typed list survives a
-  // keystroke; `content.tools` stays the parsed truth. Re-seeded when the
-  // form switches to a different profile, so opening one shows its tools
-  // rather than whatever was last typed.
+  // keystroke; `content.tools` stays the parsed truth.
   const [toolsText, setToolsText] = useState((content.tools ?? []).join(", "));
 
   // The model override's two halves also live in form state. Emitting
@@ -208,14 +208,6 @@ function ProfileForm({
     content.model?.provider ?? "",
   );
   const [modelId, setModelId] = useState(content.model?.id ?? "");
-
-  const seededFor = useRef(content.name);
-  if (seededFor.current !== content.name) {
-    seededFor.current = content.name;
-    setToolsText((content.tools ?? []).join(", "));
-    setModelProvider(content.model?.provider ?? "");
-    setModelId(content.model?.id ?? "");
-  }
 
   return (
     <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">

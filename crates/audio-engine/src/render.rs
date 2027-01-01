@@ -1630,6 +1630,7 @@ fn render_streaming(
     if cancel() {
         return Ok(RenderOutcome::Cancelled);
     }
+    crate::encode::check_wav_size((frames_to_write as u64).saturating_mul(chans as u64), 2)?;
     let mut writer = WavWriter::create(out, spec)?;
     let mut peak: f32 = 0.0;
 

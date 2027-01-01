@@ -463,3 +463,17 @@ describe("the ChatGPT plan's first-use notice", () => {
     expect(window.localStorage.getItem("edytlab.chatgpt.firstUseSeen")).toBeNull();
   });
 });
+
+describe("the first-use notice takes the keyboard (#1459)", () => {
+  it("keeps Tab on itself and gives focus back when dismissed", async () => {
+    const { user } = await send();
+    const dialog = await screen.findByTestId("chatgpt-first-use");
+    const gotIt = within(dialog).getByRole("button", { name: "Got it" });
+    await waitFor(() => expect(gotIt).toHaveFocus());
+    await user.tab();
+    expect(gotIt).toHaveFocus();
+    await user.click(gotIt);
+    await waitFor(() => expect(screen.queryByTestId("chatgpt-first-use")).toBeNull());
+    await waitFor(() => expect(document.body.querySelector("[inert]")).toBeNull());
+  });
+});

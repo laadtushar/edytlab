@@ -14,6 +14,7 @@ pub fn decoded(samples: Vec<f32>) -> DecodedAudio {
         samples,
         sample_rate: SR,
         channels: 1,
+        warnings: Vec::new(),
     }
 }
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { describeLoadFailures } from "../lib/load-failures";
+import { describeLoadFailures, describeLoadWarnings } from "../lib/load-failures";
 
 describe("describeLoadFailures", () => {
   it("says nothing when nothing failed", () => {
@@ -34,5 +34,13 @@ describe("describeLoadFailures", () => {
     expect(msg).toContain("f0.wav (bad); f1.wav (bad); f2.wav (bad)");
     expect(msg).not.toContain("f3.wav");
     expect(msg).toMatch(/and 2 more$/);
+  });
+
+  it("says when a file loaded only in part, and is silent when all of it did (#1460)", () => {
+    expect(describeLoadWarnings([])).toBeNull();
+    expect(describeLoadWarnings(undefined)).toBeNull();
+    expect(describeLoadWarnings(["joined.ogg: Number 2 was left out."])).toBe(
+      "Loaded, but not all of it: joined.ogg: Number 2 was left out.",
+    );
   });
 });

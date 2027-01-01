@@ -36,6 +36,11 @@ function focusable(node: HTMLElement): HTMLElement[] {
     'button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]',
   )).filter((el) => {
     if (el.tabIndex < 0 || el.matches(":disabled") || el.closest("[inert], [hidden]")) return false;
+    // A radio group is one tab stop, its checked button (arrows move in it).
+    // (Compared by name, not a selector built from it: a name may hold quotes.)
+    if (el instanceof HTMLInputElement && el.type === "radio" && !el.checked &&
+        Array.from(node.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked'))
+          .some((r) => r.name === el.name)) return false;
     for (let current: HTMLElement | null = el; current; current = current.parentElement) {
       const style = getComputedStyle(current);
       if (style.display === "none" || style.visibility === "hidden") return false;

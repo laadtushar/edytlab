@@ -67,6 +67,29 @@ pub mod onnx_session;
 pub mod runtime;
 
 pub use cache::{ContentHash, InferenceCache};
+
+/// Whether the text of a failure says the computer ran out of memory.
+///
+/// Text is all there is: `ort::Error` is opaque, and each backend words it
+/// its own way (ONNX Runtime's arena, C++ and MSVC `bad_alloc`, CUDA,
+/// Windows). `OOM` counts only as a word of its own, so a path such as
+/// `bloom/model.onnx` is not read as running out.
+pub fn is_out_of_memory(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "out of memory",
+        "failed to allocate memory",
+        "memory allocation",
+        "not enough memory",
+        "bad_alloc",
+        "bad allocation",
+    ]
+    .iter()
+    .any(|said| lower.contains(said))
+        || lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| word == "oom")
+}
 #[cfg(feature = "download")]
 pub use download::fetched_model_path;
 pub use download::{FetchObserver, FetchProgress, ModelArtifact, ModelFile, ModelStore, OnDisk};
@@ -202,3 +225,30 @@ impl From<ort::Error> for Error {
 
 /// Crate-local `Result` alias.
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod out_of_memory_tests {
+    use super::is_out_of_memory;
+
+    #[test]
+    fn the_runtimes_own_messages_are_out_of_memory_and_paths_are_not() {
+        for said in [
+            "Failed to allocate memory for requested buffer of size 268435456",
+            "bad allocation",
+            "std::bad_alloc",
+            "CUDA out of memory",
+            "memory allocation of 4 GB failed",
+            "Not enough memory resources are available",
+            "BFCArena: OOM",
+        ] {
+            assert!(is_out_of_memory(said), "{said}");
+        }
+        for said in [
+            "Load model from /home/a/bloom/model.onnx failed",
+            "the zoom node has no kernel",
+            "invalid protobuf",
+        ] {
+            assert!(!is_out_of_memory(said), "{said}");
+        }
+    }
+}
