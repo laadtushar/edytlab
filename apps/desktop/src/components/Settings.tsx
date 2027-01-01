@@ -46,6 +46,7 @@ import {
   type ProviderId,
   type ReasoningEffort,
 } from "../lib/tauri-bridge";
+import { useDialog } from "../hooks/useDialog";
 import { CHATGPT_LABEL } from "../lib/chatgptCopy";
 import { EFFORT_OPTIONS, asEffort } from "../lib/effort";
 import { savedNotice } from "../lib/keychainNotice";
@@ -943,6 +944,18 @@ export function Settings({
     onSaved();
   }, [onSaved]);
 
+  // Modal: the app behind is inert, so its keys (Space, arrows, Ctrl+Z) do
+  // nothing, focus stays inside, and Escape closes as the Close button does.
+  // Not the browser build's first-run screen, which has no way out of its
+  // own: the sign-in gate's Account menu and delete-account box sit outside
+  // it and must stay usable.
+  const modal = mode === "panel" || !onWeb;
+  const { dialogProps } = useDialog(modal, () => {
+    if (mode !== "panel") return;
+    if (savedSessionOnly !== null) handleContinue();
+    else onClose?.();
+  });
+
   const handleInstallPlugin = useCallback(async () => {
     if (!pluginSource.trim()) return;
     setPluginInstalling(true);
@@ -1023,8 +1036,8 @@ export function Settings({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      {...(modal ? dialogProps : { role: "dialog" })}
+      aria-labelledby={undefined}
       aria-label="Settings"
       data-testid="settings"
       data-mode={mode}

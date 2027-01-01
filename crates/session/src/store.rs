@@ -100,6 +100,32 @@ pub fn node_path(project_dir: &Path, hex: &str) -> PathBuf {
         .join(format!("{hex}.json"))
 }
 
+/// Replace the file at `path` with `bytes`, whole or not at all: written to
+/// a temporary file beside it, synced, renamed into place, and the folder
+/// synced. A crash leaves the old content or the new, never part of either.
+///
+/// An existing file keeps its permissions and a symlink at `path` is
+/// followed; a new file gets the usual ones (on Unix, what the umask allows).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut tmp = builder.tempfile_in(parent)?;
+    if let Ok(old) = fs::metadata(&path) {
+        tmp.as_file().set_permissions(old.permissions())?;
+    }
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(&path).map_err(|e| e.error)?;
+    fsync_dir(parent)
+}
+
 pub struct Store {
     project_dir: PathBuf,
     head: Option<NodeId>,
@@ -1164,12 +1190,7 @@ impl Store {
     fn write_head_atomic(&self, id: NodeId) -> Result<()> {
         let store_dir = self.project_dir.join(STORE_DIR);
         let head_path = store_dir.join(HEAD_FILE);
-        let mut tmp = NamedTempFile::new_in(&store_dir)?;
-        tmp.write_all(id.to_hex().as_bytes())?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(&head_path)?;
-        // Persist the head rename itself.
-        fsync_dir(&store_dir)?;
+        write_atomic(&head_path, id.to_hex().as_bytes())?;
         Ok(())
     }
 }

@@ -85,11 +85,53 @@ impl StemPaths {
         .into_iter()
     }
 
-    /// True if all four stem files are present on disk. Used as the
-    /// cache-hit gate.
+    /// True if all four stem files are present on disk.
     pub fn all_exist(&self) -> bool {
         self.iter().all(|p| p.exists())
     }
+
+    /// True if all four are WAVs that hold the audio their headers claim:
+    /// the cache-hit gate. Reads the headers only.
+    pub fn all_whole(&self) -> bool {
+        self.iter().all(is_whole_wav)
+    }
+}
+
+/// Whether `path` is a WAV with some audio and all of it there, so a file a
+/// crash left empty or short is not taken for a stem.
+fn is_whole_wav(path: &Path) -> bool {
+    let Ok(len) = std::fs::metadata(path).map(|m| m.len()) else {
+        return false;
+    };
+    let Ok(reader) = hound::WavReader::open(path) else {
+        return false;
+    };
+    let bytes_per_sample = u64::from(reader.spec().bits_per_sample.div_ceil(8));
+    let data = u64::from(reader.len()) * bytes_per_sample;
+    // 44 bytes is the shortest header there is.
+    data > 0 && len >= data + 44
+}
+
+/// Sync the four files in `dir` and then the folder itself, so that a rename
+/// made afterwards cannot reach the disk ahead of their contents.
+fn sync_entry(dir: &Path) -> std::io::Result<()> {
+    for path in StemPaths::for_dir(dir).iter() {
+        // Opened to write: Windows refuses to flush a read-only handle.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .sync_all()?;
+    }
+    sync_dir(dir)
+}
+
+/// Sync a folder's entries. Only Unix lets a folder be opened for it; NTFS
+/// journals a rename itself.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    if cfg!(unix) {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Resolve the cache directory for a given content-hash hex. Creates
@@ -172,10 +214,11 @@ impl Pending {
                 "a stem directory was published before all four stems were written".into(),
             ));
         }
+        sync_entry(&self.temp)?;
         let paths = StemPaths::for_dir(&self.dest);
         // Held until this function returns, on every path.
         let _lock = self.lock_entry()?;
-        if paths.all_exist() {
+        if paths.all_whole() {
             // Dropping removes ours.
             return Ok(paths);
         }
@@ -186,6 +229,10 @@ impl Pending {
         }
         std::fs::rename(&self.temp, &self.dest)?;
         self.published = true;
+        // The rename itself, so the entry is there after a power cut.
+        if let Some(parent) = self.dest.parent() {
+            sync_dir(parent)?;
+        }
         Ok(paths)
     }
 
@@ -329,6 +376,39 @@ mod tests {
         }
     }
 
+    /// An entry of four real WAVs of `frames` frames each.
+    fn write_wav_entry(dir: &Path, frames: usize) {
+        std::fs::create_dir_all(dir).unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        for p in StemPaths::for_dir(dir).iter() {
+            let mut w = hound::WavWriter::create(p, spec).unwrap();
+            for _ in 0..frames {
+                w.write_sample(1_i16).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+    }
+
+    /// A stem a crash left empty or short is not a cache hit.
+    #[test]
+    fn an_empty_or_cut_short_stem_is_not_a_hit() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("abc123");
+        write_wav_entry(&dir, 100);
+        assert!(read_back(&dir).is_some());
+        let stem = StemPaths::for_dir(&dir).drums;
+        let whole = std::fs::read(&stem).unwrap();
+        std::fs::write(&stem, &whole[..whole.len() - 50]).unwrap();
+        assert!(read_back(&dir).is_none(), "cut short");
+        std::fs::write(&stem, b"").unwrap();
+        assert!(read_back(&dir).is_none(), "empty");
+    }
+
     fn age(dir: &Path, by: Duration) {
         let then = SystemTime::now() - by;
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -428,10 +508,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dest = root.path().join("abc123");
         let pending = Pending::create(&dest).unwrap();
-        write_entry(pending.dir(), 10);
-        write_entry(&dest, 99);
+        write_wav_entry(pending.dir(), 10);
+        write_wav_entry(&dest, 99);
         let paths = pending.publish().unwrap();
-        assert_eq!(std::fs::metadata(&paths.vocals).unwrap().len(), 99);
+        assert_eq!(std::fs::metadata(&paths.vocals).unwrap().len(), 44 + 2 * 99);
         assert_eq!(directories_in(root.path()), 1);
     }
 
@@ -464,7 +544,7 @@ mod tests {
                         let (dest, barrier) = (&dest, &barrier);
                         scope.spawn(move || {
                             let pending = Pending::create(dest).unwrap();
-                            write_entry(pending.dir(), bytes);
+                            write_wav_entry(pending.dir(), bytes);
                             barrier.wait();
                             let paths = pending.publish().unwrap();
                             // Whatever the other run does next, what this one

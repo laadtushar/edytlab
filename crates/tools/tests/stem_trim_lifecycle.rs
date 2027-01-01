@@ -42,6 +42,7 @@ fn audio(rate: u32) -> DecodedAudio {
             .collect(),
         sample_rate: rate,
         channels: 2,
+        warnings: Vec::new(),
     }
 }
 

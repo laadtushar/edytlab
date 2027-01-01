@@ -138,7 +138,7 @@ pub fn read_meta_if_present(project_dir: &Path) -> Option<ProjectMeta> {
 
 pub fn write_meta(project_dir: &Path, meta: &ProjectMeta) -> std::io::Result<()> {
     let text = serde_json::to_string_pretty(meta)?;
-    std::fs::write(meta_path(project_dir), text)
+    crate::store::write_atomic(&meta_path(project_dir), text.as_bytes())
 }
 
 #[cfg(test)]
@@ -174,6 +174,37 @@ mod tests {
         assert!(!meta.has_tag_defaults());
         meta.album = "Season 2".into();
         assert!(meta.has_tag_defaults());
+    }
+
+    /// A write replaces the file and never rewrites it in place, so a crash
+    /// part way cannot leave it torn. Another link to the old file shows
+    /// which of the two happened.
+    #[test]
+    fn a_write_replaces_the_file_rather_than_rewriting_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut meta = ProjectMeta::from_dir(dir.path());
+        meta.notes = "first".into();
+        write_meta(dir.path(), &meta).expect("write");
+        let old = dir.path().join("old.json");
+        std::fs::hard_link(meta_path(dir.path()), &old).expect("link");
+        meta.notes = "second".into();
+        write_meta(dir.path(), &meta).expect("write");
+        assert!(std::fs::read_to_string(old).unwrap().contains("first"));
+        assert_eq!(read_meta(dir.path()), meta);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rewrite_keeps_the_files_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let meta = ProjectMeta::from_dir(dir.path());
+        write_meta(dir.path(), &meta).expect("write");
+        let path = meta_path(dir.path());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_meta(dir.path(), &meta).expect("write");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
 
     #[test]

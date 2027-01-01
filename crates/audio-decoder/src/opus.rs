@@ -24,7 +24,7 @@
 //!   `lib.rs`).
 //! - **Output gain** (§5.1, Q7.8 dB) is applied here, to each sample.
 //! - **End trimming** (§4.4): the last page's granule position says how many
-//!   frames the stream really holds, `granule - pre_skip`. [`last_granule`]
+//!   frames the stream really holds, `granule - pre_skip`. [`link_granules`]
 //!   reads it from the file's pages, and `lib.rs` cuts the decoded audio to it,
 //!   so the length is the one `opusinfo` and `ffprobe` report.
 //! - **Channels**: mono and stereo only. Mapping family 0 is that by
@@ -165,22 +165,24 @@ pub(crate) fn head_in_ogg(bytes: &[u8]) -> Option<Result<OpusHead, DecodeError>>
     Some(parse_head(&bytes[at..]))
 }
 
-/// The granule position of the last page of the (single) Ogg Opus stream in
-/// `bytes`, or `None` when the pages cannot be trusted to say.
+/// The granule position of the last page of each stream of the Ogg file in
+/// `bytes`, in order (one, unless the file is chained), or `None` when the
+/// pages cannot be trusted to say.
 ///
 /// RFC 7845 §4: the granule position of a page is the count of 48 kHz frames
 /// decoded up to its last packet, pre-skip included, and the last page's value
 /// is how much of the final packet is kept. So a stream holds
 /// `granule - pre_skip` frames. `None` is returned for a file that is not
 /// whole pages end to end (a truncated or damaged file: the decoder then keeps
-/// what it decodes), for a chained file (more than one logical stream, which
-/// would need the end of each) and for a last granule of -1 (no packet ends
-/// on any page).
-pub(crate) fn last_granule(bytes: &[u8]) -> Option<u64> {
+/// what it decodes), for multiplexed streams and for a stream whose last
+/// granule is -1 throughout (no packet ends on any page).
+pub(crate) fn link_granules(bytes: &[u8]) -> Option<Vec<u64>> {
     let mut pos = 0usize;
     let mut serial: Option<u32> = None;
-    let mut streams = 0usize;
-    let mut last: Option<u64> = None;
+    // Whether the last page read began a stream: two in a row are streams
+    // multiplexed, one after other pages is the next link.
+    let mut began = false;
+    let mut ends: Vec<Option<u64>> = Vec::new();
     while pos < bytes.len() {
         let h = bytes.get(pos..pos + 27)?;
         if &h[..4] != b"OggS" {
@@ -196,20 +198,21 @@ pub(crate) fn last_granule(bytes: &[u8]) -> Option<u64> {
         if next > bytes.len() {
             return None;
         }
-        if kind & 0x02 != 0 {
-            streams += 1;
-            serial.get_or_insert(this);
+        let begins = kind & 0x02 != 0;
+        if begins {
+            if began {
+                return None;
+            }
+            serial = Some(this);
+            ends.push(None);
         }
+        began = begins;
         if Some(this) == serial && granule != u64::MAX {
-            last = Some(granule);
+            *ends.last_mut()? = Some(granule);
         }
         pos = next;
     }
-    if streams == 1 {
-        last
-    } else {
-        None
-    }
+    ends.into_iter().collect()
 }
 
 /// An Opus packet decoder for symphonia.
@@ -461,23 +464,27 @@ mod tests {
     }
 
     #[test]
-    fn the_last_granule_is_the_last_pages_and_only_of_whole_single_streams() {
+    fn each_links_granule_is_its_last_pages_and_only_of_whole_files() {
         let mut f = page(0x02, 0, 7, b"OpusHead....");
         f.extend(page(0, 0, 7, b"OpusTags"));
         f.extend(page(0, 960, 7, b"aa"));
         f.extend(page(0x04, 1_500, 7, b"bb"));
-        assert_eq!(last_granule(&f), Some(1_500));
+        assert_eq!(link_granules(&f), Some(vec![1_500]));
         // Cut in the middle of a page: not trusted.
-        assert_eq!(last_granule(&f[..f.len() - 1]), None);
+        assert_eq!(link_granules(&f[..f.len() - 1]), None);
         // Junk after the last page: not trusted.
         let mut junk = f.clone();
         junk.extend_from_slice(b"ID3");
-        assert_eq!(last_granule(&junk), None);
-        // A second logical stream (a chained file).
+        assert_eq!(link_granules(&junk), None);
+        // A chained file: one end for each link.
         let mut chained = f.clone();
         chained.extend(page(0x02, 0, 9, b"OpusHead...."));
         chained.extend(page(0x04, 400, 9, b"cc"));
-        assert_eq!(last_granule(&chained), None);
+        assert_eq!(link_granules(&chained), Some(vec![1_500, 400]));
+        // Streams multiplexed: not trusted.
+        let mut muxed = page(0x02, 0, 7, b"OpusHead....");
+        muxed.extend(page(0x02, 0, 9, b"OpusHead...."));
+        assert_eq!(link_granules(&muxed), None);
     }
 
     #[test]

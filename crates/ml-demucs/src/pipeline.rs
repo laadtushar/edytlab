@@ -367,6 +367,7 @@ mod tests {
             samples,
             sample_rate: rate,
             channels,
+            warnings: Vec::new(),
         }
     }
 
@@ -672,6 +673,7 @@ mod tests {
             samples: vec![],
             sample_rate: 44_100,
             channels: 2,
+            warnings: Vec::new(),
         };
         for (what, input) in [
             ("header", bad_header),
@@ -697,6 +699,7 @@ mod tests {
             samples: vec![0.25, -0.25],
             sample_rate: 44_100,
             channels: 2,
+            warnings: Vec::new(),
         };
         let (_root, result) = run(input, &mut Quarters::new());
         let done = result.unwrap();

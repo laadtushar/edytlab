@@ -3,9 +3,9 @@
  * files. Powers the `Memory` tab of the Settings panel.
  *
  * Behaviour notes:
- *  - On mount we read both scopes from the backend. The project read
- *    is allowed to fail (no project open); we surface that as a
- *    disabled textarea with an inline note rather than a hard error.
+ *  - On mount we read both scopes from the backend. A scope that fails
+ *    to read (no project open, or a file that is not UTF-8) has a
+ *    disabled textarea with an inline note, so it cannot be saved over.
  *  - Each scope has its own save button. Saves are explicit (no
  *    auto-save) because memory edits are deliberate — same model the
  *    user has for `~/.claude/CLAUDE.md`.
@@ -13,7 +13,12 @@
  *    snapshot, so a no-op click is impossible.
  */
 
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 
 import { readMemory, writeMemory, type MemoryScope } from "../lib/tauri-bridge";
 
@@ -74,25 +79,28 @@ export function MemoryEditor() {
   const handleSave = async (
     scope: MemoryScope,
     pane: PaneState,
-    setPane: (p: PaneState) => void,
+    setPane: Dispatch<SetStateAction<PaneState>>,
   ) => {
+    const sent = pane.draft;
     setPane({ ...pane, saving: true, status: "idle", statusMessage: "" });
+    // Onto the pane as it is when the write answers: the person may have
+    // typed on while it was in flight.
     try {
-      await writeMemory(scope, pane.draft);
-      setPane({
-        ...pane,
+      await writeMemory(scope, sent);
+      setPane((now) => ({
+        ...now,
         saving: false,
-        saved: pane.draft,
+        saved: sent,
         status: "saved",
         statusMessage: "Saved.",
-      });
+      }));
     } catch (err) {
-      setPane({
-        ...pane,
+      setPane((now) => ({
+        ...now,
         saving: false,
         status: "error",
         statusMessage: String(err),
-      });
+      }));
     }
   };
 
@@ -123,11 +131,11 @@ interface PaneProps {
   label: string;
   helper: string;
   pane: PaneState;
-  setPane: (p: PaneState) => void;
+  setPane: Dispatch<SetStateAction<PaneState>>;
   onSave: (
     scope: MemoryScope,
     pane: PaneState,
-    setPane: (p: PaneState) => void,
+    setPane: Dispatch<SetStateAction<PaneState>>,
   ) => Promise<void>;
 }
 
@@ -139,7 +147,9 @@ function Pane({ scope, label, helper, pane, setPane, onSave }: PaneProps) {
     pane.error !== null &&
     pane.error.toLowerCase().includes("no project");
 
-  const disabled = projectMissing;
+  // A file that did not read (not UTF-8, say) shows as an empty box, and
+  // saving that box would replace the file.
+  const disabled = pane.error !== null;
   const dirty = !disabled && pane.draft !== pane.saved;
 
   return (
@@ -197,7 +207,9 @@ function Pane({ scope, label, helper, pane, setPane, onSave }: PaneProps) {
           }
         >
           {pane.statusMessage ||
-            (pane.error && !projectMissing ? pane.error : "")}
+            (pane.error && !projectMissing
+              ? `Could not read this file, so editing it here is turned off to keep it as it is. ${pane.error}`
+              : "")}
         </span>
         <button
           type="button"

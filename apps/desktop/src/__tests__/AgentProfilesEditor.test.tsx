@@ -7,7 +7,7 @@
  * these was demonstrated against the original before being fixed.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const listAgentProfiles = vi.fn();
@@ -28,6 +28,7 @@ vi.mock("../lib/tauri-bridge", () => ({
 
 import { AgentProfilesEditor } from "../components/AgentProfilesEditor";
 import { describeDeleteConfirmation } from "./deleteConfirmation";
+import { held } from "./held";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -176,5 +177,90 @@ describe("AgentProfilesEditor", () => {
     deleteCommand: deleteAgentProfile,
     deleteArgs: ["precision"],
     statusTestId: "profiles-status",
+  });
+});
+
+describe("an unsaved draft and another row (#1459)", () => {
+  beforeEach(() => {
+    listAgentProfiles.mockResolvedValue([
+      { name: "precision", description: "careful edits" },
+      { name: "loud", description: "" },
+    ]);
+    readAgentProfile.mockImplementation((name: string) =>
+      Promise.resolve({ name, description: "", model: null, tools: null, body: `${name} body` }),
+    );
+  });
+
+  async function openAndType() {
+    render(<AgentProfilesEditor />);
+    fireEvent.click(await screen.findByTestId("profiles-row-precision"));
+    const body = await screen.findByDisplayValue("precision body");
+    fireEvent.change(body, { target: { value: "typed" } });
+  }
+
+  it.each(["profiles-row-loud", "profiles-new"])(
+    "is kept when the discard question is answered no (%s)",
+    async (target) => {
+      const confirm = vi.spyOn(window, "confirm").mockClear().mockReturnValue(false);
+      await openAndType();
+
+      fireEvent.click(screen.getByTestId(target));
+
+      await waitFor(() =>
+        expect(confirm).toHaveBeenCalledWith('Discard the unsaved changes to profile "precision"?'),
+      );
+      await act(async () => {});
+      expect(screen.getByDisplayValue("typed")).toBeInTheDocument();
+      expect(readAgentProfile).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("is dropped when the answer is yes", async () => {
+    vi.spyOn(window, "confirm").mockClear().mockReturnValue(true);
+    await openAndType();
+    fireEvent.click(screen.getByTestId("profiles-row-loud"));
+    expect(await screen.findByDisplayValue("loud body")).toBeInTheDocument();
+  });
+
+  it("is not asked about when nothing was typed, or after a save", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockClear().mockReturnValue(false);
+    render(<AgentProfilesEditor />);
+    await screen.findByText("precision");
+    // A new draft nobody typed in holds nothing.
+    fireEvent.click(screen.getByTestId("profiles-new"));
+    fireEvent.click(screen.getByTestId("profiles-row-precision"));
+    const body = await screen.findByDisplayValue("precision body");
+    fireEvent.change(body, { target: { value: "typed" } });
+    fireEvent.click(screen.getByTestId("profiles-save"));
+    await waitFor(() => expect(screen.getByText("Saved.")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("profiles-row-loud"));
+    expect(await screen.findByDisplayValue("loud body")).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps text typed while a save is in flight, as unsaved", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockClear().mockReturnValue(false);
+    const write = held<void>();
+    upsertAgentProfile.mockReturnValue(write.promise);
+    await openAndType();
+
+    fireEvent.click(screen.getByTestId("profiles-save"));
+    fireEvent.change(screen.getByDisplayValue("typed"), { target: { value: "typed more" } });
+    await write.resolve();
+
+    await waitFor(() => expect(screen.getByText("Saved.")).toBeInTheDocument());
+    expect(screen.getByDisplayValue("typed more")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("profiles-row-loud"));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+  });
+});
+
+describe("a discarded draft with no name yet (#1459)", () => {
+  it("leaves nothing of itself in the next new draft", async () => {
+    vi.spyOn(window, "confirm").mockClear().mockReturnValue(true);
+    await openNewProfileForm();
+    fireEvent.change(screen.getByTestId("profiles-tools"), { target: { value: "load," } });
+    fireEvent.click(screen.getByTestId("profiles-new"));
+    await waitFor(() => expect(screen.getByTestId("profiles-tools")).toHaveValue(""));
   });
 });

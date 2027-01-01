@@ -37,7 +37,9 @@ use audio_decoder::{DecodedAudio, WavStreamReader};
 use session::audio_store::{AudioFolder, AudioName, AudioStore};
 
 use crate::schema::{anthropic_tool, object_schema};
-use crate::tool::util::{copy_cut_short_into, copy_wav_into, parse_args, set_session_length};
+use crate::tool::util::{
+    attach_render_warnings, copy_cut_short_into, copy_wav_into, parse_args, set_session_length,
+};
 use crate::{Tool, ToolContext, ToolResult};
 
 #[derive(Debug, Deserialize)]
@@ -255,7 +257,7 @@ impl Tool for LoadTool {
             tracing::warn!(error = %e, "failed to record load provenance");
         }
 
-        Ok(ToolResult::Ok(json!({
+        let mut out = json!({
             "node_id": id.to_hex(),
             "track_index": track_index,
             "sample_rate": decoded.sample_rate,
@@ -270,7 +272,10 @@ impl Tool for LoadTool {
                 track_index,
                 id.to_hex(),
             ),
-        })))
+        });
+        // Audio of the file that did not make it into the track.
+        attach_render_warnings(&mut out, &decoded.warnings);
+        Ok(ToolResult::Ok(out))
     }
 }
 
@@ -491,6 +496,38 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    /// Audio the decoder had to leave out is in the load's own answer.
+    #[test]
+    fn a_load_says_what_of_the_file_was_left_out() {
+        let dir = TempDir::new().unwrap();
+        let fixtures = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../audio-decoder/tests/fixtures"
+        );
+        let mut joined =
+            std::fs::read(format!("{fixtures}/tones_440_880_stereo_48000.ogg")).unwrap();
+        joined.extend(std::fs::read(format!("{fixtures}/tone_440_mono_44100.ogg")).unwrap());
+        let path = dir.path().join("joined.ogg");
+        std::fs::write(&path, joined).unwrap();
+        let mut store = session::Store::open(dir.path()).unwrap();
+        let mut clipboard = None;
+        let mut ctx = ToolContext {
+            store: &mut store,
+            user_message: "",
+            clipboard: &mut clipboard,
+            allowed_tools: None,
+        };
+        let args = json!({ "path": path });
+        let ToolResult::Ok(out) = LoadTool.invoke(args, &mut ctx).unwrap() else {
+            panic!("the load failed");
+        };
+        assert_eq!(out["warnings"].as_array().unwrap().len(), 1, "{out}");
+        assert!(
+            out["summary"].as_str().unwrap().contains("Warning:"),
+            "{out}"
+        );
+    }
+
     fn write_wav(path: &Path, samples: &[f32], sr: u32, ch: u16) {
         let spec = hound::WavSpec {
             channels: ch,
@@ -528,6 +565,7 @@ mod tests {
             samples: vec![0.0; 2048],
             sample_rate: 48_000,
             channels: 2,
+            warnings: Vec::new(),
         };
         let out = ensure_streamable_wav(dir.path(), &fake, &decoded).unwrap();
         assert_ne!(out, fake, "non-WAV source must be transcoded");

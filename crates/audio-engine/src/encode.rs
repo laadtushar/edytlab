@@ -51,12 +51,27 @@ pub(crate) fn quantise(s: f32) -> i16 {
         .clamp(i16::MIN as f32, i16::MAX as f32) as i16
 }
 
+/// The most audio bytes a WAV holds: its sizes are `u32`, and the file
+/// counts its header (68 bytes at most, with the extensible format) too.
+const WAV_MAX_DATA_BYTES: u64 = u32::MAX as u64 - 60;
+
+/// Refuse `samples` (frames times channels) of `bytes_per_sample` each when
+/// a WAV cannot hold them. Asked before anything is written: past 4 GiB the
+/// header's sizes would wrap and the file would read as a short one.
+pub(crate) fn check_wav_size(samples: u64, bytes_per_sample: u64) -> Result<()> {
+    if samples.saturating_mul(bytes_per_sample) > WAV_MAX_DATA_BYTES {
+        return Err(Error::WavTooLarge);
+    }
+    Ok(())
+}
+
 /// Write interleaved `samples` to a 16-bit PCM WAV at `out`.
 ///
 /// `channels` is the interleave stride; `samples.len()` must be a
 /// multiple of `channels` (the caller is responsible — this function
 /// writes whatever it's given and lets `hound` flag spec violations).
 pub fn write_wav(samples: &[f32], sample_rate: u32, channels: u16, out: &Path) -> Result<()> {
+    check_wav_size(samples.len() as u64, 2)?;
     let file = File::create(out).map_err(|e| Error::from(hound::Error::IoError(e)))?;
     let mut writer = WavChunkWriter::new(file, sample_rate, channels)?;
     writer.write(samples)?;
@@ -78,6 +93,7 @@ pub fn write_wav_f32(samples: &[f32], sample_rate: u32, channels: u16, out: &Pat
         bits_per_sample: 32,
         sample_format: SampleFormat::Float,
     };
+    check_wav_size(samples.len() as u64, 4)?;
     let file = File::create(out).map_err(|e| Error::from(hound::Error::IoError(e)))?;
     let mut writer = WavWriter::new(BufWriter::new(file), spec).map_err(Error::from)?;
     for &s in samples {
@@ -96,6 +112,7 @@ pub fn write_wav_f32(samples: &[f32], sample_rate: u32, channels: u16, out: &Pat
 /// a temporary file and rename it into place once it is complete.
 pub struct WavChunkWriter {
     inner: WavWriter<BufWriter<File>>,
+    written: u64,
 }
 
 impl WavChunkWriter {
@@ -107,12 +124,15 @@ impl WavChunkWriter {
             sample_format: SampleFormat::Int,
         };
         let inner = WavWriter::new(BufWriter::new(file), spec).map_err(Error::from)?;
-        Ok(Self { inner })
+        Ok(Self { inner, written: 0 })
     }
 
     /// Append interleaved samples. A chunk need not end on a frame
     /// boundary, though every caller's does.
     pub fn write(&mut self, samples: &[f32]) -> Result<()> {
+        let written = self.written + samples.len() as u64;
+        check_wav_size(written, 2)?;
+        self.written = written;
         for &s in samples {
             self.inner.write_sample(quantise(s)).map_err(Error::from)?;
         }
@@ -254,4 +274,24 @@ pub fn write_mp3(
     }
     std::fs::write(out, &bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod wav_size_tests {
+    use super::{check_wav_size, WAV_MAX_DATA_BYTES};
+    use crate::Error;
+
+    #[test]
+    fn a_wav_is_refused_once_its_sizes_would_not_fit_the_header() {
+        let most = WAV_MAX_DATA_BYTES / 2;
+        assert!(check_wav_size(most, 2).is_ok());
+        assert!(matches!(
+            check_wav_size(most + 1, 2),
+            Err(Error::WavTooLarge)
+        ));
+        assert!(matches!(
+            check_wav_size(u64::MAX, 4),
+            Err(Error::WavTooLarge)
+        ));
+    }
 }

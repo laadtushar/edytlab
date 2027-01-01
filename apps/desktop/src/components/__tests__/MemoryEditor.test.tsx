@@ -20,6 +20,7 @@ vi.mock("../../lib/tauri-bridge", () => ({
     writeMemoryMock(scope, contents),
 }));
 
+import { held } from "../../__tests__/held";
 import { MemoryEditor } from "../MemoryEditor";
 
 describe("MemoryEditor", () => {
@@ -118,5 +119,52 @@ describe("MemoryEditor", () => {
         "disk full",
       );
     });
+  });
+});
+
+describe("MemoryEditor keeps what it was given (#1459)", () => {
+  beforeEach(() => {
+    readMemoryMock.mockReset();
+    writeMemoryMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("does not let a file it could not read be saved over", async () => {
+    const why = "io error on /home/u/.edytlab/memory.md: stream did not contain valid UTF-8";
+    readMemoryMock.mockImplementation((scope: string) =>
+      scope === "global" ? Promise.reject(why) : Promise.resolve("project-text"),
+    );
+    render(<MemoryEditor />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("memory-status-global")).toHaveTextContent(why),
+    );
+    expect(screen.getByTestId("memory-status-global")).toHaveTextContent(
+      "Could not read this file",
+    );
+    expect(screen.getByTestId("memory-textarea-global")).toBeDisabled();
+    expect(screen.getByTestId("memory-save-global")).toBeDisabled();
+  });
+
+  it("keeps text typed while a save is in flight", async () => {
+    readMemoryMock.mockResolvedValue("");
+    const write = held<void>();
+    writeMemoryMock.mockReturnValue(write.promise);
+    const user = userEvent.setup();
+    render(<MemoryEditor />);
+    await waitFor(() => expect(readMemoryMock).toHaveBeenCalledTimes(2));
+    const ta = screen.getByTestId("memory-textarea-global");
+
+    await user.type(ta, "first");
+    await user.click(screen.getByTestId("memory-save-global"));
+    await user.type(ta, " second");
+    await write.resolve();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("memory-status-global")).toHaveTextContent("Saved"),
+    );
+    expect(ta).toHaveValue("first second");
+    // The rest is still unsaved.
+    expect(screen.getByTestId("memory-save-global")).toBeEnabled();
+    expect(writeMemoryMock).toHaveBeenCalledWith("global", "first");
   });
 });

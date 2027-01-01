@@ -13,6 +13,8 @@
  * delete it here (#1368); it cannot be opened here.
  */
 
+import { useState } from "react";
+
 import {
   deleteSkill,
   listSkills,
@@ -100,7 +102,7 @@ export function SkillsEditor() {
                 <button
                   type="button"
                   data-testid={`skills-row-${s.name}`}
-                  onClick={() => void ed.open(s.name)}
+                  onClick={() => ed.open(s.name)}
                   className={
                     "block w-full truncate px-2 py-1.5 text-left text-xs transition " +
                     (active
@@ -188,7 +190,8 @@ export function SkillsEditor() {
           </>
         }
         form={(d) => (
-          <SkillForm content={d.content} isNew={d.isNew} onChange={ed.change} />
+          // Keyed by the editing session: the form holds the keywords as typed.
+          <SkillForm key={d.formKey} content={d.content} isNew={d.isNew} onChange={ed.change} />
         )}
       />
       <EditorFooter
@@ -211,6 +214,10 @@ interface SkillFormProps {
 }
 
 function SkillForm({ content, isNew, onChange }: SkillFormProps) {
+  // The raw text, as the profile editor's tools field keeps it: a value
+  // joined back from the parsed list loses the comma or space just typed.
+  const [keywordsText, setKeywordsText] = useState(content.keywords.join(", "));
+
   return (
     <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
       <NameRow
@@ -248,16 +255,17 @@ function SkillForm({ content, isNew, onChange }: SkillFormProps) {
             {...IDENTIFIER_INPUT}
             type="text"
             data-testid="skills-keywords"
-            value={content.keywords.join(", ")}
-            onChange={(e) =>
+            value={keywordsText}
+            onChange={(e) => {
+              setKeywordsText(e.target.value);
               onChange({
                 ...content,
                 keywords: e.target.value
                   .split(",")
                   .map((w) => w.trim())
                   .filter(Boolean),
-              })
-            }
+              });
+            }}
             placeholder="mix, sidechain, bus"
             className="field w-full px-2 py-1 font-mono text-xs outline-none transition"
           />

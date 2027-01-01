@@ -22,7 +22,7 @@ export type TemplateInfo = { name: string, description: string, };
 
 export type BatchLoadFailure = { path: string, error: string, };
 
-export type BatchLoadResult = { tracks_loaded: number, last_node_id: string | null, failures: Array<BatchLoadFailure>, };
+export type BatchLoadResult = { tracks_loaded: number, last_node_id: string | null, failures: Array<BatchLoadFailure>, warnings: Array<string>, };
 
 export type EnvelopePoint = { time_sec: number, gain_db: number, };
 

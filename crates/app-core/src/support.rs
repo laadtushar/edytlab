@@ -39,13 +39,15 @@ pub struct BatchLoadFailure {
 }
 
 /// What `batch_load` did: how many files became tracks, the head after
-/// the last of them, and every file that did not.
+/// the last of them, every file that did not, and, for a file that loaded
+/// only in part, what was left out (one line each, naming the file).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BatchLoadResult {
     pub tracks_loaded: usize,
     pub last_node_id: Option<String>,
     pub failures: Vec<BatchLoadFailure>,
+    pub warnings: Vec<String>,
 }
 
 /// Where in the session a stored effect sits, as the window names it.

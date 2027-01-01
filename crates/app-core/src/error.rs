@@ -238,7 +238,9 @@ pub fn no_agent_error(state: &Workspace) -> CommandError {
 /// "audio engine error: render limit …".
 fn engine_text(e: &audio_engine::Error) -> String {
     match e {
-        audio_engine::Error::OverBudget(_) | audio_engine::Error::NoRoom => e.to_string(),
+        audio_engine::Error::OverBudget(_)
+        | audio_engine::Error::NoRoom
+        | audio_engine::Error::WavTooLarge => e.to_string(),
         _ => format!("audio engine error: {e}"),
     }
 }

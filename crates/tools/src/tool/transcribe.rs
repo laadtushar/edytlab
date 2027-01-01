@@ -103,6 +103,8 @@ pub enum SpeechError {
     ModelNotDownloaded,
     /// The downloaded model is on disk and verified, and still will not load.
     ModelDamaged,
+    /// The computer ran out of memory loading the model.
+    OutOfMemory,
     /// `WHISPER_MODEL_PATH` is set to something that is not the model folder.
     ModelPathInvalid,
     /// No usable ONNX Runtime. The reason is short and carries no path.
@@ -316,16 +318,23 @@ impl WhisperSpeech {
                     "the ONNX Runtime library could not be loaded".to_string(),
                 ))
             }
-            Err(other) => {
-                // The reason names files and paths, and the agent acts on
-                // whatever it is given: it is logged, not handed on.
-                tracing::warn!(error = %other, "the speech model could not be loaded");
-                Err(match model.source {
-                    ModelSource::Downloaded => SpeechError::ModelDamaged,
-                    ModelSource::Override => SpeechError::ModelPathInvalid,
-                })
-            }
+            Err(other) => Err(load_failure(&other, model.source)),
         }
+    }
+}
+
+/// What a model that would not load is reported as. Running out of memory is
+/// the computer's, not the download's, so it is checked first.
+fn load_failure(error: &ml_whisper::WhisperError, source: ModelSource) -> SpeechError {
+    // The reason names files and paths, and the agent acts on whatever it is
+    // given: it is logged, not handed on.
+    tracing::warn!(%error, "the speech model could not be loaded");
+    if ml_pipeline::is_out_of_memory(&error.to_string()) {
+        return SpeechError::OutOfMemory;
+    }
+    match source {
+        ModelSource::Downloaded => SpeechError::ModelDamaged,
+        ModelSource::Override => SpeechError::ModelPathInvalid,
     }
 }
 
@@ -435,6 +444,10 @@ pub fn answer_for(error: &SpeechError, operators: bool) -> String {
              1.23.2 (docs/development-guide.md, \"ML Model Files\"). Do not try to install \
              anything yourself."
         ),
+        SpeechError::OutOfMemory => "Transcription ran out of memory loading the speech model. \
+             Closing other programs, or a computer with more memory, is what helps. Tell the \
+             user; do not try again on your own."
+            .to_string(),
         SpeechError::ModelDamaged => format!(
             "{MARKER_MODEL_DAMAGED} The speech model is on this computer but could not be \
              loaded, so the download is damaged. Tell the user to open Settings → Account, press \
@@ -1065,6 +1078,24 @@ mod tests {
             end_s: end,
             confidence: 0.9,
         }
+    }
+
+    #[test]
+    fn running_out_of_memory_loading_is_not_called_a_damaged_download() {
+        use ml_whisper::WhisperError as W;
+        for source in [ModelSource::Downloaded, ModelSource::Override] {
+            let oom = W::ModelLoad("Failed to allocate memory for requested buffer".into());
+            assert_eq!(load_failure(&oom, source), SpeechError::OutOfMemory);
+        }
+        let other = W::ModelLoad("invalid protobuf".into());
+        assert_eq!(
+            load_failure(&other, ModelSource::Downloaded),
+            SpeechError::ModelDamaged
+        );
+        assert_eq!(
+            load_failure(&other, ModelSource::Override),
+            SpeechError::ModelPathInvalid
+        );
     }
 
     // --- the marker for each setup problem -----------------------------

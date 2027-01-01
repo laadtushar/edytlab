@@ -46,6 +46,10 @@ pub enum Error {
     ResamplerBuffer(rubato::audioadapter_buffers::SizeError),
     #[error("decode error: {0}")]
     Decode(#[from] audio_decoder::DecodeError),
+    /// Past what a WAV's `u32` sizes can say. Every export renders a WAV
+    /// first, so another format does not help.
+    #[error("this is longer than a WAV file can hold (4 GiB); export a shorter range")]
+    WavTooLarge,
     #[error("wav writer error: {0}")]
     Wav(#[from] hound::Error),
     #[error("encoder error: {0}")]

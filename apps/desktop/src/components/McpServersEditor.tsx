@@ -105,7 +105,7 @@ export function McpServersEditor() {
                 <button
                   type="button"
                   data-testid={`mcp-row-${s.id}`}
-                  onClick={() => void ed.open(s.id)}
+                  onClick={() => ed.open(s.id)}
                   className={
                     "block w-full truncate px-2 py-1.5 text-left text-xs transition " +
                     (isEditingRow

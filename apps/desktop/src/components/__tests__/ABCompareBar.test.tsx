@@ -331,3 +331,33 @@ describe("ABCompareBar lets go of the renders it compared (#575)", () => {
     expect(endCompareMock).toHaveBeenCalledWith(3);
   });
 });
+
+describe("ABCompareBar with another pair (#1459)", () => {
+  it("shows A selected again, which is what it plays", async () => {
+    prepareCompareMock.mockImplementation((_a: string, b: string) =>
+      Promise.resolve({ a_path: A_PATH, b_path: `/tmp/${b[0]}.wav` }),
+    );
+    const onAudioPathChange = vi.fn();
+    const bar = (b: string) => (
+      <ABCompareBar
+        acceptB={acceptBMock}
+        aNodeId={A_NODE}
+        bNodeId={b}
+        onAudioPathChange={onAudioPathChange}
+        onAcceptB={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = render(bar(B_NODE));
+    await waitFor(() => expect(screen.getByTestId("ab-side-b")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("ab-side-b"));
+    expect(screen.getByTestId("ab-side-b")).toHaveAttribute("aria-pressed", "true");
+
+    rerender(bar("c".repeat(64)));
+
+    await waitFor(() => expect(screen.getByTestId("ab-side-a")).toBeEnabled());
+    expect(onAudioPathChange).toHaveBeenLastCalledWith(A_PATH);
+    expect(screen.getByTestId("ab-side-a")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("ab-side-b")).toHaveAttribute("aria-pressed", "false");
+  });
+});

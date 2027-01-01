@@ -158,6 +158,8 @@ describe("SkillsEditor", () => {
 
     for (const taken of ["mix", "MIX"]) {
       await user.click(screen.getByTestId("skills-new"));
+      // The second New asks before discarding the refused draft (#1459).
+      await waitFor(() => expect(screen.getByTestId("skills-name")).toHaveValue(""));
       await user.type(screen.getByTestId("skills-name"), taken);
       await act(async () => {
         await user.click(screen.getByTestId("skills-save"));
@@ -194,5 +196,31 @@ describe("SkillsEditor", () => {
     deleteCommand: deleteSkillMock,
     deleteArgs: ["mix"],
     statusTestId: "skills-status",
+  });
+});
+
+describe("SkillsEditor keywords field (#1459)", () => {
+  it("keeps a comma and a space as they are typed, and saves the list", async () => {
+    listSkillsMock.mockReset().mockResolvedValue([
+      { name: "mix", description: "mixing glossary", trigger: "keywords: mix", enabled: true },
+    ]);
+    readSkillMock.mockReset().mockResolvedValue(STUB);
+    upsertSkillMock.mockReset().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<SkillsEditor />);
+    await user.click(await screen.findByTestId("skills-row-mix"));
+    const field = await screen.findByTestId<HTMLInputElement>("skills-keywords");
+
+    // One key at a time: the comma and the space are lost only mid-word.
+    await user.type(field, ", bus send");
+    expect(field.value).toBe("mix, bus send");
+
+    await user.click(screen.getByTestId("skills-save"));
+    await waitFor(() =>
+      expect(upsertSkillMock).toHaveBeenCalledWith(
+        "mix",
+        expect.objectContaining({ keywords: ["mix", "bus send"] }),
+      ),
+    );
   });
 });

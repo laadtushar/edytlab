@@ -34,3 +34,16 @@ export function describeLoadFailures(failures: readonly LoadFailure[]): string |
   const more = failures.length - MAX_NAMED;
   return `Could not load ${failures.length} files: ${named}${more > 0 ? `; and ${more} more` : ""}`;
 }
+
+/**
+ * One line for the banner when files loaded but part of one was left out
+ * (a chained Ogg file, damaged packets: #1460), or `null` when nothing was.
+ * Each warning already names its file.
+ */
+export function describeLoadWarnings(warnings: readonly string[] | undefined): string | null {
+  if (!warnings || warnings.length === 0) return null;
+  if (warnings.length === 1) return `Loaded, but not all of it: ${warnings[0]}`;
+  const named = warnings.slice(0, MAX_NAMED).join(" ");
+  const more = warnings.length - MAX_NAMED;
+  return `Loaded, but not all of them: ${named}${more > 0 ? ` And ${more} more.` : ""}`;
+}

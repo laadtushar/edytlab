@@ -529,5 +529,6 @@ fn decode_with(
         samples,
         sample_rate: rate,
         channels: channels as u16,
+        warnings: Vec::new(),
     })
 }

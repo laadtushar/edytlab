@@ -92,6 +92,8 @@ export function ABCompareBar({
 
     let cancelled = false;
     setPreparing(true);
+    // Another pair starts on A, which is what is played when it is ready.
+    setSide("a");
     setPrepareError(null);
     setLeft({ a: [], b: [] });
     // Not this pair's renders, and no longer held.

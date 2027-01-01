@@ -71,36 +71,30 @@ impl Tags {
 
 /// Field names are the Xiph recommendations, which is what every player
 /// looks for. `DESCRIPTION` rather than `COMMENT` for the same reason.
-fn vorbis_fields(tags: &Tags) -> Vec<(&'static str, String)> {
+fn vorbis_fields(tags: &Tags) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Some(v) = &tags.title {
-        out.push(("TITLE", v.clone()));
+        out.push(("TITLE".to_string(), v.clone()));
     }
     if let Some(v) = &tags.artist {
-        out.push(("ARTIST", v.clone()));
+        out.push(("ARTIST".to_string(), v.clone()));
     }
     if let Some(v) = &tags.album {
-        out.push(("ALBUM", v.clone()));
+        out.push(("ALBUM".to_string(), v.clone()));
     }
     if let Some(v) = &tags.year {
-        out.push(("DATE", v.clone()));
+        out.push(("DATE".to_string(), v.clone()));
     }
     if let Some(v) = &tags.comment {
-        out.push(("DESCRIPTION", v.clone()));
+        out.push(("DESCRIPTION".to_string(), v.clone()));
     }
     // Chapters as CHAPTERnnn / CHAPTERnnnNAME, the de-facto convention
     // Vorbis has for them. Not a standard, but it is the one thing
     // that reads them back.
     for (i, ch) in tags.chapters.iter().enumerate() {
         let key = format!("CHAPTER{:03}", i + 1);
-        out.push((
-            Box::leak(key.clone().into_boxed_str()),
-            timestamp(ch.start_sec),
-        ));
-        out.push((
-            Box::leak(format!("{key}NAME").into_boxed_str()),
-            ch.title.clone(),
-        ));
+        out.push((key.clone(), timestamp(ch.start_sec)));
+        out.push((format!("{key}NAME"), ch.title.clone()));
     }
     out
 }
@@ -133,7 +127,7 @@ pub fn tag_flac(path: &Path, tags: &Tags) -> Result<()> {
     flac_codec::metadata::update::<_, flac_codec::Error>(path, |blocks| {
         blocks.update::<VorbisComment>(|comment| {
             for (key, value) in vorbis_fields(tags) {
-                comment.insert(key, value);
+                comment.insert(&key, value);
             }
         });
         Ok(())

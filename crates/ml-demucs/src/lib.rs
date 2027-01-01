@@ -234,32 +234,19 @@ impl DemucsModel {
     }
 }
 
-/// Returns `true` if `err` is the kind of ORT failure that the OOM
-/// fallback policy should react to.
-///
-/// The check is deliberately string-based: `ort::Error` is opaque,
-/// but every backend (CPU, CoreML, CUDA) tunnels OOM through the
-/// same "out of memory" / "OOM" / "memory allocation" substrings in
-/// its `Display`. We're loose on purpose — false positives cost a
-/// model reload, false negatives cost a hard error to the user.
+/// Whether `err` is ONNX Runtime running out of memory
+/// ([`ml_pipeline::is_out_of_memory`]).
 pub fn is_oom_error(err: &DemucsError) -> bool {
-    let DemucsError::Ort(msg) = err else {
-        return false;
-    };
-    let lower = msg.to_ascii_lowercase();
-    lower.contains("out of memory")
-        || lower.contains("oom")
-        || lower.contains("memory allocation")
-        || lower.contains("bad_alloc")
+    matches!(err, DemucsError::Ort(msg) if ml_pipeline::is_out_of_memory(msg))
 }
 
 /// Convenience for the tool layer: walk a stem cache directory and
-/// return the [`StemPaths`] if all four files exist, or `None` if
-/// anything is missing. Lets the cache hit path stay one
+/// return the [`StemPaths`] if all four files are whole, or `None` if
+/// anything is missing or cut short. Lets the cache hit path stay one
 /// `if let Some(paths) = read_cached_stems(&dir) { ... }` block.
 pub fn read_cached_stems(dir: &Path) -> Option<StemPaths> {
     let paths = StemPaths::for_dir(dir);
-    paths.all_exist().then_some(paths)
+    paths.all_whole().then_some(paths)
 }
 
 /// Re-export so callers don't need to depend on `serde` directly to
@@ -362,6 +349,10 @@ mod tests {
             "memory allocation failed for tensor of size N".into()
         )));
         assert!(is_oom_error(&DemucsError::Ort("std::bad_alloc".into())));
+        // "oom" inside another word, as in a path, is not running out.
+        assert!(!is_oom_error(&DemucsError::Ort(
+            "Load model from /home/a/bloom/room/model.onnx failed".into()
+        )));
         assert!(!is_oom_error(&DemucsError::Ort("shape mismatch".into())));
         assert!(!is_oom_error(&DemucsError::InvalidAudio(
             "out of memory".into()

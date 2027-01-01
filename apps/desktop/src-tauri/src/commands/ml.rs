@@ -108,8 +108,8 @@ fn ml_runtime_status_dto(
 /// of the store or dispatcher locks.
 ///
 /// Nothing here says a model runs: a library that loads is not a model
-/// loaded. `transcribe` loads the speech model when it is asked, and stem
-/// separation is not shipped (#384, #385).
+/// loaded. `transcribe`, `diarize` and `separate_stems` load their models
+/// when they are asked to run.
 #[tauri::command]
 pub async fn ml_runtime_status() -> CmdResult<MlRuntimeStatusDto> {
     let status = tauri::async_runtime::spawn_blocking(ml_runtime_status_now)
@@ -139,8 +139,8 @@ pub const ML_MODEL_PROGRESS_EVENT: &str = "ml-model-progress";
 ///
 /// `state` is `not_downloaded`, `downloading` (with `received` and `total`
 /// bytes), `ready` or `failed` (with the `reason`). A model that is `ready`
-/// is on disk and verified; it is not running, and nothing in this build
-/// runs it yet (#384).
+/// is on disk and verified; it is not running until a tool that needs it
+/// loads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MlModelStatusDto {

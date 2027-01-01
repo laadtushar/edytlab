@@ -221,7 +221,7 @@ test.describe("whatever brings a session's audio in, the timeline follows", () =
         too_long: false,
       }),
       // `batch_load` answers `BatchLoadResult`.
-      batch_load: ok({ tracks_loaded: 1, last_node_id: nodeId(5), failures: [] }),
+      batch_load: ok({ tracks_loaded: 1, last_node_id: nodeId(5), failures: [], warnings: [] }),
     });
     const page = app.page;
     await expect(page.getByTestId("empty-state")).toBeVisible();
@@ -265,7 +265,7 @@ test.describe("whatever brings a session's audio in, the timeline follows", () =
       // "Open Audio…" asks for several files, so the picker answers a list.
       "plugin:dialog|open": ok([opened]),
       // `batch_load` answers `BatchLoadResult`.
-      batch_load: ok({ tracks_loaded: 1, last_node_id: nodeId(5), failures: [] }),
+      batch_load: ok({ tracks_loaded: 1, last_node_id: nodeId(5), failures: [], warnings: [] }),
     });
     const page = app.page;
     await app.become(sessionWith([toneTrack()]));

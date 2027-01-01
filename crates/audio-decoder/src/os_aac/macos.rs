@@ -203,5 +203,6 @@ pub(crate) fn decode_path(path: &Path) -> Result<DecodedAudio> {
         samples,
         sample_rate: rate.round() as u32,
         channels: channels as u16,
+        warnings: Vec::new(),
     })
 }

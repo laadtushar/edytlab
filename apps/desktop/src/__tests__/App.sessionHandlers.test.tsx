@@ -495,3 +495,66 @@ describe("a punch-in that landed", () => {
     expect(screen.queryByTestId("render-error")).not.toBeInTheDocument();
   });
 });
+
+describe("Settings over the app (#1459)", () => {
+  it("takes the keyboard: no undo behind it, and Escape closes it back to the gear", async () => {
+    // What the Account tab reads.
+    backend.answers.set("ml_runtime_status", () => ({ state: "missing", searched: [] }));
+    backend.answers.set("ml_model_status", () => ({ model: "whisper-base", state: "not_downloaded", bytes: 0, size: 1 }));
+    backend.answers.set("get_crash_reports", () => ({ enabled: false, available: false }));
+    backend.answers.set("list_models_for", () => ({ models: [], source: "fallback", notice: null }));
+    backend.answers.set("get_active_provider", () => "anthropic");
+    backend.answers.set("get_active_model", () => "");
+    await start();
+    fireEvent.click(screen.getAllByTestId("track-menu-btn-0")[0]);
+    fireEvent.click(screen.getByTestId("track-duplicate-0"));
+    await waitFor(() =>
+      expect(screen.getByTestId("status-bar-head")).toHaveTextContent(headLabel(backend.head!)),
+    );
+    const gear = screen.getByTestId("open-settings-button");
+    gear.focus();
+    fireEvent.click(gear);
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+
+    fireEvent.keyDown(document.activeElement!, { key: "z", ctrlKey: true });
+    await act(async () => {});
+    expect(backend.count("set_head_to")).toBe(0);
+
+    // What App's own Escape (clear the selection) hangs on.
+    const behind = vi.fn();
+    window.addEventListener("keydown", behind);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    window.removeEventListener("keydown", behind);
+    expect(behind).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("settings")).toBeNull());
+    await waitFor(() => expect(gear).toHaveFocus());
+
+    fireEvent.keyDown(gear, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(backend.count("set_head_to")).toBe(1));
+  });
+});
+
+describe("the error banner's Open Settings (#1459)", () => {
+  async function refuseTemplate(message: string) {
+    backend.head = null;
+    backend.tracks = [];
+    backend.answers.set("apply_template", () => {
+      throw message;
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("empty-state-templates-button"));
+    fireEvent.click(await screen.findByRole("button", { name: /podcast/ }));
+    return banner();
+  }
+
+  it("is not offered for a failure that only says \"agent\"", async () => {
+    const shown = await refuseTemplate("io error: /takes/agent-interview.wav is missing");
+    expect(within(shown).queryByRole("button", { name: "Open Settings" })).toBeNull();
+  });
+
+  it("is offered when there is no agent", async () => {
+    const shown = await refuseTemplate("no agent configured; call set_api_key first");
+    expect(within(shown).getByRole("button", { name: "Open Settings" })).toBeInTheDocument();
+  });
+});

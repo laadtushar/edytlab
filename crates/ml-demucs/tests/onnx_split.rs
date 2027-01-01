@@ -39,6 +39,7 @@ fn tones(seconds: f32) -> DecodedAudio {
         samples,
         sample_rate: 44_100,
         channels: 2,
+        warnings: Vec::new(),
     }
 }
 

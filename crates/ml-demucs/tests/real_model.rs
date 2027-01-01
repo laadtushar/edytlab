@@ -167,6 +167,7 @@ fn a_mix_of_known_stems_is_separated_to_a_stated_sdr() {
                 samples: mix.clone(),
                 sample_rate: 44_100,
                 channels: 2,
+                warnings: Vec::new(),
             },
             &dest,
             &Control::none(),
@@ -258,6 +259,7 @@ fn tiled(repeats: usize) -> DecodedAudio {
         samples,
         sample_rate: 44_100,
         channels: 2,
+        warnings: Vec::new(),
     }
 }
 
