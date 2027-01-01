@@ -387,10 +387,11 @@ fn a_history_rebuild_reads_the_projects_own_audio_on_a_server() {
         s.ok("load", json!({ "path": take.to_str().unwrap() }));
     });
     // Track 0 is untouched, so the replayed state still reads its audio
-    // from the real project.
+    // from the real project. The take is 0.1 s long, so the range is inside
+    // it: one past the end changes nothing and is refused (#1452).
     s.ok(
         "silence_region",
-        json!({ "track": 1, "start_sec": 0.1, "end_sec": 0.2 }),
+        json!({ "track": 1, "start_sec": 0.02, "end_sec": 0.05 }),
     );
     let head = s.store.head().unwrap();
     with_project_limits(|| tools::rederive::replay(&s.store, head))

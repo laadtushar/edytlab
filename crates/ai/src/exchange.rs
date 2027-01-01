@@ -60,6 +60,8 @@ pub enum StepBlock {
         name: String,
         /// The arguments as the model streamed them, which may not parse.
         args_json: String,
+        /// The provider's opaque extras for this call (#1450).
+        extra_content: Option<Value>,
     },
     /// Streamed as thinking deltas and one signature delta. Kept for the
     /// history. Shown only when the request asked for progress updates,
@@ -104,6 +106,7 @@ impl Step {
                     id: (*id).to_string(),
                     name: (*name).to_string(),
                     args_json: args.to_string(),
+                    extra_content: None,
                 })
                 .collect(),
             stop_reason: Some("tool_use".to_string()),
@@ -400,6 +403,7 @@ impl<'a> HttpExchange<'a> {
                                     id,
                                     name,
                                     args_json: String::new(),
+                                    extra_content: None,
                                 };
                             }
                             ContentBlockStart::Thinking {
@@ -453,6 +457,10 @@ impl<'a> HttpExchange<'a> {
                                 StepBlock::Thinking { signature, .. },
                                 ContentBlockDelta::SignatureDelta { signature: more },
                             ) => signature.push_str(&more),
+                            (
+                                StepBlock::ToolUse { extra_content, .. },
+                                ContentBlockDelta::ExtraContent { extra_content: v },
+                            ) => *extra_content = Some(v),
                             // Mismatched delta kind for the block — ignore;
                             // the server occasionally emits unrelated deltas
                             // we don't model yet.

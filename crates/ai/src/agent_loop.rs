@@ -1109,6 +1109,7 @@ fn record_assistant(
                 id,
                 name,
                 args_json,
+                extra_content,
             } if !summarising => Some(ContentBlock::ToolUse {
                 id: id.clone(),
                 name: name.clone(),
@@ -1117,6 +1118,7 @@ fn record_assistant(
                 // of what the model streamed.
                 input: serde_json::from_str::<Value>(args_json)
                     .unwrap_or_else(|_| Value::Object(serde_json::Map::default())),
+                extra_content: extra_content.clone(),
             }),
             _ => None,
         })
@@ -1209,6 +1211,16 @@ fn end_with_summary(
 /// its safety classifiers stop the model. It arrives as an ordinary
 /// `message_delta`, often with no content at all.
 const REFUSAL: &str = "refusal";
+
+/// The `stop_reason` of a reply the provider cut off at its output limit
+/// (`finish_reason: "length"` on the OpenAI-style providers, mapped to this
+/// by `map_finish_reason`). Ending the turn on it as on `end_turn` showed a
+/// reply cut off mid-sentence as a finished one (#1454).
+const LENGTH_LIMIT: &str = "max_tokens";
+
+/// What the user is shown under a reply cut off at the length limit.
+const LENGTH_NOTICE: &str =
+    "The reply reached the model's length limit and was cut off here. Ask it to continue.";
 
 /// A step the model refused. Ending the turn the way an ordinary reply
 /// does left the user looking at an empty reply, with no reason given.
@@ -1579,6 +1591,9 @@ where
     // stays valid under the prefix it was produced with: replayed under
     // this one it is a 400 on the 5.x models. See `Conversation::invalidate_thinking`.
     conversation.invalidate_thinking();
+    // And a provider's per-call extras (#1450): they are wanted back only
+    // within the turn that made them, and only by that provider.
+    conversation.drop_call_extras();
     // Save a copy before `user_message` is consumed by the ContentBlock move.
     let user_msg_saved = request.user_message.clone();
     // If the user edited the plan steps before approving, merge the override
@@ -1679,6 +1694,7 @@ where
                     id,
                     name,
                     args_json,
+                    ..
                 } => Some((id.clone(), name.clone(), args_json.clone())),
                 _ => None,
             })
@@ -1696,6 +1712,16 @@ where
         }
 
         if tool_uses.is_empty() {
+            if stop_reason.as_deref() == Some(LENGTH_LIMIT) {
+                // Shown, not stored: the model did not write it (#1454).
+                let notice = if text_this_message.is_empty() {
+                    LENGTH_NOTICE.to_string()
+                } else {
+                    format!("\n\n{LENGTH_NOTICE}")
+                };
+                on_event(AgentEvent::TextDelta(notice.clone()));
+                progress.accumulated_text.push_str(&notice);
+            }
             on_event(AgentEvent::Done);
             return Ok(progress.into_result(stop_reason));
         }
@@ -3439,6 +3465,7 @@ mod tests {
             Message {
                 role: Role::Assistant,
                 content: vec![ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "t1".into(),
                     name: "gain".into(),
                     input: json!({}),

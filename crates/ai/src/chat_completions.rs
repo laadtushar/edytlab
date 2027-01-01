@@ -55,6 +55,9 @@ pub(crate) struct ChatCompletionsStream {
     /// index we allocated for it (so subsequent deltas with the same
     /// `index` route to the same `tool_use` block).
     tool_block_for_index: Vec<Option<u32>>,
+    /// The last tool call seen: its OpenAI index and id. A call that comes
+    /// without an `index` is routed by this (#1450).
+    last_tool: Option<(usize, Option<String>)>,
     /// Whether we've already started a text block at index 0. OpenAI
     /// streams text via `choices[0].delta.content`; we lazy-allocate
     /// the text block on the first non-empty content delta.
@@ -227,7 +230,25 @@ pub(crate) fn parse_stream_chunk(
         // partial calls keyed by `index`.
         if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
             for call in calls {
-                let oai_idx = call.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                let call_id = call.get("id").and_then(|s| s.as_str());
+                let oai_idx = match call.get("index").and_then(|i| i.as_u64()) {
+                    Some(i) => i as usize,
+                    // No `index` (#1450): Gemini's endpoint can send
+                    // parallel calls whole, each without one. A new id is
+                    // a new call; a chunk with no id carries on the last.
+                    None => match (&state.last_tool, call_id) {
+                        (None, _) => 0,
+                        (Some((i, Some(last))), Some(id)) if last == id => *i,
+                        (Some((i, _)), None) => *i,
+                        (Some(_), Some(_)) => state.tool_block_for_index.len(),
+                    },
+                };
+                let known_id = match (call_id, &state.last_tool) {
+                    (Some(id), _) => Some(id.to_string()),
+                    (None, Some((i, id))) if *i == oai_idx => id.clone(),
+                    (None, _) => None,
+                };
+                state.last_tool = Some((oai_idx, known_id));
 
                 // Allocate a canonical block index for this OpenAI
                 // tool-call index, the first time we see it.
@@ -288,6 +309,17 @@ pub(crate) fn parse_stream_chunk(
                         });
                     }
                 }
+
+                // Gemini's thought signature rides on the call as
+                // `extra_content` and has to go back with it (#1450).
+                if let Some(extra) = call.get("extra_content").filter(|v| !v.is_null()) {
+                    out.push(StreamEvent::ContentBlockDelta {
+                        index: block_idx,
+                        delta: ContentBlockDelta::ExtraContent {
+                            extra_content: extra.clone(),
+                        },
+                    });
+                }
             }
         }
     }
@@ -304,6 +336,7 @@ pub(crate) fn parse_stream_chunk(
         for i in state.tool_block_for_index.drain(..).flatten() {
             out.push(StreamEvent::ContentBlockStop { index: i });
         }
+        state.last_tool = None;
 
         out.push(StreamEvent::MessageDelta {
             delta: crate::anthropic::MessageDeltaInner {
@@ -410,8 +443,13 @@ fn translate_messages(req: &MessagesRequest<'_>) -> Vec<Value> {
                 for block in &msg.content {
                     match block {
                         ContentBlock::Text { text } => text_parts.push(text.as_str()),
-                        ContentBlock::ToolUse { id, name, input } => {
-                            tool_calls.push(json!({
+                        ContentBlock::ToolUse {
+                            id,
+                            name,
+                            input,
+                            extra_content,
+                        } => {
+                            let mut call = json!({
                                 "id": id,
                                 "type": "function",
                                 "function": {
@@ -419,7 +457,13 @@ fn translate_messages(req: &MessagesRequest<'_>) -> Vec<Value> {
                                     "arguments": serde_json::to_string(input)
                                         .unwrap_or_else(|_| "{}".to_string()),
                                 }
-                            }));
+                            });
+                            // Gemini's thought signature, sent back as it
+                            // came or the next request is a 400 (#1450).
+                            if let Some(extra) = extra_content {
+                                call["extra_content"] = extra.clone();
+                            }
+                            tool_calls.push(call);
                         }
                         ContentBlock::ToolResult { .. } => {
                             // Out of place on an assistant turn; skip.

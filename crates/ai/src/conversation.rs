@@ -94,6 +94,20 @@ impl Conversation {
         }
     }
 
+    /// Clear every tool call's `extra_content` (#1450). Gemini checks its
+    /// thought signatures only on the calls of the current turn, and an
+    /// Anthropic request must not carry a field it does not know, so they
+    /// are dropped at the start of each turn.
+    pub(crate) fn drop_call_extras(&mut self) {
+        for message in &mut self.messages {
+            for block in &mut message.content {
+                if let ContentBlock::ToolUse { extra_content, .. } = block {
+                    *extra_content = None;
+                }
+            }
+        }
+    }
+
     /// Thinking alone (including an empty response) is not a replayable reply.
     pub(crate) fn store_assistant(&mut self, content: Vec<ContentBlock>) {
         if content.iter().any(|block| !is_thinking(block)) {
@@ -411,6 +425,7 @@ mod tests {
                         },
                         thinking("B"),
                         ContentBlock::ToolUse {
+                            extra_content: None,
                             id: "t1".into(),
                             name: "gain".into(),
                             input: json!({ "db": 3 }),
@@ -483,16 +498,19 @@ mod tests {
         conversation.store_assistant(vec![
             thinking("signed"),
             ContentBlock::ToolUse {
+                extra_content: None,
                 id: "a".into(),
                 name: "edit".into(),
                 input: json!({}),
             },
             ContentBlock::ToolUse {
+                extra_content: None,
                 id: "b".into(),
                 name: "edit".into(),
                 input: json!({}),
             },
             ContentBlock::ToolUse {
+                extra_content: None,
                 id: "c".into(),
                 name: "peek".into(),
                 input: json!({}),

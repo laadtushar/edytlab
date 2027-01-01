@@ -1008,6 +1008,7 @@ mod tests {
         Message {
             role: Role::Assistant,
             content: vec![ContentBlock::ToolUse {
+                extra_content: None,
                 id: "call_1".into(),
                 name: tool.into(),
                 input: json!({}),

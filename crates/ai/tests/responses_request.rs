@@ -45,6 +45,7 @@ fn conversation() -> Vec<Message> {
                     text: "Raising them.".into(),
                 },
                 ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "call_abc".into(),
                     name: "set_track_gain".into(),
                     input: json!({ "track": 1, "gain_db": 3.0 }),
@@ -394,12 +395,14 @@ fn results_come_before_the_users_next_words_and_calls_keep_their_order() {
             content: vec![
                 ContentBlock::Text { text: "a".into() },
                 ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "c1".into(),
                     name: "one".into(),
                     input: json!({}),
                 },
                 ContentBlock::Text { text: "b".into() },
                 ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "c2".into(),
                     name: "two".into(),
                     input: json!({}),

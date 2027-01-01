@@ -76,6 +76,11 @@ impl EffectTool for InvertTool {
             return ToolResult::Error(e);
         }
 
+        if let Some(start) = args.start_sec {
+            if let Err(e) = crate::tool::util::refuse_start_past_end(ctx, args.track, start) {
+                return ToolResult::Error(e);
+            }
+        }
         let (s, e) = (args.start_sec, args.end_sec);
         EffectEdit::on(args.track).run(
             ctx,

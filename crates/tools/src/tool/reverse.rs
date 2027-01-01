@@ -123,6 +123,11 @@ impl Tool for ReverseTool {
             };
 
         let track = parsed.track;
+        if let Some(r) = range {
+            if let Err(e) = crate::tool::util::refuse_start_past_end(ctx, track, r.start_sec) {
+                return Ok(ToolResult::Error(e));
+            }
+        }
         let channels = match track_channels(ctx, track) {
             Ok(c) => c,
             Err(e) => return Ok(ToolResult::Error(e)),

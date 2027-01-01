@@ -14,14 +14,12 @@
 //! contains `apply_recipe` would recurse. That is refused by name in
 //! the pre-flight check rather than left to blow the stack.
 
-use std::path::PathBuf;
-
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::recipe;
 use crate::schema::anthropic_tool;
-use crate::tool::util::parse_args;
+use crate::tool::util::{load_head_state_or_empty, parse_args};
 use crate::{Tool, ToolContext, ToolResult};
 
 pub struct ExportRecipeTool;
@@ -79,7 +77,7 @@ impl Tool for ExportRecipeTool {
             Ok(t) => t,
             Err(e) => return Ok(ToolResult::Error(format!("failed to serialise: {e}"))),
         };
-        let path = PathBuf::from(&args.out_path);
+        let path = crate::tool::util::path_in_project(ctx, &args.out_path);
         // A recipe is text; it is not to replace audio the project reads (#653).
         if let Err(e) = crate::destination::refuse_project_audio(ctx.store, [&path]) {
             return Ok(ToolResult::Error(e));
@@ -94,7 +92,11 @@ impl Tool for ExportRecipeTool {
                 }
             }
         }
-        if let Err(e) = std::fs::write(&path, &text) {
+        // Whole or not at all: a full disk mid-write left a cut-off copy in
+        // place of a good recipe (#1452).
+        if let Err(e) =
+            crate::whole_file::write_whole(&path, |staged| std::fs::write(staged, &text))
+        {
             return Ok(ToolResult::Error(format!(
                 "failed to write {}: {e}",
                 path.display()
@@ -201,6 +203,22 @@ impl Tool for ApplyRecipeTool {
             blockers.push(
                 "a recipe cannot contain `apply_recipe` — replaying it would recurse".to_string(),
             );
+        }
+        // A recipe that loads its own audio numbers its tracks from an
+        // empty session: its load lands after the tracks already here and
+        // its `track: 0` steps edited the first of those instead (#1452).
+        if r.steps.iter().any(|s| s.tool == "load") {
+            let existing = match load_head_state_or_empty(ctx) {
+                Ok(state) => state.tracks.len(),
+                Err(msg) => return Ok(ToolResult::Error(msg)),
+            };
+            if existing > 0 {
+                blockers.push(format!(
+                    "it loads its own audio and its steps name tracks counted from an empty \
+                     session, but this session already has {existing} track(s), so they would \
+                     edit the wrong track; replay it in a new project"
+                ));
+            }
         }
         if !blockers.is_empty() {
             return Ok(ToolResult::Error(format!(

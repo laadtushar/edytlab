@@ -301,26 +301,30 @@ fn ducking_survives_a_later_destructive_edit_on_both_clips() {
     ));
     ok(s.call("duck_under_speech", json!({ "music_track": 1 })));
 
-    // What the second clip's curve looks like on the track timeline,
-    // before anything collapses it.
-    let before: Vec<u64> = {
+    // What the clips' curves look like on the track timeline, before
+    // anything collapses them, and where the clips start and end.
+    let (before, edges): (Vec<(u64, f32)>, Vec<u64>) = {
         let st = s.state();
-        st.tracks[1]
-            .clips
+        let clips = &st.tracks[1].clips;
+        let points = clips
             .iter()
             .flat_map(|c| {
                 c.volume_envelope
                     .iter()
-                    .map(move |p| p.time_samples + c.start_in_track)
+                    .map(move |p| (p.time_samples + c.start_in_track, p.gain_db))
             })
-            .collect()
+            .collect();
+        let edges = clips
+            .iter()
+            .flat_map(|c| [c.start_in_track, c.start_in_track + c.length])
+            .collect();
+        (points, edges)
     };
     assert!(
         before.len() > 2,
         "the fixture should duck in both clips, got {} points",
         before.len()
     );
-    let last_before = *before.iter().max().expect("points");
 
     // Any destructive effect. `limiter` does not change the length, so
     // the curve must come through unscaled.
@@ -332,27 +336,29 @@ fn ducking_survives_a_later_destructive_edit_on_both_clips() {
         1,
         "the track collapsed to one clip"
     );
-    let after: Vec<u64> = st.tracks[1].clips[0]
+    let after: Vec<(u64, f32)> = st.tracks[1].clips[0]
         .volume_envelope
         .iter()
-        .map(|p| p.time_samples)
+        .map(|p| (p.time_samples, p.gain_db))
         .collect();
 
-    assert_eq!(
-        after.len(),
-        before.len(),
-        "automation was lost: {} points before the limiter, {} after — the \
-         second clip's ducking is gone",
-        before.len(),
-        after.len()
-    );
-    assert_eq!(
-        after.iter().max().copied(),
-        Some(last_before),
-        "the surviving curve should keep its position on the timeline"
-    );
+    // Every point survives where it was, the second clip's included.
+    for point in &before {
+        assert!(
+            after.contains(point),
+            "automation was lost: {point:?} is not in the merged curve {after:?}"
+        );
+    }
+    // Anything added closes a clip's curve at one of its own ends, so one
+    // clip's gain does not carry on into the next (#1452).
+    for point in after.iter().filter(|p| !before.contains(p)) {
+        assert!(
+            edges.contains(&point.0),
+            "{point:?} is neither a ducking point nor a clip edge"
+        );
+    }
     assert!(
-        after.windows(2).all(|w| w[0] <= w[1]),
+        after.windows(2).all(|w| w[0].0 <= w[1].0),
         "merged points must stay ordered for the renderer to interpolate"
     );
 }

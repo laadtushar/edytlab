@@ -110,6 +110,7 @@ async fn a_refusal_after_an_edit_keeps_the_edit_and_says_so() {
 async fn a_call_cut_off_by_a_refusal_is_not_run() {
     let mut fx = Fixture::new(ScriptedExchange::of_steps([
         refused(vec![StepBlock::ToolUse {
+            extra_content: None,
             id: "cut".to_string(),
             name: "edit".to_string(),
             args_json: r#"{"track": 0}"#.to_string(),

@@ -41,6 +41,7 @@ fn round_trip_system_user_assistant_tool_result() {
                     text: "Sure, analysing.".into(),
                 },
                 ContentBlock::ToolUse {
+                    extra_content: None,
                     id: "call_abc".into(),
                     name: "analyze_track".into(),
                     input: json!({"path": "/a.wav"}),

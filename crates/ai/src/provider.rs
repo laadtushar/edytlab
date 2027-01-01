@@ -1088,6 +1088,7 @@ mod tests {
                         text: "ok, calling the tool".into(),
                     },
                     ContentBlock::ToolUse {
+                        extra_content: None,
                         id: "call_1".into(),
                         name: "load_audio".into(),
                         input: json!({"path": "/tmp/x.wav"}),

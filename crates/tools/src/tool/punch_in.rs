@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use crate::schema::anthropic_tool;
 use crate::tool::util::{
     check_seconds_order, check_track_index, destructive_edit, load_head_state, parse_args,
-    track_channels, track_clip_rate,
+    timeline_end, track_channels, track_clip_rate,
 };
 use crate::{Tool, ToolContext, ToolResult};
 
@@ -180,6 +180,22 @@ impl Tool for PunchInTool {
             )));
         }
 
+        // The punch replaces audio in place and cannot lengthen the track,
+        // so a region past its end is cut to the end, and one wholly past
+        // it changes nothing (#1452). The take is trimmed against what is
+        // replaced, not what was asked for, or a 6 s take over the last
+        // second reported nothing trimmed.
+        let track_sec =
+            timeline_end(&state.tracks[args.track].clips) as f64 / f64::from(track_rate);
+        if start_sec >= track_sec {
+            return Ok(ToolResult::Error(format!(
+                "nothing changed: the punch starts at {start_sec:.2}s, past the end of track {} \
+                 ({track_sec:.2}s long). punch_in replaces audio in place and cannot add length.",
+                args.track
+            )));
+        }
+        let cut_to_end = end_sec > track_sec;
+        let end_sec = end_sec.min(track_sec);
         let take_sec = take.samples.len() as f64
             / (take.sample_rate.max(1) as f64 * take.channels.max(1) as f64);
         let region_sec = end_sec - start_sec;
@@ -207,6 +223,9 @@ impl Tool for PunchInTool {
         let trimmed = (take_sec - region_sec).max(0.0);
         if let Some(obj) = v.as_object_mut() {
             obj.insert("region_sec".into(), json!(region_sec));
+            if cut_to_end {
+                obj.insert("region_cut_to_track_end".into(), json!(true));
+            }
             obj.insert("take_sec".into(), json!(take_sec));
             obj.insert("trimmed_sec".into(), json!(trimmed));
             obj.insert(
@@ -216,10 +235,15 @@ impl Tool for PunchInTool {
             obj.insert(
                 "summary".into(),
                 json!(format!(
-                    "Punched {:.2}s–{:.2}s on track {}.{}",
+                    "Punched {:.2}s–{:.2}s on track {}.{}{}",
                     start_sec,
                     end_sec,
                     args.track,
+                    if cut_to_end {
+                        " The region ran past the end of the track and was cut to it."
+                    } else {
+                        ""
+                    },
                     if trimmed > 0.01 {
                         format!(
                             " The take was {trimmed:.2}s longer than the region and was trimmed."
