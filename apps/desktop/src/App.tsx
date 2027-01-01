@@ -435,6 +435,21 @@ function AppSession() {
   // play/pause; Home/End jump to start/end; ←/→ seek 5 s; Shift+←/→
   // seek 1 s; I/O set the selection's start/end at the playhead.
   useEffect(() => {
+    // I and O set the selection's start and end at the playhead, so a
+    // range can be made without a mouse (#1456).
+    const handleSelectionKey = (e: KeyboardEvent, t: NonNullable<typeof timelineRef.current>) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      let next: Selection | null;
+      if (e.key === "i" || e.key === "I") {
+        next = selectionWithStart(selection, t.getCurrentTime(), t.getDuration());
+      } else if (e.key === "o" || e.key === "O") {
+        next = selectionWithEnd(selection, t.getCurrentTime());
+      } else {
+        return;
+      }
+      e.preventDefault();
+      if (next) handleSelectionChange(next);
+    };
     const handleTimelineKey = (e: KeyboardEvent) => {
       const t = timelineRef.current;
       if (!t) return;
@@ -475,21 +490,6 @@ function AppSession() {
       } else {
         handleSelectionKey(e, t);
       }
-    };
-    // I and O set the selection's start and end at the playhead, so a
-    // range can be made without a mouse (#1456).
-    const handleSelectionKey = (e: KeyboardEvent, t: NonNullable<typeof timelineRef.current>) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      let next: Selection | null;
-      if (e.key === "i" || e.key === "I") {
-        next = selectionWithStart(selection, t.getCurrentTime(), t.getDuration());
-      } else if (e.key === "o" || e.key === "O") {
-        next = selectionWithEnd(selection, t.getCurrentTime());
-      } else {
-        return;
-      }
-      e.preventDefault();
-      if (next) handleSelectionChange(next);
     };
     const onKey = (e: KeyboardEvent) => {
       // Ctrl/Cmd+K closes the palette as well as opening it, so it is
