@@ -97,7 +97,7 @@ A new lane control that shows its value ahead of its commit passes `hold` to `ed
 **A mix player listens for its element's `error`** (#1138). WaveSurfer's `load()` awaits `loadedmetadata`, so a media error never settles it: with no listener the load said nothing and Play stayed disabled.
 
 - The load effect subscribes the incoming player's `error` for that load and acts only when the element itself holds an error (a failed fetch rejects `load()` too, and the `catch` owns that, the #607 re-render included).
-- It reloads the element (`media.load()`, which recovers WebKitGTK's flaky blob source on an unchanged file) up to `MIX_MEDIA_RETRIES` times, then shows "Could not load the mix: media error N".
+- It reloads the element (`media.load()`, which recovers WebKitGTK's flaky blob source on an unchanged file) up to `MIX_MEDIA_RETRIES` times, then shows "Couldn't play the preview. Press Preview to render it again." (#1457), with the code in the console only. A load that `catch` rejects for another reason still reads "Could not load the mix: …".
 - The lanes handle the same case in their own effect.
 - Pinned by `Timeline.mixMediaError.test.tsx`.
 

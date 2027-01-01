@@ -420,7 +420,7 @@ fn validate_skill_content(content: &SkillContent) -> Result<(), CommandError> {
         "keywords" => {
             if content.keywords.is_empty() {
                 return Err(CommandError::InvalidSkill(
-                    "trigger=keywords requires at least one keyword".into(),
+                    "Add at least one keyword.".into(),
                 ));
             }
         }

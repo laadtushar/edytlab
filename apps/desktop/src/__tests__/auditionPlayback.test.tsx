@@ -152,7 +152,9 @@ describe("an audition result", () => {
     await fire(AUDITION);
     const player = screen.getByTestId("audition-player");
     expect(player.textContent).toMatch(/low_pass_filter/);
-    expect(player.textContent).toMatch(/track 1/);
+    // The view's `track` counts from 0; the person counts from 1.
+      expect(player.textContent).toMatch(/track 2/);
+      expect(player.textContent).not.toMatch(/track 1/);
     expect(player.textContent).toMatch(/2\.50s/);
     expect(player.textContent).toMatch(/8\.50s/);
   });

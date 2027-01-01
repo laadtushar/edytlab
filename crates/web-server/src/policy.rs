@@ -235,6 +235,7 @@ pub const OFF: &[(&str, &str)] = &[
     ("start_recording", RECORDING),
     ("stop_recording", RECORDING),
     ("timer_record", RECORDING),
+    ("cancel_timer_record", RECORDING),
     ("punch_record", RECORDING),
     ("cancel_punch_record", RECORDING),
     ("get_recording_latency", RECORDING),

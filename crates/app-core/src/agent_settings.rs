@@ -2940,7 +2940,7 @@ mod tests {
             .set_active_provider("chatgpt".to_string());
         let text = crate::error::no_agent_error(&out).to_string();
         assert!(text.contains("Continue with ChatGPT in Settings"), "{text}");
-        assert!(!text.contains("set_api_key"), "{text}");
+        assert!(!text.contains("API key"), "{text}");
         assert!(text.contains("no agent configured"), "{text}");
 
         // A profile that pins it, with another provider active.
@@ -2958,7 +2958,7 @@ mod tests {
             .set_active_provider("openai".to_string());
         assert!(crate::error::no_agent_error(&other)
             .to_string()
-            .contains("set_api_key"));
+            .contains("Add an API key"));
     }
 
     // ---- Plan first across a restart (#569) -----------------------------
@@ -3051,7 +3051,10 @@ mod tests {
             .agent_settings
             .set_keychain_read_error(Some("no secret service".into()));
         let text: String = crate::error::no_agent_error(&state).into();
-        assert_eq!(text, "no agent configured; call set_api_key first");
+        assert_eq!(
+            text,
+            "No AI provider is set up yet. Add an API key in Settings, or choose Ollama."
+        );
     }
 
     // ---- One save, one answer (#497, #539, ADR 0005) -------------------

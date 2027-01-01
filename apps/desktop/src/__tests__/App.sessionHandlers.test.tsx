@@ -281,7 +281,7 @@ describe("Stop on the header", () => {
     // Held until cancelled, as the backend's loop is.
     const timer = held<unknown>();
     backend.answers.set("timer_record", () => timer.promise);
-    backend.answers.set("cancel_long_running_tool", () => {
+    backend.answers.set("cancel_timer_record", () => {
       void timer.resolve({ path: null, cancelled: true, recorded: false });
       return null;
     });
@@ -296,7 +296,8 @@ describe("Stop on the header", () => {
     // Clicked again while the schedule winds down: one cancel, not two.
     fireEvent.click(screen.getByTestId("record-btn"));
 
-    await waitFor(() => expect(backend.count("cancel_long_running_tool")).toBe(1));
+    await waitFor(() => expect(backend.count("cancel_timer_record")).toBe(1));
+    expect(backend.count("cancel_long_running_tool")).toBe(0);
     expect(backend.count("stop_recording")).toBe(0);
     await waitFor(() => expect(screen.getByTestId("record-btn")).not.toHaveTextContent("Stop"));
     expect(screen.queryByTestId("render-error")).toBeNull();

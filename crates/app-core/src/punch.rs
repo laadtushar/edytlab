@@ -202,7 +202,7 @@ fn snapshot(state: &Workspace, req: &Request) -> Result<Snapshot, String> {
     if req.track >= session.tracks.len() {
         return Err(format!(
             "there is no track {}: the session has {}",
-            req.track,
+            req.track + 1,
             session.tracks.len()
         ));
     }
@@ -1313,7 +1313,8 @@ mod tests {
         assert!(e.contains("after the end of the session"), "{e}");
         let nowhere = Request::new(7, 1.0, 2.0, None, None).unwrap();
         let e = run_with(&p, &fake, &store, &nowhere).unwrap_err();
-        assert!(e.contains("no track 7"), "{e}");
+        // Counted from 1 for the person (#1457).
+        assert!(e.contains("no track 8"), "{e}");
         assert_eq!(fake.calls.get(), 0);
     }
 

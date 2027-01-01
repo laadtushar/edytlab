@@ -51,7 +51,7 @@ pub enum CommandError {
     #[error("invalid node id: {0}")]
     InvalidNodeId(String),
 
-    #[error("no session loaded; call open_project first")]
+    #[error("No project is open. Open a project first.")]
     NoSession,
 
     /// The node id a caller passed is not in the project (#1362). A node
@@ -61,7 +61,7 @@ pub enum CommandError {
     #[error("session error: node not found: {0}")]
     UnknownNode(String),
 
-    #[error("no agent configured; call set_api_key first")]
+    #[error("No AI provider is set up yet. Add an API key in Settings, or choose Ollama.")]
     NoAgent,
 
     /// No agent, because the keychain refused access at launch and was not
@@ -193,9 +193,31 @@ pub enum CommandError {
     Resource(String),
 }
 
+impl CommandError {
+    /// The error as the window shows it (#1457): a variant whose own text is
+    /// written for a person drops the Rust category prefix that `Display`
+    /// keeps for logs (`session error: ` and the like). The web server still
+    /// answers with `Display` (#1365).
+    fn window_text(&self) -> String {
+        use session::Error as S;
+        match self {
+            Self::Session(S::Io(e)) | Self::Io(e) => {
+                format!("Couldn't read or write a file: {e}")
+            }
+            Self::Session(e) => e.to_string(),
+            Self::Ai(e) => e.to_string(),
+            Self::Engine(e) => e.to_string(),
+            Self::InvalidSkill(text)
+            | Self::InvalidMcpServer(text)
+            | Self::InvalidAgentProfile(text) => text.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
 impl From<CommandError> for String {
     fn from(value: CommandError) -> Self {
-        value.to_string()
+        value.window_text()
     }
 }
 
@@ -242,6 +264,40 @@ fn engine_text(e: &audio_engine::Error) -> String {
         | audio_engine::Error::NoRoom
         | audio_engine::Error::WavTooLarge => e.to_string(),
         _ => format!("audio engine error: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod window_text_tests {
+    use super::CommandError;
+
+    #[test]
+    fn a_category_prefix_is_for_logs_not_the_window() {
+        let cases = [
+            (
+                CommandError::from(session::Error::NodeNotFound("abc".into())),
+                "node not found: abc".to_string(),
+            ),
+            (
+                CommandError::from(std::io::Error::other("disk full")),
+                "Couldn't read or write a file: disk full".to_string(),
+            ),
+            (
+                CommandError::from(ai::Error::Protocol("bad".into())),
+                ai::Error::Protocol("bad".into()).to_string(),
+            ),
+            (
+                CommandError::InvalidSkill("Add at least one keyword.".into()),
+                "Add at least one keyword.".to_string(),
+            ),
+            (
+                CommandError::InvalidMcpServer("Enter the server's URL.".into()),
+                "Enter the server's URL.".to_string(),
+            ),
+        ];
+        for (error, window) in cases {
+            assert_eq!(String::from(error), window);
+        }
     }
 }
 

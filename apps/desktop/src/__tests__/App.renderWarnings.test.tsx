@@ -62,7 +62,7 @@ class Backend {
     this.sent.push({ cmd, args });
     switch (cmd) {
       case "get_render_warnings":
-        if (this.reads === "fail") return Promise.reject("no session loaded; call open_project first");
+        if (this.reads === "fail") return Promise.reject("No project is open. Open a project first.");
         if (this.reads === "hang") return new Promise(() => undefined);
         return this.warnings.get(args.node as string) ?? [];
       case "set_head_to":

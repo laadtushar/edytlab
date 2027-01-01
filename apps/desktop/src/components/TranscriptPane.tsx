@@ -156,7 +156,7 @@ export function TranscriptPane({
   return (
     <div
       data-testid="transcript-pane"
-      className="fade-in"
+      className="fade-in ring-inset"
       // A focusable scroll container, so a keyboard user can scroll it and
       // reach its keys: Backspace or Delete cuts the selected words' audio,
       // Escape clears the selection (words are selected with the mouse; there
@@ -172,7 +172,6 @@ export function TranscriptPane({
         padding: 20,
         lineHeight: 2.1,
         fontSize: 14,
-        outline: "none",
       }}
     >
       <p
@@ -233,7 +232,8 @@ export function TranscriptPane({
               color: selected ? "var(--accent-fg)" : "inherit",
               // A word the model was unsure of is worth seeing before
               // you cut around it.
-              opacity: w.confidence < 0.5 ? 0.55 : 1,
+              // Not on a selected word: dimmed on the accent fill it is 2.6:1.
+              opacity: w.confidence < 0.5 && !selected ? 0.55 : 1,
               userSelect: "none",
             }}
           >

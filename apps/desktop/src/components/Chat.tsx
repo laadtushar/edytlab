@@ -13,7 +13,7 @@
  * instead of a console trace.
  */
 
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import {
   chatgptSignIn,
@@ -218,7 +218,10 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   // can redo. A failed Stop or plan toggle offered Retry too, which sent
   // the last message again (#1454).
   const [errorRetries, setErrorRetries] = useState(false);
-  const showError = (text: string, retries = false) => {
+  // Good news that shares the banner's place (#1457): not red, not an alert.
+  const [errorIsNotice, setErrorIsNotice] = useState(false);
+  const showError = (text: string, retries = false, notice = false) => {
+    setErrorIsNotice(notice);
     setLocalError(text);
     setErrorRetries(retries);
   };
@@ -315,6 +318,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   const [slashIdx, setSlashIdx] = useState(0);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Whether the composer held focus when a turn started.
+  const refocusRef = useRef(false);
   const lastSentRef = useRef<string>("");
   // What the person typed for the last send, without the selection or marker
   // prefix: what a cut-off turn gives back to the box (#1377).
@@ -344,6 +350,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
         (c.tags ?? []).some((t) => t.includes(q)),
     ).slice(0, 8);
   }, [slashOpen, slashQuery]);
+
+  const slashShown = slashOpen && slashFiltered.length > 0;
+  const slashListId = useId();
 
   const selectSlash = useCallback((cmd: (typeof COMMANDS)[0]) => {
     setInput(cmd.prompt);
@@ -392,6 +401,18 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     const el = scrollerRef.current;
     if (el && atEndRef.current) el.scrollTop = el.scrollHeight;
   }, [entries.length, current, awaiting]);
+
+  // Disabling the box for a turn drops its focus to the page, where Space
+  // and L are player keys (#1456). Give it back, unless the person has
+  // since gone somewhere else.
+  useEffect(() => {
+    if (busy || !refocusRef.current) return;
+    refocusRef.current = false;
+    const at = document.activeElement;
+    if (at === null || at === document.body || formRef.current?.contains(at)) {
+      textareaRef.current?.focus();
+    }
+  }, [busy]);
 
   // Auto-grow the textarea up to ~4 lines.
   useEffect(() => {
@@ -445,7 +466,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     try {
       await setActiveModel(provider, defaultModel);
     } catch (err) {
-      showError(`could not select ${defaultModel}: ${String(err)}`);
+      showError(`Could not select ${defaultModel}: ${String(err)}`);
       return;
     }
     // What Settings' model field shows, so the two agree.
@@ -456,7 +477,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       // the next message uses.
     }
     setModelGone(null);
-    showError(`Now using ${defaultModel}. Retry to send your message again.`, true);
+    showError(`Now using ${defaultModel}. Retry to send your message again.`, true, true);
   };
 
   // First turn on the ChatGPT plan: say so once. A read that fails, or
@@ -514,6 +535,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     }
     // A message the person sends is followed down, wherever they were.
     atEndRef.current = true;
+    refocusRef.current = formRef.current?.contains(document.activeElement) ?? false;
     setBusy(true);
     try {
       let disabledTools: string[] = [];
@@ -580,7 +602,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     } catch (err) {
       stoppingRef.current = false;
       setStopping(false);
-      showError(`could not stop: ${String(err)}`);
+      showError(`Could not stop: ${String(err)}`);
     }
   };
 
@@ -716,7 +738,9 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                 {entry.view?.type === "spectrum" ? (
                   <SpectrumChart
                     points={entry.view.points}
-                    caption={entry.view.summary ?? undefined}
+                    caption={
+                      entry.view.summary ? countTracksFromOne(entry.view.summary) : undefined
+                    }
                   />
                 ) : null}
                 {entry.view?.type === "model_setup" ? (
@@ -730,15 +754,17 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   <AuditionPlayer
                     path={entry.view.path}
                     kind={entry.view.kind}
+                    // The index first: the tool's own words count from 0.
                     target={
-                      entry.view.target ??
-                      (entry.view.track != null
-                        ? `track ${entry.view.track}`
-                        : "the session")
+                      entry.view.track != null
+                        ? `track ${entry.view.track + 1}`
+                        : (entry.view.target ?? "the session")
                     }
                     startSec={entry.view.start_sec}
                     endSec={entry.view.end_sec}
-                    caption={entry.view.summary ?? undefined}
+                    caption={
+                      entry.view.summary ? countTracksFromOne(entry.view.summary) : undefined
+                    }
                   />
                 ) : null}
               </div>
@@ -885,15 +911,14 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
 
         {localError ? (
           <div
-            role="alert"
-            data-testid="chat-error"
-            className="
-              banner-in
-              rounded-md
-              border border-[var(--danger-border)]
-              bg-[var(--danger-soft)]
-              px-3 py-2 text-xs text-[var(--danger)]
-            "
+            role={errorIsNotice ? "status" : "alert"}
+            data-testid={errorIsNotice ? "chat-notice" : "chat-error"}
+            className={
+              "banner-in rounded-md border px-3 py-2 text-xs " +
+              (errorIsNotice
+                ? "border-[var(--border)] text-[var(--text-dim)]"
+                : "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]")
+            }
           >
             <div className="flex items-start justify-between gap-2">
               <span>{localError}</span>
@@ -979,7 +1004,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   setModelGone(null);
                   void discardPlan().catch((err: unknown) =>
                     showError(
-                      `Discarded the plan, but the agent may still be waiting: ${String(err)}`,
+                      `Discarded the plan, but the assistant may still be waiting: ${String(err)}`,
                     ),
                   );
                 }}
@@ -1126,6 +1151,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       ) : null}
 
       <form
+        ref={formRef}
         data-testid="chat-form"
         className="
           relative border-t border-[var(--border)]
@@ -1177,16 +1203,24 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
           </div>
         ) : null}
         <PlanIndicator refreshKey={providerEpoch} />
-        {slashOpen && slashFiltered.length > 0 && (
+        {slashShown && (
           <div className="mb-1 overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elev)] shadow-(--shadow-pop)">
             <div className="px-3 py-1.5 border-b border-[var(--border)]">
               <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[var(--text-faint)]">Commands</span>
             </div>
+            <div id={slashListId} role="listbox" aria-label="Commands">
             {slashFiltered.map((cmd, i) => (
               <button
                 key={cmd.label}
                 type="button"
-                onMouseDown={(e) => { e.preventDefault(); selectSlash(cmd); }}
+                id={`${slashListId}-${i}`}
+                role="option"
+                aria-selected={i === slashIdx}
+                // Keeps the caret in the box; the click is what chooses, so
+                // Enter and Space on a focused row choose too.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => selectSlash(cmd)}
+                onFocus={() => setSlashIdx(i)}
                 onMouseEnter={() => setSlashIdx(i)}
                 className={[
                   "flex w-full items-center gap-3 px-3 py-2 text-left transition",
@@ -1197,11 +1231,13 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
               >
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium leading-tight truncate">{cmd.label}</span>
-                  <span className="block text-[10px] leading-snug text-[var(--text-faint)] truncate">{cmd.description}</span>
+                  {/* Faint is 4.47:1 on the active row's tint (#1456). */}
+                  <span className={`block text-[10px] leading-snug truncate ${i === slashIdx ? "text-[var(--text-dim)]" : "text-[var(--text-faint)]"}`}>{cmd.description}</span>
                 </span>
-                <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-[var(--text-faint)]">{cmd.category}</span>
+                <span className={`shrink-0 font-mono text-[9px] uppercase tracking-wider ${i === slashIdx ? "text-[var(--text-dim)]" : "text-[var(--text-faint)]"}`}>{cmd.category}</span>
               </button>
             ))}
+            </div>
           </div>
         )}
         <div
@@ -1216,10 +1252,6 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
             focus-within:shadow-[0_0_0_3px_var(--accent-soft)]
           "
         >
-          <CapabilitiesMenu
-            open={capsOpen}
-            onClose={() => setCapsOpen(false)}
-          />
           <div data-testid="chat-toggles" className="flex items-center gap-2">
           <button
             type="button"
@@ -1228,7 +1260,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
             aria-pressed={planFirst}
             title={
               planFirst
-                ? "Planning first — the agent will show its steps before running them"
+                ? "Planning first — the assistant will show its steps before running them"
                 : "Acting directly — turn this on to review a plan first"
             }
             onMouseDown={(e) => e.stopPropagation()}
@@ -1242,7 +1274,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
             data-testid="capabilities-toggle"
             aria-label="Show available tools and capabilities"
             aria-expanded={capsOpen}
-            title="View & toggle agent tools"
+            title="View & toggle assistant tools"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => setCapsOpen((v) => !v)}
             className="
@@ -1270,11 +1302,18 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
             </svg>
             <span className="font-mono text-[10px] uppercase tracking-wider">Tools</span>
           </button>
+          {/* After its trigger, so Tab goes on into it. */}
+          <CapabilitiesMenu
+            open={capsOpen}
+            onClose={() => setCapsOpen(false)}
+          />
           </div>
           <div className="flex items-end gap-2">
           <textarea
             ref={textareaRef}
             aria-label="Message"
+            aria-controls={slashShown ? slashListId : undefined}
+            aria-activedescendant={slashShown ? `${slashListId}-${slashIdx}` : undefined}
             placeholder="Ask for an edit… or / for commands"
             disabled={busy}
             value={input}
@@ -1301,7 +1340,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   setSlashIdx((i) => Math.max(i - 1, 0));
                   return;
                 }
-                if (e.key === "Enter" && slashFiltered[slashIdx]) {
+                if (e.key === "Enter" && e.nativeEvent.keyCode !== 229 && slashFiltered[slashIdx]) {
                   e.preventDefault();
                   selectSlash(slashFiltered[slashIdx]);
                   return;
@@ -1314,7 +1353,14 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
               }
               // Enter while an input method is composing picks the
               // candidate; it does not send the half-typed message (#1454).
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              // WebKit commits the candidate after `compositionend`, so there
+              // `isComposing` is false and only the key code says so.
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.nativeEvent.keyCode !== 229
+              ) {
                 e.preventDefault();
                 void submit();
               }
@@ -1389,6 +1435,15 @@ interface ChatHeaderProps {
   selection?: { start: number; end: number } | null;
   onExportSelection?: () => void;
   exporting?: boolean;
+}
+
+/** A tool's summary line for the person: `track 0` there is their track 1. */
+function countTracksFromOne(text: string): string {
+  // Either case: the spectrum summary starts with "Track 0".
+  return text.replace(
+    /\b([Tt]rack) (\d+)\b/g,
+    (_, word: string, index: string) => `${word} ${Number(index) + 1}`,
+  );
 }
 
 function ChatHeader({

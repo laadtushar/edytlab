@@ -45,6 +45,7 @@ mod credential;
 pub mod exchange;
 pub mod keychain;
 pub mod models;
+mod network;
 pub mod oauth;
 pub mod one_shot;
 pub mod plan_gate;
@@ -385,7 +386,7 @@ pub struct TurnResult {
 /// via `tool_result { is_error: true }` to the model).
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("http error: {0}")]
+    #[error("{}", network::explain(.0))]
     Http(reqwest::Error),
 
     // Not "anthropic ...": this is the error for every provider, and a

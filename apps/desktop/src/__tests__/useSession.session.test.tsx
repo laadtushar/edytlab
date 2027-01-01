@@ -851,7 +851,7 @@ describe("the transcript read", () => {
     backend.handle = (cmd, args) => {
       if (cmd === "get_transcript") {
         asked++;
-        throw "no session loaded; call open_project first";
+        throw "No project is open. Open a project first.";
       }
       return original(cmd, args);
     };
@@ -867,7 +867,7 @@ describe("the track read", () => {
   it("is an empty list for a project with nothing in it yet", async () => {
     const original = backend.handle;
     backend.handle = (cmd, args) => {
-      if (cmd === "list_tracks") throw "no session loaded; call open_project first";
+      if (cmd === "list_tracks") throw "No project is open. Open a project first.";
       return original(cmd, args);
     };
     bootIpc(backend);

@@ -439,7 +439,12 @@ export const apiAreas: ApiArea[] = [
           {
             name: "timerRecord(schedule)",
             returns: "{ path?, cancelled }",
-            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelLongRunningTool() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+            desc: "Record on a timer: wait startAfterSec, then capture for durationSec, and write the take where stopRecording does. Both are optional; omitting startAfterSec starts now, and omitting durationSec records until stopped. cancelled is true when cancelTimerRecord() ended it early; a take already under way is still written and path names it, and path is absent when it was cancelled during the countdown. Rejects while a latency measurement or a punch-in is running. Emits tool-progress events throughout.",
+          },
+          {
+            name: "cancelTimerRecord()",
+            returns: "void",
+            desc: "End the armed timer, during its countdown or its take; a take under way is kept, and timerRecord() resolves with cancelled true. Its own flag: cancelLongRunningTool() is the Cancel of batch_apply, and neither stops the other. Resolves at once, and does nothing when no timer is armed.",
           },
         ],
       },
@@ -467,7 +472,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "cancelRecordingLatency()",
             returns: "void",
-            desc: "Ask the running latency measurement to stop at its next checkpoint; calibrateRecordingLatency() then resolves { cancelled: true }. Its own flag: cancelLongRunningTool() is the Cancel of batch_apply and timerRecord, and neither stops the other. Resolves at once, and does nothing when no measurement is running.",
+            desc: "Ask the running latency measurement to stop at its next checkpoint; calibrateRecordingLatency() then resolves { cancelled: true }. Its own flag: cancelLongRunningTool() is the Cancel of batch_apply, and neither stops the other. Resolves at once, and does nothing when no measurement is running.",
           },
           {
             name: "setRecordingLatency(latencyMs)",
@@ -482,7 +487,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "cancelPunchRecord()",
             returns: "void",
-            desc: "Ask the running punch-in to stop at its next checkpoint; punchRecord() then resolves { cancelled: true } and nothing is applied. Its own flag: cancelLongRunningTool() is the Cancel of batch_apply and timerRecord, and neither stops the other. Resolves at once, and does nothing when no punch-in is running.",
+            desc: "Ask the running punch-in to stop at its next checkpoint; punchRecord() then resolves { cancelled: true } and nothing is applied. Its own flag: cancelLongRunningTool() is the Cancel of batch_apply, and neither stops the other. Resolves at once, and does nothing when no punch-in is running.",
           },
         ],
       },
@@ -667,7 +672,7 @@ export const apiAreas: ApiArea[] = [
           {
             name: "cancelLongRunningTool()",
             returns: "void",
-            desc: "Ask the running tool to stop. Cooperative: batch_apply checks between files and timer_record between polls, so it lands at the next boundary, and a tool that does not check is unaffected. Resolves when the request is recorded, not when the tool stops; watch the tool-progress event for that. It does not stop a latency measurement, which has cancelRecordingLatency().",
+            desc: "Ask the running tool to stop. Cooperative: batch_apply checks between files, so it lands at the next boundary, and a tool that does not check is unaffected. Resolves when the request is recorded, not when the tool stops; watch the tool-progress event for that. It does not stop a latency measurement or a timed recording, which have cancelRecordingLatency() and cancelTimerRecord().",
           },
         ],
       },

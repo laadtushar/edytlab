@@ -797,6 +797,26 @@ export function Settings({
     [provider, onProviderChanged, activateChatGpt],
   );
 
+  // Left, Right, Home and End move along the strip, as a screen reader
+  // announcing "tab, 1 of 8" tells the person to expect (#1456). Enter or
+  // Space selects: a tab's editor reads from disk when it opens, so passing
+  // over one does not open it.
+  const moveTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const at = tabs.indexOf(e.target as HTMLButtonElement);
+    if (at < 0) return;
+    const next = {
+      ArrowLeft: (at - 1 + tabs.length) % tabs.length,
+      ArrowRight: (at + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    tabs[next].focus();
+  };
+
   const handleModelChange = useCallback(
     (next: string) => {
       setModel(next);
@@ -813,7 +833,7 @@ export function Settings({
       // loud.
       setSaveError(null);
       void setActiveModel(provider, next).catch((err) => {
-        setSaveError(`could not select ${next}: ${String(err)}`);
+        setSaveError(`Could not select ${next}: ${String(err)}`);
       });
     },
     [provider],
@@ -1106,6 +1126,8 @@ export function Settings({
               ref={tabsRef}
               data-testid="settings-tabs"
               role="tablist"
+              aria-label="Settings sections"
+              onKeyDown={moveTab}
               data-overflow-start={tabEdges.start}
               data-overflow-end={tabEdges.end}
               onScroll={measureTabs}
@@ -1158,7 +1180,7 @@ export function Settings({
               />
               <SettingsTabButton
                 id="agents"
-                label="Agents"
+                label="Profiles"
                 active={tab === "agents"}
                 onClick={() => setTab("agents")}
                 onReveal={revealTab}
@@ -1197,7 +1219,13 @@ export function Settings({
               key remounts it and it fades in over --dur-1. Opacity only,
               so no box moves (`settings-tabs.spec` measures them), and the
               editors already remount per tab. */}
-          <div key={tab} className="fade-in-quick">
+          <div
+            key={tab}
+            className="fade-in-quick"
+            {...(mode === "panel"
+              ? { role: "tabpanel", id: "settings-tabpanel", "aria-labelledby": `settings-tab-${tab}` }
+              : {})}
+          >
           {tab === "project" && mode === "panel" ? <ProjectEditor /> : null}
           {tab === "audio" && mode === "panel" && !onWeb ? <RecordingLatencyRow /> : null}
           {tab === "memory" && mode === "panel" ? <MemoryEditor /> : null}
@@ -1813,7 +1841,12 @@ function SettingsTabButton({
     <button
       type="button"
       role="tab"
+      id={`settings-tab-${id}`}
       aria-selected={active}
+      // Only the selected tab's panel is in the page.
+      aria-controls={active ? "settings-tabpanel" : undefined}
+      // One stop for Tab; the arrows move among the tabs.
+      tabIndex={active ? 0 : -1}
       data-testid={`settings-tab-${id}`}
       onPointerDown={() => {
         pressed.current = true;

@@ -93,7 +93,6 @@ export function RecentProjects({
             group ring-hover flex items-center gap-3 rounded-lg
             border border-transparent px-3 py-2 text-left
             transition hover:border-[var(--accent-border)] hover:bg-[var(--surface-elev)]
-            ${p.missing ? "opacity-60" : ""}
           `}
         >
           {/*
@@ -117,7 +116,13 @@ export function RecentProjects({
             }
             className="flex min-w-0 flex-1 flex-col items-start text-left disabled:cursor-not-allowed"
           >
-            <span className="w-full truncate text-sm text-[var(--text)]">
+            <span
+              className={
+                "w-full truncate text-sm " +
+                // The colour says it is gone; opacity took the row to 2.8:1.
+                (p.missing ? "text-[var(--text-dim)]" : "text-[var(--text)]")
+              }
+            >
               {p.name}
             </span>
             {!onWeb && (

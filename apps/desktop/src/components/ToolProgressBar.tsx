@@ -18,6 +18,7 @@ import { usePresence } from "../hooks/usePresence";
 import {
   cancelLongRunningTool,
   cancelPunchRecord,
+  cancelTimerRecord,
   onToolProgress,
   type ToolProgress,
 } from "../lib/tauri-bridge";
@@ -259,11 +260,14 @@ function ProgressStrip({
             // no `done` followed, the button stayed on "Stopping…"
             // forever with no way back.
             //
-            // A punch-in has a Cancel of its own (`cancel_punch_record`), as a
-            // latency measurement does: it is a take with a performer in the
-            // room, and the batch's Cancel must neither throw it away nor be
-            // swallowed by it (#203).
-            const cancel = isPunch ? cancelPunchRecord : cancelLongRunningTool;
+            // A punch-in and a timed take each have a Cancel of their own,
+            // as a latency measurement does: the batch's Cancel must neither
+            // stop a take nor be swallowed by it (#203, #1455).
+            const cancel = isPunch
+              ? cancelPunchRecord
+              : shown.kind === "timer_record"
+                ? cancelTimerRecord
+                : cancelLongRunningTool;
             void cancel().finally(() => setCancelling(false));
           }}
           style={{

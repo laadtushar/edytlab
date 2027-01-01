@@ -457,7 +457,7 @@ export function SignInGate({
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="rounded border border-[var(--border-strong)] bg-transparent px-2 py-1.5"
+                className="field px-2 py-1.5"
               />
             </label>
             {botCheck && (
@@ -466,7 +466,7 @@ export function SignInGate({
             <button
               type="submit"
               disabled={phase.kind === "sending" || (botCheck !== null && checkToken === null)}
-              className="rounded bg-[var(--accent)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+              className="rounded bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-[var(--accent-fg)] disabled:opacity-60"
             >
               {phase.kind === "sending" ? "Sending…" : "Email me a sign-in link"}
             </button>
@@ -492,7 +492,7 @@ export function SignInGate({
               <button
                 type="button"
                 onClick={() => void checkAccount(() => true)}
-                className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium"
+                className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium text-[var(--accent-fg)]"
               >
                 Check again
               </button>
@@ -744,7 +744,7 @@ function DeleteAccountDialog({
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 autoComplete="off"
-                className="rounded border border-[var(--border-strong)] bg-transparent px-2 py-1.5"
+                className="field px-2 py-1.5"
               />
             </label>
             {step.kind === "failed" && (
@@ -767,7 +767,7 @@ function DeleteAccountDialog({
               type="button"
               disabled={checkToken === null}
               onClick={() => void sendFreshLink(checkToken ?? undefined)}
-              className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium disabled:opacity-60"
+              className="rounded bg-[var(--accent)] px-3 py-1.5 font-medium text-[var(--accent-fg)] disabled:opacity-60"
             >
               Email me a fresh link
             </button>
@@ -777,7 +777,7 @@ function DeleteAccountDialog({
               type="button"
               disabled={!ready}
               onClick={() => void remove()}
-              className="rounded bg-[var(--danger)] px-3 py-1.5 font-medium text-white disabled:opacity-60"
+              className="rounded bg-[var(--danger)] px-3 py-1.5 font-medium text-[var(--accent-fg)] disabled:opacity-60"
             >
               {step.kind === "working" ? "Deleting…" : "Delete my account"}
             </button>

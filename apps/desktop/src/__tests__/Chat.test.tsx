@@ -184,7 +184,7 @@ describe("Chat", () => {
     await user.type(screen.getByLabelText("Message"), "raise the gain");
     await user.click(screen.getByRole("button", { name: /send/i }));
     await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
-    expect(await screen.findByTestId("chat-error")).toHaveTextContent("could not stop");
+    expect(await screen.findByTestId("chat-error")).toHaveTextContent("Could not stop");
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
   });
@@ -532,7 +532,8 @@ describe("Chat", () => {
           { hz: 440, db: -6 },
           { hz: 8000, db: -80 },
         ],
-        summary: "Spectrum for track 0 (0.00s..0.50s), 3 bins",
+        // plot_spectrum's own wording, capital and all.
+        summary: "Track 0 0.00\u20130.50s: peak 440 Hz at -6.0 dBFS, centroid 1.2 kHz.",
       });
     });
 
@@ -541,7 +542,7 @@ describe("Chat", () => {
       "the tool returned a spectrum and nothing was drawn",
     ).toBeInTheDocument();
     expect(screen.getByTestId("spectrum-caption")).toHaveTextContent(
-      /Spectrum for track 0/,
+      /^Track 1 0\.00/,
     );
     // The canvas is opaque to assistive tech unless we say what's in it.
     expect(screen.getByRole("img")).toHaveAttribute(
@@ -730,10 +731,10 @@ describe("Chat", () => {
 
     it("still appears when no agent is configured (#250)", async () => {
       const { banner } = await sendAndFail(
-        "no agent configured; call set_api_key first",
+        "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
       );
       // No key was sent, so none was rejected.
-      expect(banner).toHaveTextContent(/^Could not complete request:/);
+      expect(banner).toHaveTextContent(/^No AI provider is set up yet/);
       expect(
         screen.getByTestId("chat-error-open-settings"),
       ).toBeInTheDocument();
@@ -1019,11 +1020,11 @@ describe("Chat, when the chosen model is gone", () => {
       "anthropic",
       "claude-sonnet-5-5",
     );
-    await waitFor(() =>
-      expect(screen.getByTestId("chat-error").textContent).toContain(
-        "Now using",
-      ),
-    );
+    // Good news, so a neutral notice and not the red alert (#1457).
+    const notice = await screen.findByTestId("chat-notice");
+    expect(notice.textContent).toContain("Now using");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(screen.queryByTestId("chat-error")).toBeNull();
     expect(screen.queryByTestId("chat-error-use-default")).toBeNull();
     // The dropdown in Settings reads this, so the two agree.
     expect(
@@ -1036,7 +1037,7 @@ describe("Chat, when the chosen model is gone", () => {
     await waitFor(() =>
       expect(sendMessageMock).toHaveBeenCalledWith("make it louder"),
     );
-    expect(screen.queryByTestId("chat-error")).toBeNull();
+    expect(screen.queryByTestId("chat-notice")).toBeNull();
   });
 
   // An agent profile can pin its own model. Switching the global one would
@@ -1066,7 +1067,7 @@ describe("Chat, when the chosen model is gone", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("chat-error").textContent).toMatch(
-        /could not select claude-sonnet-5-5.*keychain is locked/,
+        /Could not select claude-sonnet-5-5.*keychain is locked/,
       ),
     );
   });
@@ -1219,6 +1220,93 @@ describe("Chat retry (#736)", () => {
     expect(sendMessageMock).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(sendMessageMock).toHaveBeenCalledWith("にほん"));
+  });
+
+  // WebKit (the macOS webview) commits the candidate after
+  // `compositionend`: `isComposing` is false and only keyCode 229 says so.
+  it("does not send on the Enter that commits an input method's candidate in WebKit", async () => {
+    render(<Chat />);
+    const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "にほん" } });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(box).toHaveValue("にほん");
+  });
+
+  it("gives the box its focus back when a turn it started from ends (#1456)", async () => {
+    let finish: () => void = () => undefined;
+    sendMessageMock.mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    const box = screen.getByLabelText("Message");
+    box.focus();
+    fireEvent.change(box, { target: { value: "make it louder" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box).toBeDisabled());
+    // jsdom keeps focus on a disabled control; a webview drops it to the page.
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    elsewhere.blur();
+    elsewhere.remove();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      finish();
+      await flush();
+    });
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it("leaves focus where the person moved it during a turn (#1456)", async () => {
+    let finish: () => void = () => undefined;
+    sendMessageMock.mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+    const box = screen.getByLabelText("Message");
+    box.focus();
+    fireEvent.change(box, { target: { value: "make it louder" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box).toBeDisabled());
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    await act(async () => {
+      finish();
+      await flush();
+    });
+    await waitFor(() => expect(box).not.toBeDisabled());
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it("names the slash list and chooses a row by click, as Tab then Enter does (#1456)", async () => {
+    render(<Chat />);
+    const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "/" } });
+    const list = screen.getByRole("listbox", { name: "Commands" });
+    const options = screen.getAllByRole("option");
+    expect(list).toContainElement(options[0]);
+    expect(box).toHaveAttribute("aria-activedescendant", options[0].id);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box).toHaveAttribute("aria-activedescendant", options[1].id);
+
+    // A button's Enter and Space arrive as a click, with no mousedown.
+    fireEvent.click(options[1]);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect((box as HTMLTextAreaElement).value).not.toBe("/");
+    expect(box).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("puts the Tools popover after its button, where Tab goes next (#1456)", () => {
+    render(<Chat />);
+    const toggle = screen.getByTestId("capabilities-toggle");
+    fireEvent.click(toggle);
+    const menu = screen.getByTestId("capabilities-menu");
+    expect(toggle.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("leaves the person where they scrolled while a reply streams in (#1454)", async () => {

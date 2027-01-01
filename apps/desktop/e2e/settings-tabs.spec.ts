@@ -120,7 +120,7 @@ test("at the default window size every tab sits inside the dialog", async ({ app
   expect(await cardScroll(card)).toBe(0);
 });
 
-test("in a narrow window, Tab reaches Plugins and the strip scrolls to show it", async ({
+test("in a narrow window, the arrow keys reach Plugins and the strip scrolls to show it", async ({
   app,
 }) => {
   const { card, strip, tab } = await openNarrow(app);
@@ -137,7 +137,7 @@ test("in a narrow window, Tab reaches Plugins and the strip scrolls to show it",
   ).toBe(false);
 
   await tab("account").focus();
-  for (let i = 0; i < 7; i += 1) await app.page.keyboard.press("Tab");
+  for (let i = 0; i < 7; i += 1) await app.page.keyboard.press("ArrowRight");
   await expect(tab("plugins")).toBeFocused();
 
   await expect

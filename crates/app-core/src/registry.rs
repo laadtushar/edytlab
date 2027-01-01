@@ -352,6 +352,7 @@ static COMMANDS: &[Command] = &[
     not_moved!(punch_record),
     not_moved!(cancel_punch_record),
     not_moved!(timer_record),
+    not_moved!(cancel_timer_record),
     not_moved!(stop_recording),
     not_moved!(interrupted_takes),
     not_moved!(resolve_interrupted_take),

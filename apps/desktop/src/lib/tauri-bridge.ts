@@ -979,7 +979,7 @@ export const onToolProgress = (
  * "record for thirty seconds" are different requests.
  *
  * Resolves when the take is saved. Progress and the countdown arrive on
- * the same channel as batch progress, and `cancelLongRunningTool`
+ * the same channel as batch progress, and `cancelTimerRecord`
  * stops it — during the countdown as well as during the take.
  */
 export const timerRecord = (
@@ -989,6 +989,13 @@ export const timerRecord = (
     startAfterSec: schedule.startAfterSec ?? null,
     durationSec: schedule.durationSec ?? null,
   });
+
+/**
+ * End the armed timer; a take under way is kept. Its own command:
+ * `cancelLongRunningTool` is the agent's batch, and neither stops the other.
+ */
+export const cancelTimerRecord = (): Promise<void> =>
+  invoke("cancel_timer_record");
 
 /** Ask the running tool to stop at its next checkpoint. */
 export const cancelLongRunningTool = (): Promise<void> =>
@@ -1023,7 +1030,7 @@ export const getLanePeaks = (
  * string the frontend receives. For `list_tracks` it is not a fault: a
  * new project simply has no tracks (#341).
  */
-const NO_SESSION_MESSAGE = "no session loaded; call open_project first";
+const NO_SESSION_MESSAGE = "No project is open. Open a project first.";
 
 export function isNoSession(err: unknown): boolean {
   return String(err).includes(NO_SESSION_MESSAGE);
@@ -1323,8 +1330,8 @@ export const punchRecord = (
 
 /**
  * Stop the running punch-in at its next checkpoint; its take is thrown away.
- * Its own command: `cancelLongRunningTool` is the agent's batch and the
- * timer's Cancel, and neither stops the other. Resolves at once, also when
+ * Its own command: `cancelLongRunningTool` is the agent's batch's Cancel,
+ * and neither stops the other. Resolves at once, also when
  * nothing is running; `punchRecord`'s own promise settles when it has stopped.
  */
 export const cancelPunchRecord = (): Promise<void> => invoke("cancel_punch_record");

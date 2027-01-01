@@ -954,16 +954,16 @@ plan arrives that turn proceeds with a notice and no gate.
 ### `cancelLongRunningTool() → void`
 
 Ask the running tool to stop. Cooperative: the tool checks between units of
-work — `batch_apply` between files, `timer_record` between polls — so a call
+work — `batch_apply` between files — so a call
 lands at the next boundary rather than immediately, and a tool that does not
 check is unaffected.
 
 Resolves as soon as the request is recorded, not when the tool actually stops.
 Watch `onToolProgress` for that.
 
-It does not stop a latency measurement (`calibrateRecordingLatency`), which has
-its own `cancelRecordingLatency()`: pressing one Cancel must not stop the other
-job.
+It does not stop a latency measurement (`calibrateRecordingLatency`) or a timed
+recording, which have `cancelRecordingLatency()` and `cancelTimerRecord()`:
+pressing one Cancel must not stop the other job.
 
 ---
 
@@ -1385,7 +1385,7 @@ fields (`sample_rate`, `channels`, `lost_sec`, `dropped_sec`, `dropouts`, `troub
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
-`cancelLongRunningTool()` ended it early. A take already under way when it is
+`cancelTimerRecord()` ended it early. A take already under way when it is
 cancelled is still written, and `path` names it (`error` says why when that
 write failed; the window then loads it like any take); `path` is absent when it
 was cancelled during the countdown.
@@ -1410,6 +1410,16 @@ interface TimerRecordResult {
 ```
 
 Emits `tool-progress` events throughout; see `onToolProgress`.
+
+---
+
+### `cancelTimerRecord() → void`
+
+End the armed timer, during its countdown or its take; a take under way is
+kept, and `timerRecord()` resolves with `cancelled: true`. Its own command and
+its own flag: `cancelLongRunningTool()` is the Cancel of `batch_apply`, and
+neither stops the other. Resolves at once, and does nothing when no timer is
+armed.
 
 ---
 
@@ -1499,8 +1509,8 @@ Emits `tool-progress` events with `kind: "calibrate_latency"`, `run` and
 
 Ask the running latency measurement to stop at its next checkpoint (the
 measurement then resolves `{ cancelled: true }`). Its own command and its own
-flag: `cancelLongRunningTool()` is the Cancel of `batch_apply` and
-`timerRecord`, and neither stops the other. Resolves at once, and does nothing
+flag: `cancelLongRunningTool()` is the Cancel of `batch_apply`, and neither stops
+the other. Resolves at once, and does nothing
 when no measurement is running. The Audio tab's row calls it from Cancel and
 when it unmounts mid-measurement.
 
@@ -1575,7 +1585,7 @@ final `done`.
 Ask the running punch-in to stop at its next checkpoint; its take is thrown away
 and `punchRecord()` resolves `{ cancelled: true }`. Its own command and its own
 flag, like `cancelRecordingLatency()`: `cancelLongRunningTool()` is the Cancel of
-`batch_apply` and `timerRecord`, and a Cancel meant for one of those must not
+`batch_apply`, and a Cancel meant for it must not
 throw away a take, nor the reverse. Resolves at once, and does nothing when no
 punch-in is running. The progress strip's Cancel calls it for `punch_record`.
 

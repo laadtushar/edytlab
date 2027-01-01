@@ -56,7 +56,7 @@ export const byArg = (arg: string, answers: Record<string, SimpleAnswer>): Answe
  * command's `CmdResult<T>` is `Result<T, String>`, so the frontend
  * receives exactly this string.
  */
-export const NO_SESSION = "no session loaded; call open_project first";
+export const NO_SESSION = "No project is open. Open a project first.";
 
 /**
  * `get_transcript` with no transcript: `TranscriptOut::none()` in
@@ -392,6 +392,8 @@ export function recordingLatencyCommands(
     // `cancel_recording_latency` is `Ok(())`: it sets the measurement's own
     // flag, answers at once, and does the same when nothing is running.
     cancel_recording_latency: ok(null),
+    // `Ok(())` too: the timer's own flag.
+    cancel_timer_record: ok(null),
     calibrate_recording_latency:
       outcome === "measured"
         ? ok({
@@ -874,7 +876,7 @@ export function lanePeaksFor(tracks: TrackSummary[]): Answer {
   tracks.forEach((t, i) => {
     answers[String(i)] = t.audio_path
       ? ok(lanePeaksOf(t.audio_path))
-      : reject(`track ${i} has no audio to draw`);
+      : reject(`track ${i + 1} has no audio to draw`);
   });
   return byArg("track", answers);
 }

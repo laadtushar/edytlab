@@ -24,13 +24,11 @@
 //! of two that start at the same instant at least one sees the other and
 //! refuses.
 //!
-//! Each run's cancel is its own flag too. The calibration's used to share
-//! `tools::progress`'s, which is the agent's `batch_apply` and the timer's:
-//! a Cancel pressed for one stopped the other, and a calibration beginning
-//! cleared a cancel that was meant for a batch. The punch-in's is a third:
-//! it is a take with a performer in the room, so a Cancel meant for the
-//! agent's batch must not throw it away, and the Cancel pressed for it must
-//! not stop a batch (the agent can run one while the person punches).
+//! Each run's cancel is its own flag too, apart from `tools::progress`'s,
+//! which is the agent's `batch_apply` and other long tools': with a shared
+//! one, a Cancel pressed for one stops the other, and one run beginning
+//! clears a cancel meant for another. So the calibration, the punch-in and
+//! the timer each have theirs.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -66,6 +64,7 @@ pub struct Gate {
     punching: AtomicBool,
     punch_cancel: AtomicBool,
     timers: AtomicUsize,
+    timer_cancel: AtomicBool,
 }
 
 /// The process's gate.
@@ -79,6 +78,7 @@ impl Gate {
             punching: AtomicBool::new(false),
             punch_cancel: AtomicBool::new(false),
             timers: AtomicUsize::new(0),
+            timer_cancel: AtomicBool::new(false),
         }
     }
 
@@ -183,7 +183,7 @@ impl Gate {
 
     /// Arm a timed recording. Held until it ends, however it ends.
     pub fn arm_timer(&self) -> Result<TimerArm<'_>, Busy> {
-        self.timers.fetch_add(1, Ordering::SeqCst);
+        let armed = self.timers.fetch_add(1, Ordering::SeqCst);
         if self.calibrating.load(Ordering::SeqCst) {
             self.timers.fetch_sub(1, Ordering::SeqCst);
             return Err(Busy::Calibrating);
@@ -192,7 +192,24 @@ impl Gate {
             self.timers.fetch_sub(1, Ordering::SeqCst);
             return Err(Busy::Punching);
         }
+        // A second timer must not clear a cancel the first has yet to read.
+        if armed == 0 {
+            self.timer_cancel.store(false, Ordering::SeqCst);
+        }
         Ok(TimerArm { gate: self })
+    }
+
+    /// Ask the armed timer to stop, whether it is counting down or
+    /// recording. Does nothing when none is armed.
+    pub fn cancel_timer(&self) {
+        if self.timers.load(Ordering::SeqCst) > 0 {
+            self.timer_cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether the armed timer was asked to stop.
+    pub fn timer_cancelled(&self) -> bool {
+        self.timer_cancel.load(Ordering::SeqCst)
     }
 }
 
@@ -318,6 +335,25 @@ mod tests {
         assert!(
             !g.calibration_cancelled(),
             "a cancel for the last run must not stop the next"
+        );
+    }
+
+    #[test]
+    fn cancel_reaches_the_armed_timer_only() {
+        let g = Gate::new();
+        g.cancel_timer();
+        assert!(!g.timer_cancelled(), "nothing was armed to cancel");
+        let first = g.arm_timer().unwrap();
+        g.cancel_timer();
+        let second = g.arm_timer().unwrap();
+        assert!(g.timer_cancelled(), "a second arm must not clear it");
+        assert!(!g.punch_cancelled() && !g.calibration_cancelled());
+        drop(second);
+        drop(first);
+        let _next = g.arm_timer().unwrap();
+        assert!(
+            !g.timer_cancelled(),
+            "a cancel for the last timer stays there"
         );
     }
 

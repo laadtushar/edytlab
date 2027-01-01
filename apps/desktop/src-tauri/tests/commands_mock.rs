@@ -106,7 +106,7 @@ fn get_session_head_returns_error_when_no_project_open() {
     let err = response.expect_err("expected error response, got Ok");
     let err_str = err.as_str().expect("error payload is a string");
     assert!(
-        err_str.contains("no session loaded"),
+        err_str.contains("No project is open"),
         "unexpected error string: {err_str}"
     );
 }

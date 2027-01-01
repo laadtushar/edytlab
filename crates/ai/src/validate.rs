@@ -360,7 +360,7 @@ async fn reachability_probe(
     let resp = if MODELS_PROBE_IDS.contains(&provider.id()) {
         let req = client.get(format!("{base_url}{}", provider.list_models_path()));
         let req = provider.apply_auth(req, api_key);
-        req.send().await.map_err(|e| e.to_string())?
+        req.send().await.map_err(|e| crate::network::explain_bare(&e))?
     } else {
         // Thinking off: the model thinks by default, thinking counts toward
         // `max_tokens`, and one token would otherwise be spent on it.
@@ -375,7 +375,10 @@ async fn reachability_probe(
         });
         let req = client.post(format!("{base_url}/v1/messages"));
         let req = provider.apply_auth(req, api_key);
-        req.json(&body).send().await.map_err(|e| e.to_string())?
+        req.json(&body)
+            .send()
+            .await
+            .map_err(|e| crate::network::explain_bare(&e))?
     };
 
     let status = resp.status();

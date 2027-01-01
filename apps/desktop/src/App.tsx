@@ -69,7 +69,7 @@ import {
 } from "./lib/keychainNotice";
 import { KeyringWaiting } from "./components/KeyringWaiting";
 import {
-  cancelLongRunningTool,
+  cancelTimerRecord,
   listTemplates,
   punchRecord,
   startRecording,
@@ -1378,14 +1378,13 @@ function AppSession() {
    * taken its take. A take already under way is kept by the cancel.
    */
   // Sent once per arming: the button stays "Stop" while a kept take is
-  // finished and loaded, and a cancel sent then would land on whatever
-  // long-running tool the agent had started (the flag is shared).
+  // finished and loaded.
   const timerCancelSentRef = useRef(false);
 
   const handleCancelTimer = useCallback(() => {
     if (timerCancelSentRef.current) return;
     timerCancelSentRef.current = true;
-    cancelLongRunningTool().catch((e: unknown) => {
+    cancelTimerRecord().catch((e: unknown) => {
       timerCancelSentRef.current = false;
       setRenderError(`Could not cancel the timed recording: ${String(e)}`);
     });

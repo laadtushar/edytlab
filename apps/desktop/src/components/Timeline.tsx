@@ -1098,7 +1098,7 @@ function isAbort(err: unknown): boolean {
             data-testid="timeline-lane-mute"
             data-press
             onClick={onToggleMute}
-            aria-label={muted ? `Unmute ${name}` : `Mute ${name}`}
+            aria-label={`Mute ${name}`}
             aria-pressed={muted}
             style={toggleStyle(muted)}
           >
@@ -1109,7 +1109,7 @@ function isAbort(err: unknown): boolean {
             data-testid="timeline-lane-solo"
             data-press
             onClick={onToggleSolo}
-            aria-label={soloed ? `Un-solo ${name}` : `Solo ${name}`}
+            aria-label={`Solo ${name}`}
             aria-pressed={soloed}
             style={toggleStyle(soloed)}
           >
@@ -1167,6 +1167,7 @@ function isAbort(err: unknown): boolean {
           type="range"
           data-testid="timeline-lane-pan"
           aria-label={`${name} stereo pan`}
+          aria-valuetext={panLabel(pan)}
           min={-1}
           max={1}
           step={0.02}
@@ -1389,10 +1390,15 @@ const MIX_MEDIA_RETRIES = 3;
  */
 const MIX_PEAKS = [[0]];
 
-/** A media element's error as one line: its code, and its message if any. */
-function describeMediaError(error: MediaError): string {
-  const message = error.message ? `: ${error.message}` : "";
-  return `media error ${error.code}${message}`;
+/**
+ * A mix the media element could not play. Its code and message mean nothing
+ * to the person, so they go to the log and the banner says what to do (#1457).
+ */
+class MixMediaError extends Error {
+  constructor(error: MediaError) {
+    const message = error.message ? `: ${error.message}` : "";
+    super(`media error ${error.code}${message}`);
+  }
 }
 
 interface Crossfade {
@@ -1736,7 +1742,12 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
 
       const failed = (err: unknown) => {
         const shown = failureToShow(err);
-        setMixError(shown === null ? null : `Could not load the mix: ${shown}`);
+        if (err instanceof MixMediaError) {
+          console.error("could not load the mix:", err.message);
+          setMixError("Couldn't play the preview. Press Preview to render it again.");
+        } else {
+          setMixError(shown === null ? null : `Could not load the mix: ${shown}`);
+        }
         failedMixPathRef.current = mixPath;
         // Nothing loaded to apply it to, and the playheads go back to the
         // transport that is there.
@@ -1799,10 +1810,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         }
         const ask = onMixMissingRef.current;
         if (ask && askedForMixRef.current !== mixPath) {
-          askForMix(ask, describeMediaError(error));
+          askForMix(ask, new MixMediaError(error));
           return;
         }
-        failed(describeMediaError(error));
+        failed(new MixMediaError(error));
       };
       to.on("error", onMediaError);
 
@@ -2407,6 +2418,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="zoom-out-btn"
+              aria-label="Zoom out"
               onClick={() => onZoomChange?.(zoomStep(viewport, 1 / ZOOM_STEP))}
               className="btn-tool text-xs px-1.5 py-1 rounded transition"
               title="Zoom out (Ctrl+scroll)"
@@ -2416,6 +2428,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="zoom-in-btn"
+              aria-label="Zoom in"
               // From the density on screen, so the first press from fit
               // is visible whatever the file's length (#1453).
               onClick={() => onZoomChange?.(zoomStep(viewport, ZOOM_STEP))}
@@ -2427,6 +2440,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="vzoom-out-btn"
+              aria-label="Shrink waveform vertically"
               onClick={() =>
                 onVerticalZoomChange?.(
                   clamp(
@@ -2445,6 +2459,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="vzoom-in-btn"
+              aria-label="Magnify waveform vertically"
               onClick={() =>
                 onVerticalZoomChange?.(
                   clamp(
@@ -2463,6 +2478,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="zoom-to-selection-btn"
+              aria-label="Zoom to selection"
               onClick={zoomToSelection}
               disabled={!selection}
               className="btn-tool text-xs px-1.5 py-1 rounded transition disabled:opacity-40 disabled:cursor-not-allowed"
@@ -2473,6 +2489,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="fit-to-window-btn"
+              aria-label="Fit to window"
               onClick={fitToWindow}
               className="btn-tool text-xs px-1.5 py-1 rounded transition"
               title="Fit to window (Ctrl+F)"
@@ -2484,7 +2501,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
               data-testid="sync-lock-btn"
               onClick={() => onSyncLockChange?.(!syncLock)}
               aria-pressed={syncLock ? "true" : "false"}
-              aria-label={syncLock ? "Turn sync-lock off" : "Turn sync-lock on"}
+              aria-label="Sync-lock"
               className="btn-tool text-xs px-2 py-1 rounded transition"
               title="Sync-lock — cuts and inserts move every track together, so a multitrack recording stays aligned"
             >
@@ -2493,6 +2510,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="snap-zero-btn"
+              aria-label="Snap to zero crossings"
               onClick={() => onSnapToZeroChange?.(!snapToZero)}
               aria-pressed={snapToZero ? "true" : "false"}
               className="btn-tool text-xs px-2 py-1 rounded transition"
@@ -2503,8 +2521,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="loop-btn"
+              aria-label="Loop"
               onClick={() => onLoopChange?.(!loop)}
               data-active={loop ? "true" : "false"}
+              aria-pressed={loop ? "true" : "false"}
               className="btn-tool text-xs px-2 py-1 rounded transition"
               title="Toggle loop (L)"
             >
@@ -2513,8 +2533,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
             <button
               type="button"
               data-testid="spectrogram-btn"
+              aria-label="Spectrogram"
               onClick={() => onSpectrogramChange?.(!spectrogramEnabled)}
               data-active={spectrogramEnabled ? "true" : "false"}
+              aria-pressed={spectrogramEnabled ? "true" : "false"}
               className="btn-tool text-xs px-2 py-1 rounded transition"
               title="Toggle spectrogram"
             >

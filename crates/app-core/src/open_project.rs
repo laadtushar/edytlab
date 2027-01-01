@@ -918,9 +918,9 @@ pub fn load_files_named(
 pub fn render_error(e: tools::render::Error) -> String {
     use tools::render::Error;
     match e {
-        Error::Node(e) => CommandError::Session(e).to_string(),
-        Error::Render(e) => CommandError::Engine(e).to_string(),
-        Error::Cache { source, .. } => CommandError::Io(source).to_string(),
+        Error::Node(e) => CommandError::Session(e).into(),
+        Error::Render(e) => CommandError::Engine(e).into(),
+        Error::Cache { source, .. } => CommandError::Io(source).into(),
         // The text is already the one the window shows: a poisoned lock, a
         // refused destination (#653), audio that could not be rebuilt.
         other => other.to_string(),
@@ -1103,7 +1103,7 @@ pub fn render_range(
         let store = lock_std(&store_handle, "store").map_err(|e| e.to_string())?;
         store
             .get(id)
-            .map_err(|e| CommandError::Session(e).to_string())?
+            .map_err(|e| String::from(CommandError::Session(e)))?
     };
 
     let sample_rate = session_node.state.sample_rate;
@@ -1827,18 +1827,18 @@ mod tests {
         use tools::render::Error;
         assert_eq!(
             render_error(Error::Node(session::Error::NodeNotFound("abc".into()))),
-            "session error: node not found: abc"
+            "node not found: abc"
         );
         assert_eq!(
             render_error(Error::Render(audio_engine::Error::InvalidRange)),
-            "audio engine error: render range end is before start"
+            "render range end is before start"
         );
         assert_eq!(
             render_error(Error::Cache {
                 dir: "previews".into(),
                 source: std::io::Error::other("disk full"),
             }),
-            "io error: disk full"
+            "Couldn't read or write a file: disk full"
         );
         assert_eq!(render_error(Error::Refused("no".into())), "no");
         assert_eq!(

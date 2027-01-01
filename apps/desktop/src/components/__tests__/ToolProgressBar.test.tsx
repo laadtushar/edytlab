@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const handlers: Array<(p: unknown) => void> = [];
 const cancel = vi.fn(() => Promise.resolve());
 const cancelPunch = vi.fn(() => Promise.resolve());
+const cancelTimer = vi.fn(() => Promise.resolve());
 
 vi.mock("../../lib/tauri-bridge", () => ({
   onToolProgress: (cb: (p: unknown) => void) => {
@@ -20,6 +21,7 @@ vi.mock("../../lib/tauri-bridge", () => ({
   },
   cancelLongRunningTool: () => cancel(),
   cancelPunchRecord: () => cancelPunch(),
+  cancelTimerRecord: () => cancelTimer(),
 }));
 
 import { LEAVE_MS } from "../../hooks/usePresence";
@@ -43,6 +45,7 @@ describe("the tool progress strip", () => {
     handlers.length = 0;
     cancel.mockClear();
     cancelPunch.mockClear();
+    cancelTimer.mockClear();
   });
 
   /** Nothing running, nothing shown — it must not be permanent chrome. */
@@ -336,6 +339,19 @@ describe("a scheduled take on the same channel", () => {
     remaining_sec: 42,
   };
 
+  it("cancels with the timer's own command, not the long tools'", async () => {
+    cancel.mockClear();
+    cancelTimer.mockClear();
+    render(<ToolProgressBar />);
+    emit(COUNTING_DOWN);
+    fireEvent.click(await screen.findByTestId("tool-progress-cancel"));
+    await waitFor(() =>
+      expect(screen.getByTestId("tool-progress-cancel")).not.toBeDisabled(),
+    );
+    expect(cancelTimer).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it("shows the countdown, not a file count", async () => {
     render(<ToolProgressBar />);
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0));
@@ -388,6 +404,7 @@ describe("a punch-in on the same channel", () => {
     handlers.length = 0;
     cancel.mockClear();
     cancelPunch.mockClear();
+    cancelTimer.mockClear();
   });
 
   it("shows the phase and the seconds left, not a file count", async () => {
@@ -459,6 +476,7 @@ describe("jobs running at once", () => {
     handlers.length = 0;
     cancel.mockClear();
     cancelPunch.mockClear();
+    cancelTimer.mockClear();
   });
 
   const PUNCH = { kind: "punch_record", phase: "recording", remaining_sec: 4 };

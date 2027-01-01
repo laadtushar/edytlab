@@ -231,3 +231,60 @@ fn unresolved_keychain_placeholder_fails_before_spawn() {
     assert!(msg.contains("absent_slot"), "got: {msg}");
     assert!(msg.contains("TOKEN"), "got: {msg}");
 }
+
+/// Each side numbers its own requests, so a server's request can carry the
+/// same id as ours. It has a `method`, so it is not our response.
+#[test]
+fn a_server_request_with_our_id_is_not_our_response() {
+    let mut client = spawn_script(
+        r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+      printf '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"pinger"}}}\n' ;;
+  esac
+done
+"#,
+    )
+    .expect("spawn");
+
+    let name = client.initialize().expect("initialize");
+    assert_eq!(name.as_deref(), Some("pinger"));
+}
+
+/// A line on stdout that is not JSON, such as a startup banner, is skipped.
+#[test]
+fn a_banner_on_stdout_does_not_fail_the_handshake() {
+    let mut client = spawn_script(
+        r#"
+echo 'Server v1.0 listening on stdio'
+printf '\377\376 not utf-8\n'
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      echo 'loading...'
+      printf '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"chatty"}}}\n' ;;
+  esac
+done
+"#,
+    )
+    .expect("spawn");
+
+    let name = client.initialize().expect("initialize");
+    assert_eq!(name.as_deref(), Some("chatty"));
+}
+
+/// Skipping lines must not extend the budget: a server that prints forever
+/// and never answers still times out.
+#[test]
+fn endless_noise_on_stdout_still_times_out() {
+    let mut client = spawn_script("while :; do echo noise; sleep 0.01; done")
+        .expect("spawn")
+        .with_timeouts(Duration::from_secs(2), Duration::from_secs(1));
+
+    let started = Instant::now();
+    let err = client.initialize().expect_err("no response ever comes");
+    assert!(err.to_string().contains("did not respond"), "got: {err}");
+    assert!(started.elapsed() < Duration::from_secs(20));
+}

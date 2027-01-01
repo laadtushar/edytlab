@@ -105,6 +105,25 @@ export function CapabilitiesMenu({ open, onClose }: CapabilitiesMenuProps) {
     };
   }, [open]);
 
+  // Focus goes into the popover and back to what opened it (#1456).
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    popRef.current?.focus();
+    return () => {
+      const at = document.activeElement;
+      if (at === null || at === document.body) opener?.focus();
+    };
+  }, [open]);
+
+  // The first checkbox, once the list is there and if focus has not moved on.
+  useEffect(() => {
+    const pop = popRef.current;
+    if (caps && pop && document.activeElement === pop) {
+      pop.querySelector<HTMLInputElement>("input")?.focus();
+    }
+  }, [caps, open]);
+
   // Close on outside click + Escape.
   useEffect(() => {
     if (!open) return;
@@ -115,7 +134,10 @@ export function CapabilitiesMenu({ open, onClose }: CapabilitiesMenuProps) {
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      // Closing the popover is all this Escape does: not the time selection.
+      e.stopPropagation();
+      onClose();
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -141,9 +163,10 @@ export function CapabilitiesMenu({ open, onClose }: CapabilitiesMenuProps) {
   return (
     <div
       ref={popRef}
+      tabIndex={-1}
       data-testid="capabilities-menu"
       role="dialog"
-      aria-label="Agent capabilities"
+      aria-label="Assistant capabilities"
       className="
         popover-in popover-in-up
         absolute bottom-full left-2 mb-2 z-20

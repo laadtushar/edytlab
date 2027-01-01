@@ -670,7 +670,7 @@ mod tests {
         // The text the window reads stays the error's own.
         assert_eq!(
             CallError::Failed(CommandError::NoSession).to_string(),
-            "no session loaded; call open_project first"
+            "No project is open. Open a project first."
         );
     }
 
