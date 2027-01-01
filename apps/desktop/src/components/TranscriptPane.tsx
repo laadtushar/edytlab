@@ -24,7 +24,7 @@
  * paths into one edit is how they drift.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { TranscriptWord } from "../lib/tauri-bridge";
 
@@ -87,9 +87,14 @@ export function TranscriptPane({
 
   const highlight = span ?? coveredByTime;
 
-  // Report the text selection outward, in seconds.
+  // Bumped when a drag ends, so the span it left is reported then.
+  const [dragEnds, setDragEnds] = useState(0);
+
+  // Report the text selection outward, in seconds: once a drag ends, not
+  // for every word it crosses (#1458). Each report re-renders the app
+  // and the timeline; only the pane needs to follow the pointer.
   useEffect(() => {
-    if (!span || !onSelectRange) return;
+    if (!span || !onSelectRange || dragging.current) return;
     const from = words[span.from];
     const to = words[span.to - 1];
     if (!from || !to) return;
@@ -98,14 +103,26 @@ export function TranscriptPane({
     // syllable behind, which is the same reasoning `cut_words` uses.
     onSelectRange({ start: from.start_sec, end: to.end_sec });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [span, words]);
+  }, [span, words, dragEnds]);
 
   useEffect(() => {
     const up = () => {
+      if (!dragging.current) return;
       dragging.current = false;
+      setDragEnds((n) => n + 1);
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
+  }, []);
+
+  // Stable, so a memoised `Word` re-renders only when what it shows does.
+  const startDrag = useCallback((i: number) => {
+    dragging.current = true;
+    setAnchor(i);
+    setFocus(i);
+  }, []);
+  const dragTo = useCallback((i: number) => {
+    if (dragging.current) setFocus(i);
   }, []);
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -204,43 +221,17 @@ export function TranscriptPane({
         </p>
       ) : null}
 
-      {words.map((w, i) => {
-        const selected = highlight !== null && i >= highlight.from && i < highlight.to;
-        return (
-          <span
-            key={i}
-            data-testid="transcript-word"
-            // The pointer half of the pane's keyboard selection (above).
-            role="presentation"
-            data-selected={selected ? "true" : "false"}
-            onMouseDown={(e) => {
-              if (e.button !== 0) return;
-              dragging.current = true;
-              setAnchor(i);
-              setFocus(i);
-            }}
-            onMouseEnter={() => {
-              if (dragging.current) setFocus(i);
-            }}
-            onDoubleClick={() => onSeek?.(w.start_sec)}
-            title={`${w.start_sec.toFixed(2)}s – ${w.end_sec.toFixed(2)}s`}
-            style={{
-              cursor: "text",
-              padding: "1px 2px",
-              borderRadius: 2,
-              background: selected ? "var(--accent)" : "transparent",
-              color: selected ? "var(--accent-fg)" : "inherit",
-              // A word the model was unsure of is worth seeing before
-              // you cut around it.
-              // Not on a selected word: dimmed on the accent fill it is 2.6:1.
-              opacity: w.confidence < 0.5 && !selected ? 0.55 : 1,
-              userSelect: "none",
-            }}
-          >
-            {w.text}{" "}
-          </span>
-        );
-      })}
+      {words.map((w, i) => (
+        <Word
+          key={i}
+          index={i}
+          word={w}
+          selected={highlight !== null && i >= highlight.from && i < highlight.to}
+          onDown={startDrag}
+          onEnter={dragTo}
+          onSeek={onSeek}
+        />
+      ))}
     </div>
   );
 }
@@ -263,3 +254,54 @@ function Empty({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/**
+ * One word. Memoised (#1458): a drag step changes the selection of a word
+ * or two, and a transcript of an hour holds about 10,000 of them. Its
+ * handlers are the pane's stable callbacks, taking the word's index.
+ */
+const Word = memo(function Word({
+  index,
+  word: w,
+  selected,
+  onDown,
+  onEnter,
+  onSeek,
+}: {
+  index: number;
+  word: TranscriptWord;
+  selected: boolean;
+  onDown: (index: number) => void;
+  onEnter: (index: number) => void;
+  onSeek?: (timeSec: number) => void;
+}) {
+  return (
+    <span
+      data-testid="transcript-word"
+      // The pointer half of the pane's keyboard selection (above).
+      role="presentation"
+      data-selected={selected ? "true" : "false"}
+      onMouseDown={(e) => {
+        if (e.button !== 0) return;
+        onDown(index);
+      }}
+      onMouseEnter={() => onEnter(index)}
+      onDoubleClick={() => onSeek?.(w.start_sec)}
+      title={`${w.start_sec.toFixed(2)}s – ${w.end_sec.toFixed(2)}s`}
+      style={{
+        cursor: "text",
+        padding: "1px 2px",
+        borderRadius: 2,
+        background: selected ? "var(--accent)" : "transparent",
+        color: selected ? "var(--accent-fg)" : "inherit",
+        // A word the model was unsure of is worth seeing before
+        // you cut around it.
+        // Not on a selected word: dimmed on the accent fill it is 2.6:1.
+        opacity: w.confidence < 0.5 && !selected ? 0.55 : 1,
+        userSelect: "none",
+      }}
+    >
+      {w.text}{" "}
+    </span>
+  );
+});

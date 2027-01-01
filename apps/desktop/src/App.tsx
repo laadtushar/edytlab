@@ -13,7 +13,7 @@
  * a one-click recovery path.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
 import { getProjectMeta, getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
 import { transport, transportKind } from "./lib/transport";
@@ -40,7 +40,6 @@ import { EmptyState } from "./components/EmptyState";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { InterruptedTakeNotice } from "./components/InterruptedTakeNotice";
 import { RenderWarningsNotice } from "./components/RenderWarningsNotice";
-import { GraphView } from "./components/GraphView";
 import { Settings } from "./components/Settings";
 import { ShortcutsOverlay } from "./components/ShortcutsOverlay";
 import {
@@ -100,6 +99,13 @@ import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
 import type { SetupRow } from "./lib/modelSetup";
 import { needsSettings } from "./lib/chat-errors";
+
+// The Graph tab's library (React Flow, dagre, d3) is about a quarter of the
+// start-up bundle and only that tab uses it (#1458), so it loads when the
+// tab first opens.
+const GraphView = lazy(() =>
+  import("./components/GraphView").then((m) => ({ default: m.GraphView })),
+);
 
 /** How long the project download waits for the project's name before offering "project". */
 const DOWNLOAD_NAME_WAIT_MS = 1_000;
@@ -419,6 +425,11 @@ function AppSession() {
     const handleTimelineKey = (e: KeyboardEvent) => {
       const t = timelineRef.current;
       if (!t) return;
+      // The timeline stays mounted behind the Transcript and Graph tabs
+      // (#1458), so the transport keys work there too. A key the view in
+      // front already answered is left to it; the zoom and view keys are
+      // for the timeline alone.
+      if (leftView !== "timeline" && e.defaultPrevented) return;
       if (e.key === " ") {
         e.preventDefault();
         // One press toggles once, even when the key is held (#431).
@@ -431,7 +442,7 @@ function AppSession() {
         e.preventDefault(); t.seekBy(e.shiftKey ? -1 : -5);
       } else if (e.key === "ArrowRight") {
         e.preventDefault(); t.seekBy(e.shiftKey ? 1 : 5);
-      } else {
+      } else if (leftView === "timeline") {
         handleViewKey(e, t);
       }
     };
@@ -509,7 +520,7 @@ function AppSession() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, showShortcuts, showTemplatePicker, paletteOpen, handleUndo, handleRedo]);
+  }, [selection, showShortcuts, showTemplatePicker, paletteOpen, handleUndo, handleRedo, leftView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1771,9 +1782,18 @@ function AppSession() {
             />
           ) : null}
 
-          <div className="flex-1 min-h-0 overflow-hidden">
-            {leftView === "timeline" ? (
-              timelineSource || tracks.length > 0 ? (
+          <div className="relative flex-1 min-h-0 overflow-hidden">
+            {/* The timeline stays mounted when another view is in front
+                (#1458): it holds the transport, so playback, the playhead
+                and the scroll survive a tab switch, and a double-click on
+                a transcript word seeks it. Hidden, not unmounted: it keeps
+                its size, so the waveforms need no redraw on the way back. */}
+            {timelineSource || tracks.length > 0 ? (
+              <div
+                data-testid="timeline-holder"
+                className={leftView === "timeline" ? "absolute inset-0" : "absolute inset-0 invisible"}
+                inert={leftView !== "timeline"}
+              >
                 <Timeline
                   ref={timelineRef}
                   audioPath={timelineSource}
@@ -1808,8 +1828,8 @@ function AppSession() {
                   mixCurrent={mixMatchesShown}
                   rendering={rendering}
                   onRequestRender={handleRenderPreview}
-                  // The mix's file was evicted from the preview cache while
-                  // the timeline was away: render it again, once (#607). Not
+                  // The mix's file was evicted from the preview cache
+                  // before the timeline read it: render it again, once (#607). Not
                   // during a compare, whose sides belong to no head and are
                   // held by the backend; its renders are not Play's to make.
                   onMixMissing={compareMode === null ? handleRenderPreview : undefined}
@@ -1840,37 +1860,44 @@ function AppSession() {
                     />
                   )}
                 />
-              ) : (
-                <EmptyState
-                  onOpen={handleOpenDialog}
-                  onOpenProject={handleOpenProject}
-                  onNewProject={handleNewProject}
-                  onShowTemplates={() => setShowTemplatePicker(true)}
-                  recents={recents}
-                  onOpenRecent={handleOpenRecent}
-                  onForgetRecent={handleForgetRecent}
+              </div>
+            ) : leftView === "timeline" ? (
+              <EmptyState
+                onOpen={handleOpenDialog}
+                onOpenProject={handleOpenProject}
+                onNewProject={handleNewProject}
+                onShowTemplates={() => setShowTemplatePicker(true)}
+                recents={recents}
+                onOpenRecent={handleOpenRecent}
+                onForgetRecent={handleForgetRecent}
+              />
+            ) : null}
+            {leftView === "transcript" ? (
+              <div className="absolute inset-0">
+                <TranscriptPane
+                  words={transcript.words}
+                  cutBlockedReason={cutBlockedReason(transcript.source)}
+                  selection={selection}
+                  onSelectRange={handleSelectionChange}
+                  onCutWords={handleCutWords}
+                  onSeek={handleSeekToMarker}
                 />
-              )
-            ) : leftView === "transcript" ? (
-              <TranscriptPane
-                words={transcript.words}
-                cutBlockedReason={cutBlockedReason(transcript.source)}
-                selection={selection}
-                onSelectRange={handleSelectionChange}
-                onCutWords={handleCutWords}
-                onSeek={handleSeekToMarker}
-              />
-            ) : (
-              <GraphView
-                head={head}
-                preview={previewId}
-                onSelectNode={handleSelectGraphNode}
-                onCompareNodes={handleCompareNodes}
-                onSetHead={handleGraphSetHead}
-                onRenameNode={handleGraphRenameNode}
-                path={historyPath}
-              />
-            )}
+              </div>
+            ) : leftView === "graph" ? (
+              <div className="absolute inset-0">
+                <Suspense fallback={null}>
+                  <GraphView
+                    head={head}
+                    preview={previewId}
+                    onSelectNode={handleSelectGraphNode}
+                    onCompareNodes={handleCompareNodes}
+                    onSetHead={handleGraphSetHead}
+                    onRenameNode={handleGraphRenameNode}
+                    path={historyPath}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
           </div>
         </section>
 

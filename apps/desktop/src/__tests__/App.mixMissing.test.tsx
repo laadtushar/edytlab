@@ -2,10 +2,12 @@
  * The window asks for its mix again when the cache has lost the file (#607).
  *
  * The transport plays `render_preview`'s file, an entry in the project's
- * preview cache. The Graph and Transcript tabs unmount the timeline, and
- * coming back loads that file again. The backend holds the entry the window
- * plays, so the agent's renders cannot evict it; this is the second line,
- * for a file that is gone anyway. The timeline reports a load that failed
+ * preview cache. The backend holds the entry the window plays, so the
+ * agent's renders cannot evict it; this is the second line, for a file that
+ * is gone anyway (a cache cleared by hand) when the player reads it. The
+ * Graph and Transcript tabs no longer unmount the timeline (#1458), so a
+ * tab switch reads nothing again; the loss shows up at a load, here the
+ * first one, and mid-play as the element's error, which takes the same path. The timeline reports a load that failed
  * because the file is missing (`Timeline.mixMissing.test.tsx`), and App
  * answers it with the window's own render, `handleRenderPreview`, so what
  * is asked of the backend is `render_preview` for the node shown: once for
@@ -70,6 +72,8 @@ const MIX_URL = mediaFileUrl(MIX);
 class Backend {
   /** What a render does to the file: put it back, or leave it as it is. */
   rewrites = true;
+  /** Renders that name the file without writing it, before `rewrites` applies. */
+  skipWrites = 0;
   readonly sent: { cmd: string; args: Args }[] = [];
   calls = 0;
 
@@ -78,7 +82,8 @@ class Backend {
     this.sent.push({ cmd, args });
     switch (cmd) {
       case "render_preview":
-        if (this.rewrites) files.gone.delete(MIX_URL);
+        if (this.skipWrites > 0) this.skipWrites--;
+        else if (this.rewrites) files.gone.delete(MIX_URL);
         return MIX;
       case "get_session_head":
         return HEAD;
@@ -117,12 +122,28 @@ async function previewed(backend: Backend) {
   expect(mixError()).toBeNull();
 }
 
-/** Away to the Transcript tab and back: the timeline unmounts and mounts again. */
+/**
+ * Open the app and press Preview with the mix's file gone, answering
+ * `status` for it: the first render names the file without writing it.
+ */
+async function previewedWithMixGone(backend: Backend, status: number) {
+  bootIpc(backend);
+  render(<App />);
+  await screen.findByTestId("timeline-lane-mute");
+  await quiet(backend);
+  files.gone.set(MIX_URL, status);
+  backend.skipWrites = 1;
+
+  fireEvent.click(screen.getByTestId("render-preview-button"));
+  await waitFor(() => expect(loadsOfMix()).toBeGreaterThan(0));
+}
+
+/** Away to the Transcript tab and back: the timeline stays mounted (#1458). */
 async function switchTabsAndBack(backend: Backend) {
   fireEvent.click(screen.getByTestId("tab-transcript"));
-  await waitFor(() => expect(screen.queryByTestId("timeline-lane-mute")).toBeNull());
+  await screen.findByTestId("transcript-empty");
   fireEvent.click(screen.getByTestId("tab-timeline"));
-  await screen.findByTestId("timeline-lane-mute");
+  await waitFor(() => expect(screen.queryByTestId("transcript-empty")).toBeNull());
   await quiet(backend);
 }
 
@@ -134,15 +155,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a mix the cache lost while the timeline was away", () => {
-  it("is rendered again on the way back, and loaded", async () => {
+describe("a mix the cache lost", () => {
+  it("is rendered again, and loaded", async () => {
     const backend = new Backend();
-    await previewed(backend);
-    const before = loadsOfMix();
-    // Evicted: the next read of it answers 404, until a render writes it.
-    files.gone.set(MIX_URL, 404);
-
-    await switchTabsAndBack(backend);
+    await previewedWithMixGone(backend, 404);
 
     // Waited for, not read at once: the load that finds the file gone and
     // the render it asks for are answers that React draws on its own schedule.
@@ -152,9 +168,7 @@ describe("a mix the cache lost while the timeline was away", () => {
         { node: HEAD },
       ]),
     );
-    await waitFor(() =>
-      expect(loadsOfMix() - before, "the lost load, and the load of what was rendered").toBe(2),
-    );
+    await waitFor(() => expect(loadsOfMix(), "the lost load, and the load of what was rendered").toBe(2));
     await quiet(backend);
     expect(mixError()).toBeNull();
     expect(backend.renders()).toHaveLength(2);
@@ -162,11 +176,8 @@ describe("a mix the cache lost while the timeline was away", () => {
 
   it("is an error after one try when the render does not bring the file back", async () => {
     const backend = new Backend();
-    await previewed(backend);
     backend.rewrites = false;
-    files.gone.set(MIX_URL, 404);
-
-    await switchTabsAndBack(backend);
+    await previewedWithMixGone(backend, 404);
     await quiet(backend);
 
     await waitFor(() => expect(mixError()).not.toBeNull());
@@ -176,27 +187,23 @@ describe("a mix the cache lost while the timeline was away", () => {
 
   it("is not rendered again for a failure that is not a lost file", async () => {
     const backend = new Backend();
-    await previewed(backend);
-    files.gone.set(MIX_URL, 403);
-
-    await switchTabsAndBack(backend);
+    await previewedWithMixGone(backend, 403);
 
     await waitFor(() => expect(mixError()).not.toBeNull());
     expect(mixError()!.textContent).toMatch(/Could not load the mix/);
     expect(backend.renders(), "a refused path is not repaired by rendering").toEqual([{ node: HEAD }]);
   });
+});
 
-  it("is not rendered again while the file is there", async () => {
+describe("a tab switch (#1458)", () => {
+  it("keeps the mix: it is not read again, nor rendered", async () => {
     const backend = new Backend();
     await previewed(backend);
     const before = loadsOfMix();
 
     await switchTabsAndBack(backend);
 
-    await waitFor(() =>
-      expect(loadsOfMix() - before, "the mix is read again on the way back").toBe(1),
-    );
-    await quiet(backend);
+    expect(loadsOfMix() - before, "the timeline stayed mounted").toBe(0);
     expect(backend.renders()).toEqual([{ node: HEAD }]);
     expect(mixError()).toBeNull();
   });

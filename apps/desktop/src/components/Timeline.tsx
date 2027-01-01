@@ -36,6 +36,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import WaveSurfer from "wavesurfer.js";
@@ -188,8 +189,9 @@ export interface TimelineProps {
    * once it has (#607).
    *
    * The mix is an entry in the project's preview cache, which evicts its
-   * oldest entries, and the timeline loads it again whenever it mounts (a
-   * switch to the Graph or Transcript tab and back). A load that fails
+   * oldest entries, and the timeline streams it, reading it again as it
+   * plays and whenever it mounts (it stays mounted behind the Graph and
+   * Transcript tabs, #1458). A load that fails
    * because the file is missing (`isMissingFileError`) asks for this once
    * for each `mixPath`, instead of showing "Could not load the mix" for a
    * mix the user was just playing. A node renders to the same name, so the
@@ -428,8 +430,12 @@ interface LaneProps {
    * and at zoom 0 every lane stretches its own duration across the full
    * width, so the same x means a different time on every one. Absent
    * means no playhead is drawn.
+   *
+   * A source to subscribe to rather than a number: playback moves it every
+   * animation frame, and as a prop it re-rendered every lane, clip strip
+   * and automation lane 60 times a second (#1458). Only the line reads it.
    */
-  playheadSec?: number;
+  playhead?: TimeSource;
   /**
    * Track-head menu. Absent hides the menu entirely, which is what a
    * caller that cannot act on these gets — a menu whose items do
@@ -450,6 +456,72 @@ const LANE_SCROLL_ATTRIBUTE = "data-lane-scroll";
 const LANE_LOAD_MARGIN_PX = 600;
 /** How long a lane must stay near the view before it loads (`useNearView`). */
 const LANE_LOAD_DWELL_MS = 120;
+
+/**
+ * The transport's time, read by the lanes' playhead lines alone (#1458).
+ * Playback moves it every animation frame; kept in React state it re-rendered
+ * the whole timeline at that rate.
+ */
+export interface TimeSource {
+  get: () => number;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** A [`TimeSource`] that can be set, and tells its readers when it changes. */
+export function timeStore(): TimeSource & { set: (sec: number) => void } {
+  let sec = 0;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => sec,
+    set: (next) => {
+      if (next === sec) return;
+      sec = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** A source that stays at `sec`: the caller is the authority. */
+function fixedTime(sec: number): TimeSource {
+  return { get: () => sec, subscribe: () => () => undefined };
+}
+
+/**
+ * Where the playhead sits on a lane, in pixels from the surface's left edge,
+ * drawn only when on screen.
+ *
+ * On the timeline's axis, so a seek moves every lane's playhead to the
+ * same place — including lanes whose own audio is shorter than the
+ * session, which is exactly where WaveSurfer's clamped cursor gave
+ * the wrong answer — and a zoomed lane puts it on the audio playing.
+ */
+function LanePlayhead({ source, viewport }: { source: TimeSource; viewport: Viewport }) {
+  const playheadSec = useSyncExternalStore(source.subscribe, source.get);
+  if (!(viewport.pxPerSec > 0)) return null;
+  const x = secToPx(clamp(playheadSec, 0, viewport.durationSec), viewport);
+  if (x < 0 || x > viewport.widthPx) return null;
+  return (
+    <div
+      data-testid="timeline-playhead"
+      data-playhead-sec={playheadSec}
+      style={{
+        position: "absolute",
+        top: 4,
+        bottom: 4,
+        left: x,
+        width: 1,
+        background: "var(--accent)",
+        pointerEvents: "none",
+      }}
+    />
+  );
+}
 
 function TrackLane({
   name,
@@ -476,7 +548,7 @@ function TrackLane({
   peaksTrack,
   snapToZero,
   verticalZoom,
-  playheadSec,
+  playhead: playheadSource,
   trackIndex,
   onRenameTrack,
   onDuplicateTrack,
@@ -992,21 +1064,6 @@ function isAbort(err: unknown): boolean {
   }, [draftSelection, viewport, onSelectionChange, onSeek, maybeSnap]);
 
   /**
-   * Where the playhead sits on this lane, in pixels from the surface's
-   * left edge, or null when it is off screen or there is nothing to draw.
-   *
-   * On the timeline's axis, so a seek moves every lane's playhead to the
-   * same place — including lanes whose own audio is shorter than the
-   * session, which is exactly where WaveSurfer's clamped cursor gave
-   * the wrong answer — and a zoomed lane puts it on the audio playing.
-   */
-  const playhead = useMemo(() => {
-    if (playheadSec === undefined || !(viewport.pxPerSec > 0)) return null;
-    const x = secToPx(clamp(playheadSec, 0, viewport.durationSec), viewport);
-    return x >= 0 && x <= viewport.widthPx ? x : null;
-  }, [playheadSec, viewport]);
-
-  /**
    * The selection on screen: clipped to the surface, and null when none
    * of it is in view.
    */
@@ -1255,21 +1312,7 @@ function isAbort(err: unknown): boolean {
             display: spectrogramEnabled ? "block" : "none",
           }}
         />
-        {playhead !== null ? (
-          <div
-            data-testid="timeline-playhead"
-            data-playhead-sec={playheadSec}
-            style={{
-              position: "absolute",
-              top: 4,
-              bottom: 4,
-              left: playhead,
-              width: 1,
-              background: "var(--accent)",
-              pointerEvents: "none",
-            }}
-          />
-        ) : null}
+        {playheadSource ? <LanePlayhead source={playheadSource} viewport={viewport} /> : null}
         {overlay ? (
           <div
             data-testid="timeline-selection-overlay"
@@ -1512,7 +1555,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
      * When the mix becomes the thing being played, this is the value
      * that changes and nothing else has to.
      */
-    const [transportSec, setTransportSec] = useState(0);
+    // The transport's time: a store the lanes' playhead lines subscribe to,
+    // not state, so playback does not re-render the timeline (#1458).
+    const transportTime = useMemo(timeStore, []);
+    const setTransportSec = transportTime.set;
 
     /**
      * Whether the transport is playing, for the play button to show.
@@ -1880,7 +1926,10 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
         fade?.finish();
       };
     }, [mixPath, mixReload]);
-    const playheadSec = playheadSecProp ?? transportSec;
+    const playhead = useMemo(
+      () => (playheadSecProp === undefined ? transportTime : fixedTime(playheadSecProp)),
+      [playheadSecProp, transportTime],
+    );
 
     /**
      * The session's length: the furthest point any clip on any track
@@ -2621,7 +2670,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(
                   onDurationChange={idx === 0 ? setHeadLaneDuration : undefined}
                   onLoadErrorChange={idx === 0 ? onLoadErrorChange : undefined}
                   viewport={viewport}
-                  playheadSec={playheadSec}
+                  playhead={playhead}
                   snapToZero={snapToZero}
                   verticalZoom={verticalZoom}
                   trackIndex={trackIndex(idx)}

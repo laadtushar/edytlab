@@ -1,9 +1,10 @@
 /**
- * A mix the preview cache evicted plays again after a tab switch (#607).
+ * A mix the preview cache evicted is rendered again and plays (#607).
  *
  * The transport plays `render_preview`'s file, an entry in the project's
- * bounded preview cache. The Graph and Transcript tabs unmount the
- * timeline, and coming back loads the file again. The backend now holds the
+ * bounded preview cache, and streams it. The Graph and Transcript tabs used
+ * to unmount the timeline, so coming back loaded the file again; it stays
+ * mounted behind them since #1458, and a tab switch reads nothing again. The backend now holds the
  * entry the window plays, so the agent's renders cannot evict it; this is
  * the second line, for a file that is gone anyway (a cache cleared by hand,
  * or one held by nothing after Save As): the load that finds nothing asks
@@ -88,7 +89,7 @@ async function playedOnce(app: App) {
   return { page, mixFile, restore };
 }
 
-/** Away to the Graph tab and back, which unmounts the timeline and mounts it again. */
+/** Away to the Graph tab and back. The timeline stays mounted behind it (#1458). */
 async function switchTabsAndBack(page: Page): Promise<void> {
   await page.getByTestId("tab-graph").click();
   await expect(page.getByTestId("graph-bubble")).toHaveCount(1);
@@ -180,7 +181,7 @@ test.describe("a mix the cache evicted", () => {
     try {
       await switchTabsAndBack(page);
 
-      await expect.poll(async () => (await mix(page)).loaded, { message: "the mix loaded again" }).toBe(1);
+      await expect.poll(async () => (await mix(page)).loaded, { message: "the mix is still loaded" }).toBe(1);
       await app.settle();
       expect(await app.requestsFor("render_preview"), "a file that is there is loaded, not rendered").toEqual([
         { node: HEAD },
