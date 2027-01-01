@@ -104,6 +104,7 @@ fn new_rig(signed_in: bool) -> Rig {
 
     let app = mock_builder()
         .manage(state.clone())
+        .manage(commands::RecorderState(std::sync::Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             commands::open_project,
             commands::send_message,

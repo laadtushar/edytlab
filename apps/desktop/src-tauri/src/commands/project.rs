@@ -25,8 +25,10 @@ pub(crate) fn allow_assets_in_dir<R: Runtime>(app: &AppHandle<R>, dir: &std::pat
 pub async fn open_project<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, Workspace>,
+    recording: State<'_, super::recording::RecorderState>,
     path: String,
 ) -> CmdResult<ProjectInfo> {
+    super::recording::check_can_switch_project(&recorder::gate::GATE, &recording.0)?;
     let host = TauriHost::new(app);
     blocking(&state, move |state| {
         Ok(project::open_project(state, &host, path)?)
@@ -128,8 +130,10 @@ pub async fn save_head_trail<R: Runtime>(
 pub async fn save_project_as<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, Workspace>,
+    recording: State<'_, super::recording::RecorderState>,
     dest: String,
 ) -> CmdResult<crate::project::CopyReport> {
+    super::recording::check_can_switch_project(&recorder::gate::GATE, &recording.0)?;
     let host = TauriHost::new(app);
     blocking(&state, move |state| {
         Ok(project::save_project_as(state, &host, dest)?)

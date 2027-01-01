@@ -106,7 +106,11 @@ over itself, or trashed and made again) is refused too while anything but the
 window holds the old store, an assistant turn most likely: wait for the turn to
 end, then open the project again. A folder that a store is already open on (the
 window's, or the one an assistant turn is working in) is not an error: the open
-reads the folder again into that store, whichever way the path is spelt.
+reads the folder again into that store, whichever way the path is spelt. In the
+desktop app the open is also refused while a take is recording or a timed
+recording is armed, since a take goes into the project open when it started
+(#1455): stop it first. A punch-in does not hold it: a punch take that ends in
+another project is refused and its file kept.
 
 **Example:**
 ```typescript
@@ -319,7 +323,8 @@ interface CopyReport {
 folder; `dest` exists and is not empty; the copy fails part way, or is not
 whole when it is checked (the head's node, or audio the head plays, is missing
 from it; the error names the file). In each of the last two `dest` is left for
-inspection.
+inspection. In the desktop app, also refused while a take is recording or a timed
+recording is armed (#1455).
 
 ---
 

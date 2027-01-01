@@ -31,6 +31,29 @@ fn lock_recorder_slot(
     })
 }
 
+/// Refused in the open project while anything records into it (#1455).
+pub(crate) const SWITCH_WHILE_RECORDING: &str =
+    "Stop the recording before opening another project or saving a copy.";
+
+/// Whether the open project may change now (#1455).
+///
+/// A take's file is placed in the project open when it starts, and the
+/// take is loaded into whatever is open when it stops, a timed one too. So
+/// while a take records or a timer is armed, the project stays put:
+/// `open_project` and `save_project_as` ask this first, and the app's
+/// buttons say the same before they are pressed. A punch-in is not asked
+/// about: it notes the project it began in and refuses a take that ends in
+/// another, keeping the file and saying where it is.
+pub(crate) fn check_can_switch_project(
+    gate: &recorder::gate::Gate,
+    recording: &std::sync::Mutex<Option<ActiveTake>>,
+) -> Result<(), String> {
+    if gate.timer_armed() || lock_recorder_slot(recording).is_some() {
+        return Err(SWITCH_WHILE_RECORDING.into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn start_recording(
     state: State<'_, RecorderState>,
@@ -1389,6 +1412,35 @@ mod recording_latency_tests {
             .unwrap_err();
         assert_eq!(e, "already recording");
         assert!(slot.lock().unwrap().is_some(), "the running take is kept");
+    }
+
+    /// Nothing records into a project the person has left (#1455): while a
+    /// take runs or a timer is armed, the project stays. A punch-in handles
+    /// a switch itself, so it is not a reason to refuse one.
+    #[test]
+    fn the_project_stays_while_anything_records_into_it() {
+        let gate = recorder::gate::Gate::new();
+        let free = free_slot();
+        assert!(check_can_switch_project(&gate, &free).is_ok());
+
+        let taking = std::sync::Mutex::new(Some(ActiveTake {
+            recorder: None,
+            dest: None,
+        }));
+        assert_eq!(
+            check_can_switch_project(&gate, &taking).unwrap_err(),
+            SWITCH_WHILE_RECORDING
+        );
+
+        let punch = gate.begin_punch().unwrap();
+        assert!(check_can_switch_project(&gate, &free).is_ok());
+        drop(punch);
+
+        let timer = gate.arm_timer().unwrap();
+        assert!(check_can_switch_project(&gate, &free).is_err());
+        drop(timer);
+
+        assert!(check_can_switch_project(&gate, &free).is_ok());
     }
 
     /// `Recorder::start` runs with the slot locked (that is what closes the

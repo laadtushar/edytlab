@@ -115,6 +115,23 @@ describe("I and O (#1456)", () => {
   });
 });
 
+describe("a key a focused control already answered (#1455)", () => {
+  it("is left to that control", async () => {
+    await boot();
+    player.now = 3;
+    // A clip chip or an automation point prevents the default of the arrow
+    // it moves by; the window sees the same event afterwards.
+    const chip = document.createElement("button");
+    document.body.append(chip);
+    chip.addEventListener("keydown", (e) => e.preventDefault());
+    press("i", chip);
+    expect(selection()).toBeNull();
+    chip.remove();
+    press("i");
+    await waitFor(() => expect(selection()).toContain("0:03.00"));
+  });
+});
+
 describe("the single-key shortcuts switch (#1456)", () => {
   it("turns character keys off, and Ctrl+/ still opens the overlay", async () => {
     await boot();
