@@ -35,7 +35,11 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Default model Claude Sonnet 5.6, Opus 5.6 in the list; saved models kept (#1401) | v0.13.0 |
 | Progress notes between steps on Anthropic's own API, not at a custom base URL (#1401, #1440) | v0.13.0 |
 | Conversation cached within a request (#1438) | v0.13.0 |
-| Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with this release (#1398) | pending |
+| A state with a NaN or infinity is refused, not stored unreadable (PR 1467) | v0.13.1 |
+| Header Stop cancels a timed take; skill and MCP server names can't clash; one bad profile or mcp.json no longer loses settings (PR 1467) | v0.13.1 |
+| MCP server env can't read a model provider's keychain slot; recipes only edit and load (PR 1469) | v0.13.1 |
+| Leading byte order mark dropped before the stream parser (PR 1465, RUSTSEC-2026-0733) | v0.13.1 |
+| Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with the next minor release, v0.14.0 (not in v0.13.1) (#1398) | pending |
 | I and O set the selection at the playhead; single-key shortcuts can be turned off in the shortcuts overlay, and Ctrl/Cmd+/ opens it; the site's getting-started shortcuts table and user guide (Playback) gain them with this release (#1456) | pending |
 | While a take records or a timed recording is armed, New, Open and Save As are off and the backend refuses them; opening a project starts its selection, zoom and playhead from its own view and ends an A/B compare; the site's user guide (Recording and Punching In) gains a line on it with this release (#1455) | pending |
 
