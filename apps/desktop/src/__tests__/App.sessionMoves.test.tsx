@@ -116,6 +116,12 @@ class Backend extends HeldTrackReads {
         };
       case "save_head_trail":
         return null;
+      // Opening another project: the picker answers a folder, the store is
+      // opened with this head.
+      case "plugin:dialog|open":
+        return "/home/user/Music/other";
+      case "open_project":
+        return { path: "/home/user/Music/other", head: this.head };
       default:
         return appAnswer(cmd);
     }
@@ -364,5 +370,20 @@ describe("a node the assistant creates", () => {
       track: 0,
       gainDb: 2,
     });
+  });
+});
+
+describe("opening another project during an A/B compare (#1455)", () => {
+  it("ends the compare, which was of the left project's nodes", async () => {
+    const backend = await start();
+    await openCompare(backend);
+
+    await act(async () => {
+      screen.getByTestId("open-project-button").click();
+    });
+    await waitFor(() => expect(backend.count("open_project")).toBe(1));
+    await quiet(backend);
+
+    await waitFor(() => expect(screen.queryByTestId("ab-compare-bar")).not.toBeInTheDocument());
   });
 });

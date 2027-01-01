@@ -57,6 +57,11 @@ macro_rules! mock_window {
     ($state:expr; $($handlers:tt)*) => {{
         let app = tauri::test::mock_builder()
             .manage($state)
+            // `open_project` and `save_project_as` ask the recorder slot
+            // whether a take is running (#1455).
+            .manage(edytlab_desktop_lib::commands::RecorderState(
+                std::sync::Mutex::new(None),
+            ))
             .invoke_handler(tauri::generate_handler![$($handlers)*])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("mock app");

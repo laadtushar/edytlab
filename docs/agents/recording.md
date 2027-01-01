@@ -20,6 +20,7 @@ Read before touching playback, microphone capture, latency calibration or punch-
 - Never use a caller's path or the working directory, which is `/` (read-only) for an app opened from the Finder, the install folder on Windows and `src-tauri/` in dev: the window passed a bare `recording_<ms>.wav` and the take was lost or left outside the project.
 - A timer cancelled mid-take still writes what was recorded and answers its `path`, and the window loads it like any take.
 - The timer's Cancel is `cancel_timer_record`, its own flag in `recorder::gate::GATE` (#1455): `timer_record` may not call `progress::begin`, `cancelled` or `request_cancel`, which belong to the agent's long tools (`tests/timer_cancel.rs`).
+- The project stays open while a take records or a timer is armed (#1455): `open_project` and `save_project_as` ask `check_can_switch_project` (recorder slot, `Gate::timer_armed`) first, and the window turns New, Open and Save As off. A take is placed in the project open when it starts and loaded into whatever is open when it stops, so a switch in between put B's track on A's file. A punch-in is left out on purpose: it keeps the project generation it began in and refuses a take that ends elsewhere, keeping the file (`e2e/punch.spec.ts`).
 - The file's name is its hash, so the window names the track "Recording N" (`nextRecordingName`, one past the highest in the session) through `batch_load`'s `names`, which the `load` tool takes as `name`.
 
 ### A take streams to disk (#1203; `crates/recorder`: `ring.rs`, `take.rs`)

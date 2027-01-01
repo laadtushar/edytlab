@@ -91,7 +91,8 @@ import {
   saveViewState,
   type RecentProject,
 } from "./lib/tauri-bridge";
-import { type ViewToApply, viewToApply, viewToSave } from "./lib/viewState";
+import { type ViewToApply, viewForOpen, viewToApply, viewToSave } from "./lib/viewState";
+
 import { readSavedTrail } from "./lib/headTrail";
 
 import type { LeftView } from "./lib/views";
@@ -101,6 +102,9 @@ import { useRenderWarnings } from "./hooks/useRenderWarnings";
 import { exportNotice as exportWarningNotice, mixNotice } from "./lib/renderWarnings";
 import type { SetupRow } from "./lib/modelSetup";
 import { needsSettings } from "./lib/chat-errors";
+
+/** Said when a project move is refused while recording; the backend says the same (#1455). */
+const SWITCH_WHILE_RECORDING = "Stop the recording before opening another project or saving a copy.";
 
 // The Graph tab's library (React Flow, dagre, d3) is about a quarter of the
 // start-up bundle and only that tab uses it (#1458), so it loads when the
@@ -344,6 +348,11 @@ function AppSession() {
   // A scheduled recording is armed (waiting or recording), which `isRecording`
   // also covers; named apart so the Punch control can say which it is.
   const [timerArmed, setTimerArmed] = useState(false);
+  // A take, timed or not, records into the project that was open when it
+  // started, so that project stays open until it ends (#1455). The backend
+  // refuses the same (`check_can_switch_project`). A punch-in notes its
+  // project and refuses a take that ends in another, so it is not held.
+  const switchBlocked = isRecording || timerArmed ? SWITCH_WHILE_RECORDING : null;
   // What the last punch-in was placed with, said once.
   const [punchNotice, setPunchNotice] = useState<string | null>(null);
   // Projects this machine has opened. Empty on a first launch, and the
@@ -453,11 +462,12 @@ function AppSession() {
     const handleTimelineKey = (e: KeyboardEvent) => {
       const t = timelineRef.current;
       if (!t) return;
-      // The timeline stays mounted behind the Transcript and Graph tabs
-      // (#1458), so the transport keys work there too. A key the view in
-      // front already answered is left to it; the zoom and view keys are
-      // for the timeline alone.
-      if (leftView !== "timeline" && e.defaultPrevented) return;
+      // A key a focused control already answered (an arrow on a clip chip
+      // or an automation point, a key the view in front took) is left to
+      // it (#1455, #1458). The timeline stays mounted behind the Transcript
+      // and Graph tabs, so the transport keys work there too; the zoom and
+      // view keys are for the timeline alone.
+      if (e.defaultPrevented) return;
       if (e.key === " ") {
         e.preventDefault();
         // One press toggles once, even when the key is held (#431).
@@ -894,7 +904,9 @@ function AppSession() {
           .then(readSavedTrail)
           .catch(() => null),
       ]);
-      applyView(viewToApply(view), "replace");
+      // Whatever the saved view lacks starts empty: nothing chosen in the
+      // project that was left carries into this one (#1455).
+      applyView(viewForOpen(view), "replace");
       // A preview of the project that was left is nothing in this one, even
       // when both happen to be on the same head (#522).
       clearPreview();
@@ -952,6 +964,8 @@ function AppSession() {
         path,
         restore: async () => {
           projectGenerationRef.current += 1;
+          // A compare is of the left project's nodes (#1455).
+          setCompareMode(null);
           return restoreView();
         },
       });
@@ -968,6 +982,10 @@ function AppSession() {
   const personMovesRef = useRef(0);
   const handleOpenRecent = useCallback(
     async (path: string) => {
+      if (switchBlocked) {
+        setRenderError(switchBlocked);
+        return;
+      }
       personMovesRef.current += 1;
       try {
         await openRecent(path);
@@ -975,7 +993,7 @@ function AppSession() {
         setRenderError(failureToShow(e));
       }
     },
-    [openRecent],
+    [openRecent, switchBlocked],
   );
 
   useEffect(() => {
@@ -1002,6 +1020,10 @@ function AppSession() {
    * created a project as a side effect and never said so.
    */
   const handleOpenProject = useCallback(async () => {
+    if (switchBlocked) {
+      setRenderError(switchBlocked);
+      return;
+    }
     try {
       const dir = await pickProjectDirectory();
       if (!dir) return;
@@ -1009,7 +1031,7 @@ function AppSession() {
     } catch (e) {
       setRenderError(failureToShow(e));
     }
-  }, [handleOpenRecent]);
+  }, [handleOpenRecent, switchBlocked]);
 
   /**
    * Start a new project.
@@ -1025,6 +1047,10 @@ function AppSession() {
    * between.
    */
   const handleNewProject = useCallback(async () => {
+    if (switchBlocked) {
+      setRenderError(switchBlocked);
+      return;
+    }
     try {
       const dir = await pickProjectDirectory("new");
       if (!dir) return;
@@ -1032,7 +1058,7 @@ function AppSession() {
     } catch (e) {
       setRenderError(failureToShow(e));
     }
-  }, [handleOpenRecent]);
+  }, [handleOpenRecent, switchBlocked]);
 
   /**
    * Save As: copy the project somewhere new and carry on there.
@@ -1045,6 +1071,10 @@ function AppSession() {
    * with no other request in flight (#1336).
    */
   const handleSaveProjectAs = useCallback(async () => {
+    if (switchBlocked) {
+      setRenderError(switchBlocked);
+      return;
+    }
     try {
       const dir = await pickProjectDirectory("saveAs");
       if (!dir) return;
@@ -1057,6 +1087,7 @@ function AppSession() {
         dest: dir,
         adopted: () => {
           projectGenerationRef.current += 1;
+          setCompareMode(null);
         },
       });
       setOpenProjectPath(dir);
@@ -1074,7 +1105,7 @@ function AppSession() {
     } catch (e) {
       setRenderError(failureToShow(e));
     }
-  }, [persistView, move]);
+  }, [persistView, move, switchBlocked]);
 
   /**
    * Download the project as a ZIP (the browser only, #1389), offered under
@@ -1739,6 +1770,7 @@ function AppSession() {
         hasProject={Boolean(head)}
         onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}
+        projectSwitchBlocked={switchBlocked}
       />
 
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_360px] gap-px bg-[var(--border)]">

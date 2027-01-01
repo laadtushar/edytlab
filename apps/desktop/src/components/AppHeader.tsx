@@ -69,6 +69,11 @@ export interface AppHeaderProps {
    */
   onNewProject?: () => void;
   onOpenProject?: () => void;
+  /**
+   * Why New, Open and Save As are off, or null when they are on: a take
+   * records into the project open when it started (#1455).
+   */
+  projectSwitchBlocked?: string | null;
 }
 
 export function AppHeader({
@@ -85,6 +90,7 @@ export function AppHeader({
   hasProject,
   onNewProject,
   onOpenProject,
+  projectSwitchBlocked = null,
 }: AppHeaderProps) {
   const punching = punch?.punching ?? false;
   return (
@@ -131,10 +137,11 @@ export function AppHeader({
           <button
             type="button"
             data-testid="new-project-button"
+            disabled={projectSwitchBlocked !== null}
             onClick={onNewProject}
-            title="Start a new project in an empty folder"
+            title={projectSwitchBlocked ?? "Start a new project in an empty folder"}
             className="
-              btn-tool inline-flex items-center gap-2
+              btn-tool inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-40
               rounded-md px-3 py-1.5
               font-mono text-[11px] uppercase tracking-wider
               transition
@@ -147,10 +154,11 @@ export function AppHeader({
           <button
             type="button"
             data-testid="open-project-button"
+            disabled={projectSwitchBlocked !== null}
             onClick={onOpenProject}
-            title="Open an existing project folder"
+            title={projectSwitchBlocked ?? "Open an existing project folder"}
             className="
-              btn-tool inline-flex items-center gap-2
+              btn-tool inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-40
               rounded-md px-3 py-1.5
               font-mono text-[11px] uppercase tracking-wider
               transition
@@ -163,10 +171,11 @@ export function AppHeader({
           <button
             type="button"
             data-testid="save-as-button"
+            disabled={projectSwitchBlocked !== null}
             onClick={onSaveAs}
-            title="Copy this project to a new folder and continue there"
+            title={projectSwitchBlocked ?? "Copy this project to a new folder and continue there"}
             className="
-              btn-tool inline-flex items-center gap-2
+              btn-tool inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-40
               rounded-md px-3 py-1.5
               font-mono text-[11px] uppercase tracking-wider
               transition

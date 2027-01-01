@@ -94,3 +94,17 @@ export function viewToSave(current: {
     playhead_sec: current.playheadSec,
   };
 }
+
+/**
+ * The view to open a project with: its saved view, and for whatever that
+ * lacks, the empty view (fit zoom, no selection, playhead at the start).
+ *
+ * Opening `replace`s the view, but `applyView` sets only what it is given,
+ * so a project saved with no selection (or a new one) kept the selection,
+ * zoom and playhead of the project that was left, and the chat, Punch and
+ * Export acted on a range never chosen in this one (#1455). Launch still
+ * uses `viewToApply` with `fill`: nothing of another project is on screen.
+ */
+export function viewForOpen(view: ViewState | null | undefined): Required<ViewToApply> {
+  return { zoomPxPerSec: 0, selection: null, playheadSec: 0, ...viewToApply(view) };
+}

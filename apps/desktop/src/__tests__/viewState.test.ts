@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { viewToApply, viewToSave } from "../lib/viewState";
+import { viewForOpen, viewToApply, viewToSave } from "../lib/viewState";
 
 describe("viewToApply", () => {
   it("says nothing at all for an absent or empty file", () => {
@@ -123,6 +123,29 @@ describe("viewToSave", () => {
       zoomPxPerSec: 120,
       selection: { start: 0.5, end: 9 },
       playheadSec: 4,
+    });
+  });
+});
+
+describe("viewForOpen (#1455)", () => {
+  it("starts what the saved view lacks from the empty view", () => {
+    const empty = { zoomPxPerSec: 0, selection: null, playheadSec: 0 };
+    expect(viewForOpen(null)).toEqual(empty);
+    expect(viewForOpen({})).toEqual(empty);
+    // A corrupt part is as good as absent.
+    expect(viewForOpen({ selection: [5, 1], zoom_px_per_sec: -1 })).toEqual(empty);
+  });
+
+  it("keeps every part the saved view has", () => {
+    expect(viewForOpen({ zoom_px_per_sec: 80, selection: [1, 2], playhead_sec: 3 })).toEqual({
+      zoomPxPerSec: 80,
+      selection: { start: 1, end: 2 },
+      playheadSec: 3,
+    });
+    expect(viewForOpen({ selection: [1, 2] })).toEqual({
+      zoomPxPerSec: 0,
+      selection: { start: 1, end: 2 },
+      playheadSec: 0,
     });
   });
 });

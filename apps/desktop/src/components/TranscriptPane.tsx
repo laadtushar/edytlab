@@ -62,6 +62,16 @@ export function TranscriptPane({
   // seeing an inverted range.
   const [anchor, setAnchor] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
+  // The indices are of these words: new words (another transcript, another
+  // project) start with no selection, so Delete cannot cut words other
+  // than the ones that were highlighted (#1455). Reset while rendering, so
+  // the report below never sees old indices on new words.
+  const [wordsOfSpan, setWordsOfSpan] = useState(words);
+  if (wordsOfSpan !== words) {
+    setWordsOfSpan(words);
+    setAnchor(null);
+    setFocus(null);
+  }
   const dragging = useRef(false);
 
   const span = useMemo(() => {

@@ -64,6 +64,8 @@ class Backend {
       case "open_project":
         this.head = this.openedHead;
         return { path: OTHER, head: this.openedHead };
+      case "start_recording":
+        return "recording";
       // What the real command does if it is asked: move `HEAD`, durably.
       case "set_head_to":
         this.head = args.nodeId as string;
@@ -152,5 +154,46 @@ describe("opening a project whose saved view names an older head", () => {
 
     await waitFor(() => expect(screen.getByTestId("status-bar-selection")).toBeVisible());
     expect(screen.getByTestId("status-bar-selection")).toHaveTextContent("sel 0:00.50 → 0:01.50");
+  });
+});
+
+describe("opening a project starts from that project's own view (#1455)", () => {
+  it("drops the selection of the project that was left when the new one saved none", async () => {
+    const backend = new Backend();
+    backend.view = { selection: [0.5, 1.5] };
+    bootIpc(backend);
+    render(<App />);
+    await screen.findByTestId("timeline-lane-gain");
+    await waitFor(() => expect(screen.getByTestId("status-bar-selection")).toBeVisible());
+    await settle();
+    // The project being opened saved no selection.
+    backend.view = {};
+
+    await openOther(backend);
+
+    await waitFor(() => expect(screen.queryByTestId("status-bar-selection")).toBeNull());
+  });
+});
+
+describe("no project switch during a take (#1455)", () => {
+  it("turns New, Open and Save As off while recording, and says why", async () => {
+    const backend = await start();
+    const open = screen.getByTestId("open-project-button");
+    expect(open).toBeEnabled();
+
+    await act(async () => {
+      screen.getByTestId("record-btn").click();
+    });
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+
+    for (const id of ["new-project-button", "open-project-button", "save-as-button"]) {
+      const button = screen.getByTestId(id);
+      expect(button, id).toBeDisabled();
+      expect(button, id).toHaveAttribute(
+        "title",
+        "Stop the recording before opening another project or saving a copy.",
+      );
+    }
+    expect(backend.named("open_project")).toEqual([]);
   });
 });

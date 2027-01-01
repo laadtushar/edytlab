@@ -211,6 +211,11 @@ impl Gate {
     pub fn timer_cancelled(&self) -> bool {
         self.timer_cancel.load(Ordering::SeqCst)
     }
+
+    /// Whether a timed recording is armed, counting down or recording.
+    pub fn timer_armed(&self) -> bool {
+        self.timers.load(Ordering::SeqCst) > 0
+    }
 }
 
 impl Default for Gate {
@@ -255,6 +260,19 @@ impl Drop for TimerArm<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timer_armed_holds_while_any_timer_is() {
+        let gate = Gate::new();
+        assert!(!gate.timer_armed());
+        let first = gate.arm_timer().unwrap();
+        let second = gate.arm_timer().unwrap();
+        assert!(gate.timer_armed());
+        drop(first);
+        assert!(gate.timer_armed());
+        drop(second);
+        assert!(!gate.timer_armed());
+    }
 
     #[test]
     fn only_one_calibration_runs_at_a_time() {
