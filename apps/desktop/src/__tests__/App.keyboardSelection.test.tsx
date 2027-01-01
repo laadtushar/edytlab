@@ -81,7 +81,7 @@ async function boot(): Promise<void> {
   await quiet(backend);
 }
 
-const press = (key: string, target: EventTarget = window, mods: Partial<KeyboardEventInit> = {}) =>
+const press = (key: string, target: Element | Window = window, mods: Partial<KeyboardEventInit> = {}) =>
   fireEvent.keyDown(target, { key, ...mods });
 const selection = () => screen.queryByTestId("status-bar-selection")?.textContent ?? null;
 
