@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # [build v0.11.0] in the commit message runs the public v0.11.0 instead, to tell a regression from an old bug.
-  BUILD_TAG: __DEV_TAG__
+  BUILD_TAG: v0.13.0-dev.1021
 jobs:
   # [keycheck]: does the Settings form keep a typed key on Windows? Public v0.12.0 against the candidate,
   # on a first launch (welcome) and after switching from Ollama in Settings. Made-up key, free stand-in.
