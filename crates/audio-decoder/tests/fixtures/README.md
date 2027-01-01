@@ -47,8 +47,8 @@ ffmpeg -y -f lavfi -i "aevalsrc=0.98*sgn(sin(2*PI*220*t)):s=44100:d=0.3" -c:a li
 # AAC-LC in M4A (ffmpeg's native `aac` encoder), mono 44.1 kHz and stereo 48 kHz.
 # Decoded by the operating system on macOS and Windows (tests/formats.rs); refused
 # on Linux, which has no system decoder (tests/unsupported.rs). ffmpeg has no
-# HE-AAC encoder (`libfdk_aac` is not built into the Ubuntu package), so there is
-# no HE-AAC fixture. The stereo file uses `-aac_coder fast -aac_pns 0`: with the
+# HE-AAC encoder (`libfdk_aac` is not built into the Ubuntu package), so the
+# HE-AAC fixtures below come from macOS's `afconvert`. The stereo file uses `-aac_coder fast -aac_pns 0`: with the
 # default coder this two-tone signal decodes with peaks of 0.71 and 0.78 (ffmpeg's
 # own decoder and Media Foundation read it alike), past the 0.1 level tolerance.
 ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t):s=44100:d=0.5" -c:a aac -b:a 64k -map_metadata -1 -fflags +bitexact -flags:a +bitexact tone_440_mono_44100.m4a
@@ -154,3 +154,42 @@ PY
 libsndfile 1.2.2 reads each narrow file as exactly its `*_ref.wav`. SoX 14.4.2
 refuses them ("WAVE file fmt with padded samples is not supported yet"), and
 ffmpeg 6.1.1 opens the 24-in-32 one as `pcm_f24le`, so neither is a check.
+
+## HE-AAC (made with macOS `afconvert`, #867)
+
+`he_aac_v1_stereo_44100.m4a`, `he_aac_v1_mono_48000.m4a` and
+`he_aac_v2_stereo_44100.m4a` were made on a GitHub `macos-15` runner (macOS
+15.8.3, build 24H241) on 1 January 2027, because neither ffmpeg's Ubuntu build nor
+Windows has an HE-AAC encoder. Each is 1.5 s of the signal `he_aac_macos::write_wav`
+in `tests/formats.rs` writes: 16-bit, channel c at 440×(c+1) Hz, amplitude 0.5.
+`afconvert`'s output is not byte-identical from run to run, so regenerating gives
+new files that decode the same.
+
+```sh
+python3 - <<'PY'
+import math, struct, wave
+def write(name, rate, ch):
+    w = wave.open(name, "wb"); w.setnchannels(ch); w.setsampwidth(2); w.setframerate(rate)
+    frames = bytearray()
+    for i in range(int(rate * 1.5)):
+        for c in range(ch):
+            x = 0.5 * math.sin(2 * math.pi * 440.0 * (c + 1) * i / rate)
+            frames += struct.pack("<h", int(x * 32767.0))
+    w.writeframes(bytes(frames)); w.close()
+write("stereo_44100.wav", 44100, 2)
+write("mono_48000.wav", 48000, 1)
+PY
+afconvert -f m4af -d aach -b 64000 stereo_44100.wav he_aac_v1_stereo_44100.m4a
+afconvert -f m4af -d aach -b 32000 mono_48000.wav he_aac_v1_mono_48000.m4a
+afconvert -f m4af -d aacp -b 32000 stereo_44100.wav he_aac_v2_stereo_44100.m4a
+```
+
+`afinfo` reads them as HE-AAC v1 (`aach`) 2 ch 44.1 kHz over a 22.05 kHz core,
+HE-AAC v1 1 ch 48 kHz over a 24 kHz core, and HE-AAC v2 (`aacp`) 2 ch 44.1 kHz
+over a 1 ch 22.05 kHz core. SHA-256:
+
+```
+c3e54048b54d0320b420b258f88da5370e665636dd04f66fab128e114d3493a9  he_aac_v1_mono_48000.m4a
+173be658e701e0f653b11fb147d39bc6e085334dadeda37a68dc193da50d41bb  he_aac_v1_stereo_44100.m4a
+5c3d0fb5cc1924156a9b1dcf6d6736090e5d704094c2e0ac6cacb88a497a0750  he_aac_v2_stereo_44100.m4a
+```
