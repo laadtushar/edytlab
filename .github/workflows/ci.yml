@@ -605,3 +605,121 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # The real Linux app under WebKitGTK, driven through tauri-driver (#1345).
+  # `e2e (chromium)` runs the same frontend in Chromium, which plays media
+  # WebKitGTK cannot: #1236 gave every lane an `asset://` source, Chromium
+  # played it, WebKitGTK showed "[object MediaError]" on every track (#1339),
+  # and it reached a dev build before anyone ran this suite by hand.
+  #
+  # A TRIAL, not part of green (Tushar, 23 Dec 2026): its check name is in no
+  # required list (CLAUDE.md "Green", scripts/ci-green.sh), and
+  # `continue-on-error` keeps a red here from failing the CI run, which
+  # auto-release.yml and Release day read. It becomes required only once it
+  # has proved reliable by the measure on #1345, and then CLAUDE.md "Green"
+  # and ci-green.sh name it.
+  #
+  # Linux only, so it costs no macOS time. A job-level `if:` is safe here
+  # (no required check waits on this name): a pull request that touches only
+  # website/, marketing/ or docs/ starts no runner for it.
+  #
+  # The build reuses the Linux leg's: `shared-key` reproduces the key
+  # rust-cache gives `build (linux-x86_64)` ("v0-rust" + key + job id, from
+  # Swatinem/rust-cache src/config.ts at the pinned commit), and the CARGO*
+  # variables it hashes come from this workflow's `env:`, as for that leg.
+  # It only restores: what a `pnpm tauri build` adds is not worth a second
+  # cache entry beside the build leg's.
+  #
+  # The stories are a short set that needs no model key and no filming user
+  # (stories/index.mjs): the playback story is the one that failed on #1339.
+  native:
+    name: native (linux, trial)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      STORIES: 1-first-launch 3-new-project 4-playback-keys 4-clips-move-remove
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The build leg's packages, plus the WebDriver server, a virtual
+      # display with a window manager (native dialogs need focus),
+      # xdotool for those dialogs, ImageMagick's `import` for native.mjs's
+      # whole-screen shots (the runner image has none), keyctl for
+      # run-suite.sh's session keyring, and the GStreamer plugins WebKitGTK
+      # plays audio through.
+      - name: Install Linux build deps
+        timeout-minutes: 18
+        run: >-
+          bash scripts/ci/install-linux-build-deps.sh
+          webkit2gtk-driver xvfb openbox xdotool imagemagick keyutils
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+
+      - name: Install Rust toolchain (rustup-shim honours rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - name: Restore the Linux leg's cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+          shared-key: ci-linux-x86_64-build
+          save-if: false
+
+      # 2.1.0: 2.2 needs a newer rustc than rust-toolchain.toml pins
+      # (docs/agents/website.md, "Recording in a Linux cloud session").
+      - name: Cache tauri-driver
+        id: tauri_driver
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install tauri-driver
+        if: steps.tauri_driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --version 2.1.0 --locked
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: pnpm install
+        # --ignore-scripts: as in `frontend (test)`.
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # A debug app with its resources beside it in target/debug, where
+      # suite.mjs looks for it (templates/ and .cargo-lock: the warning at
+      # the top of suite.mjs).
+      - name: Build the app
+        working-directory: apps/desktop
+        run: pnpm tauri build --debug --no-bundle
+
+      - name: Run the native stories
+        working-directory: apps/desktop/e2e-native
+        env:
+          APP: ${{ github.workspace }}/target/debug/edytlab-desktop
+          OUT: ${{ runner.temp }}/native
+        run: |
+          # suite.mjs exits 0 whatever its stories did; ci-verdict.mjs
+          # fails the step when a named story did not pass or did not run.
+          ./run-suite.sh $STORIES
+          node ci-verdict.mjs "$OUT/results.json" $STORIES
+
+      - name: Upload screenshots and logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-linux
+          path: ${{ runner.temp }}/native
+          retention-days: 7
