@@ -1225,7 +1225,7 @@ describe("Chat retry (#736)", () => {
 
   // WebKit (the macOS webview) commits the candidate after
   // `compositionend`: `isComposing` is false and only keyCode 229 says so.
-  it("does not send on the Enter that commits an input method's candidate in WebKit", async () => {
+  it("does not send on the Enter that commits an input method's candidate in WebKit", () => {
     render(<Chat />);
     const box = screen.getByLabelText("Message");
     fireEvent.change(box, { target: { value: "にほん" } });
@@ -1283,7 +1283,7 @@ describe("Chat retry (#736)", () => {
     elsewhere.remove();
   });
 
-  it("names the slash list and chooses a row by click, as Tab then Enter does (#1456)", async () => {
+  it("names the slash list and chooses a row by click, as Tab then Enter does (#1456)", () => {
     render(<Chat />);
     const box = screen.getByLabelText("Message");
     fireEvent.change(box, { target: { value: "/" } });
