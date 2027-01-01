@@ -579,7 +579,10 @@ async fn fetch_openrouter_models(api_key: Option<&str>) -> Result<Vec<ModelInfo>
             req = req.header("authorization", format!("Bearer {k}"));
         }
     }
-    let resp = req.send().await.map_err(|e| crate::network::explain_bare(&e))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| crate::network::explain_bare(&e))?;
     if !resp.status().is_success() {
         return Err(format!("openrouter models {}", resp.status().as_u16()));
     }
