@@ -172,6 +172,23 @@ describe("Chat", () => {
     expect(screen.queryByTestId("chat-error")).toBeNull();
   });
 
+  it("offers no Retry for a Stop that failed, which would send the message again (#1454)", async () => {
+    sendMessageMock.mockReturnValue(new Promise<void>(() => undefined));
+    stopChatTurnMock.mockRejectedValue("the agent is not responding");
+    const user = userEvent.setup();
+    render(<Chat />);
+    await act(async () => {
+      await flush();
+    });
+
+    await user.type(screen.getByLabelText("Message"), "raise the gain");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(await screen.findByRole("button", { name: "Stop the reply" }));
+    expect(await screen.findByTestId("chat-error")).toHaveTextContent("could not stop");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves no Stopped note when the reply ends by itself as Stop is pressed", async () => {
     let endTurn: () => void = () => undefined;
     sendMessageMock.mockReturnValue(
