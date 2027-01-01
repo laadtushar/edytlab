@@ -28,6 +28,8 @@ Do not add symphonia's `aac` feature, FFmpeg, fdk-aac or faad2, or `m4a` to `SUP
 
 A missing library or a failed `MFStartup` is `DecodeError::OsDecoderUnavailable` with the Media Feature Pack text; `MF_E_TOPO_CODEC_NOT_FOUND` (no decoder for this file's audio: AAC above 48 kHz or over six channels, AC-3 or Opus in an MP4, ALAC) is the same variant with a "Windows has no decoder for the audio in this file" text, and more than eight channels is `UnsupportedCodec`. `tests/no_media_foundation_imports.rs` lexes `media_foundation.rs` on every platform and fails on any `Win32::Media::MediaFoundation` free function outside the four looked up.
 
+**M4A without Media Foundation** (an N or KN edition before the Media Feature Pack) is checked by `tests/windows_without_media_foundation.rs`, an ignored test, because no GitHub runner is an N edition. On a throwaway Windows machine only (a GitHub runner is fine; never a real one), as administrator: `takeown /f` and `icacls <file> /grant Administrators:F` on `%SystemRoot%\System32\mfplat.dll` and `mfreadwrite.dll`, rename both, then `cargo test -p audio-decoder --test windows_without_media_foundation -- --ignored`. It fails while either file is still there. Last run, and what it does not cover (a real N edition's other missing parts, such as WebView2's own media), are on #867.
+
 ### Recognising an M4A
 
 A file is M4A/MP4 **by its bytes** (an `ftyp` box, `os_aac::is_m4a`), never by its extension, and only such a file reaches the system decoder (`decode_file`, `decode_bytes` through a temporary file, and `probe_sample_rate`, which decodes it, because clips never name an M4A: `load` makes a WAV of it).
@@ -38,7 +40,7 @@ A file is M4A/MP4 **by its bytes** (an `ftyp` box, `os_aac::is_m4a`), never by i
 
 ### Frames returned
 
-**Both systems return exactly the edit list's frames** (the fixtures: 22,050 and 24,000, asserted on each): macOS's ExtAudioFile trims priming and padding itself; Media Foundation does not, and returned every packet (23,552 and 25,600 measured in CI), so `media_foundation.rs` drops the priming (the gap between the frames decoded and the time the second sample starts at, the first's time being clamped to zero) and cuts the end to the source's `MF_PD_DURATION`, each only when under 8,192 frames. HE-AAC v1 and v2 are tested on macOS only, with files `afconvert` makes at test time (`he_aac_macos` in `tests/formats.rs`; CI fails if `afconvert` is missing); Windows has no stock encoder, so HE-AAC there is untested. The macOS and Windows code is built and tested only by CI's macOS and Windows legs (it is type-checked on Linux with shims, which is not a run).
+**Both systems return exactly the edit list's frames** (the fixtures: 22,050 and 24,000, asserted on each): macOS's ExtAudioFile trims priming and padding itself; Media Foundation does not, and returned every packet (23,552 and 25,600 measured in CI), so `media_foundation.rs` drops the priming (the gap between the frames decoded and the time the second sample starts at, the first's time being clamped to zero) and cuts the end to the source's `MF_PD_DURATION`, each only when under 8,192 frames. HE-AAC v1 and v2 are tested on both: three fixtures made with macOS's `afconvert` (commands and macOS version in the fixtures README) decode on macOS and Windows (`he_aac_*_fixture_*` in `tests/formats.rs`, #867), and on macOS `he_aac_macos` also encodes fresh files with the Mac's current `afconvert` at test time (CI fails if `afconvert` is missing). Windows has no stock HE-AAC encoder, which is why the files are committed. Media Foundation decodes the mono HE-AAC v1 fixture as two identical channels (its AAC decoder reports channels after parametric stereo, which a mono SBR stream may carry), so on Windows the test accepts two channels only when they are the same signal; whether to fold them back to mono is #1477. The macOS and Windows code is built and tested only by CI's macOS and Windows legs (it is type-checked on Linux with shims, which is not a run).
 
 ## ALAC in M4A
 
@@ -68,4 +70,4 @@ Dropping one of these changes what an import gives and is the owner's call. 0.6.
 
 ## Fixtures
 
-Fixtures are in `crates/audio-decoder/tests/fixtures/` with the ffmpeg commands that made them in its README (ffmpeg has no HE-AAC encoder, so only AAC-LC is covered).
+Fixtures are in `crates/audio-decoder/tests/fixtures/` with the ffmpeg commands that made them in its README (ffmpeg has no HE-AAC encoder, so the three HE-AAC files were made with `afconvert` on a GitHub macOS runner; their commands are there too).
