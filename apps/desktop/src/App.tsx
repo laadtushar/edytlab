@@ -18,6 +18,8 @@ import type { EnvelopePoint, RenderWarning } from "./lib/tauri-bridge";
 import { getProjectMeta, getSyncLock, renderRange, setSelectionContext } from "./lib/tauri-bridge";
 import { transport, transportKind } from "./lib/transport";
 import { askForStoredKey } from "./lib/keyCheck";
+import { selectionWithEnd, selectionWithStart } from "./lib/keyboardSelection";
+import { isCharacterKey, singleKeyShortcutsOn } from "./lib/singleKeyShortcuts";
 import { failureToShow } from "./lib/serverNotices";
 import { isUndoChord, isRedoChord, isTextEntry } from "./lib/undoRedo";
 import { isDerivedAudioPath } from "./lib/derivedAudio";
@@ -417,10 +419,21 @@ function AppSession() {
     });
   }, [runHeadMove, move]);
 
+  // Debounced selection IPC — push the selection to Rust 250 ms after
+  // the last change so rapid drags don't flood the backend.
+  const handleSelectionChange = useCallback((sel: Selection | null) => {
+    setSelection(sel);
+    if (selectionTimerRef.current) clearTimeout(selectionTimerRef.current);
+    selectionTimerRef.current = setTimeout(() => {
+      const range = sel ? { start_sec: sel.start, end_sec: sel.end } : null;
+      void setSelectionContext(range).catch(() => undefined);
+    }, 250);
+  }, []);
+
   // Window-level keyboard transport. Active whenever the user isn't
   // typing into a chat input / settings field. Space toggles
   // play/pause; Home/End jump to start/end; ←/→ seek 5 s; Shift+←/→
-  // seek 1 s.
+  // seek 1 s; I/O set the selection's start/end at the playhead.
   useEffect(() => {
     const handleTimelineKey = (e: KeyboardEvent) => {
       const t = timelineRef.current;
@@ -459,6 +472,16 @@ function AppSession() {
         e.preventDefault(); t.zoomToSelection();
       } else if ((e.key === "f" || e.key === "F") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault(); t.fitToWindow();
+      } else if ((e.key === "i" || e.key === "I") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // I and O set the selection's start and end at the playhead, so a
+        // range can be made without a mouse (#1456).
+        e.preventDefault();
+        const next = selectionWithStart(selection, t.getCurrentTime(), t.getDuration());
+        if (next) handleSelectionChange(next);
+      } else if ((e.key === "o" || e.key === "O") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const next = selectionWithEnd(selection, t.getCurrentTime());
+        if (next) handleSelectionChange(next);
       }
     };
     const onKey = (e: KeyboardEvent) => {
@@ -472,8 +495,10 @@ function AppSession() {
       if (hasOpenDialog()) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName ?? "";
+      // A focused list takes letters for type-ahead and arrows to choose,
+      // so it counts as typing too (#1456).
       const isTyping =
-        tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable;
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable;
       // Undo and redo ask a narrower question than the keys below: a
       // focused slider is not text entry, so Ctrl+Z still undoes the
       // fader edit that put focus there. Space, Home, End and the
@@ -505,6 +530,16 @@ function AppSession() {
         setPaletteOpen(true);
         return;
       }
+      // Ctrl/Cmd+/ opens the shortcuts too: the way in when single-key
+      // shortcuts, ? among them, are turned off.
+      if ((e.metaKey || e.ctrlKey) && e.key === "/" && !isTyping && !showTemplatePicker) {
+        e.preventDefault();
+        setShowShortcuts(true);
+        return;
+      }
+      // Single-character keys can be turned off, for speech input and
+      // anyone who sets them off by accident (#1456, WCAG 2.1.4).
+      if (isCharacterKey(e) && !singleKeyShortcutsOn()) return;
       // The picker can be opening before its dialog has mounted.
       if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey && !isTyping && !showTemplatePicker) {
         e.preventDefault();
@@ -520,7 +555,7 @@ function AppSession() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, showShortcuts, showTemplatePicker, paletteOpen, handleUndo, handleRedo, leftView]);
+  }, [selection, showShortcuts, showTemplatePicker, paletteOpen, handleUndo, handleRedo, leftView, handleSelectionChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1105,16 +1140,6 @@ function AppSession() {
     };
   }, []);
 
-  // Debounced selection IPC — push the selection to Rust 250 ms after
-  // the last change so rapid drags don't flood the backend.
-  const handleSelectionChange = useCallback((sel: Selection | null) => {
-    setSelection(sel);
-    if (selectionTimerRef.current) clearTimeout(selectionTimerRef.current);
-    selectionTimerRef.current = setTimeout(() => {
-      const range = sel ? { start_sec: sel.start, end_sec: sel.end } : null;
-      void setSelectionContext(range).catch(() => undefined);
-    }, 250);
-  }, []);
 
   // `select_region` reports the region it matched, "for the user to
   // check" — and nothing consumed it (#252). The whole safety argument

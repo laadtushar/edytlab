@@ -42,6 +42,9 @@ test("palette and shortcuts enter and restore focus", async ({ app }) => {
   await page.keyboard.press("?");
   const shortcuts = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
   await expect(shortcuts.getByRole("button", { name: "Close" })).toBeFocused();
+  // Tab reaches the single-key switch (#1456) and wraps back to Close.
+  await page.keyboard.press("Tab");
+  await expect(shortcuts.getByRole("switch", { name: /Single-key shortcuts/ })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(shortcuts.getByRole("button", { name: "Close" })).toBeFocused();
   await page.keyboard.press("Escape");
