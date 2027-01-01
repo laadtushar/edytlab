@@ -37,6 +37,11 @@ test("playback goes on behind the Transcript tab, and Space pauses it there", as
   await page.getByTestId("tab-transcript").click();
   await expect(page.getByTestId("transcript-empty")).toBeVisible();
   await expect(page.getByTestId("timeline-root")).toBeHidden();
+  // Nothing of it shows through: a lane sets its waveform's own
+  // visibility, which an inherited `hidden` does not override.
+  expect(
+    await page.getByTestId("timeline-holder").evaluate((el) => getComputedStyle(el).opacity),
+  ).toBe("0");
   const behind = (await mix(page)).time;
   await expect.poll(async () => (await mix(page)).time, { message: "still playing" }).toBeGreaterThan(behind + 0.2);
   expect((await mix(page)).paused).toBe(false);

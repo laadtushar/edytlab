@@ -1791,7 +1791,15 @@ function AppSession() {
             {timelineSource || tracks.length > 0 ? (
               <div
                 data-testid="timeline-holder"
-                className={leftView === "timeline" ? "absolute inset-0" : "absolute inset-0 invisible"}
+                // Opacity as well as visibility: each lane sets its waveform's
+                // `visibility: visible` itself (it hides it for the
+                // spectrogram), which wins over an inherited `hidden`, so
+                // `invisible` alone left the waveforms showing through.
+                className={
+                  leftView === "timeline"
+                    ? "absolute inset-0"
+                    : "absolute inset-0 invisible opacity-0 pointer-events-none"
+                }
                 inert={leftView !== "timeline"}
               >
                 <Timeline

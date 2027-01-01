@@ -109,10 +109,11 @@ describe("the Transcript tab (#1458)", () => {
     await screen.findAllByTestId("transcript-word");
     expect(screen.getByTestId("timeline-holder")).toBe(holder);
     expect(holder).toHaveAttribute("inert");
-    expect(holder).toHaveClass("invisible");
+    expect(holder).toHaveClass("invisible", "opacity-0");
 
     fireEvent.click(screen.getByTestId("tab-timeline"));
     await waitFor(() => expect(holder).not.toHaveAttribute("inert"));
     expect(holder).not.toHaveClass("invisible");
+    expect(holder).not.toHaveClass("opacity-0");
   });
 });
