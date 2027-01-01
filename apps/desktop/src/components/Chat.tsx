@@ -214,6 +214,14 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  // Whether the error showing is a send that failed, the only kind Retry
+  // can redo. A failed Stop or plan toggle offered Retry too, which sent
+  // the last message again (#1454).
+  const [errorRetries, setErrorRetries] = useState(false);
+  const showError = (text: string, retries = false) => {
+    setLocalError(text);
+    setErrorRetries(retries);
+  };
   // Set when a turn failed on the ChatGPT plan (#474): a card of its own, told
   // apart by the failure's code. Never a refused key, and never retried by
   // itself.
@@ -300,7 +308,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
         // Unreadable too: the click is taken as refused.
       }
       setPlanFirst(inForce);
-      setLocalError(String(err));
+      showError(String(err));
     }
   }, [planFirst]);
   const [slashOpen, setSlashOpen] = useState(false);
@@ -437,7 +445,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     try {
       await setActiveModel(provider, defaultModel);
     } catch (err) {
-      setLocalError(`could not select ${defaultModel}: ${String(err)}`);
+      showError(`could not select ${defaultModel}: ${String(err)}`);
       return;
     }
     // What Settings' model field shows, so the two agree.
@@ -448,7 +456,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       // the next message uses.
     }
     setModelGone(null);
-    setLocalError(`Now using ${defaultModel}. Retry to send your message again.`);
+    showError(`Now using ${defaultModel}. Retry to send your message again.`, true);
   };
 
   // First turn on the ChatGPT plan: say so once. A read that fails, or
@@ -539,7 +547,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
       if (plan) {
         setPlanFailure(plan);
       } else {
-        setLocalError(describeChatError(err));
+        showError(describeChatError(err), true);
         void offerDefaultModel(
           String(err instanceof Error ? err.message : (err ?? "")),
           failureSeq.current,
@@ -572,7 +580,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
     } catch (err) {
       stoppingRef.current = false;
       setStopping(false);
-      setLocalError(`could not stop: ${String(err)}`);
+      showError(`could not stop: ${String(err)}`);
     }
   };
 
@@ -915,7 +923,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   Use {modelGone.defaultModel}
                 </button>
               ) : null}
-              {lastSentRef.current ? (
+              {lastSentRef.current && errorRetries ? (
                 <button
                   type="button"
                   onClick={retryLast}
@@ -970,7 +978,7 @@ export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat({
                   setLocalError(null);
                   setModelGone(null);
                   void discardPlan().catch((err: unknown) =>
-                    setLocalError(
+                    showError(
                       `Discarded the plan, but the agent may still be waiting: ${String(err)}`,
                     ),
                   );
