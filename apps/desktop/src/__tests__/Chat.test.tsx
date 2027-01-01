@@ -87,6 +87,7 @@ vi.mock("../lib/tauri-bridge", () => ({
 }));
 
 import { CUT_OFF_NOTE, Chat, RETRY_CONTINUE_TEXT, wireTime } from "../components/Chat";
+import { COMMANDS } from "../components/CommandPalette";
 import { RELOADED_FOR_RESTART_AT, TURN_IN_FLIGHT, setTabPerson } from "../lib/restartRecovery";
 import { MODEL_STORAGE_KEY_PREFIX } from "../lib/model-storage";
 
@@ -1297,7 +1298,8 @@ describe("Chat retry (#736)", () => {
     // A button's Enter and Space arrive as a click, with no mousedown.
     fireEvent.click(options[1]);
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect((box as HTMLTextAreaElement).value).not.toBe("/");
+    // An empty query lists the first commands in order, so row 1 is the second.
+    expect((box as HTMLTextAreaElement).value).toBe(COMMANDS[1].prompt);
     expect(box).not.toHaveAttribute("aria-activedescendant");
   });
 
