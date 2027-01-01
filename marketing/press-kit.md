@@ -41,14 +41,14 @@ Four sentences that can be lifted as they are.
 ## Fact sheet
 
 Checked against the repository and the GitHub releases, most recently for
-v0.13.0, published 2026-12-31. The rows on AI providers, network requests and
+v0.13.1, published 2026-12-31. The rows on AI providers, network requests and
 keys include the ChatGPT sign-in that arrived in v0.9.0.
 
 | | |
 |---|---|
 | Name | edytlab |
 | What it is | A desktop audio editor you drive by chatting with an AI |
-| Latest version | 0.13.0, published 2026-12-31 |
+| Latest version | 0.13.1, published 2027-01-01 |
 | License | MIT |
 | Repository created | 2026-05-05 |
 | Platforms | macOS (one universal build for Apple Silicon and Intel), Windows 10 and 11, and Linux |
