@@ -1,4 +1,5 @@
 # TEMPORARY (#867): removed before the pull request opens.
+# Re-run 2: after the mono HE-AAC channel finding (#1477).
 # 1. A macOS runner makes the three HE-AAC fixtures with afconvert.
 # 2. A Windows runner decodes them with the new fixture tests, then hides
 #    mfplat.dll and mfreadwrite.dll (no runner is an N edition) and runs the
