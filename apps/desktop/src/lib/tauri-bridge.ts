@@ -1148,7 +1148,13 @@ export interface RecordingResult {
   channels: number;
   /** Seconds of the take that could not be written in time (#1203); 0 in a good take. */
   lost_sec: number;
-  /** The input device reported an error during the take. */
+  /** Seconds the system dropped before the take saw them (#1422; macOS); 0 in a good take. */
+  dropped_sec: number;
+  /** Dropouts the system reported and recovered from; 0 in a good take. */
+  dropouts: number;
+  /** Seconds into the take of the first dropped stretch or dropout; null in a good take. */
+  trouble_at_sec: number | null;
+  /** The input device reported an error during the take (unplugged, switched, broken). */
   device_error: boolean;
   /** The take reached the longest a WAV file holds; the rest was not recorded. */
   too_long: boolean;

@@ -1306,15 +1306,22 @@ interface RecordingResult {
   channels: number;
   /** Seconds the writer fell too far behind to keep (more than 10 s behind); 0 in a good take. */
   lost_sec: number;
-  /** The input device reported an error during the take (it may have been unplugged). */
+  /** Seconds the system dropped before the take saw them (#1422): callbacks that started later than the frames before them account for. Checked on macOS only; 0 elsewhere and in a good take. */
+  dropped_sec: number;
+  /** Dropouts the system reported and recovered from (a CoreAudio overload, a WASAPI data discontinuity, an ALSA xrun); 0 in a good take. */
+  dropouts: number;
+  /** Seconds into the take of the first dropped stretch or reported dropout; null in a good take. */
+  trouble_at_sec: number | null;
+  /** The input device reported an error during the take (unplugged, switched to another input, or the stream broke). */
   device_error: boolean;
   /** The take reached the longest a WAV file holds (4 GiB of samples, about 3 h at 48 kHz stereo); the rest was not recorded. */
   too_long: boolean;
 }
 ```
 
-A take with `lost_sec` above 0, `device_error` or `too_long` is still written and should
-still be loaded; the window loads it and says what is missing. If the write
+A take with `lost_sec` or `dropped_sec` above 0, `dropouts`, `device_error` or `too_long` is still
+written and should still be loaded; the window loads it and says what is missing and where. Audio
+lost or dropped is not in the file, so what follows a gap plays that much early. If the write
 fails mid-take (the disk filled), the error names the file, which reads back to
 about a second before the failure.
 
@@ -1374,7 +1381,7 @@ the project's audio (it stays, try again); an action other than the two.
 
 Record on a timer: wait `startAfterSec`, capture for `durationSec`. The take
 is written where `stopRecording` writes it, and a finished take answers the same
-fields (`sample_rate`, `channels`, `lost_sec`, `device_error`, `too_long`), a take cancelled mid-way included.
+fields (`sample_rate`, `channels`, `lost_sec`, `dropped_sec`, `dropouts`, `trouble_at_sec`, `device_error`, `too_long`), a take cancelled mid-way included.
 
 Both fields are optional — omitting `startAfterSec` starts now, omitting
 `durationSec` records until stopped. `cancelled` is true when
@@ -1394,6 +1401,9 @@ interface TimerRecordResult {
   path?: string | null;    // the take, when one was recorded
   error?: string | null;   // why a take cancelled mid-way could not be written
   lost_sec?: number;
+  dropped_sec?: number;
+  dropouts?: number;
+  trouble_at_sec?: number | null;
   device_error?: boolean;
   too_long?: boolean;
 }

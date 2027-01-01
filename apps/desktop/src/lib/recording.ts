@@ -49,17 +49,32 @@ export type StopOutcome =
 export interface TakeHealth {
   /** Seconds the writer fell too far behind to keep; 0 in a good take. */
   lost_sec?: number;
-  /** The input device reported an error during the take. */
+  /**
+   * Seconds the system dropped before the take saw them (#1422; checked on
+   * macOS, where the timestamps allow it); 0 in a good take.
+   */
+  dropped_sec?: number;
+  /** Dropouts the system reported and recovered from; 0 in a good take. */
+  dropouts?: number;
+  /** Seconds into the take of the first dropped stretch or dropout, if any. */
+  trouble_at_sec?: number | null;
+  /** The input device reported an error during the take (unplugged, switched, broken). */
   device_error?: boolean;
   /** The take reached the longest a WAV file holds; the rest was not recorded. */
   too_long?: boolean;
 }
 
+/** `m:ss` for a position in a take. */
+function clock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 /**
  * What to tell the user about a take that was added but is not whole, or
  * `undefined` for a good one. A take with a gap must not present exactly
- * like a clean one: the gap is silent in the file, and nobody may listen
- * back before the session moves on.
+ * like a clean one: the missing audio is not in the file, so what follows
+ * a gap plays early, and nobody may listen back before the session moves on.
  */
 export function takeWarning(health: TakeHealth): string | undefined {
   const parts: string[] = [];
@@ -70,8 +85,23 @@ export function takeWarning(health: TakeHealth): string | undefined {
       `${secs} s of it could not be written in time and is missing (the computer was too busy or the disk too slow)`,
     );
   }
+  const dropped = health.dropped_sec ?? 0;
+  const dropouts = health.dropouts ?? 0;
+  if (dropped > 0 || dropouts > 0) {
+    const at =
+      health.trouble_at_sec != null ? ` from ${clock(health.trouble_at_sec)} in` : "";
+    const what =
+      dropped > 0
+        ? `about ${dropped < 1 ? `${Math.max(1, Math.round(dropped * 1000))} ms` : `${dropped.toFixed(1)} s`} of audio never reached edytlab`
+        : dropouts === 1
+          ? "the system reported a dropout"
+          : `the system reported ${dropouts} dropouts`;
+    parts.push(`${what}${at} (the computer was too busy to keep up with the microphone)`);
+  }
   if (health.device_error) {
-    parts.push("the microphone reported an error during it (it may have been unplugged)");
+    parts.push(
+      "the microphone reported an error during it (it may have been unplugged or switched to another input)",
+    );
   }
   if (health.too_long) {
     parts.push(
