@@ -68,6 +68,8 @@ class Backend {
         return { path: OTHER, head: this.openedHead };
       case "start_recording":
         return "recording";
+      case "list_recent_projects":
+        return this.empty ? [{ path: OTHER, name: "other" }] : [];
       // What the real command does if it is asked: move `HEAD`, durably.
       case "set_head_to":
         this.head = args.nodeId as string;
@@ -198,7 +200,7 @@ describe("no project switch during a take (#1455)", () => {
     }
     expect(backend.named("open_project")).toEqual([]);
   });
-  it("refuses the empty state's New and Open too, which stay on during a first take", async () => {
+  it("refuses the empty state's New, Open and recents too, which stay on during a first take", async () => {
     const backend = new Backend();
     backend.empty = true;
     bootIpc(backend);
@@ -211,7 +213,11 @@ describe("no project switch during a take (#1455)", () => {
     });
     await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
 
-    for (const id of ["empty-state-open-project-button", "empty-state-new-project-button"]) {
+    for (const id of [
+      "empty-state-open-project-button",
+      "empty-state-new-project-button",
+      `recent-open-${OTHER}`,
+    ]) {
       await act(async () => {
         screen.getByTestId(id).click();
       });
