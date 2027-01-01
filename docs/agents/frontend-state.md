@@ -107,7 +107,7 @@ A new lane control that shows its value ahead of its commit passes `hold` to `ed
 
 ### The preview cache hold
 
-The mix the window plays is held in the preview cache (#607, #635). The transport loads its file again whenever the timeline mounts (a switch to the Graph or Transcript tab and back), and an entry the agent's renders, an audition or a compare had evicted meanwhile was a "Could not load the mix".
+The mix the window plays is held in the preview cache (#607, #635). The transport streams its file, reading it again as it plays and whenever the timeline mounts (the timeline stays mounted behind the Graph and Transcript tabs since #1458), and an entry the agent's renders, an audition or a compare had evicted meanwhile was a "Could not load the mix".
 
 - The window's `render_preview` command (Play, Preview and a graph preview) holds the entry it returns in `Workspace::window_mix` (`window_mix.rs`, a `tools::preview_cache::Held`): the next `render_preview` replaces the hold, a project change releases it, a render that fails changes nothing, and the agent's tools render into the same cache with no hold of their own.
 - A held entry is outside the cap, so `previews/` is bounded by the cap plus the A/B compare's pair (`compare.rs`, #575) plus this one mix.

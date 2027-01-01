@@ -241,12 +241,75 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   pending = false,
 }: ChatMarkdownProps) {
+  if (pending) {
+    // While a reply streams, the parts already finished are parsed once
+    // each, and only the part still growing is parsed again per delta
+    // (#1458): parsing the whole reply per delta cost 50 ms at 24,000
+    // characters. The finished reply is parsed whole, as before.
+    const cuts = settledCuts(text);
+    const tail = text.slice(cuts.length > 0 ? cuts[cuts.length - 1] : 0);
+    return (
+      <>
+        {cuts.map((end, i) => (
+          <Settled key={i} text={text.slice(i === 0 ? 0 : cuts[i - 1], end)} />
+        ))}
+        <Markdown remarkPlugins={PLUGINS_WITH_CARET} components={COMPONENTS}>
+          {holdBackSetextUnderline(tail)}
+        </Markdown>
+      </>
+    );
+  }
   return (
-    <Markdown
-      remarkPlugins={pending ? PLUGINS_WITH_CARET : PLUGINS}
-      components={COMPONENTS}
-    >
-      {pending ? holdBackSetextUnderline(text) : text}
+    <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+      {text}
     </Markdown>
   );
 });
+
+/** A finished stretch of a streaming reply: parsed when it first appears. */
+const Settled = memo(function Settled({ text }: { text: string }) {
+  return (
+    <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+      {text}
+    </Markdown>
+  );
+});
+
+/** The least a finished stretch holds, so a short reply is one parse. */
+const SETTLED_MIN_CHARS = 1500;
+
+/**
+ * Where a streaming reply can be cut into stretches that render the same
+ * apart as together: at a blank line followed by a line that starts in the
+ * first column, outside a fenced code block. Each stretch is at least
+ * `SETTLED_MIN_CHARS` long. A cut depends only on the text before it and the
+ * character after it, so once made it stays where it is as the reply grows.
+ *
+ * Exported for its test.
+ */
+export function settledCuts(text: string, min = SETTLED_MIN_CHARS): number[] {
+  const cuts: number[] = [];
+  let start = 0;
+  let inFence = false;
+  let lineStart = 0;
+  while (lineStart < text.length) {
+    const nl = text.indexOf("\n", lineStart);
+    if (nl === -1) break;
+    const line = text.slice(lineStart, nl);
+    if (/^ {0,3}(```|~~~)/.test(line)) inFence = !inFence;
+    const next = nl + 1;
+    // A blank line, then a line that starts in the first column.
+    if (
+      !inFence &&
+      line.trim() === "" &&
+      next < text.length &&
+      /\S/.test(text[next]) &&
+      next - start >= min
+    ) {
+      cuts.push(next);
+      start = next;
+    }
+    lineStart = next;
+  }
+  return cuts;
+}

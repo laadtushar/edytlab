@@ -3,8 +3,9 @@
  *
  * The mix is an entry in the project's preview cache, which evicts its
  * least recently used entries once it is over a cap. Switching to the Graph
- * or Transcript tab unmounts the timeline, and coming back loads the file
- * again. An entry the agent's renders, auditions, graph previews or a
+ * or Transcript tab used to unmount the timeline, and coming back loaded the
+ * file again (it stays mounted since #1458; a fresh mount still loads it).
+ * An entry the agent's renders, auditions, graph previews or a
  * compare had evicted meanwhile answered 404, and the window showed "Could
  * not load the mix" for the mix the user was just playing. `mixNodeId` still
  * named the node shown, so nothing asked for a render.

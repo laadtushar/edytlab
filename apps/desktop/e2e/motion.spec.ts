@@ -594,8 +594,8 @@ test.describe("the left pane", () => {
     await expect(empty).toBeVisible();
     expect(await animationsOn(empty)).toContain("fade-in");
 
-    // Coming back, the timeline is a plain remount of what was always
-    // there: no fade over the canvases.
+    // Coming back, the timeline was there all along, hidden behind the
+    // other views (#1458): no fade over the canvases.
     await app.page.getByTestId("tab-timeline").click();
     await expect(app.page.getByTestId("timeline-root")).toBeVisible();
     expect(await animationsOn(app.page.getByTestId("timeline-root"))).toEqual([]);

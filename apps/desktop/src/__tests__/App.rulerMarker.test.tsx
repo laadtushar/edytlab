@@ -224,7 +224,7 @@ describe("adding a marker from the ruler, in a webview that cannot prompt", () =
     expect(nameBox()).toBeInTheDocument();
   });
 
-  it("does not open a box again when the lane is mounted afresh", async () => {
+  it("does not open a box again after a switch to the transcript and back", async () => {
     const backend = new Backend();
     await open(backend);
 
@@ -233,7 +233,9 @@ describe("adding a marker from the ruler, in a webview that cannot prompt", () =
     fireEvent.keyDown(screen.getByTestId("label-draft-input"), { key: "Escape" });
     await settle();
 
-    // Away to the transcript and back unmounts the timeline and its lane.
+    // Away to the transcript and back. The timeline and its lane stay
+    // mounted behind the tab (#1458); the request was handed back to null
+    // when the box opened, so nothing opens it again.
     fireEvent.click(screen.getByTestId("tab-transcript"));
     await settle();
     fireEvent.click(screen.getByTestId("tab-timeline"));
