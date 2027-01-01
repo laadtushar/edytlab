@@ -13,7 +13,7 @@ test("every named story passed: no failures", () => {
   assert.deepEqual(failures(results, ["4-playback-keys", "3-new-project"]), []);
 });
 
-test("a failed story is named with its first error line", () => {
+test("a failed story is returned with its status and full error", () => {
   const results = [{ id: "4-playback-keys", status: "fail", error: "status said load failed\nat step 3" }];
   assert.deepEqual(failures(results, ["4-playback-keys"]), [
     { id: "4-playback-keys", status: "fail", error: "status said load failed\nat step 3" },
