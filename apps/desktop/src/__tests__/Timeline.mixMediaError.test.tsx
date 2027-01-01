@@ -108,6 +108,7 @@ describe("a mix whose element fails to load", () => {
   });
 
   it("shows the failure once the retries are spent, instead of a dead Play", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<Timeline tracks={TRACKS} mixPath={MIX} />);
     await waitFor(() => expect(players.some((p) => p.url === MIX_URL)).toBe(true));
     const { player, media } = mixPlayer();
@@ -118,8 +119,11 @@ describe("a mix whose element fails to load", () => {
 
     failElement(player, media);
     expect(reload, "the retries are bounded").toHaveBeenCalledTimes(3);
+    // The code is for the log, not the person.
+    expect(log).toHaveBeenCalledWith("could not load the mix:", expect.stringMatching(/^media error 4/));
+    expect(mixError()?.textContent).not.toContain("media error");
     await waitFor(() =>
-      expect(mixError()?.textContent).toMatch(/Could not load the mix: media error 4/),
+      expect(mixError()?.textContent).toContain("Couldn't play the preview. Press Preview to render it again."),
     );
   });
 

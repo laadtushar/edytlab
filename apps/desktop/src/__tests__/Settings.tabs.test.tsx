@@ -200,7 +200,7 @@ describe("Settings tab strip", () => {
     });
   });
 
-  it("scrolls the strip, not the dialog, as Tab walks to Plugins, and Enter opens it", async () => {
+  it("scrolls the strip, not the dialog, as the arrows walk to Plugins, and Enter opens it", async () => {
     const strip = await renderPanel();
     stubStrip(strip, OVERFLOWING);
     const account = screen.getByTestId("settings-tab-account");
@@ -208,7 +208,7 @@ describe("Settings tab strip", () => {
 
     act(() => account.focus());
     const user = userEvent.setup();
-    for (let i = 0; i < 7; i += 1) await user.tab();
+    for (let i = 0; i < 7; i += 1) await user.keyboard("{ArrowRight}");
 
     expect(plugins).toHaveFocus();
     // Each tab past the strip's edge scrolls it by one tab's width more
@@ -221,6 +221,23 @@ describe("Settings tab strip", () => {
       expect(screen.getByTestId("plugins-panel")).toBeInTheDocument();
       expect(plugins).toHaveAttribute("aria-selected", "true");
     });
+  });
+
+  it("is a whole tab pattern: one Tab stop, and a panel named by its tab (#1456)", async () => {
+    await renderPanel();
+    const account = screen.getByTestId("settings-tab-account");
+    const panel = screen.getByRole("tabpanel");
+    expect(account).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", account.id);
+    expect(account).toHaveAttribute("tabindex", "0");
+    expect(screen.getByTestId("settings-tab-project")).toHaveAttribute("tabindex", "-1");
+
+    act(() => account.focus());
+    await userEvent.setup().keyboard("{ArrowLeft}");
+    const plugins = screen.getByTestId("settings-tab-plugins");
+    expect(plugins).toHaveFocus();
+    // Moving to a tab does not open it.
+    expect(account).toHaveAttribute("aria-selected", "true");
   });
 
   it("scrolls back when focus returns to a tab that is off the left edge", async () => {

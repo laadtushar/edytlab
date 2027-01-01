@@ -332,8 +332,21 @@ button {
  * follows the element's own radius.
  */
 :focus-visible {
-  outline: none;
+  /* Transparent, not `none`: forced colours drop the box-shadow and repaint
+     this outline, which is then the only focus indicator (#1456). */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--ring-focus);
+}
+
+/*
+ * For a control its container clips: the ring is drawn inside the border box,
+ * as an outline, so nothing cuts it off and forced colours keep it (#1456).
+ */
+.ring-inset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 /*

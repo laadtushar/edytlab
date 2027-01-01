@@ -36,8 +36,8 @@
 //! the one [`set_sink`] registers, exactly as before. A program with one
 //! workspace (the desktop) makes that workspace's `Progress` the process's
 //! with [`set_process_progress`], so a job that reports from outside a
-//! tool call (the desktop's timed recording) and the cancel command reach
-//! the same sink and flag as its tools. The tools do not change, which is the reason for doing it
+//! tool call (the desktop's timed recording) reaches the same sink as its
+//! tools. The tools do not change, which is the reason for doing it
 //! this way rather than with a field on `ToolContext`
 //! (`docs/saas-evaluation.md` §4(b)).
 //!

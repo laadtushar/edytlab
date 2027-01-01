@@ -119,7 +119,8 @@ export interface GraphViewProps {
 const PATH_STROKE = "var(--accent)";
 
 /** An edge the user has not walked. */
-const EDGE_STROKE = "var(--border-strong)";
+// The lines carry the branch structure, so they are held to 3:1.
+const EDGE_STROKE = "var(--border-input)";
 
 /**
  * The background's dots: `--border`'s value, as a literal, because React
@@ -394,7 +395,8 @@ export function GraphView({
           data-testid="graph-empty"
           className="flex h-full w-full items-center justify-center text-sm text-[var(--text-dim)]"
         >
-          No nodes yet — start a chat turn to build the session graph.
+          No versions yet. Open an audio file or ask the assistant for an edit; each
+          change is saved here.
         </div>
       ) : (
         <ReactFlow

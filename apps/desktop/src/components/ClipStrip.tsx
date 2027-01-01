@@ -308,6 +308,7 @@ export function ClipStrip({
               type="button"
               key={i}
               data-testid={`clip-chip-${i}`}
+              className="ring-inset"
               data-selected={selected}
               aria-pressed={selected}
               aria-label={`${label}, ${clip.start_sec.toFixed(

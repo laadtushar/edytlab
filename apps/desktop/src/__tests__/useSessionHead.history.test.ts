@@ -111,7 +111,7 @@ describe("useSessionHead: the path taken", () => {
   });
 
   it("has nothing to undo or redo with no head", async () => {
-    bridge.getSessionHead.mockRejectedValue("no session loaded");
+    bridge.getSessionHead.mockRejectedValue("No project is open. Open a project first.");
     const { result } = renderHook(() => useSessionHead());
     // Let the refused read land, then ask.
     await act(async () => {
@@ -224,7 +224,7 @@ describe("useSessionHead: listening and rendering", () => {
   });
 
   it("has nothing to render with no head", async () => {
-    bridge.getSessionHead.mockReset().mockRejectedValue("no session loaded; call open_project first");
+    bridge.getSessionHead.mockReset().mockRejectedValue("No project is open. Open a project first.");
     const { result } = renderHook(() => useSessionHead());
     await act(async () => {
       await Promise.resolve();

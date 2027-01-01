@@ -410,7 +410,7 @@ fn entry_to_server_config(e: &McpServerEntry) -> Result<mcp::McpServerConfig, Co
             let url = e.url.trim();
             if url.is_empty() {
                 return Err(CommandError::InvalidMcpServer(
-                    "sse transport requires a `url`".into(),
+                    "Enter the server's URL.".into(),
                 ));
             }
             Ok(mcp::McpServerConfig::Sse {

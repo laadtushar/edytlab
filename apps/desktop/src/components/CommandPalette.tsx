@@ -379,7 +379,13 @@ export function CommandPalette({ open, onClose, onSelect }: CommandPaletteProps)
                         <span className="block text-sm font-medium leading-tight">
                           {cmd.label}
                         </span>
-                        <span className="block text-[11px] leading-snug text-[var(--text-faint)]">
+                        <span
+                          className={
+                            "block text-[11px] leading-snug " +
+                            // Faint is 4.47:1 on the active row's tint.
+                            (isActive ? "text-[var(--text-dim)]" : "text-[var(--text-faint)]")
+                          }
+                        >
                           {cmd.description}
                         </span>
                         {cmd.unavailable ? (

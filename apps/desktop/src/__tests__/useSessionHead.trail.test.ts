@@ -109,7 +109,7 @@ describe("useSessionHead: the path comes back after a restart", () => {
     ["has nothing saved", () => bridge.getHeadTrail.mockResolvedValue(nothing)],
     ["answers with something else", () => bridge.getHeadTrail.mockResolvedValue("garbage")],
     ["answers with nothing", () => bridge.getHeadTrail.mockResolvedValue(undefined)],
-    ["refuses", () => bridge.getHeadTrail.mockRejectedValue("no session loaded")],
+    ["refuses", () => bridge.getHeadTrail.mockRejectedValue("No project is open. Open a project first.")],
     [
       "throws",
       () =>
@@ -381,7 +381,7 @@ describe("useSessionHead: a compaction removes nodes the path names (#595)", () 
   });
 
   it.each([
-    ["refuses", () => Promise.reject("no session loaded; call open_project first")],
+    ["refuses", () => Promise.reject("No project is open. Open a project first.")],
     ["answers with something else", () => Promise.resolve(undefined)],
     ["lists nodes without the head", () => Promise.resolve(graphOf("X", ["X"]))],
   ])("forgetRemoved drops nothing when the store %s", async (_, answer) => {

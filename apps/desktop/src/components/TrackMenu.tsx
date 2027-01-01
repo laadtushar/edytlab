@@ -35,11 +35,28 @@ export function TrackMenu({
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(trackName);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const firstItemRef = useRef<HTMLButtonElement>(null);
+  // Set by a close that should hand focus back to the ⋯ button: every one
+  // but a click elsewhere, which has put focus where the person wants it.
+  const restoreRef = useRef(false);
 
-  const close = useCallback(() => {
+  const close = useCallback((restore = true) => {
+    restoreRef.current = restore;
     setOpen(false);
     setRenaming(false);
   }, []);
+
+  // After the commit, not in `close`: focusing while the rename box is still
+  // mounted would blur it, and its blur commits the name.
+  useEffect(() => {
+    if (open) {
+      firstItemRef.current?.focus();
+    } else if (restoreRef.current) {
+      restoreRef.current = false;
+      buttonRef.current?.focus();
+    }
+  }, [open]);
 
   // Click-away and Escape. A dropdown that only closes by choosing
   // something is a trap, and this one sits over a waveform the user is
@@ -47,7 +64,7 @@ export function TrackMenu({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) close();
+      if (!rootRef.current?.contains(e.target as Node)) close(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -56,10 +73,12 @@ export function TrackMenu({
       }
     };
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
+    // Capture: the app's own Escape (clear the time selection) is another
+    // listener on the window, which only a capturing one can run ahead of.
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open, close]);
 
@@ -73,6 +92,17 @@ export function TrackMenu({
     }
     onRename(trackIndex, name);
     close();
+  };
+
+  // Up and Down move between the items, as `role="menu"` announces.
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    e.preventDefault();
+    e.stopPropagation();
+    items[(at + step + items.length) % items.length]?.focus();
   };
 
   const itemStyle: React.CSSProperties = {
@@ -92,11 +122,12 @@ export function TrackMenu({
     <div ref={rootRef} style={{ position: "relative" }}>
       <button
         type="button"
+        ref={buttonRef}
         data-testid={`track-menu-btn-${trackIndex}`}
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}
         aria-label={`Track actions for ${trackName}`}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? close() : setOpen(true))}
         style={{
           background: "transparent",
           border: "1px solid var(--border-strong)",
@@ -114,6 +145,7 @@ export function TrackMenu({
       {open && (
         <div
           role="menu"
+          onKeyDown={onMenuKeyDown}
           className="popover-in"
           data-testid={`track-menu-${trackIndex}`}
           style={{
@@ -148,7 +180,7 @@ export function TrackMenu({
               style={{
                 width: "100%",
                 background: "var(--surface)",
-                border: "1px solid var(--border-strong)",
+                border: "1px solid var(--border-input)",
                 borderRadius: 4,
                 color: "var(--text)",
                 fontFamily: "var(--font-mono)",
@@ -160,6 +192,7 @@ export function TrackMenu({
             <button
               type="button"
               role="menuitem"
+              ref={firstItemRef}
               data-testid={`track-rename-${trackIndex}`}
               style={itemStyle}
               onClick={() => {

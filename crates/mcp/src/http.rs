@@ -143,11 +143,21 @@ impl HttpClient {
                 "clientInfo": { "name": "edytlab", "version": env!("CARGO_PKG_VERSION") }
             }),
         )?;
-        Ok(resp
+        let name = resp
             .get("serverInfo")
             .and_then(|s| s.get("name"))
             .and_then(|n| n.as_str())
-            .map(str::to_string))
+            .map(str::to_string);
+        // The spec's second half of the handshake. A server that answers
+        // it with an error is not failed here: one that needed it refuses
+        // the next request and says so.
+        if let Err(e) = self.send(
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} }),
+            "notifications/initialized",
+        ) {
+            tracing::warn!(error = %e, "mcp: initialized notification was not accepted");
+        }
+        Ok(name)
     }
 
     pub fn list_tools(&mut self) -> Result<Vec<ToolDescriptor>> {
@@ -168,7 +178,11 @@ impl HttpClient {
             "method": method,
             "params": params,
         });
+        self.send(body, method)
+    }
 
+    /// Hand one frame to the IO thread and wait for its outcome.
+    fn send(&mut self, body: Value, method: &str) -> Result<Value> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.jobs
             .send(Job {
@@ -194,7 +208,8 @@ fn wait_for(rx: Receiver<Result<Value>>, method: &str) -> Result<Value> {
     }
 }
 
-/// POST one JSON-RPC frame and return its `result`.
+/// POST one JSON-RPC frame and return its `result`, or `null` for a
+/// notification, which gets no response.
 fn post_once(
     client: &reqwest::blocking::Client,
     url: &str,
@@ -253,10 +268,21 @@ fn post_once(
         )));
     }
 
+    let Some(id) = body.get("id") else {
+        return Ok(Value::Null);
+    };
+
     let frame: Value = if content_type.contains("text/event-stream") {
-        first_sse_data(&text).ok_or_else(|| {
-            McpError::InvalidConfig("event stream contained no JSON-RPC message".into())
-        })?
+        // The server may send notifications and requests of its own first.
+        // A request can reuse our id, so `method` rules it out.
+        sse_messages(&text)
+            .into_iter()
+            .find(|m| m.get("method").is_none() && m.get("id") == Some(id))
+            .ok_or_else(|| {
+                McpError::InvalidConfig(
+                    "event stream ended without a response to the request".into(),
+                )
+            })?
     } else {
         serde_json::from_str(&text)
             .map_err(|e| McpError::InvalidConfig(format!("malformed JSON response: {e}")))?
@@ -275,14 +301,16 @@ fn post_once(
     Ok(frame.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// Pull the first JSON-RPC message out of an SSE body.
+/// The JSON messages of an SSE body, in the order sent.
 ///
 /// Only `data:` lines carry payload; `event:`, `id:`, comments (`:`)
 /// and blank separators are skipped. A single logical message may span
 /// several `data:` lines, which the spec says to join with newlines.
-fn first_sse_data(body: &str) -> Option<Value> {
+fn sse_messages(body: &str) -> Vec<Value> {
+    let mut messages = Vec::new();
     let mut buffer = String::new();
-    for line in body.lines() {
+    // A trailing blank line ends the last event like any other.
+    for line in body.lines().chain(std::iter::once("")) {
         if let Some(rest) = line.strip_prefix("data:") {
             if !buffer.is_empty() {
                 buffer.push('\n');
@@ -293,12 +321,12 @@ fn first_sse_data(body: &str) -> Option<Value> {
         // A blank line terminates the event: try what we have.
         if line.trim().is_empty() && !buffer.is_empty() {
             if let Ok(v) = serde_json::from_str::<Value>(&buffer) {
-                return Some(v);
+                messages.push(v);
             }
             buffer.clear();
         }
     }
-    serde_json::from_str::<Value>(&buffer).ok()
+    messages
 }
 
 #[cfg(test)]
@@ -309,7 +337,7 @@ mod tests {
     fn sse_body_with_one_event_parses() {
         let body =
             "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n";
-        let v = first_sse_data(body).expect("should parse");
+        let v = sse_messages(body).pop().expect("should parse");
         assert_eq!(v["result"]["ok"], json!(true));
     }
 
@@ -318,7 +346,7 @@ mod tests {
     #[test]
     fn sse_body_joins_multiline_data() {
         let body = "data: {\"jsonrpc\":\"2.0\",\ndata: \"id\":7,\"result\":42}\n\n";
-        let v = first_sse_data(body).expect("should parse");
+        let v = sse_messages(body).pop().expect("should parse");
         assert_eq!(v["result"], json!(42));
         assert_eq!(v["id"], json!(7));
     }
@@ -328,13 +356,13 @@ mod tests {
     #[test]
     fn sse_body_ignores_comments_and_directives() {
         let body = ": keepalive\nretry: 1000\nid: 9\ndata: {\"result\":\"fine\"}\n\n";
-        let v = first_sse_data(body).expect("should parse");
+        let v = sse_messages(body).pop().expect("should parse");
         assert_eq!(v["result"], json!("fine"));
     }
 
     #[test]
-    fn sse_body_without_data_is_none() {
-        assert!(first_sse_data(": just a comment\n\n").is_none());
+    fn sse_body_without_data_has_no_messages() {
+        assert!(sse_messages(": just a comment\n\n").is_empty());
     }
 
     #[test]

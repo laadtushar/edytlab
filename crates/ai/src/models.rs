@@ -579,7 +579,10 @@ async fn fetch_openrouter_models(api_key: Option<&str>) -> Result<Vec<ModelInfo>
             req = req.header("authorization", format!("Bearer {k}"));
         }
     }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| crate::network::explain_bare(&e))?;
     if !resp.status().is_success() {
         return Err(format!("openrouter models {}", resp.status().as_u16()));
     }
@@ -639,7 +642,7 @@ async fn fetch_openai_compatible_ids(
         .header("authorization", format!("Bearer {api_key}"))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::network::explain_bare(&e))?;
 
     if !resp.status().is_success() {
         return Err(format!("{label} models {}", resp.status().as_u16()));

@@ -69,8 +69,19 @@ export function parsePlanUsageError(err: unknown): PlanUsageFailure | null {
   };
 }
 
-/** "no agent configured; call set_api_key first" (`CommandError::NoAgent`). */
-const NO_AGENT = /\bno agent\b|\bset_api_key\b/i;
+/**
+ * `CommandError::NoAgent` ("No AI provider is set up yet. …") and its
+ * keychain and ChatGPT variants ("no agent configured: …").
+ */
+const NO_AGENT = /\bno agent configured\b|\bno AI provider is set up\b/i;
+
+/**
+ * Failures the backend already words with what to do: no provider, and a
+ * server that could not be reached or did not answer in time (`crates/ai/src/network.rs`). The web
+ * server answers with its `ai error: ` prefix on (#1365).
+ */
+const PLAIN_FAILURE =
+  /^(?:ai error: )?(?=No AI provider is set up|Couldn't reach |Ollama isn't running|\S+ didn't answer in time\.|The local server on port \d+ didn't answer in time\.)/;
 
 /**
  * Where a message states the HTTP status the provider answered with.
@@ -202,6 +213,8 @@ export function describeChatError(err: unknown): string {
       ? `\`${gone.model}\` is no longer available from this provider — it may have been retired. Choose another model in Settings.`
       : `\`${gone.model}\` is no longer available from this provider — it may have been retired. Switch to \`${gone.defaultModel}\`, or choose another model in Settings.`;
   }
+  const prefix = PLAIN_FAILURE.exec(raw);
+  if (prefix) return raw.slice(prefix[0].length);
   if (isCredentialError(raw)) {
     return `The provider rejected the API key. Check it in Settings. Details: ${raw}`;
   }

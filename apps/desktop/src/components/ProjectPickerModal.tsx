@@ -118,7 +118,7 @@ export function ProjectPickerModal({ open, purpose, onPick, onClose }: ProjectPi
             <input
               id={inputId}
               data-dialog-initial-focus={listing ? undefined : true}
-              className="flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+              className="field flex-1 px-3 py-2 text-sm"
               value={name}
               maxLength={120}
               onChange={e => setName(e.target.value)}

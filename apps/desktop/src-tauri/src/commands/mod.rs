@@ -129,9 +129,9 @@ mod tests {
     #[test]
     fn command_error_serializes_to_string_at_boundary() {
         let err: String = CommandError::NoSession.into();
-        assert!(err.contains("no session loaded"), "got: {err}");
+        assert!(err.contains("No project is open"), "got: {err}");
 
         let err: String = CommandError::NoAgent.into();
-        assert!(err.contains("no agent configured"), "got: {err}");
+        assert!(err.contains("No AI provider is set up yet"), "got: {err}");
     }
 }

@@ -57,14 +57,14 @@ describe("sync-lock toggle", () => {
     render(<Timeline tracks={TRACKS} syncLock={false} />);
     const btn = screen.getByTestId("sync-lock-btn");
     expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(btn.getAttribute("aria-label")).toBe("Turn sync-lock on");
+    expect(btn.getAttribute("aria-label")).toBe("Sync-lock");
   });
 
   it("reads as pressed when the session has it on", () => {
     render(<Timeline tracks={TRACKS} syncLock={true} />);
     const btn = screen.getByTestId("sync-lock-btn");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
-    expect(btn.getAttribute("aria-label")).toBe("Turn sync-lock off");
+    expect(btn.getAttribute("aria-label")).toBe("Sync-lock");
   });
 
   it("asks for the opposite of what it currently shows", () => {
@@ -92,5 +92,44 @@ describe("sync-lock toggle", () => {
     const btn = screen.getByTestId("sync-lock-btn");
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("the toolbar's names and states (#1456)", () => {
+  it("names every glyph button in words", () => {
+    render(<Timeline tracks={TRACKS} />);
+    for (const name of [
+      "Zoom out",
+      "Zoom in",
+      "Shrink waveform vertically",
+      "Magnify waveform vertically",
+      "Zoom to selection",
+      "Fit to window",
+      "Sync-lock",
+      "Snap to zero crossings",
+      "Loop",
+      "Spectrogram",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
+  it("says whether loop and spectrogram are on", () => {
+    render(<Timeline tracks={TRACKS} loop={true} spectrogramEnabled={false} />);
+    expect(screen.getByTestId("loop-btn").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("spectrogram-btn").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("keeps a toggle's name fixed and reads pan as a side, not a number", () => {
+    render(
+      <Timeline
+        tracks={[{ ...TRACKS[0], muted: true, soloed: true, pan: -0.34 }]}
+      />,
+    );
+    const mute = screen.getByTestId("timeline-lane-mute");
+    expect(mute.getAttribute("aria-label")).toBe("Mute host");
+    expect(mute.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("timeline-lane-solo").getAttribute("aria-label")).toBe("Solo host");
+    expect(screen.getByTestId("timeline-lane-pan").getAttribute("aria-valuetext")).toBe("L34");
   });
 });

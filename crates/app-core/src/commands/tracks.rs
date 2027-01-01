@@ -254,9 +254,12 @@ fn check_web_lane_length(
             .find(|s| buckets_at(**s) <= WEB_MAX_LANE_BUCKETS);
         return Err(CommandError::InvalidTrackControl(match fits {
             Some(s) => {
-                format!("track {track} is too long to draw at {per_sec} a second; ask at most {s}")
+                format!(
+                    "track {} is too long to draw at {per_sec} a second; ask at most {s}",
+                    track + 1
+                )
             }
-            None => format!("track {track} is too long to draw"),
+            None => format!("track {} is too long to draw", track + 1),
         }));
     }
     Ok(())
@@ -319,7 +322,8 @@ pub fn get_lane_peaks(
     let (node, project_dir) = open_project::head_node_and_dir(ws)?;
     let t = node.state.tracks.get(track).ok_or_else(|| {
         CommandError::InvalidTrackControl(format!(
-            "track {track} does not exist; the session has {}",
+            "track {} does not exist; the session has {}",
+            track + 1,
             node.state.tracks.len()
         ))
     })?;
@@ -333,7 +337,8 @@ pub fn get_lane_peaks(
             .any(|c| !session::audio_store::in_store(&project_dir, &c.source_path))
     {
         return Err(CommandError::MissingAudio(format!(
-            "track {track} names audio outside this project, so it cannot be drawn"
+            "track {} names audio outside this project, so it cannot be drawn",
+            track + 1
         )));
     }
     // A copy not yet written, or peaks not yet read, is work on audio: on a
@@ -349,7 +354,7 @@ pub fn get_lane_peaks(
     let mut slot = None;
     let mut take_slot = || -> Result<(), CommandError> {
         if slot.is_none() {
-            let what = format!("track {track} could not be drawn");
+            let what = format!("track {} could not be drawn", track + 1);
             slot = Some(
                 tools::edit_slot::EditSlot::for_command(&what)
                     .map_err(CommandError::MissingAudio)?,
@@ -366,12 +371,13 @@ pub fn get_lane_peaks(
                 CommandError::Engine(audio_engine::Error::OverBudget(sentence))
             }
             tools::FlattenError::Failed(_) => CommandError::MissingAudio(format!(
-                "track {track}'s clips could not be laid out to draw"
+                "track {}'s clips could not be laid out to draw",
+                track + 1
             )),
         })?
     } else {
         tools::lane_audio_path(&project_dir, &t.clips).ok_or_else(|| {
-            CommandError::MissingAudio(format!("track {track} has no audio to draw"))
+            CommandError::MissingAudio(format!("track {} has no audio to draw", track + 1))
         })?
     };
     if web {
@@ -379,7 +385,7 @@ pub fn get_lane_peaks(
     }
     // `io::Error`'s text names no path; the file's own is left out.
     let meta = std::fs::metadata(&path).map_err(|e| {
-        CommandError::MissingAudio(format!("could not read track {track}'s audio: {e}"))
+        CommandError::MissingAudio(format!("could not read track {}'s audio: {e}", track + 1))
     })?;
     let key = crate::lane_peaks::Key {
         path: path.clone(),
@@ -396,10 +402,10 @@ pub fn get_lane_peaks(
             } else {
                 tools::lane_peaks
             };
-            let peaks = std::sync::Arc::new(
-                read(&path, per_sec)
-                    .map_err(|e| CommandError::MissingAudio(format!("track {track}: {e}")))?,
-            );
+            let peaks =
+                std::sync::Arc::new(read(&path, per_sec).map_err(|e| {
+                    CommandError::MissingAudio(format!("track {}: {e}", track + 1))
+                })?);
             ws.lane_peaks.put(key, peaks.clone());
             peaks
         }

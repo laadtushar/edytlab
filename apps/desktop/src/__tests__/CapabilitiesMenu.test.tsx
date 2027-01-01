@@ -135,4 +135,27 @@ describe("CapabilitiesMenu", () => {
       "a control that persists a preference nothing reads is worse than none",
     ).toBeNull();
   });
+
+  it("takes focus when it opens and gives it back when it closes (#1456)", async () => {
+    listCapabilities.mockResolvedValue({
+      ...EMPTY,
+      tools: [{ id: "cut", name: "cut", description: "Cut.", category: "edit" }],
+    });
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    const onClose = vi.fn();
+    const appEscape = vi.fn();
+    window.addEventListener("keydown", appEscape);
+    const { rerender } = render(<CapabilitiesMenu open={true} onClose={onClose} />);
+    const first = await screen.findByRole("checkbox", { name: "Enable cut" });
+    await waitFor(() => expect(first).toHaveFocus());
+
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    expect(appEscape, "Escape also reached the app").not.toHaveBeenCalled();
+    rerender(<CapabilitiesMenu open={false} onClose={onClose} />);
+    expect(opener).toHaveFocus();
+    window.removeEventListener("keydown", appEscape);
+    opener.remove();
+  });
 });

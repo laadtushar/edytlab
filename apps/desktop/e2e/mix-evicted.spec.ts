@@ -162,7 +162,7 @@ test.describe("a mix the cache evicted", () => {
     try {
       await page.getByTestId("play-pause-button").click();
 
-      await expect(page.getByTestId("timeline-mix-error")).toContainText("Could not load the mix");
+      await expect(page.getByTestId("timeline-mix-error")).toContainText("Couldn't play the preview");
       // Settled: the app has stopped asking. A loop would not have.
       await app.settle();
       expect(await app.requestsFor("render_preview"), "the one try, and no more").toEqual([

@@ -12,6 +12,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -51,6 +53,33 @@ const STDERR_TAIL_LINES: usize = 20;
 /// How long an error path waits for the stderr drain thread to catch
 /// up before giving up on including a diagnosis.
 const STDERR_GRACE: Duration = Duration::from_millis(250);
+
+/// The batch script a bare command name means on Windows, where `npx` is
+/// `npx.cmd`. `Command::new` looks for `name.exe` only, and runs a `.cmd`
+/// or `.bat` given its full path (through `cmd.exe`, escaping the
+/// arguments). `None` leaves the name to `Command::new`: it has a folder
+/// or an extension, some folder of `dirs` holds `name.exe`, or there is no
+/// script either.
+#[cfg(any(windows, test))]
+fn batch_script(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if command.is_empty() || command.contains(['/', '\\', ':', '.']) {
+        return None;
+    }
+    let find = |extension: &str| {
+        dirs.iter()
+            // A relative entry would depend on the working directory.
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(format!("{command}.{extension}")))
+            .find(|path| path.is_file())
+    };
+    if find("exe").is_some() {
+        return None;
+    }
+    dirs.iter()
+        .filter(|dir| dir.is_absolute())
+        .flat_map(|dir| ["bat", "cmd"].map(|ext| dir.join(format!("{command}.{ext}"))))
+        .find(|path| path.is_file())
+}
 
 /// A single tool advertised by an MCP server. The `schema` is the
 /// raw `input_schema` JSON from the MCP `tools/list` response.
@@ -125,6 +154,25 @@ impl StdioClient {
         env: &HashMap<String, String>,
         mut resolve_secret: impl FnMut(&str) -> Option<String>,
     ) -> Result<Self> {
+        #[cfg(windows)]
+        let mut cmd = {
+            let child_path = env
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+                .map(|(_, v)| v.as_str());
+            let parent_path = std::env::var_os("PATH");
+            let dirs: Vec<PathBuf> = child_path
+                .map(std::ffi::OsStr::new)
+                .into_iter()
+                .chain(parent_path.as_deref())
+                .flat_map(std::env::split_paths)
+                .collect();
+            match batch_script(command, &dirs) {
+                Some(script) => Command::new(script),
+                None => Command::new(command),
+            }
+        };
+        #[cfg(not(windows))]
         let mut cmd = Command::new(command);
         cmd.args(args);
         for (k, v) in env {
@@ -165,10 +213,13 @@ impl StdioClient {
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
-                let mut line = String::new();
-                match reader.read_line(&mut line) {
+                // Bytes, not `read_line`: a banner in another encoding
+                // must not end the reading.
+                let mut bytes = Vec::new();
+                match reader.read_until(b'\n', &mut bytes) {
                     Ok(0) => break,
                     Ok(_) => {
+                        let line = String::from_utf8_lossy(&bytes).into_owned();
                         // Receiver dropped: the client is gone, stop reading.
                         if tx.send(line).is_err() {
                             break;
@@ -337,8 +388,11 @@ impl StdioClient {
         let deadline = Instant::now() + budget;
         loop {
             let frame = self.read_frame_until(deadline, budget)?;
-            // Skip notifications + responses that don't match our id.
-            if frame.get("id").and_then(|v| v.as_u64()) != Some(id) {
+            // Skip notifications, responses that don't match our id, and
+            // the server's own requests: those have a `method`, and their
+            // ids are numbered apart from ours, so one can equal ours.
+            if frame.get("method").is_some() || frame.get("id").and_then(|v| v.as_u64()) != Some(id)
+            {
                 continue;
             }
             let resp: JsonRpcResponse = serde_json::from_value(frame)
@@ -387,32 +441,48 @@ impl StdioClient {
         }
     }
 
-    /// Read one JSON frame, giving up at `deadline`.
+    /// Read one JSON frame, giving up at `deadline`. A line that is not
+    /// JSON (a startup banner, a stray print) is logged and skipped.
     ///
     /// The reader thread does the blocking work; here we only wait on
     /// the channel, so an unresponsive server costs at most the
     /// remaining budget rather than hanging forever.
     fn read_frame_until(&mut self, deadline: Instant, budget: Duration) -> Result<Value> {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let line = match self.stdout_rx.recv_timeout(remaining) {
-            Ok(line) => line,
-            Err(RecvTimeoutError::Timeout) => {
-                // The server is still alive and has had the whole
-                // budget to write anything it wanted to; no grace
-                // period needed.
-                return Err(McpError::InvalidConfig(format!(
-                    "server did not respond within {budget:?}{}",
-                    self.stderr_context(Duration::ZERO)
-                )));
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            // With no time left, queued lines are not read either, or a
+            // server that never stops printing would never time out.
+            let received = if remaining.is_zero() {
+                Err(RecvTimeoutError::Timeout)
+            } else {
+                self.stdout_rx.recv_timeout(remaining)
+            };
+            let line = match received {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => {
+                    // The server is still alive and has had the whole
+                    // budget to write anything it wanted to; no grace
+                    // period needed.
+                    return Err(McpError::InvalidConfig(format!(
+                        "server did not respond within {budget:?}{}",
+                        self.stderr_context(Duration::ZERO)
+                    )));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(McpError::InvalidConfig(format!(
+                        "server exited without responding (closed stdout){}",
+                        self.stderr_context(STDERR_GRACE)
+                    )));
+                }
+            };
+            match serde_json::from_str(line.trim()) {
+                Ok(frame) => return Ok(frame),
+                Err(e) => {
+                    let start: String = line.trim().chars().take(200).collect();
+                    tracing::warn!(error = %e, line = %start, "mcp: skipped non-JSON stdout line");
+                }
             }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(McpError::InvalidConfig(format!(
-                    "server exited without responding (closed stdout){}",
-                    self.stderr_context(STDERR_GRACE)
-                )));
-            }
-        };
-        serde_json::from_str(line.trim()).map_err(|e| McpError::InvalidConfig(e.to_string()))
+        }
     }
 }
 
@@ -458,4 +528,35 @@ pub(crate) fn parse_tool_descriptors(resp: &Value) -> Result<Vec<ToolDescriptor>
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lookup `StdioClient::spawn` does on Windows only, run here on
+    /// every system.
+    #[test]
+    fn a_bare_name_finds_its_batch_script() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        std::fs::create_dir_all(&first).expect("first");
+        std::fs::create_dir_all(&second).expect("second");
+        // Node ships a POSIX `npx` beside `npx.cmd`.
+        for file in ["npx", "npx.cmd", "uvx.cmd"] {
+            std::fs::write(first.join(file), "").expect("script");
+        }
+        std::fs::write(second.join("uvx.exe"), "").expect("exe");
+        let dirs = [PathBuf::from("relative"), first.clone(), second];
+
+        assert_eq!(batch_script("npx", &dirs), Some(first.join("npx.cmd")));
+        // `Command::new` finds an `.exe` itself, as it did before.
+        assert_eq!(batch_script("uvx", &dirs), None);
+        assert_eq!(batch_script("missing", &dirs), None);
+        // A path or an extension is used as typed.
+        assert_eq!(batch_script("npx.cmd", &dirs), None);
+        assert_eq!(batch_script("bin/npx", &dirs), None);
+        assert_eq!(batch_script("C:npx", &dirs), None);
+    }
 }

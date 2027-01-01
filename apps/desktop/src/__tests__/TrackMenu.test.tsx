@@ -119,4 +119,48 @@ describe("TrackMenu", () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByTestId("track-menu-2")).toBeNull();
   });
+
+  it("focuses the first item, moves with the arrows and hands focus back (#1456)", () => {
+    setup(2);
+    const button = screen.getByTestId("track-menu-btn-2");
+    fireEvent.click(button);
+    const first = screen.getByTestId("track-rename-2");
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(screen.getByTestId("track-duplicate-2")).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(first).toHaveFocus();
+
+    fireEvent.click(screen.getByTestId("track-duplicate-2"));
+    expect(button).toHaveFocus();
+  });
+
+  it("keeps its Escape from the app's window listener (#1456)", () => {
+    const appEscape = vi.fn();
+    window.addEventListener("keydown", appEscape);
+    try {
+      setup(2);
+      fireEvent.click(screen.getByTestId("track-menu-btn-2"));
+      fireEvent.keyDown(screen.getByTestId("track-rename-2"), { key: "Escape" });
+      expect(screen.queryByTestId("track-menu-2")).toBeNull();
+      expect(screen.getByTestId("track-menu-btn-2")).toHaveFocus();
+      expect(appEscape).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", appEscape);
+    }
+  });
+
+  it("leaves focus alone on a click elsewhere", () => {
+    setup(2);
+    fireEvent.click(screen.getByTestId("track-menu-btn-2"));
+    fireEvent.mouseDown(document.body);
+    expect(screen.getByTestId("track-menu-btn-2")).not.toHaveFocus();
+  });
+
+  it("draws the rename box's edge in the 3:1 token (#1456)", () => {
+    setup(2);
+    fireEvent.click(screen.getByTestId("track-menu-btn-2"));
+    fireEvent.click(screen.getByTestId("track-rename-2"));
+    expect(screen.getByTestId("track-rename-input-2").style.border).toContain("--border-input");
+  });
 });

@@ -76,7 +76,8 @@ fn start_recording_with(
 ///
 /// Runs on a background task so the command returns immediately and the
 /// UI can show a countdown; progress goes through the same sink the
-/// batch runner uses, and the same Cancel stops it.
+/// batch runner uses. Its Cancel is `cancel_timer_record`, a flag of its
+/// own (`recorder::gate`).
 #[tauri::command]
 pub async fn timer_record(
     state: State<'_, RecorderState>,
@@ -105,7 +106,6 @@ pub async fn timer_record(
         return Err(CommandError::InvalidPath("already recording".into()).into());
     }
 
-    tools::progress::begin();
     let armed_at = std::time::Instant::now();
     let mut recording = false;
 
@@ -113,7 +113,7 @@ pub async fn timer_record(
         // Cancel is the user's, and it applies whether the timer is
         // still counting down or already capturing. Stopping during the
         // countdown simply never starts.
-        if tools::progress::cancelled() {
+        if recorder::gate::GATE.timer_cancelled() {
             // A take already under way is kept, in the project like any
             // other, and its path is answered: Cancel ends the schedule, and
             // what a performer already played is not thrown away by it.
@@ -177,6 +177,15 @@ pub async fn timer_record(
     let mut out = saved.to_json();
     out["cancelled"] = false.into();
     Ok(out)
+}
+
+/// End the armed timer, during its countdown or its take (a take under way
+/// is kept). Its own command and flag, like `cancel_punch_record`; harmless
+/// when no timer is armed.
+#[tauri::command]
+pub fn cancel_timer_record() -> CmdResult<()> {
+    recorder::gate::GATE.cancel_timer();
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -357,8 +366,8 @@ pub async fn calibrate_recording_latency(
 /// Stop the running latency measurement at its next checkpoint.
 ///
 /// Its own command and its own flag: `cancel_long_running_tool` is the
-/// agent's batch and the timer's Cancel, and pressing one must not stop the
-/// other. Harmless when no measurement is running.
+/// agent's batch's Cancel, and pressing one must not stop the other.
+/// Harmless when no measurement is running.
 #[tauri::command]
 pub fn cancel_recording_latency() -> CmdResult<()> {
     recorder::gate::GATE.cancel_calibration();
@@ -461,8 +470,8 @@ fn begin_punch_with<'g>(
 ///
 /// Its Cancel is `cancel_punch_record`, a flag of its own
 /// (`recorder::gate`): it is a take with a performer in the room, so the
-/// agent's batch and the timer keep `tools::progress`'s, and neither is
-/// begun or cancelled from here. It excludes a measurement, `start_recording`
+/// agent's batch keeps `tools::progress`'s, which is neither begun nor
+/// cancelled from here. It excludes a measurement, `start_recording`
 /// and `timer_record` through the same gate.
 ///
 /// The store lock and the render permit are taken apart, and for the two
@@ -1704,8 +1713,8 @@ mod punch_command_tests {
 
     #[test]
     fn the_punch_commands_never_touch_the_shared_progress_flag() {
-        // The batch's and the timer's Cancel is `tools::progress`'s; a
-        // punch-in has its own, so neither can stop the other.
+        // The batch's Cancel is `tools::progress`'s; a punch-in has its
+        // own, so neither can stop the other.
         let src = include_str!("recording.rs").replace('\r', "");
         for name in ["punch_record", "cancel_punch_record"] {
             let at = src.find(&format!("fn {name}(")).unwrap();

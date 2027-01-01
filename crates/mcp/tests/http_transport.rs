@@ -255,3 +255,98 @@ fn a_silent_server_times_out_rather_than_hanging() {
     );
     let _ = err;
 }
+
+/// A server may send notifications, and requests of its own, on the stream
+/// before the response. None of them is the answer, even a request whose id
+/// happens to equal ours.
+#[test]
+fn messages_before_the_response_on_a_stream_are_not_the_response() {
+    let progress = r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":1,"progress":1}}"#;
+    let list = concat!(
+        r#"data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"hi"}}"#,
+        "\n\n",
+        r#"data: {"jsonrpc":"2.0","id":2,"method":"ping"}"#,
+        "\n\n",
+        r#"data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"search"}]}}"#,
+        "\n\n",
+    );
+    let call = format!(
+        "data: {progress}\n\ndata: {}\n\n",
+        r#"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"done"}]}}"#
+    );
+    let (url, _rx) = scripted_server(vec![
+        ("initialize", Reply::json(INIT_OK)),
+        ("tools/list", Reply::sse(list)),
+        ("tools/call", Reply::sse(&call)),
+    ]);
+
+    let mut client = HttpClient::connect(&url, &HashMap::new(), |_| None).expect("connect");
+    client.initialize().expect("initialize");
+    let tools = client.list_tools().expect("tools/list");
+    assert_eq!(
+        tools.len(),
+        1,
+        "the response after the notification is read"
+    );
+    let out = client
+        .call_tool("search", serde_json::json!({}))
+        .expect("tools/call");
+    assert_eq!(out["content"][0]["text"], "done");
+}
+
+/// A stream that ends without our response is a failure, not an empty
+/// success.
+#[test]
+fn a_stream_without_our_response_is_an_error() {
+    let (url, _rx) = scripted_server(vec![
+        ("initialize", Reply::json(INIT_OK)),
+        (
+            "tools/call",
+            Reply::sse(
+                "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{}}\n\n",
+            ),
+        ),
+    ]);
+
+    let mut client = HttpClient::connect(&url, &HashMap::new(), |_| None).expect("connect");
+    client.initialize().expect("initialize");
+    client
+        .call_tool("x", serde_json::json!({}))
+        .expect_err("no response arrived");
+}
+
+/// `initialize` is followed by `notifications/initialized`, in the session
+/// the server opened, and the server's `202 Accepted` with no body is fine.
+#[test]
+fn initialize_is_followed_by_the_initialized_notification() {
+    let (url, rx) = scripted_server(vec![
+        ("initialize", Reply::json(INIT_OK)),
+        (
+            "notifications/initialized",
+            Reply {
+                status: "202 Accepted",
+                content_type: "application/json",
+                body: String::new(),
+            },
+        ),
+    ]);
+
+    let mut client = HttpClient::connect(&url, &HashMap::new(), |_| None).expect("connect");
+    client.initialize().expect("initialize");
+
+    let wait = Duration::from_secs(5);
+    let first = rx.recv_timeout(wait).expect("initialize request");
+    assert!(first.contains("\"method\":\"initialize\""), "{first}");
+    let second = rx.recv_timeout(wait).expect("a second request");
+    assert!(
+        second.contains("\"method\":\"notifications/initialized\""),
+        "{second}"
+    );
+    assert!(!second.contains("\"id\""), "a notification has no id");
+    assert!(
+        second
+            .to_ascii_lowercase()
+            .contains("mcp-session-id: sess-1"),
+        "{second}"
+    );
+}

@@ -127,14 +127,14 @@ describe("isCredentialError", () => {
   // was rejected when none was sent.
   it("does not call a missing agent a rejected key", () => {
     expect(
-      isCredentialError("no agent configured; call set_api_key first"),
+      isCredentialError("No AI provider is set up yet. Add an API key in Settings, or choose Ollama."),
     ).toBe(false);
   });
 });
 
 describe("needsSettings", () => {
   it("offers Settings when no agent is configured (#250)", () => {
-    expect(needsSettings("no agent configured; call set_api_key first")).toBe(
+    expect(needsSettings("No AI provider is set up yet. Add an API key in Settings, or choose Ollama.")).toBe(
       true,
     );
   });
@@ -186,9 +186,29 @@ describe("describeChatError", () => {
     expect(describeChatError(message)).toBe(
       `Could not complete request: ${message}`,
     );
-    expect(describeChatError("no agent configured; call set_api_key first")).toBe(
-      "Could not complete request: no agent configured; call set_api_key first",
-    );
+  });
+
+  // Already words with a next step (#1457), so no lead-in and no prefix,
+  // the web server's `ai error: ` included.
+  it.each([
+    "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
+    "Ollama isn't running. Start it with `ollama serve`, then Retry.",
+    "Couldn't reach api.openai.com. Check your internet connection, then Retry.",
+    "Ollama didn't answer in time. It may still be loading the model; Retry.",
+    "The local server on port 8080 didn't answer in time. Retry.",
+    "api.openai.com didn't answer in time. Retry.",
+  ])("shows a plain failure as it is: %s", (plain) => {
+    expect(describeChatError(plain)).toBe(plain);
+    expect(describeChatError(`ai error: ${plain}`)).toBe(plain);
+  });
+
+  it("offers Settings for a missing provider, and not for an unreachable one", () => {
+    expect(
+      needsSettings("No AI provider is set up yet. Add an API key in Settings, or choose Ollama."),
+    ).toBe(true);
+    expect(
+      needsSettings("Ollama isn't running. Start it with `ollama serve`, then Retry."),
+    ).toBe(false);
   });
 
   // The banner decides on its button from the text it shows, so wording
@@ -197,7 +217,7 @@ describe("describeChatError", () => {
     const all = {
       ...REFUSED_KEY,
       ...NOT_A_KEY_PROBLEM,
-      "no agent": "no agent configured; call set_api_key first",
+      "no agent": "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
     };
     for (const message of Object.values(all)) {
       expect(needsSettings(describeChatError(message)), message).toBe(
@@ -249,7 +269,7 @@ describe("a model the provider no longer has", () => {
       ANTHROPIC_WRONG_KEY,
       api(404, "<html>not found</html>"),
       api(400, '{"error":{"message":"claude-sonnet-5-5 does not support this"}}'),
-      "no agent configured; call set_api_key first",
+      "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
       "",
     ]) {
       expect(parseModelUnavailable(message), message).toBeNull();
@@ -321,7 +341,7 @@ describe("a ChatGPT plan failure", () => {
   it("is not read from any other failure", () => {
     for (const other of [
       ANTHROPIC_WRONG_KEY,
-      "no agent configured; call set_api_key first",
+      "No AI provider is set up yet. Add an API key in Settings, or choose Ollama.",
       "ai error: the model provider returned an error (500): oops",
       // The marker is the start of the text, not a phrase inside it.
       "ai error: [plan-usage code=usage_limit] x",

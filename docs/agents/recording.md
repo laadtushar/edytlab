@@ -19,6 +19,7 @@ Read before touching playback, microphone capture, latency calibration or punch-
   - With none open, the take goes to an absolute path in the system's temporary folder.
 - Never use a caller's path or the working directory, which is `/` (read-only) for an app opened from the Finder, the install folder on Windows and `src-tauri/` in dev: the window passed a bare `recording_<ms>.wav` and the take was lost or left outside the project.
 - A timer cancelled mid-take still writes what was recorded and answers its `path`, and the window loads it like any take.
+- The timer's Cancel is `cancel_timer_record`, its own flag in `recorder::gate::GATE` (#1455): `timer_record` may not call `progress::begin`, `cancelled` or `request_cancel`, which belong to the agent's long tools (`tests/timer_cancel.rs`).
 - The file's name is its hash, so the window names the track "Recording N" (`nextRecordingName`, one past the highest in the session) through `batch_load`'s `names`, which the `load` tool takes as `name`.
 
 ### A take streams to disk (#1203; `crates/recorder`: `ring.rs`, `take.rs`)
@@ -89,7 +90,7 @@ How late the microphone hears what the computer plays is measured, never guessed
 ### Commands, cancel and the gate
 
 - Commands: `get_recording_latency`, `calibrate_recording_latency` (progress `{kind: "calibrate_latency", run, runs}` on the tool-progress channel, not on `ToolProgressBar`'s allow-list: the Audio tab's row reads it) and `cancel_recording_latency`.
-- The measurement's Cancel is its own flag (`recorder::gate::GATE`), never `tools::progress`'s, which is the agent's `batch_apply` and `timer_record`: neither command may call `progress::begin`, `cancelled` or `request_cancel` (a test reads their text).
+- The measurement's Cancel is its own flag (`recorder::gate::GATE`), never `tools::progress`'s, which is the agent's `batch_apply`: neither command may call `progress::begin`, `cancelled` or `request_cancel` (a test reads their text).
 - The same gate makes a measurement, `start_recording` and an armed `timer_record` exclude one another (`start_recording` checks with its recorder slot locked; a measurement takes the gate and then looks at the slot).
 - The Audio tab's row cancels a measurement when it unmounts.
 
@@ -125,7 +126,7 @@ The punch-in is #203 PR B: `crates/recorder/src/punch.rs`, `crates/app-core/src/
 
 ### Cancel, exclusion and progress
 
-- **Cancel is its own flag in the gate** (`begin_punch` / `cancel_punch` / `punch_cancelled`, command `cancel_punch_record`), for the reason the measurement's is: `tools::progress`'s switch is the agent's `batch_apply` and `timer_record`, and a Cancel meant for a batch must not throw away a take with a performer in the room, nor the reverse. Neither punch command may call `progress::begin`, `cancelled` or `request_cancel` (a test reads their text).
+- **Cancel is its own flag in the gate** (`begin_punch` / `cancel_punch` / `punch_cancelled`, command `cancel_punch_record`), for the reason the measurement's is: `tools::progress`'s switch is the agent's `batch_apply`, and a Cancel meant for a batch must not throw away a take with a performer in the room, nor the reverse. Neither punch command may call `progress::begin`, `cancelled` or `request_cancel` (a test reads their text).
 - The punch, a measurement, `start_recording` and an armed `timer_record` exclude one another through the same gate (each side sets its own flag and then reads the other's).
 - Progress is `{kind: "punch_record", phase: preparing|preroll|recording|postroll|applying, remaining_sec}`, on `ToolProgressBar`'s allow-list.
 - The bar keeps **one strip per kind**: a batch, a transcription and a punch-in may run at once, each strip's reports, Cancel and `done` are its own, and a `done` for a kind with no strip is nothing.
