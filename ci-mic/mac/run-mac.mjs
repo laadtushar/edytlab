@@ -297,14 +297,26 @@ async function main() {
     await sleep(500);
     shot(`Punch panel ${tag}`);
     click("^Start$", "AXButton");
-    const f = await newTake(proj, before, "punch take");
+    // A punch the app refuses (a dropout the system reported) ends this check, not the run (#1472).
+    const f = await until(() => {
+      const fresh = wavs(proj).filter((x) => !before.includes(x));
+      if (fresh.length) return fresh[0];
+      const refused = texts().split("\n").find((l) => /dropped out during the take/i.test(l));
+      if (refused) throw Object.assign(new Error("REFUSED: " + refused.trim()), { refused: true });
+      return false;
+    }, { timeout: 30000, label: "punch take" });
     await sleep(3000);
     shot(`After the punch ${tag}`);
     return analyze("punchcheck", proj, join(FIX, "beat.wav"), f);
   };
   let al;
   if (measured) {
-    al = await punchOnce("measured");
+    al = await punchOnce("measured").catch((e) => {
+      if (!/REFUSED/.test(e.message)) throw e;
+      shot("Punch refused");
+      try { click("^Dismiss error$", "AXButton"); } catch (_) {}
+      return { error: e.message };
+    });
     if (al.error) check("punch-alignment", false, `punch placed, but its clip could not be read: ${al.error}`); else check("punch-alignment", Math.abs(al.lag_ms) <= 2 && al.corr >= 0.9, `take span ${al.span}, lag ${al.lag_ms.toFixed(2)} ms, correlation ${al.corr.toFixed(4)}`);
   } else {
     const guess = 20;
