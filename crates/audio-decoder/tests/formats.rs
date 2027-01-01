@@ -280,7 +280,25 @@ mod os_aac {
             d.sample_rate, d.channels
         );
         assert_eq!(d.sample_rate, rate, "{tag}: full rate, not the core rate");
-        assert_eq!(d.channels, channels, "{tag}: channels");
+        // Media Foundation decodes mono HE-AAC to two channels, because its
+        // AAC decoder reports the channels after parametric stereo, which a
+        // mono SBR stream may carry (learn.microsoft.com, "AAC Decoder",
+        // MFAudioFormat_AAC). The two must be the same signal; whether the
+        // app folds them back to mono is #1477.
+        if cfg!(target_os = "windows") && channels == 1 && d.channels == 2 {
+            let (l, r) = (channel(&d, 0), channel(&d, 1));
+            let diff = l
+                .iter()
+                .zip(&r)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(
+                diff <= 1e-4,
+                "{tag}: Media Foundation's two channels differ by {diff}"
+            );
+        } else {
+            assert_eq!(d.channels, channels, "{tag}: channels");
+        }
         let secs = frames as f32 / rate as f32;
         assert!((secs - 1.5).abs() <= 0.15, "{tag}: length {secs:.3} s");
         for c in 0..channels as usize {
