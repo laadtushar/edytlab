@@ -647,13 +647,15 @@ jobs:
 
       # The build leg's packages, plus the WebDriver server, a virtual
       # display with a window manager (native dialogs need focus),
-      # xdotool for those dialogs, keyctl for run-suite.sh's session
-      # keyring, and the GStreamer plugins WebKitGTK plays audio through.
+      # xdotool for those dialogs, ImageMagick's `import` for native.mjs's
+      # whole-screen shots (the runner image has none), keyctl for
+      # run-suite.sh's session keyring, and the GStreamer plugins WebKitGTK
+      # plays audio through.
       - name: Install Linux build deps
         timeout-minutes: 18
         run: >-
           bash scripts/ci/install-linux-build-deps.sh
-          webkit2gtk-driver xvfb openbox xdotool keyutils
+          webkit2gtk-driver xvfb openbox xdotool imagemagick keyutils
           gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
 
       - name: Install Rust toolchain (rustup-shim honours rust-toolchain.toml)
