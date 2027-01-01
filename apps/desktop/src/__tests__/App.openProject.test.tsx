@@ -48,6 +48,8 @@ class Backend {
   head = node(1);
   view: SavedView = {};
   openedHead = node(3);
+  /** No tracks: the timeline shows the empty state, with its own New and Open. */
+  empty = false;
 
   handle = (cmd: string, args: Args = {}): unknown => {
     this.calls.push({ cmd, args });
@@ -71,7 +73,7 @@ class Backend {
         this.head = args.nodeId as string;
         return this.head;
       case "list_tracks":
-        return [this.track()];
+        return this.empty ? [] : [this.track()];
       case "get_graph":
         return { nodes: [], head: this.head };
       default:
@@ -195,5 +197,32 @@ describe("no project switch during a take (#1455)", () => {
       );
     }
     expect(backend.named("open_project")).toEqual([]);
+  });
+  it("refuses the empty state's New and Open too, which stay on during a first take", async () => {
+    const backend = new Backend();
+    backend.empty = true;
+    bootIpc(backend);
+    render(<App />);
+    await screen.findByTestId("empty-state");
+    await settle();
+
+    await act(async () => {
+      screen.getByTestId("record-btn").click();
+    });
+    await waitFor(() => expect(screen.getByTestId("record-btn")).toHaveTextContent("Stop"));
+
+    for (const id of ["empty-state-open-project-button", "empty-state-new-project-button"]) {
+      await act(async () => {
+        screen.getByTestId(id).click();
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("render-error")).toHaveTextContent(
+          "Stop the recording before opening another project or saving a copy.",
+        ),
+      );
+    }
+    expect(backend.named("plugin:dialog|open")).toEqual([]);
+    expect(backend.named("open_project")).toEqual([]);
+    expect(backend.named("new_project")).toEqual([]);
   });
 });
