@@ -350,7 +350,16 @@ pub(crate) fn decode_path(path: &Path) -> Result<DecodedAudio> {
     let edit_start = std::fs::File::open(path)
         .ok()
         .and_then(|mut f| crate::isom::audio_edit_start(&mut f));
-    decode_with(api, &wide, edit_start)
+    let mut decoded = decode_with(api, &wide, edit_start)?;
+    // Mono HE-AAC comes out as two identical channels; a file that says mono
+    // goes back to one (#1477, `mono`).
+    if decoded.channels == 2
+        && std::fs::File::open(path).is_ok_and(|mut f| crate::isom::aac_declares_mono(&mut f))
+        && super::mono::fold_identical_stereo(&mut decoded.samples)
+    {
+        decoded.channels = 1;
+    }
+    Ok(decoded)
 }
 
 /// The decode proper. Its COM objects are all dropped when it returns, which
