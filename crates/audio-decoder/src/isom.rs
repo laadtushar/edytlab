@@ -452,6 +452,94 @@ mod tests {
         }
     }
 
+    /// An M4A whose one audio track is an `mp4a` entry of QuickTime sound
+    /// `version`, carrying `es` (an ES_Descriptor) in its `esds`.
+    fn aac_file(version: u16, es: &[u8]) -> Vec<u8> {
+        let mut esds = vec![0u8; 4];
+        esds.extend_from_slice(es);
+        let mut entry = vec![0u8; 8];
+        entry.extend_from_slice(&version.to_be_bytes());
+        entry.resize(28 + [0, 16, 36][usize::from(version)], 0);
+        entry.extend(boxed(b"esds", &esds));
+        let mut stsd = vec![0u8, 0, 0, 0, 0, 0, 0, 1];
+        stsd.extend(boxed(b"mp4a", &entry));
+        let mut hdlr = vec![0u8; 8];
+        hdlr.extend_from_slice(b"soun");
+        let minf = boxed(b"minf", &boxed(b"stbl", &boxed(b"stsd", &stsd)));
+        let mut mdia = boxed(b"hdlr", &hdlr);
+        mdia.extend(minf);
+        let mut f = boxed(b"ftyp", b"M4A \0\0\0\0M4A ");
+        f.extend(boxed(b"moov", &boxed(b"trak", &boxed(b"mdia", &mdia))));
+        f
+    }
+
+    /// An ES_Descriptor with `flags`, the fields they add, and a
+    /// DecoderConfigDescriptor of object type `oti` holding `asc`.
+    fn es_descriptor(flags: u8, oti: u8, asc: &[u8]) -> Vec<u8> {
+        let mut dc = vec![oti];
+        dc.extend_from_slice(&[0u8; 12]);
+        dc.push(0x05);
+        dc.push(asc.len() as u8);
+        dc.extend_from_slice(asc);
+        let mut es = vec![0, 1, flags];
+        if flags & 0x80 != 0 {
+            es.extend_from_slice(&[0, 2]);
+        }
+        if flags & 0x40 != 0 {
+            es.extend_from_slice(&[2, b'a', b'b']);
+        }
+        if flags & 0x20 != 0 {
+            es.extend_from_slice(&[0, 3]);
+        }
+        es.push(0x04);
+        es.push(dc.len() as u8);
+        es.extend(dc);
+        let mut out = vec![0x03, es.len() as u8];
+        out.extend(es);
+        out
+    }
+
+    /// Every sound-entry version and ES_Descriptor flag is read past; a
+    /// wrong descriptor tag or an MPEG-2 AAC object type is not mono.
+    #[test]
+    fn reads_the_config_through_the_entry_and_descriptors() {
+        let mono = [0x12, 0x08];
+        for version in 0..3 {
+            let f = aac_file(version, &es_descriptor(0xe0, 0x40, &mono));
+            assert!(aac_declares_mono(&mut Cursor::new(f)), "version {version}");
+        }
+        let es = es_descriptor(0, 0x40, &mono);
+        assert!(aac_declares_mono(&mut Cursor::new(aac_file(0, &es))));
+        // MPEG-2 AAC LC (0x67) carries no AudioSpecificConfig.
+        let es = es_descriptor(0, 0x67, &mono);
+        assert!(!aac_declares_mono(&mut Cursor::new(aac_file(0, &es))));
+        // Not an ES_Descriptor, then not a DecoderConfigDescriptor.
+        let mut es = es_descriptor(0, 0x40, &mono);
+        es[0] = 0x04;
+        assert!(!aac_declares_mono(&mut Cursor::new(aac_file(0, &es))));
+        let mut es = es_descriptor(0, 0x40, &mono);
+        es[5] = 0x06;
+        assert!(!aac_declares_mono(&mut Cursor::new(aac_file(0, &es))));
+        // A sound-entry version this does not know, and an ALAC entry.
+        let mut f = aac_file(0, &es_descriptor(0, 0x40, &mono));
+        let at = f.windows(4).position(|w| w == b"mp4a").unwrap() + 4 + 8;
+        f[at + 1] = 3;
+        assert!(!aac_declares_mono(&mut Cursor::new(f)));
+        assert!(!aac_declares_mono(&mut Cursor::new(file(b"alac"))));
+    }
+
+    /// The rarer parts of an AudioSpecificConfig: an escaped object type, an
+    /// explicit frequency, and AAC scalable's core delay, layer and flags.
+    #[test]
+    fn audio_specific_config_escapes_and_scalable() {
+        // AAC scalable (6), mono, with coreCoderDelay, extensionFlag, layerNr.
+        assert!(declares_mono(&[0x32, 0x0a, 0x00, 0x04, 0x00]));
+        // AAC-LC at an explicit 44,100 Hz (index 15), mono.
+        assert!(declares_mono(&[0x17, 0x80, 0x56, 0x22, 0x08]));
+        // Escaped object type 32 (layer 1): not a core this follows.
+        assert!(!declares_mono(&[0xf8, 0x08, 0x20]));
+    }
+
     #[test]
     fn garbage_and_truncation_are_not_alac() {
         assert!(!is_alac(&mut Cursor::new(vec![0xff; 100])));
