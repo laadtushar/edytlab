@@ -27,8 +27,24 @@ use crate::config::{McpError, Result, SecretRef};
 /// How long a request to a running server waits for its matching
 /// response before giving up. The MCP spec has no mandated value; 10 s
 /// is short enough that a wedged server doesn't look like a hang to the
-/// user.
+/// user. A tool call has its own, longer budget: [`TOOL_CALL_TIMEOUT`].
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a `tools/call` waits for its answer (#1461).
+///
+/// Separate from [`REQUEST_TIMEOUT`] because a tool does real work (a
+/// search, a build, a query) where `tools/list` only describes itself, and
+/// ordinary tools took longer than 10 s. Two minutes was the owner's choice
+/// (#1461). A wait this long is bearable only because it can be ended: the
+/// caller's `stopped` check is read every [`STOP_POLL`], so the chat's Stop,
+/// or stopping the server in Settings, ends it early.
+pub(crate) const TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How often a wait for an answer checks whether it was stopped.
+pub(crate) const STOP_POLL: Duration = Duration::from_millis(100);
+
+/// Why a call ended early when its `stopped` check said so.
+pub(crate) const STOPPED: &str = "stopped before the server answered";
 
 /// How long the `initialize` handshake may take, counted from the moment
 /// the request is written — which for a stdio server is right after the
@@ -116,8 +132,11 @@ pub struct StdioClient {
     next_id: u64,
     /// Budget for `initialize`; see [`HANDSHAKE_TIMEOUT`].
     handshake_timeout: Duration,
-    /// Budget for every request after it; see [`REQUEST_TIMEOUT`].
+    /// Budget for every request after it but `tools/call`; see
+    /// [`REQUEST_TIMEOUT`].
     request_timeout: Duration,
+    /// Budget for `tools/call`; see [`TOOL_CALL_TIMEOUT`].
+    tool_call_timeout: Duration,
 }
 
 #[derive(Debug, Deserialize)]
@@ -268,6 +287,7 @@ impl StdioClient {
             next_id: 1,
             handshake_timeout: HANDSHAKE_TIMEOUT,
             request_timeout: REQUEST_TIMEOUT,
+            tool_call_timeout: TOOL_CALL_TIMEOUT,
         })
     }
 
@@ -279,6 +299,13 @@ impl StdioClient {
     pub fn with_timeouts(mut self, handshake: Duration, request: Duration) -> Self {
         self.handshake_timeout = handshake;
         self.request_timeout = request;
+        self
+    }
+
+    /// Replace the `tools/call` budget, for the same reason as
+    /// [`Self::with_timeouts`].
+    pub fn with_tool_call_timeout(mut self, tool_call: Duration) -> Self {
+        self.tool_call_timeout = tool_call;
         self
     }
 
@@ -331,6 +358,7 @@ impl StdioClient {
         let budget = self.handshake_timeout;
         let resp = self.request(
             budget,
+            &never_stopped,
             "initialize",
             json!({
                 "protocolVersion": "2024-11-05",
@@ -356,9 +384,24 @@ impl StdioClient {
     /// shape to the agent as either a `ToolResult::Ok` or
     /// `ToolResult::Error`.
     pub fn call_tool(&mut self, name: &str, args: Value) -> Result<Value> {
-        let budget = self.request_timeout;
+        self.call_tool_until(name, args, &never_stopped)
+    }
+
+    /// [`Self::call_tool`] that gives up as soon as `stopped` says so,
+    /// telling the server with `notifications/cancelled`, as the MCP spec
+    /// asks of a client that stops waiting. A late answer to the
+    /// cancelled call is skipped by the next request, which waits for its
+    /// own id.
+    pub fn call_tool_until(
+        &mut self,
+        name: &str,
+        args: Value,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        let budget = self.tool_call_timeout;
         self.request(
             budget,
+            stopped,
             "tools/call",
             json!({ "name": name, "arguments": args }),
         )
@@ -367,11 +410,17 @@ impl StdioClient {
     /// Call `tools/list`. Returns the parsed tool descriptors.
     pub fn list_tools(&mut self) -> Result<Vec<ToolDescriptor>> {
         let budget = self.request_timeout;
-        let resp = self.request(budget, "tools/list", json!({}))?;
+        let resp = self.request(budget, &never_stopped, "tools/list", json!({}))?;
         parse_tool_descriptors(&resp)
     }
 
-    fn request(&mut self, budget: Duration, method: &str, params: Value) -> Result<Value> {
+    fn request(
+        &mut self,
+        budget: Duration,
+        stopped: &dyn Fn() -> bool,
+        method: &str,
+        params: Value,
+    ) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
         let frame = json!({
@@ -387,7 +436,22 @@ impl StdioClient {
         // budget indefinitely.
         let deadline = Instant::now() + budget;
         loop {
-            let frame = self.read_frame_until(deadline, budget)?;
+            let frame = match self.read_frame_until(deadline, budget, stopped) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => {
+                    self.cancel(id, STOPPED);
+                    return Err(McpError::InvalidConfig(format!("{method} {STOPPED}")));
+                }
+                Err(e) => {
+                    // The spec asks a sender that stops waiting to say so.
+                    // Only for a tool call: `initialize` must not be
+                    // cancelled, and `tools/list` does no work to stop.
+                    if method == "tools/call" && Instant::now() >= deadline {
+                        self.cancel(id, "timed out");
+                    }
+                    return Err(e);
+                }
+            };
             // Skip notifications, responses that don't match our id, and
             // the server's own requests: those have a `method`, and their
             // ids are numbered apart from ours, so one can equal ours.
@@ -405,6 +469,17 @@ impl StdioClient {
             }
             return Ok(resp.result.unwrap_or(Value::Null));
         }
+    }
+
+    /// Tell the server the request `id` is no longer waited for
+    /// (`notifications/cancelled`). Best effort: a server that has died or
+    /// stopped reading cannot be told, and the caller has stopped waiting
+    /// either way.
+    fn cancel(&mut self, id: u64, reason: &str) {
+        let _ = self.notify(
+            "notifications/cancelled",
+            json!({ "requestId": id, "reason": reason }),
+        );
     }
 
     fn notify(&mut self, method: &str, params: Value) -> Result<()> {
@@ -441,24 +516,35 @@ impl StdioClient {
         }
     }
 
-    /// Read one JSON frame, giving up at `deadline`. A line that is not
-    /// JSON (a startup banner, a stray print) is logged and skipped.
+    /// Read one JSON frame, giving up at `deadline`, or with `None` once
+    /// `stopped` says so. A line that is not JSON (a startup banner, a
+    /// stray print) is logged and skipped.
     ///
     /// The reader thread does the blocking work; here we only wait on
     /// the channel, so an unresponsive server costs at most the
     /// remaining budget rather than hanging forever.
-    fn read_frame_until(&mut self, deadline: Instant, budget: Duration) -> Result<Value> {
+    fn read_frame_until(
+        &mut self,
+        deadline: Instant,
+        budget: Duration,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Option<Value>> {
         loop {
+            if stopped() {
+                return Ok(None);
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             // With no time left, queued lines are not read either, or a
             // server that never stops printing would never time out.
             let received = if remaining.is_zero() {
                 Err(RecvTimeoutError::Timeout)
             } else {
-                self.stdout_rx.recv_timeout(remaining)
+                self.stdout_rx.recv_timeout(remaining.min(STOP_POLL))
             };
             let line = match received {
                 Ok(line) => line,
+                // A slice of the budget is over, not the budget.
+                Err(RecvTimeoutError::Timeout) if !remaining.is_zero() => continue,
                 Err(RecvTimeoutError::Timeout) => {
                     // The server is still alive and has had the whole
                     // budget to write anything it wanted to; no grace
@@ -476,7 +562,7 @@ impl StdioClient {
                 }
             };
             match serde_json::from_str(line.trim()) {
-                Ok(frame) => return Ok(frame),
+                Ok(frame) => return Ok(Some(frame)),
                 Err(e) => {
                     let start: String = line.trim().chars().take(200).collect();
                     tracing::warn!(error = %e, line = %start, "mcp: skipped non-JSON stdout line");
@@ -484,6 +570,11 @@ impl StdioClient {
             }
         }
     }
+}
+
+/// The `stopped` check of a request nothing can stop.
+pub(crate) fn never_stopped() -> bool {
+    false
 }
 
 impl Drop for StdioClient {

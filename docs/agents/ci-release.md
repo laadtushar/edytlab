@@ -42,6 +42,7 @@ The website and `marketing/` describe the released app, so a feature's copy ther
 | Setup cards for the speaker and stem models; the site's user guide (Stem Separation, Who Speaks When) gains a line on them with the next minor release, v0.14.0 (not in v0.13.1) (#1398) | pending |
 | I and O set the selection at the playhead; single-key shortcuts can be turned off in the shortcuts overlay, and Ctrl/Cmd+/ opens it; the site's getting-started shortcuts table and user guide (Playback) gain them with this release (#1456) | pending |
 | While a take records or a timed recording is armed, New, Open and Save As are off and the backend refuses them; opening a project starts its selection, zoom and playhead from its own view and ends an A/B compare; the site's user guide (Recording and Punching In) gains a line on it with this release (#1455) | pending |
+| An MCP tool call may take two minutes, not 10 seconds, and the chat's Stop ends the wait and tells the server (#1461); no site page names the limit | pending |
 
 ## CI
 

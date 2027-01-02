@@ -6,7 +6,8 @@
 //! `start`, `stop`, and `restart`.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -78,18 +79,31 @@ impl Client {
         }
     }
 
-    fn call_tool(&mut self, name: &str, args: Value) -> crate::config::Result<Value> {
+    fn call_tool_until(
+        &mut self,
+        name: &str,
+        args: Value,
+        stopped: &dyn Fn() -> bool,
+    ) -> crate::config::Result<Value> {
         match self {
-            Client::Stdio(c) => c.call_tool(name, args),
-            Client::Http(c) => c.call_tool(name, args),
+            Client::Stdio(c) => c.call_tool_until(name, args, stopped),
+            Client::Http(c) => c.call_tool_until(name, args, stopped),
         }
     }
 }
 
 struct RunningServer {
     /// Live JSON-RPC client. Used for `tools/call` dispatch.
-    client: Client,
+    ///
+    /// Locked by itself, not under the registry's lock: a tool call may
+    /// wait two minutes (#1461), and the Settings list, starting or
+    /// stopping another server, and the tool list for the next turn must
+    /// not wait with it.
+    client: Arc<Mutex<Client>>,
     tools: Vec<ToolDescriptor>,
+    /// Set by [`McpRegistry::stop`], so a call waiting on this server ends
+    /// and lets go of the client, whose drop ends the server.
+    stopped: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -101,6 +115,9 @@ struct Inner {
 #[derive(Default)]
 pub struct McpRegistry {
     inner: Mutex<Inner>,
+    /// The chat's Stop (#1461): set by [`McpRegistry::stop_calls`], cleared
+    /// by [`McpRegistry::allow_calls`] when the next turn starts.
+    calls_stopped: AtomicBool,
 }
 
 impl McpRegistry {
@@ -167,18 +184,39 @@ impl McpRegistry {
 
         let mut inner = self.inner.lock().expect("registry mutex poisoned");
         inner.errors.remove(id);
-        inner
-            .running
-            .insert(id.to_string(), RunningServer { client, tools });
+        inner.running.insert(
+            id.to_string(),
+            RunningServer {
+                client: Arc::new(Mutex::new(client)),
+                tools,
+                stopped: Arc::default(),
+            },
+        );
         Ok(())
     }
 
     /// Stop a server, killing its child process.
     pub fn stop(&self, id: &str) {
         let mut inner = self.inner.lock().expect("registry mutex poisoned");
-        // Dropping the `RunningServer` triggers `StdioClient::drop`,
-        // which kills the child.
-        inner.running.remove(id);
+        // Dropping the last hold on the client triggers
+        // `StdioClient::drop`, which kills the child. A call still waiting
+        // on it holds it too, so it is told to stop first.
+        if let Some(server) = inner.running.remove(id) {
+            server.stopped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// End every tool call waiting for an answer, and any started before
+    /// [`Self::allow_calls`]: the chat's Stop (#1461). A call ends within
+    /// a tenth of a second and tells its server it was cancelled.
+    pub fn stop_calls(&self) {
+        self.calls_stopped.store(true, Ordering::SeqCst);
+    }
+
+    /// Let tool calls run again, at the start of a turn, after a
+    /// [`Self::stop_calls`] for the turn before.
+    pub fn allow_calls(&self) {
+        self.calls_stopped.store(false, Ordering::SeqCst);
     }
 
     /// Restart = stop + start.
@@ -209,8 +247,8 @@ impl McpRegistry {
     }
 
     /// Invoke `tool_name` on the named server. The call is synchronous
-    /// (the underlying transport is sync stdio) and routes through the
-    /// long-lived child process opened by [`Self::start`]. Returns the
+    /// and waits up to two minutes for the answer (#1461), less if
+    /// [`Self::stop_calls`] or [`Self::stop`] ends it. Returns the
     /// raw JSON-RPC `result` shape from the server — typically
     /// `{ "content": [...], "isError": false }` per the MCP spec.
     ///
@@ -223,19 +261,31 @@ impl McpRegistry {
         tool_name: &str,
         args: Value,
     ) -> std::result::Result<Value, String> {
-        let mut inner = self.inner.lock().expect("registry mutex poisoned");
-        let server = inner
-            .running
-            .get_mut(server_id)
-            .ok_or_else(|| format!("mcp server `{server_id}` is not running"))?;
-        if !server.tools.iter().any(|t| t.name == tool_name) {
-            return Err(format!(
-                "tool `{tool_name}` is not advertised by `{server_id}`"
-            ));
+        let (client, server_stopped) = {
+            let inner = self.inner.lock().expect("registry mutex poisoned");
+            let server = inner
+                .running
+                .get(server_id)
+                .ok_or_else(|| format!("mcp server `{server_id}` is not running"))?;
+            if !server.tools.iter().any(|t| t.name == tool_name) {
+                return Err(format!(
+                    "tool `{tool_name}` is not advertised by `{server_id}`"
+                ));
+            }
+            (Arc::clone(&server.client), Arc::clone(&server.stopped))
+        };
+        let stopped =
+            || self.calls_stopped.load(Ordering::SeqCst) || server_stopped.load(Ordering::SeqCst);
+        // A second call to the same server waits here for the first, as
+        // it did under the registry's lock, and can be stopped meanwhile
+        // only once it has the client; the first ends within its own
+        // budget or at the same Stop.
+        let mut client = client.lock().expect("mcp client mutex poisoned");
+        if stopped() {
+            return Err(format!("tools/call {}", crate::transport::STOPPED));
         }
-        server
-            .client
-            .call_tool(tool_name, args)
+        client
+            .call_tool_until(tool_name, args, &stopped)
             .map_err(|e| e.to_string())
     }
 
