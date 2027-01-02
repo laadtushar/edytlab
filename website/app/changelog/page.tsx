@@ -28,6 +28,16 @@ interface Entry {
 // one-line bullets each. Older releases are on GitHub Releases, not here.
 const entries: Entry[] = [
   {
+    version: "v0.14.0",
+    date: "2027-01",
+    summary: "Keyboard selection with I and O, setup cards for the speaker and stem models, a lock on switching projects during a take, longer MCP tool calls, and many fixes.",
+    bullets: [
+      "New: I and O set the selection's start and end at the playhead, and single-key shortcuts can be turned off in the shortcuts overlay (Ctrl/Cmd+/). When a speaker or stem model isn't downloaded yet, the chat shows a card that opens Settings to get it.",
+      "Changed: while a take records or a timed recording is armed, New, Open and Save As are off, and a timed recording has its own Cancel. An MCP tool may run for up to two minutes, and Stop ends a running MCP tool call straight away. Settings is a proper dialog that Escape closes.",
+      "Fixed: project files are written safely, over-long WAV files and chained Ogg files are handled with a clear message, Retry no longer repeats edits, Gemini no longer fails after its first tool call, MCP servers that print a banner connect, and mono HE-AAC files open as mono on Windows.",
+    ],
+  },
+  {
     version: "v0.13.1",
     date: "2027-01",
     summary: "Fixes: a project can no longer be left with history that can't be read, plus fixes for timed takes, Settings, MCP servers and recipes.",
@@ -45,16 +55,6 @@ const entries: Entry[] = [
       "New: the default Claude model is Claude Sonnet 5.6, and Claude Opus 5.6 is in the model list. A model you saved in Settings is kept. On Anthropic's own API, Claude shows short progress notes between the steps of a longer edit.",
       "Fixed: a note Claude writes before running a tool now ends its own paragraph instead of running into the reply; a gateway or proxy set as Anthropic's address is no longer asked for progress notes; saving a key in Settings after switching to a provider that had none no longer brings back the Welcome screen.",
       "Faster: within one request, Anthropic caches the conversation so far as well as the instructions and tools, so later steps of a multi-step edit send less new text.",
-    ],
-  },
-  {
-    version: "v0.12.0",
-    date: "2026-12",
-    summary: "Built on Tauri 2.13, with audio read only through edytlab's own media server, and fixes for 24-bit WAV, exports and MCP servers.",
-    bullets: [
-      "New: Settings > Skills lists a skill file you edited by hand that edytlab couldn't read, with the reason and a Delete button, instead of hiding it.",
-      "Fixed: 24-bit WAV files stored in 4-byte samples no longer play as noise; a failed export no longer leaves a broken file or destroys the one it was replacing; opening a project from Recent no longer carries the last project's view; an MCP server command pasted with quote marks now starts, and a result from an MCP server can no longer open a player; Measure waits for the audio devices to settle before its sweeps.",
-      "Changed: built on Tauri 2.13 (newer GTK and GLib on Linux). The window reads audio only through edytlab's local media server, which checks each file, and Tauri's general file protocol is off. Renders of projects with very many clips stay within the open-file limit.",
     ],
   },
 ];
