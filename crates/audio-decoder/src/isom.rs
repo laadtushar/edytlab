@@ -281,24 +281,29 @@ fn parse_declares_mono(asc: &[u8]) -> Option<bool> {
     let mut b = Bits { data: asc, pos: 0 };
     let mut object = b.object_type()?;
     b.frequency()?;
-    let config = b.read(4)?;
-    if config != 1 {
-        return Some(false);
+    if b.read(4)? != 1 {
+        return Some(false); // channel configuration other than mono
     }
     // Explicit hierarchical signalling: SBR (5) or SBR with PS (29) first,
-    // then the core's type.
-    let mut extension = None;
-    if object == 5 || object == 29 {
-        if object == 29 {
-            return Some(false);
-        }
-        extension = Some(object);
+    // then the core's type. PS makes it stereo, whatever the core says.
+    let explicit_sbr = object == 5;
+    if object == 29 {
+        return Some(false);
+    }
+    if explicit_sbr {
         b.frequency()?;
         object = b.object_type()?;
     }
-    // GASpecificConfig, for the AAC types it covers; another core type is
-    // not followed.
-    if !matches!(object, 1 | 2 | 3 | 4 | 6 | 7 | 17 | 19 | 20 | 21 | 22 | 23) {
+    skip_ga_specific_config(&mut b, object)?;
+    // Backward-compatible signalling after the core's config.
+    Some(explicit_sbr || !signals_ps(&mut b)?)
+}
+
+/// Reads past a GASpecificConfig (ISO/IEC 14496-3 4.4.1) for the plain AAC
+/// types; `None` for any other core type, including the ER types, whose
+/// epConfig and extensions are not followed.
+fn skip_ga_specific_config(b: &mut Bits, object: u32) -> Option<()> {
+    if !matches!(object, 1 | 2 | 3 | 4 | 6 | 7) {
         return None;
     }
     b.read(1)?; // frameLengthFlag
@@ -306,38 +311,23 @@ fn parse_declares_mono(asc: &[u8]) -> Option<bool> {
         b.read(14)?; // coreCoderDelay
     }
     let extension_flag = b.read(1)?;
-    if object == 6 || object == 20 {
+    if object == 6 {
         b.read(3)?; // layerNr
     }
     if extension_flag == 1 {
-        match object {
-            22 => {
-                b.read(16)?;
-            }
-            17 | 19 | 20 | 23 => {
-                b.read(3)?;
-            }
-            _ => {}
-        }
         b.read(1)?; // extensionFlag3
     }
-    // ER types carry an epConfig, and their sync extensions are not followed.
-    if matches!(object, 17 | 19 | 20 | 21 | 22 | 23) {
-        return None;
+    Some(())
+}
+
+/// Whether the sync extensions after the core's config (1.6.6) announce SBR
+/// and then parametric stereo (`0x2b7`, SBR, `0x548` with the PS flag set).
+fn signals_ps(b: &mut Bits) -> Option<bool> {
+    if b.left() < 16 || b.read(11)? != 0x2b7 || b.object_type()? != 5 || b.read(1)? != 1 {
+        return Some(false);
     }
-    // Backward-compatible signalling after the core's config.
-    if extension != Some(5)
-        && b.left() >= 16
-        && b.read(11)? == 0x2b7
-        && b.object_type()? == 5
-        && b.read(1)? == 1
-    {
-        b.frequency()?;
-        if b.left() >= 12 && b.read(11)? == 0x548 && b.read(1)? == 1 {
-            return Some(false); // parametric stereo
-        }
-    }
-    Some(true)
+    b.frequency()?;
+    Some(b.left() >= 12 && b.read(11)? == 0x548 && b.read(1)? == 1)
 }
 
 /// Whether the M4A/MP4 data in `r` has ALAC as its first audio track.
