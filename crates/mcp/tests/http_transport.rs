@@ -354,7 +354,8 @@ fn initialize_is_followed_by_the_initialized_notification() {
 /// #1461. Over HTTP too, a stopped tool call ends the wait at once though
 /// the server has not answered, and the server is sent
 /// `notifications/cancelled` for it, on its own request beside the one
-/// still waiting, with the session the server gave out.
+/// still waiting, with the session the server gave out; and the next
+/// request does not wait behind the one given up on.
 #[test]
 fn stopping_a_tool_call_ends_the_wait_and_tells_the_server() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -375,6 +376,11 @@ fn stopping_a_tool_call_ends_the_wait_and_tells_the_server() {
                 }
                 let (status, body) = if request.contains("\"method\":\"initialize\"") {
                     ("200 OK", INIT_OK)
+                } else if request.contains("\"method\":\"tools/list\"") {
+                    (
+                        "200 OK",
+                        r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"wedged"}]}}"#,
+                    )
                 } else {
                     ("202 Accepted", "")
                 };
@@ -429,5 +435,16 @@ fn stopping_a_tool_call_ends_the_wait_and_tells_the_server() {
             .to_ascii_lowercase()
             .contains("mcp-session-id: sess-1"),
         "the cancel carries the session: {cancel}"
+    );
+
+    // The stopped call's request is still open at the server, and the next
+    // request does not queue behind it.
+    let asked = std::time::Instant::now();
+    let tools = client.list_tools().expect("tools/list after the stop");
+    assert_eq!(tools.len(), 1);
+    assert!(
+        asked.elapsed() < Duration::from_secs(5),
+        "the next request waited {:?} behind the stopped one",
+        asked.elapsed()
     );
 }
