@@ -239,10 +239,16 @@ pub async fn send_message(
     let kept_text = text.clone();
     let history_before = agent.conversation().len();
 
+    // The turn before may have ended on Stop, which also stopped its MCP
+    // tool calls; this one's may run. No other turn runs now: this one
+    // holds the agent.
+    ws.mcp.allow_calls();
+
     // Stop (#1454): the turn is dropped at its next wait (a model reply
     // streaming in, a plan or a held step waiting for an answer). A step's
     // tools run without a wait between them, so a step that has started
-    // finishes, and the history stays whole: what the model said is kept
+    // finishes (an MCP tool's call ends at once, answering that it was
+    // stopped, #1461), and the history stays whole: what the model said is kept
     // only once its reply is complete, and a held step dropped mid-wait is
     // answered "not run" (`ApprovalWait`).
     let turn_result = tokio::select! {
@@ -486,13 +492,18 @@ pub fn set_selection_context(
 }
 
 /// Stop the chat turn that is running, if one is (#1454). It ends at its
-/// next wait: a step whose tools have started finishes first, and a long
-/// tool has its own Cancel ([`cancel_long_running_tool`]). Answers whether a
-/// turn was running.
+/// next wait: a step whose tools have started finishes first, though an MCP
+/// tool stops waiting for its server at once and answers that it was
+/// stopped (#1461), and a long tool has its own Cancel
+/// ([`cancel_long_running_tool`]). Answers whether a turn was running.
 pub fn stop_chat_turn(ws: &Workspace, _host: &dyn Host) -> Result<bool, CommandError> {
     let stop = lock_std(&ws.chat_stop, "chat stop")?.take();
     Ok(match stop {
         Some(stop) => {
+            // A tool runs to its end before the turn reaches a wait, and an
+            // MCP tool's end can be two minutes away (#1461): its wait is
+            // ended here, as the server is told.
+            ws.mcp.stop_calls();
             stop.notify_one();
             true
         }
@@ -1004,6 +1015,103 @@ mod tests {
             "the stopped message was taken back: {:?}",
             agent.as_ref().unwrap().conversation()
         );
+    }
+
+    /// A whole reply that asks for one call to `tool` and ends there.
+    fn a_reply_calling(tool: &str) -> String {
+        [
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n",
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",",
+            "\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"m\",",
+            "\"stop_reason\":null,\"stop_sequence\":null,",
+            "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n",
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,",
+            &format!(
+                "\"content_block\":{{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"{tool}\","
+            ),
+            "\"input\":{}}}\n\n",
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":",
+            "\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ]
+        .concat()
+    }
+
+    /// Stop ends a turn whose MCP tool is waiting on its server (#1461). The
+    /// tool may wait two minutes, and a step's tools run to their end before
+    /// the turn reaches a wait, so without this the Stop would wait too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stop_ends_a_turn_waiting_on_an_mcp_tool() {
+        // An MCP server that notes the call and never answers it.
+        let dir = tempfile::tempdir().unwrap();
+        let called = dir.path().join("called");
+        let script = format!(
+            r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      printf '{{"jsonrpc":"2.0","id":1,"result":{{"serverInfo":{{"name":"slow"}}}}}}\n' ;;
+    *'"tools/list"'*)
+      printf '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[{{"name":"wedged","inputSchema":{{"type":"object"}}}}]}}}}\n' ;;
+    *'"tools/call"'*)
+      : > '{}' ;;
+  esac
+done
+"#,
+            called.display().to_string().replace('\\', "/")
+        );
+        let reply: &'static str = Box::leak(a_reply_calling("slow__wedged").into_boxed_str());
+        let (ws, _store) = workspace_on(silent_server(reply).await.0).await;
+        let cfg = mcp::McpServerConfig::Stdio {
+            command: "sh".into(),
+            args: vec!["-c".into(), script],
+            env: std::collections::HashMap::default(),
+            enabled: true,
+        };
+        ws.mcp.start("slow", &cfg, |_| None).expect("start");
+        crate::mcp_tool::refresh_dispatcher_all(
+            &mut ws.dispatcher.lock().unwrap(),
+            std::sync::Arc::clone(&ws.mcp),
+        );
+        let host = std::sync::Arc::new(crate::host::test_support::CollectingHost::default());
+
+        // The held step is approved as it is shown, and Stop is pressed
+        // once the server has the call.
+        let approver = {
+            let (ws, host) = (ws.clone(), std::sync::Arc::clone(&host));
+            tokio::spawn(async move {
+                loop {
+                    if host.events().iter().any(|(name, _)| name == events::PLAN) {
+                        approve_plan(&ws, &*host, None).unwrap();
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+        };
+        let at_the_server = move |_: &[(String, serde_json::Value)]| called.exists();
+        let stopped_at = std::time::Instant::now();
+        let started = send_then_stop(&ws, &host, "look it up", at_the_server);
+        let ended = started.await;
+        approver.abort();
+
+        assert!(ended.is_ok(), "a stopped turn is not an error: {ended:?}");
+        assert!(
+            stopped_at.elapsed() < std::time::Duration::from_secs(8),
+            "the turn took {:?}",
+            stopped_at.elapsed()
+        );
+        let result = host
+            .events()
+            .into_iter()
+            .find(|(name, payload)| name == events::TOOL_CALL_END && payload["id"] == "call_1")
+            .map(|(_, payload)| payload)
+            .expect("the call was ended");
+        // It reached the server and ended failed: the model is told it was
+        // stopped, rather than the badge waiting on the server.
+        assert_eq!(result["not_run"], false, "{result}");
+        assert_eq!(result["ok"], false, "{result}");
     }
 
     /// A call that streamed in before the Stop never runs, and its badge is

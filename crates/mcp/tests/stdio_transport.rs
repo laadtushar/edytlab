@@ -288,3 +288,141 @@ fn endless_noise_on_stdout_still_times_out() {
     assert!(err.to_string().contains("did not respond"), "got: {err}");
     assert!(started.elapsed() < Duration::from_secs(20));
 }
+
+/// #1461. A tool call waits on its own budget, longer than a request's: a
+/// tool that does real work took longer than the 10 s every request had.
+/// Here the tool answers after 2 s while a request may take 1 s; the call
+/// must still succeed, and `tools/list` must still be held to 1 s.
+#[test]
+fn a_tool_call_gets_the_tool_call_budget_not_the_request_budget() {
+    let mut client = spawn_script(
+        r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"slow-tool"}}}\n' ;;
+    *'"tools/call"'*)
+      sleep 2
+      printf '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"done"}]}}\n' ;;
+  esac
+done
+"#,
+    )
+    .expect("spawn")
+    .with_timeouts(Duration::from_secs(30), Duration::from_secs(1))
+    .with_tool_call_timeout(Duration::from_secs(30));
+    client.initialize().expect("initialize");
+
+    let out = client
+        .call_tool("slow", serde_json::json!({}))
+        .expect("a 2 s tool is inside the 30 s tool-call budget");
+    assert_eq!(out["content"][0]["text"], "done");
+
+    let err = client
+        .list_tools()
+        .expect_err("tools/list is not answered, and has only the request budget");
+    assert!(err.to_string().contains("within 1s"), "got: {err}");
+}
+
+/// #1461. With a wait of minutes, Stop must end it: the call returns within
+/// moments of its `stopped` check turning true, and the server is sent
+/// `notifications/cancelled` for that request, as the MCP spec asks.
+#[test]
+fn stopping_a_tool_call_ends_the_wait_and_tells_the_server() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seen = dir.path().join("cancelled.txt");
+    let script = format!(
+        r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      printf '{{"jsonrpc":"2.0","id":1,"result":{{"serverInfo":{{"name":"never-answers"}}}}}}\n' ;;
+    *'notifications/cancelled'*)
+      printf '%s\n' "$line" >> '{}' ;;
+  esac
+done
+"#,
+        seen.display().to_string().replace('\\', "/")
+    );
+    let mut client = spawn_script(&script).expect("spawn");
+    client.initialize().expect("initialize");
+
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let presser = std::sync::Arc::clone(&stop);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        presser.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+
+    let started = Instant::now();
+    let err = client
+        .call_tool_until("wedged", serde_json::json!({}), &|| {
+            stop.load(std::sync::atomic::Ordering::SeqCst)
+        })
+        .expect_err("a stopped call is not a success");
+    let elapsed = started.elapsed();
+    assert!(err.to_string().contains("stopped"), "got: {err}");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the call ended {elapsed:?} after it began, not soon after the stop"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        if let Ok(text) = std::fs::read_to_string(&seen) {
+            if !text.is_empty() {
+                break text;
+            }
+        }
+        assert!(Instant::now() < deadline, "the server was never told");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let frame: serde_json::Value = serde_json::from_str(line.trim()).expect("one JSON frame");
+    assert_eq!(frame["method"], "notifications/cancelled");
+    assert_eq!(frame["params"]["requestId"], 2, "the call's own id");
+    assert!(frame.get("id").is_none(), "a notification has no id");
+}
+
+/// #1461. A tool call that runs out of its budget is cancelled too, as the
+/// MCP spec asks of a sender that stops waiting, with the reason.
+#[test]
+fn a_tool_call_that_times_out_tells_the_server() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seen = dir.path().join("cancelled.txt");
+    let script = format!(
+        r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*)
+      printf '{{"jsonrpc":"2.0","id":1,"result":{{"serverInfo":{{"name":"never-answers"}}}}}}\n' ;;
+    *'notifications/cancelled'*)
+      printf '%s\n' "$line" >> '{}' ;;
+  esac
+done
+"#,
+        seen.display().to_string().replace('\\', "/")
+    );
+    let mut client = spawn_script(&script)
+        .expect("spawn")
+        .with_tool_call_timeout(Duration::from_secs(1));
+    client.initialize().expect("initialize");
+
+    let err = client
+        .call_tool("wedged", serde_json::json!({}))
+        .expect_err("no answer ever comes");
+    assert!(err.to_string().contains("within 1s"), "got: {err}");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let line = loop {
+        if let Ok(text) = std::fs::read_to_string(&seen) {
+            if !text.is_empty() {
+                break text;
+            }
+        }
+        assert!(Instant::now() < deadline, "the server was never told");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let frame: serde_json::Value = serde_json::from_str(line.trim()).expect("one JSON frame");
+    assert_eq!(frame["params"]["requestId"], 2);
+    assert_eq!(frame["params"]["reason"], "timed out");
+}

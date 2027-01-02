@@ -11,45 +11,61 @@
 //! it was superseded, and supporting it would mean maintaining a second
 //! connection dance for servers that are increasingly rare.
 //!
-//! **Why the IO runs on its own thread.** The registry is called from
+//! **Why the IO runs on threads of its own.** The registry is called from
 //! `async` Tauri commands. `reqwest::blocking` builds its own runtime
-//! and is documented not to be used from inside one, so all requests
-//! are handed to a dedicated `std::thread` that owns the client, with
-//! the caller waiting on a channel under the same deadline the stdio
-//! transport uses. This mirrors `StdioClient` rather than introducing a
-//! second concurrency pattern.
+//! and is documented not to be used from inside one, so each request is
+//! POSTed on a `std::thread`, with the caller waiting on a channel under
+//! the same deadline the stdio transport uses. A thread per request, so
+//! a request the caller has given up on never holds up the next (#1461).
 
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use crate::config::{McpError, Result, SecretRef};
-use crate::transport::{parse_tool_descriptors, ToolDescriptor, REQUEST_TIMEOUT};
+use crate::transport::{
+    never_stopped, parse_tool_descriptors, ToolDescriptor, REQUEST_TIMEOUT, STOPPED, STOP_POLL,
+    TOOL_CALL_TIMEOUT,
+};
 
 /// Connect timeout, kept well inside [`REQUEST_TIMEOUT`] so a dead host
 /// reports as unreachable rather than as a generic timeout.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// One unit of work for the IO thread: a JSON-RPC frame to POST, and
-/// the channel its response should come back on.
-struct Job {
-    body: Value,
-    reply: Sender<Result<Value>>,
-}
-
 /// A remote MCP server reached over Streamable HTTP.
 ///
-/// Dropping this closes the job channel, which ends the IO thread.
+/// Each request is POSTed on a thread of its own, and the caller waits on
+/// a channel for it (see the module docs for why not on the caller's
+/// thread). A thread each, not one IO thread for all: a request the caller
+/// has given up on (a stopped or timed-out tool call may run on for up to
+/// two minutes, #1461) must not hold up the next one.
 #[derive(Debug)]
 pub struct HttpClient {
-    jobs: Sender<Job>,
+    /// `None` only while dropping: see `Drop`.
+    client: Option<reqwest::blocking::Client>,
+    url: String,
+    /// Set by the server on `initialize`; every later request must echo
+    /// it or the server treats the call as a new session.
+    session_id: Arc<Mutex<Option<String>>>,
     next_id: u64,
 }
 
+impl Drop for HttpClient {
+    /// Let go of the client on a plain thread: the caller may be on an
+    /// async runtime, and the last clone of a `reqwest::blocking` client
+    /// shuts down the runtime it runs on, which must not happen there.
+    fn drop(&mut self) {
+        if let Some(client) = self.client.take() {
+            std::thread::spawn(move || drop(client));
+        }
+    }
+}
+
 impl HttpClient {
-    /// Build a client and start its IO thread.
+    /// Build a client.
     ///
     /// Header values may use the `<keychain:slot>` placeholder, resolved
     /// through `resolve_secret` exactly as stdio `env` values are — an
@@ -87,55 +103,68 @@ impl HttpClient {
             resolved.insert(header_name, header_value);
         }
 
-        let (jobs_tx, jobs_rx) = mpsc::channel::<Job>();
-        let url = url.to_string();
-
-        // The client is built *on* the IO thread: `reqwest::blocking`
+        // The client is built on a thread of its own: `reqwest::blocking`
         // constructs a runtime, which must not happen on a thread that
-        // may already be inside one.
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
+        // may already be inside one. Each request sets its own timeout.
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<reqwest::blocking::Client>>();
         std::thread::spawn(move || {
-            let client = match reqwest::blocking::Client::builder()
-                .timeout(REQUEST_TIMEOUT)
+            let built = reqwest::blocking::Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)
                 .default_headers(resolved)
                 .build()
-            {
-                Ok(c) => {
-                    let _ = ready_tx.send(Ok(()));
-                    c
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(McpError::InvalidConfig(format!(
-                        "could not build http client: {e}"
-                    ))));
-                    return;
-                }
-            };
-            // Set by the server on `initialize`; every later request must
-            // echo it or the server treats the call as a new session.
-            let mut session_id: Option<String> = None;
-            while let Ok(job) = jobs_rx.recv() {
-                let outcome = post_once(&client, &url, &job.body, &mut session_id);
-                // A dropped receiver just means the caller timed out and
-                // moved on; the thread keeps serving later requests.
-                let _ = job.reply.send(outcome);
-            }
+                .map_err(|e| McpError::InvalidConfig(format!("could not build http client: {e}")));
+            let _ = ready_tx.send(built);
         });
-
-        ready_rx
+        let client = ready_rx
             .recv_timeout(CONNECT_TIMEOUT)
             .map_err(|_| McpError::InvalidConfig("http client thread failed to start".into()))??;
 
         Ok(Self {
-            jobs: jobs_tx,
+            client: Some(client),
+            url: url.to_string(),
+            session_id: Arc::default(),
             next_id: 1,
         })
+    }
+
+    /// POST `body` on a thread of its own, held to `budget`, answering on
+    /// the returned channel. The session the server gives out is kept.
+    fn post(&self, body: Value, budget: Duration) -> Receiver<Result<Value>> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let client = self.client.clone();
+        let (url, session_id) = (self.url.clone(), Arc::clone(&self.session_id));
+        std::thread::spawn(move || {
+            let Some(client) = client else { return };
+            let mut sid = session_id.lock().ok().and_then(|s| s.clone());
+            let outcome = post_once(&client, &url, &body, &mut sid, budget);
+            if let Ok(mut shared) = session_id.lock() {
+                if sid.is_some() {
+                    *shared = sid;
+                }
+            }
+            // A dropped receiver just means the caller gave up and moved on.
+            let _ = reply_tx.send(outcome);
+        });
+        reply_rx
+    }
+
+    /// Tell the server the request `id` is no longer waited for, so it can
+    /// stop work on it. Best effort and not waited for.
+    fn cancel(&self, id: u64, reason: &'static str) {
+        let body = json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": { "requestId": id, "reason": reason },
+        });
+        // The answer is not read: dropping the receiver is enough.
+        drop(self.post(body, REQUEST_TIMEOUT));
     }
 
     /// MCP handshake. Returns the server's advertised name, if any.
     pub fn initialize(&mut self) -> Result<Option<String>> {
         let resp = self.request(
+            REQUEST_TIMEOUT,
+            &never_stopped,
             "initialize",
             json!({
                 "protocolVersion": "2024-11-05",
@@ -151,25 +180,54 @@ impl HttpClient {
         // The spec's second half of the handshake. A server that answers
         // it with an error is not failed here: one that needed it refuses
         // the next request and says so.
-        if let Err(e) = self.send(
+        match self.send(
             json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} }),
+            REQUEST_TIMEOUT,
+            &never_stopped,
             "notifications/initialized",
         ) {
-            tracing::warn!(error = %e, "mcp: initialized notification was not accepted");
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "mcp: initialized notification was not accepted");
+            }
+            Err(_) => tracing::warn!("mcp: initialized notification was not answered in time"),
         }
         Ok(name)
     }
 
     pub fn list_tools(&mut self) -> Result<Vec<ToolDescriptor>> {
-        let resp = self.request("tools/list", json!({}))?;
+        let resp = self.request(REQUEST_TIMEOUT, &never_stopped, "tools/list", json!({}))?;
         parse_tool_descriptors(&resp)
     }
 
     pub fn call_tool(&mut self, name: &str, args: Value) -> Result<Value> {
-        self.request("tools/call", json!({ "name": name, "arguments": args }))
+        self.call_tool_until(name, args, &never_stopped)
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+    /// [`Self::call_tool`] that gives up as soon as `stopped` says so,
+    /// sending the server `notifications/cancelled`; see
+    /// `StdioClient::call_tool_until`.
+    pub fn call_tool_until(
+        &mut self,
+        name: &str,
+        args: Value,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        self.request(
+            TOOL_CALL_TIMEOUT,
+            stopped,
+            "tools/call",
+            json!({ "name": name, "arguments": args }),
+        )
+    }
+
+    fn request(
+        &mut self,
+        budget: Duration,
+        stopped: &dyn Fn() -> bool,
+        method: &str,
+        params: Value,
+    ) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
         let body = json!({
@@ -178,33 +236,72 @@ impl HttpClient {
             "method": method,
             "params": params,
         });
-        self.send(body, method)
+        match self.send(body, budget, stopped, method) {
+            Ok(outcome) => outcome,
+            Err(Ended::Stopped) => {
+                self.cancel(id, STOPPED);
+                Err(McpError::InvalidConfig(format!("{method} {STOPPED}")))
+            }
+            Err(Ended::TimedOut) => {
+                // As the stdio transport: only a tool call is cancelled.
+                if method == "tools/call" {
+                    self.cancel(id, "timed out");
+                }
+                Err(McpError::InvalidConfig(format!(
+                    "{method} timed out after {}s",
+                    budget.as_secs()
+                )))
+            }
+        }
     }
 
-    /// Hand one frame to the IO thread and wait for its outcome.
-    fn send(&mut self, body: Value, method: &str) -> Result<Value> {
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.jobs
-            .send(Job {
-                body,
-                reply: reply_tx,
-            })
-            .map_err(|_| McpError::InvalidConfig("http client thread has stopped".into()))?;
-
-        wait_for(reply_rx, method)
+    /// Send one frame and wait for its outcome, for at most `budget`, or
+    /// until `stopped` says so. The request itself is held to `budget` too,
+    /// so one given up on does not run on past it.
+    fn send(
+        &mut self,
+        body: Value,
+        budget: Duration,
+        stopped: &dyn Fn() -> bool,
+        method: &str,
+    ) -> std::result::Result<Result<Value>, Ended> {
+        let reply = self.post(body, budget);
+        wait_for(reply, budget, stopped, method)
     }
 }
 
-fn wait_for(rx: Receiver<Result<Value>>, method: &str) -> Result<Value> {
-    match rx.recv_timeout(REQUEST_TIMEOUT) {
-        Ok(outcome) => outcome,
-        Err(RecvTimeoutError::Timeout) => Err(McpError::InvalidConfig(format!(
-            "{method} timed out after {}s",
-            REQUEST_TIMEOUT.as_secs()
-        ))),
-        Err(RecvTimeoutError::Disconnected) => Err(McpError::InvalidConfig(format!(
-            "{method} failed: http client thread stopped"
-        ))),
+/// A wait that ended without an answer.
+enum Ended {
+    /// The caller's `stopped` check said so.
+    Stopped,
+    /// The budget ran out.
+    TimedOut,
+}
+
+fn wait_for(
+    rx: Receiver<Result<Value>>,
+    budget: Duration,
+    stopped: &dyn Fn() -> bool,
+    method: &str,
+) -> std::result::Result<Result<Value>, Ended> {
+    let deadline = Instant::now() + budget;
+    loop {
+        if stopped() {
+            return Err(Ended::Stopped);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Ended::TimedOut);
+        }
+        match rx.recv_timeout(remaining.min(STOP_POLL)) {
+            Ok(outcome) => return Ok(outcome),
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Ok(Err(McpError::InvalidConfig(format!(
+                    "{method} failed: its request thread stopped"
+                ))))
+            }
+        }
     }
 }
 
@@ -215,9 +312,11 @@ fn post_once(
     url: &str,
     body: &Value,
     session_id: &mut Option<String>,
+    budget: Duration,
 ) -> Result<Value> {
     let mut req = client
         .post(url)
+        .timeout(budget)
         // Declaring both tells a Streamable HTTP server it may answer
         // with a plain JSON body or upgrade to an event stream.
         .header(

@@ -23,6 +23,7 @@ Read before adding, changing or documenting a Tauri command, taking a lock, touc
 
 - Renders are limited by a named permit, not a lock (ADR 0011): `tools::render::RenderPermit`, one render at a time (`MAX_CONCURRENT_RENDERS`), taken around the renderer call only through `render::render_to_wav` or `RenderPermit::acquire()`. Take the store's lock and drop it before the permit, and render from a copy of the state: `let state = { let store = lock_std(...); store.get(id)? };`.
 - Lock order for the agent's dispatch: the dispatcher lock is taken alone, only to admit the call, and dropped before any other lock is taken, so do not wait on another lock while holding it there. `refresh_dispatcher_for_server` (`mcp_tool.rs`) does hold the dispatcher while it takes the MCP registry's lock; dispatcher then registry is the order in use, so do not add the reverse (the registry's lock held while asking for the dispatcher).
+- An MCP tool call waits up to two minutes for its server (#1461), so it holds that server's own client lock, not the MCP registry's: it takes the client after letting go of the registry's lock, and takes nothing under it. The Settings list, starting or stopping another server and the next turn's tool list never wait on a call. The chat's Stop ends the wait (`McpRegistry::stop_calls`, cleared by `allow_calls` when the next turn starts), and so does stopping that server.
 
 ## Documenting a command
 
