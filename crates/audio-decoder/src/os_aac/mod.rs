@@ -28,6 +28,7 @@ use std::path::Path;
 mod macos;
 #[cfg(target_os = "windows")]
 mod media_foundation;
+mod mono;
 mod trim;
 
 #[cfg(target_os = "macos")]
